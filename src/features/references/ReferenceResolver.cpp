@@ -8,7 +8,7 @@
 #include <format>
 
 namespace chim {
-    void ReferenceResolver::sendPluginManifest() {
+    void ReferenceResolver::sendPluginManifest(std::function<void()> argOnAccepted) {
         // The manifest is built here, on the game thread, because TESDataHandler is engine data;
         // only the finished JSON goes to the network worker.
         dataLoaded = true;
@@ -17,10 +17,13 @@ namespace chim {
             return;
         }
         const auto pluginCount = manifest["plugins"].size();
-        const bool queued = ApiClient::get().post(MANIFEST_PATH, std::move(manifest), [pluginCount](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(MANIFEST_PATH, std::move(manifest), [pluginCount, onAccepted = std::move(argOnAccepted)](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 const auto stored = argResponse.body.is_object() ? argResponse.body.value("plugins", 0) : 0;
                 spdlog::info("plugin_manifest_synchronized sent={} stored={}", pluginCount, stored);
+                if (onAccepted) {
+                    onAccepted();
+                }
             } else if (argResponse.status == 0) {
                 spdlog::warn("plugin_manifest_failed reason=no_response error={}", argResponse.error);
             } else {

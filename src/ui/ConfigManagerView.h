@@ -1,8 +1,12 @@
 // The Settings window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/config_manager.html) laid out
-// like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Native code owns every
+// like the original CHIM Settings hub: Global Settings, Profiles and CHIM NPCs. Profiles can also be
+// created and deleted, one saved override copied to every profile, and profile presets applied, saved
+// and overwritten. Native code owns every
 // server request. The page only names what to read or save from a fixed list, and receives values
 // picked field by field from the server's answer, never an answer as a whole. The NPC editor also
-// shows, read only, how its NPC and one other NPC see each other in the playthrough being played.
+// shows and edits how its NPC and one other NPC see each other in the playthrough being played,
+// and shows the NPC's recent history and daily schedules in that playthrough. Its Actions tab moves
+// the player to the NPC, or the NPC to the player and back.
 // PrismaUI stays in src/ui.
 
 #pragma once
@@ -30,10 +34,14 @@ namespace chim {
         static constexpr auto COMMAND_FUNCTION = "chim4ConfigCommand";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfigSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ConfigSaveResult";
-        // Native -> web answer of a Relationships read, kept apart from the state of the main read.
+        // Native -> web outcome of a Visit, Teleport or Return of the NPC editor.
+        static constexpr auto MOVE_RESULT_FUNCTION = "chim4ConfigMoveResult";
+        // Native -> web outcome of a profile action (create, delete, copy, presets).
+        static constexpr auto PROFILE_RESULT_FUNCTION = "chim4ConfigProfileResult";
+        // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "2";
+        static constexpr auto PAGE_VERSION = "8";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -49,6 +57,17 @@ namespace chim {
         // at four bytes each. A longer text is shown as malformed, never cut.
         static constexpr std::size_t RELATION_DETAIL_LENGTH = 2048;
         static constexpr std::size_t RELATION_INFO_LENGTH = 16384;
+        // History events asked for per page, and the longest history text passed on, in bytes. The
+        // History tab only shows events, so a longer text is cut for display.
+        static constexpr std::size_t HISTORY_PAGE_SIZE = 25;
+        static constexpr std::size_t HISTORY_TEXT_LENGTH = 4000;
+        // Most schedules accepted in one answer; the server keeps at most 12 per NPC and playthrough.
+        static constexpr std::size_t MAX_SCHEDULES = 32;
+        // Most profile presets listed, as the server stores at most 500, and the longest preset name in
+        // characters. Most destination names shown before a copy to every profile.
+        static constexpr std::size_t MAX_PRESETS = 500;
+        static constexpr std::size_t PRESET_NAME_CHARACTERS = 60;
+        static constexpr std::size_t COPY_NAMES_SHOWN = 12;
         static constexpr std::size_t MAX_PROFILES = 100;
         static constexpr std::size_t MAX_SETTINGS = 300;
         static constexpr std::size_t MAX_OPTIONS = 200;
@@ -70,16 +89,22 @@ namespace chim {
     private:
         // Called with the JSON object of a 200 answer, on the game thread, while the read is current.
         using BodyHandler = std::function<void(const nlohmann::json&)>;
-        // Called with any answer of a Relationships read, on the game thread, while that read is current.
+        // Called with any answer of a side read, on the game thread, while that read is current.
         using AnswerHandler = std::function<void(const ApiResponse&)>;
+        // The reads of the NPC editor's tabs that never replace the NPC read: the NPCs to pick the
+        // other NPC of a relationship from, one directed pair, one page of the NPC's history and the
+        // NPC's schedules.
+        enum class SideRead { NPCS, PAIR, HISTORY, SCHEDULES };
 
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
-        // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation",
-        // "opening", ...}. Commands of an earlier opening, page or game do nothing.
+        // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
+        // "relationSave" | "profileAction" | "npcMove", "opening", ...}. Commands of an earlier opening,
+        // page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
-        // Starts the Relationships read named by a "relation" command: {"read", "what": "npcs",
-        // "offset", "search"} or {"read", "what": "pair", "source", "target"}. "read" must name the
+        // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
+        // "search"}, {"read", "what": "pair", "source", "target"}, {"read", "what": "history",
+        // "offset"} or {"read", "what": "schedules"}. "read" must name the
         // completed, current read of the NPC the editor shows; a command of an earlier read is
         // ignored before it takes a number. The NPC read is never replaced. argCurrent is false when
         // the window lost its game or its focus; the page is then told the read failed.
@@ -88,16 +113,53 @@ namespace chim {
         static void readRelationNpcs(const nlohmann::json& argCommand, std::uint64_t argRequest);
         // How one NPC sees another in the playthrough being played: the public authored fields only.
         static void readRelationPair(const nlohmann::json& argCommand, std::uint64_t argRequest);
+        // Replaces the pair the last pair read showed with the values of a "relationSave" command:
+        // {"read", "pair", "write", "source", "target", "type", "affinity", "relationDetail",
+        // "customInfo", "locked"}. The stored private notes are sent back as they were read, and the
+        // revision that read showed must still be the stored one. argCurrent is false when the window
+        // lost its game or its focus; the page is then told the save was not sent.
+        static void saveRelation(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how relationship save argWrite ended: "saved", "conflict", "refused",
+        // "not_sent", "unknown", "busy" or "invalid".
+        static void sendRelationSave(std::uint64_t argWrite, const char* argOutcome);
+        // Runs one action of the Profiles page named by a "profileAction" command: {"op", "write", ...}
+        // with op "create" {"label"}, "delete" {"id"}, "copyPreview" or "copy" {"id", "key"},
+        // "presets", "presetApply" or "presetOverwrite" {"id", "preset"}, or "presetSave" {"id",
+        // "name"}. A profile it names must be the one the completed read shows; a preset one the last
+        // preset list showed. argCurrent is false when the window lost its game or its focus.
+        static void profileAction(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how profile action argWrite ended: "done", "conflict", "refused", "not_sent",
+        // "unknown", "busy" or "invalid", with argMessage (the server's refusal) and argData.
+        static void sendProfileResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome,
+            const std::string& argMessage = {}, const nlohmann::json& argData = nullptr);
+        // Runs a Visit, Teleport or Return named by an "npcMove" command: {"op": "visit" | "teleport" |
+        // "return", "id", "write"}. The NPC must be the one the completed read shows, registered in
+        // this game and placed in the world. A Visit closes the window first. argCurrent is false when
+        // the window lost its game or its focus.
+        static void moveNpc(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how move argWrite ended: "done", "absent", "blocked", "no_return", "full",
+        // "not_sent", "busy" or "invalid".
+        static void sendMoveResult(std::uint64_t argWrite, const std::string& argOp, const char* argOutcome);
+        // The actor of the editor's NPC in this game: the one placed actor the plugin registered with
+        // argCharacterId in this session, or nullptr when there is none or more than one.
+        static RE::Actor* editorActor(std::int64_t argCharacterId);
+        // The editor NPC's daily schedules in the playthrough being played, read only.
+        static void readSchedules(std::uint64_t argRequest);
+        // One page of the editor NPC's recent history in the playthrough being played, newest first.
+        static void readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest);
+        // The number of the newest side read of one kind in this opening.
+        static std::uint64_t& latestSideRead(SideRead argKind);
         // Queues one GET for the newest Relationships read of its kind and hands the answer on. The
         // answer is dropped when the opening, the NPC read, the page, the game or that read moved on.
-        static void fetchRelation(const std::string& argPath, bool argIsPair, AnswerHandler argOnAnswer);
-        // Sends the page the answer of a Relationships read: "ready", "missing", "malformed" or
-        // "error"; argData holds only fields built here.
-        static void sendRelation(bool argIsPair, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData = nullptr);
+        static void fetchRelation(const std::string& argPath, SideRead argKind, AnswerHandler argOnAnswer);
+        // Sends the page the answer of a side read: "ready", "missing", "malformed" or "error";
+        // argData holds only fields built here.
+        static void sendRelation(SideRead argKind, std::uint64_t argRequest, const char* argStatus, const nlohmann::json& argData = nullptr);
         // Starts the read named by a "read" command; each new read retires the previous one.
         static void read(const nlohmann::json& argCommand, std::uint64_t argRequest);
-        // Queues one GET for the current read and hands its JSON object to argOnBody.
-        static void fetch(const std::string& argPath, BodyHandler argOnBody);
+        // Queues one GET for the current read and hands its JSON object to argOnBody. With argOptional,
+        // an answer other than a 200 JSON object hands on null instead of failing the read.
+        static void fetch(const std::string& argPath, BodyHandler argOnBody, bool argOptional = false);
         // The five reads: each asks the server and sends the page the fields it may show.
         static void readGlobals();
         static void readProfiles();
@@ -123,6 +185,13 @@ namespace chim {
             std::set<std::string> settingKeys;
             // Profiles an NPC may be given.
             std::set<std::int64_t> profileIds;
+            // Voice filter IDs an NPC may be given; empty while its voice filter is read only.
+            std::set<std::string> voiceFilters;
+            // For a profile: every override revision its settings read showed, by key, as preset
+            // actions must name them, and whether all of them were well formed. A valid empty map (a
+            // profile with no profile-scoped settings) is sent as it is.
+            std::map<std::string, std::string> overrideRevisions;
+            bool revisionsValid = false;
         };
         // One save as it was checked: where it goes, what it sends and what its answer must confirm.
         struct WriteIntent;
@@ -197,8 +266,38 @@ namespace chim {
         // these. Emptied when another NPC read starts and when the window closes.
         static inline std::uint64_t relationListRequest = 0;
         static inline std::uint64_t relationPairRequest = 0;
+        static inline std::uint64_t historyRequest = 0;
+        static inline std::uint64_t schedulesRequest = 0;
         static inline std::set<std::int64_t> relationCandidates;
         static inline std::int64_t  relationOther = 0;
+        // The pair the newest pair read showed, as a relationship save needs it: the read's number,
+        // the two NPCs, the stored revision and private notes (never sent to the page), and whether
+        // every field came back well enough to be saved again. Emptied when another pair read, an
+        // NPC read or a close starts.
+        struct ShownPair {
+            std::uint64_t request = 0;
+            std::int64_t  source = 0;
+            std::int64_t  target = 0;
+            std::int64_t  revision = 0;
+            std::string   privateNotes;
+            bool          editable = false;
+        };
+        static inline ShownPair     shownPair;
+        // The newest relationship save number the page sent in this opening, and the one whose answer
+        // is awaited (0 when none). Only one relationship save is in flight at a time, also across a close.
+        static inline std::uint64_t relationWrite = 0;
+        static inline std::uint64_t pendingRelationWrite = 0;
+        // Profile actions: the newest number the page sent in this opening, the one whose answer is
+        // awaited (0 when none), the presets the last list showed with their revisions, and the copy
+        // the last preview reviewed (profile, key and digest), which only that copy may apply.
+        static inline std::uint64_t profileWrite = 0;
+        // The newest Visit, Teleport or Return number the page sent in this opening.
+        static inline std::uint64_t moveWrite = 0;
+        static inline std::uint64_t pendingProfileWrite = 0;
+        static inline std::map<std::int64_t, std::int64_t> presetRevisions;
+        static inline std::int64_t  copyProfile = 0;
+        static inline std::string   copyKey;
+        static inline std::string   copyDigest;
         // Records whose last save has an unknown outcome, each with the read that was current when the
         // save was queued. Kept across closing and loading: only a later read that ends well lifts one.
         static inline std::map<std::string, std::uint64_t> fences;

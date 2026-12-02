@@ -113,10 +113,10 @@ namespace chim {
         // Any thread, from the payment dialog or the game's box. Queues the answer for the next player update.
         void queueAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argAnswer);
 
-        // Last check before CHIM_Helpers.RentRoomGrant changes the bed. True only once, on the game
-        // thread, for this token, this innkeeper, this bed and this save. A false result must not change
-        // the bed. A call off the game thread records that refusal for this exact unstarted token and
-        // does not read the innkeeper or the bed. A grant that has already started is left as it is.
+        // Any thread. Last check before CHIM_Helpers.RentRoomGrant changes the bed. True only once, for
+        // this token, this innkeeper, this bed and this save. A false result must not change the bed.
+        // Off the game thread the native handles are not compared; answer() resolved both there just
+        // before it queued the helper. A grant that has already started is left as it is.
         bool beginRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken);
 
         // Any thread. Queues one helper grant report. The bed owner and Variable09 are read later
@@ -124,11 +124,11 @@ namespace chim {
         // on the next player update. This does not take gold.
         void noteRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken, bool argProved);
 
-        // Game thread. Last check before CHIM_Helpers.RentRoomRollback restores the captured owner.
+        // Any thread. Last check before CHIM_Helpers.RentRoomRollback restores the captured owner.
         // True only once, for the grant this token already started, on this same save.
         bool beginRentRoomRollback(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken);
 
-        // Game thread. A helper that yielded must still own this mutation in the current save.
+        // Any thread. A helper that yielded must still own this mutation in the current save.
         bool canContinueMutation(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken, bool argRollback);
 
         // Any thread. Queues the helper's rollback report. The restored owner is read later on the game thread.
@@ -192,8 +192,6 @@ namespace chim {
             Clock::time_point proofBy{};
             bool grantDecided = false;
             bool grantBegun = false;
-            // The matching unstarted begin was refused because the caller was not on the game thread.
-            bool grantAffinityRefused = false;
             bool rollbackDecided = false;
             bool rollbackBegun = false;
             bool charged = false;

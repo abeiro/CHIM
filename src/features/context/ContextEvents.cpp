@@ -1,6 +1,7 @@
 // Context events. See ContextEvents.h.
 
 #include "features/context/ContextEvents.h"
+#include "features/context/VanillaDialogue.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -190,6 +191,10 @@ namespace chim {
         // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
         // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
         // their subtitles are not reported a second time as ambient dialogue.
+        // The Vanilla Dialogue switch is off: the conversation is not added to AI context at all.
+        if (!VanillaDialogue::isEnabled()) {
+            return;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* node = argMenu->selectedResponseNode;
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
@@ -279,7 +284,9 @@ namespace chim {
             auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;
             const bool isNew = !subtitlesOnScreen.contains(key);
             onScreen.insert(std::move(key));
-            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+            // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
+            // later reports only lines that begin afterwards, never the ones already showing.
+            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker) || !VanillaDialogue::isEnabled()) {
                 continue;
             }
             // Registering first (idempotent) lets the npc.add reach the server before the event.
@@ -332,6 +339,31 @@ namespace chim {
         sendCaptured(argEventType, std::move(characters), party(), std::move(argPayload), originEpoch, gametm, argChainId);
     }
 
+    void ContextEvents::sendExternal(const std::string& argEventType, const std::vector<std::pair<RE::Actor*, std::string>>& argCharacters,
+        nlohmann::json argPayload) {
+        // As sendSpoken: the epoch and gametm are read once, then the named actors and the witnesses.
+        const auto originEpoch = LoadEpoch::ready();
+        const auto gametm = currentGametm();
+        if (!LoadEpoch::isReady(originEpoch) || SaveState::playthroughId().empty()) {
+            spdlog::info("context_event_external_dropped event_type={} reason=not_ready", argEventType);
+            return;
+        }
+        auto                     characters = nlohmann::json::array();
+        std::vector<std::string> listed;
+        for (const auto& [actor, role] : argCharacters) {
+            if (actor) {
+                listed.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+                characters.push_back({{"rid", listed.back()}, {"role", role}});
+            }
+        }
+        for (const auto& rid : witnesses()) {
+            if (std::ranges::find(listed, rid) == listed.end()) {
+                characters.push_back({{"rid", rid}, {"role", "present"}});
+            }
+        }
+        sendCaptured(argEventType.c_str(), std::move(characters), party(), std::move(argPayload), originEpoch, gametm);
+    }
+
     void ContextEvents::sendFrom(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
         const std::string& argChainId, std::uint64_t argOriginEpoch, std::int64_t argGametm) {
         // The audience is read now, at the moment of the event.
@@ -349,7 +381,7 @@ namespace chim {
 
     void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
         std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity,
-        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody) {
+        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody, std::optional<std::string> argSmartWait) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
         // replaced, so a later revoke still withdraws the queued event, and the answer is used only
@@ -385,6 +417,14 @@ namespace chim {
                 body[DIARY_NEARBY_FIELD] = std::move(*argDiaryNearby);
             } else {
                 spdlog::info("time_skip_nearby_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
+            }
+        }
+        // A Smart Wait scene is accepted only on an identified skip, so without the identity it is dropped.
+        if (argSmartWait) {
+            if (identityWritten) {
+                body[SMART_WAIT_FIELD] = {{"text", std::move(*argSmartWait)}};
+            } else {
+                spdlog::info("smart_wait_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
             }
         }
         const std::string eventType = argEventType;

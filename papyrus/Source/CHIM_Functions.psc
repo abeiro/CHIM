@@ -64,16 +64,6 @@ bool function comeCloserCurrent(Actor npc, String token) Global Native
 ; GiveGoldApproach finished. chim.dll measures the distance before it will move gold.
 function notifyGiveGold(Actor npc, String token, String reason) Global Native
 bool function giveGoldCurrent(Actor npc, String token) Global Native
-; Toast helper. toastCurrent is true only for the live token, handle, load and chain.
-; toastMayRelease is the gap before the second idle. toastStopOwned is a cancelled toast that may
-; still request the release idle. noteToastIdle records one PlayIdle request. accepted is that
-; call's return value and is not proof the idle finished. notifyToast reason is "dispatched",
-; "cancelled", "idle_missing" or "not_game_thread". "dispatched" means both requests were made.
-bool function toastCurrent(Actor npc, String token) Global Native
-bool function toastMayRelease(Actor npc, String token) Global Native
-bool function toastStopOwned(Actor npc, String token) Global Native
-bool function noteToastIdle(Actor npc, String token, int idleId, bool accepted) Global Native
-function notifyToast(Actor npc, String token, String reason) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
@@ -127,3 +117,17 @@ bool function letterCourierCurrent(String token) Global Native
 function letterCourierArrived(Actor courier, String token) Global Native
 ; The courier could not appear or could not reach the player. The server sends the letters without the fee.
 function letterCourierFailed(String token, String reason) Global Native
+
+; Integration for other mods (docs/mod-integration.md).
+; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
+; "ext.<extension id>.<name>" and the extension must declare it and be enabled on the server.
+; actors[i] takes roles[i] (both arrays the same length, at most 16; None entries are skipped).
+; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
+; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
+bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
+; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
+; skipped after that. Marks end when another save is loaded.
+function setMouthBusy(Actor npc, bool busy) Global Native
+; True while npc is marked mouth-busy.
+bool function isMouthBusy(Actor npc) Global Native

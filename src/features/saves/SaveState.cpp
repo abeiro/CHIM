@@ -1,16 +1,21 @@
 // Save timeline, playthrough ID and load session. See SaveState.h.
 
 #include "features/saves/SaveState.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglRoster.h"
+#include "features/context/VanillaDialogue.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/npcs/NpcTravel.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/saves/RollbackPrompt.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
@@ -119,6 +124,9 @@ namespace chim {
         const auto sessionId = Uuid::random();
         RelationshipCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
         QuestProgress::bind({epoch, sessionId, currentPlaythroughId});
+        // Before save/loaded is queued, so its answer always finds this session: quest milestones forget
+        // the old game and read their watch once the server answers it.
+        QuestMilestones::get().onLoadStarted({epoch, sessionId, currentPlaythroughId});
         if (argNewGame) {
             post(CREATED_PATH, "save.created", argGamets, sessionId, epoch);
         } else {
@@ -131,6 +139,10 @@ namespace chim {
         LoadEpoch::readyEpoch = epoch;
         spdlog::info("load_session_started epoch={} session_id={} playthrough_id={} gamets={}", epoch, sessionId, currentPlaythroughId, argGamets);
         NarratorCheckpoint::bind({epoch, sessionId, currentPlaythroughId});
+        // A load forgets the old game's vanilla quest runs and links, and reads the server's switches
+        // again, after save/loaded.
+        VanillaQuestDialogue::get().onLoadStarted();
+        VanillaQuestDialogue::get().refreshSettings("load");
         if (readyHandler) {
             readyHandler();
         }
@@ -198,6 +210,8 @@ namespace chim {
         QuestProgress::write(*argInterface, quests);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
+        NpcTravel::write(*argInterface);
+        VanillaDialogue::write(*argInterface);
         if (epochExhausted) {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
@@ -240,6 +254,14 @@ namespace chim {
                 BglRoster::read(*argInterface, version, length);
                 continue;
             }
+            if (type == NpcTravel::RECORD_TYPE) {
+                NpcTravel::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == VanillaDialogue::RECORD_TYPE) {
+                VanillaDialogue::read(*argInterface, version, length);
+                continue;
+            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -265,6 +287,8 @@ namespace chim {
         RelationshipCheckpoint::reset();
         QuestProgress::reset();
         BglRoster::reset();
+        NpcTravel::reset();
+        VanillaDialogue::reset();
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
@@ -295,14 +319,24 @@ namespace chim {
             body["relationship_retention"] = true;
         }
         const auto sessionId = argSessionId;
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession](const ApiResponse& argResponse) {
+        // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
+        // only asked in the game it was made in.
+        const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
+                // An archived rollback: the live data is already rewound; the player only decides
+                // later whether the archive is kept. Absent on most answers.
+                if (auto rollback = RollbackPrompt::parse(argResponse.body, promptSession)) {
+                    RollbackPrompt::offer(std::move(*rollback));
+                }
                 // The activating save/created or save/loaded is the one narrator sync waits on. A later
                 // save/created uses epoch 0 and does not open another sync.
                 if (postedSession.localEpoch != 0) {
                     NarratorDialogue::onSaveServerReady(postedSession);
+                    // The server now plays this save, so its quest watch can be read at the save's time.
+                    QuestMilestones::get().onSaveServerReady(postedSession, argGamets);
                 }
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
                     const auto& reply = argResponse.body["relationship_checkpoint"];

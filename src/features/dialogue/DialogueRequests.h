@@ -70,6 +70,14 @@ namespace chim {
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
+        // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
+        // is level_up, shout_learned, word_learned or bleedout. The newest event is held for up to 90 seconds until
+        // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one
+        // nearby NPC (followers first, then the nearest idle speaker) is asked once as dialogue.event_comment, in the
+        // automatic comment's single place, so its playback checks and cancellation are the companion comment's.
+        // Nothing is asked when the server does not report event_comments; the server decides whether it speaks.
+        static void noteEventComment(const char* argEvent);
+
         // Most NPCs one quest comment may offer, the same limit the server's speaker choice accepts.
         static constexpr std::size_t MAX_QUEST_COMMENT_CANDIDATES = 16;
 
@@ -109,10 +117,14 @@ namespace chim {
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
         // input_mode of a book summary, and the request field that names the open book ({"rid": ...}).
         static constexpr auto BOOK_SUMMARY_INPUT_MODE = "book_summary";
+        // input_mode of Continue Speaking. The request carries neither text nor an observation.
+        static constexpr auto CONTINUE_INPUT_MODE = "continue";
         static constexpr auto BOOK_SUMMARY_FIELD = "book_summary";
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
+        // A 409 auto_chat_unavailable: the server could not write the Auto Chat line, so nothing was said or recorded.
+        static constexpr auto AUTO_CHAT_UNAVAILABLE_NOTICE = "Auto Chat could not write your line, so nothing was said. Try again, or send it as a normal line.";
         // listener_inventory limits, the same ones the server checks: at most this many items, names of
         // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
         // Most entries in actors.nearby; a town keeps the request small.
@@ -141,6 +153,12 @@ namespace chim {
         // is ready yet), the chat shows why and nothing is sent. Returns true only when the request was
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // Game thread. The chat's Continue Speaking: asks the NPC a typed line would reach now to keep talking,
+        // without a new player line (dialogue/observe, input_mode "continue", no text). Sent only to a server
+        // that reported continue_speaking. When it cannot be sent the chat shows why. Returns true only when the
+        // request was queued for the server.
+        static bool sendContinue(const std::optional<LoadSession>& argSession);
 
         // One NPC the player explicitly selected for the group conversation, still eligible now.
         struct DirectorSceneMember {
@@ -194,7 +212,7 @@ namespace chim {
         static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
             std::string& argProblem);
 
-        // Name of the NPC who would answer now, or a short reason why nobody would.
+        // Name of the NPC who would answer now, or empty when nobody would.
         static std::string describeTarget();
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the

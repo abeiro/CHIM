@@ -16,6 +16,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
@@ -1141,7 +1142,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() ||
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() ||
             ConfigManagerView::isVisible() || ConfirmationView::isVisible()) {
             return;
         }
@@ -1345,9 +1346,6 @@ namespace chim {
             } else if (withdrawn) {
                 reason = "cancelled";
                 notice = WITHDRAWN_NOTICE;
-            } else if (copy.grantAffinityRefused) {
-                reason = "not_game_thread";
-                spdlog::info("rent_room_grant_refused token={} reason=not_game_thread", note.token);
             }
             Settlement settlement;
             {
@@ -1602,37 +1600,30 @@ namespace chim {
 
     bool RoomRental::beginRentRoomGrant(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken) {
         // One acceptance for this token. The helper's next calls may arm the timer and change the bed only when this is true.
-        // Off the game thread the matching unstarted token is refused without reading the innkeeper or the bed.
+        // Papyrus registration does not keep this native on the game thread (see EquipGear::begin). answer() resolved
+        // the innkeeper and the bed there just before it queued the helper, and the helper rereads the live owner,
+        // so off that thread the native handles are not read and only the FormIDs and the state are compared.
         if (argToken.empty()) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            std::lock_guard lock(mutex);
-            if (!operation || operation->operationToken != argToken || operation->stage != Stage::GRANT || operation->grantBegun ||
-                operation->grantDecided) {
-                return false;
-            }
-            operation->grantDecided = true;
-            operation->grantAffinityRefused = true;
-            spdlog::info("rent_room_grant_begin token={} accepted=false reason=not_game_thread", argToken);
-            return false;
-        }
+        const bool onMain = ActorCondition::onMainThread();
         const bool named = argInnkeeper && argBed;
         const auto innkeeperId = named ? argInnkeeper->GetFormID() : RE::FormID{0};
         const auto bedId = named ? argBed->GetFormID() : RE::FormID{0};
-        const auto innkeeperNative = named ? argInnkeeper->GetHandle().native_handle() : 0u;
-        const auto bedNative = named ? argBed->GetHandle().native_handle() : 0u;
+        const auto innkeeperNative = named && onMain ? argInnkeeper->GetHandle().native_handle() : 0u;
+        const auto bedNative = named && onMain ? argBed->GetHandle().native_handle() : 0u;
         std::lock_guard lock(mutex);
         if (!operation || operation->operationToken != argToken || operation->stage != Stage::GRANT || operation->grantDecided) {
             return false;
         }
         operation->grantDecided = true;
         const bool same = named && innkeeperId == operation->frozen.innkeeperId && bedId == operation->frozen.bedId &&
-            innkeeperNative == operation->frozen.innkeeperNative && bedNative == operation->frozen.bedNative && LoadEpoch::matches(operation->frozen.session) &&
+            (!onMain || (innkeeperNative == operation->frozen.innkeeperNative && bedNative == operation->frozen.bedNative)) &&
+            LoadEpoch::matches(operation->frozen.session) &&
             operation->frozen.fence == fence.load() && ServerHandshake::get().rentRoomGeneration() == operation->frozen.generation &&
             operation->vanillaDialogueAtGrant == vanillaDialogueGeneration.load() && !operation->compensate;
         operation->grantBegun = same;
-        spdlog::info("rent_room_grant_begin token={} accepted={}", argToken, same);
+        spdlog::info("rent_room_grant_begin token={} accepted={} game_thread={}", argToken, same, onMain);
         return same;
     }
 
@@ -1651,31 +1642,36 @@ namespace chim {
 
     bool RoomRental::beginRentRoomRollback(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken) {
         // One acceptance, and only for the grant this token already started on this save.
-        if (!ActorCondition::onMainThread() || argToken.empty()) {
+        // Off the game thread the native handles are not read. startRollback() read the bed there before the helper.
+        if (argToken.empty()) {
             return false;
         }
+        const bool onMain = ActorCondition::onMainThread();
         const bool named = argInnkeeper && argBed;
         const auto innkeeperId = named ? argInnkeeper->GetFormID() : RE::FormID{0};
         const auto bedId = named ? argBed->GetFormID() : RE::FormID{0};
-        const auto innkeeperNative = named ? argInnkeeper->GetHandle().native_handle() : 0u;
-        const auto bedNative = named ? argBed->GetHandle().native_handle() : 0u;
+        const auto innkeeperNative = named && onMain ? argInnkeeper->GetHandle().native_handle() : 0u;
+        const auto bedNative = named && onMain ? argBed->GetHandle().native_handle() : 0u;
         std::lock_guard lock(mutex);
         if (!operation || operation->operationToken != argToken || operation->stage != Stage::ROLLBACK || !operation->grantBegun || operation->rollbackDecided) {
             return false;
         }
         operation->rollbackDecided = true;
         const bool same = named && innkeeperId == operation->frozen.innkeeperId && bedId == operation->frozen.bedId &&
-            innkeeperNative == operation->frozen.innkeeperNative && bedNative == operation->frozen.bedNative && LoadEpoch::matches(operation->frozen.session) &&
+            (!onMain || (innkeeperNative == operation->frozen.innkeeperNative && bedNative == operation->frozen.bedNative)) &&
+            LoadEpoch::matches(operation->frozen.session) &&
             operation->vanillaDialogueAtGrant == vanillaDialogueGeneration.load();
         operation->rollbackBegun = same;
-        spdlog::info("rent_room_rollback_begin token={} accepted={}", argToken, same);
+        spdlog::info("rent_room_rollback_begin token={} accepted={} game_thread={}", argToken, same, onMain);
         return same;
     }
 
     bool RoomRental::canContinueMutation(RE::Actor* argInnkeeper, RE::TESObjectREFR* argBed, const std::string& argToken, bool argRollback) {
-        if (!ActorCondition::onMainThread() || !argInnkeeper || !argBed || argToken.empty()) {
+        // The helper calls this between its own live reads. The native handles are compared only on the game thread.
+        if (!argInnkeeper || !argBed || argToken.empty()) {
             return false;
         }
+        const bool onMain = ActorCondition::onMainThread();
         std::lock_guard lock(mutex);
         if (!operation || operation->operationToken != argToken || !LoadEpoch::matches(operation->frozen.session) ||
             Clock::now() >= operation->proofBy || operation->vanillaDialogueAtGrant != vanillaDialogueGeneration.load()) {
@@ -1683,7 +1679,8 @@ namespace chim {
         }
         const auto& frozen = operation->frozen;
         if (argInnkeeper->GetFormID() != frozen.innkeeperId || argBed->GetFormID() != frozen.bedId ||
-            argInnkeeper->GetHandle().native_handle() != frozen.innkeeperNative || argBed->GetHandle().native_handle() != frozen.bedNative) {
+            (onMain && (argInnkeeper->GetHandle().native_handle() != frozen.innkeeperNative ||
+                argBed->GetHandle().native_handle() != frozen.bedNative))) {
             return false;
         }
         if (argRollback) {

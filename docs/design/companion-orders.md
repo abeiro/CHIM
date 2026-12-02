@@ -345,7 +345,9 @@ asked and no receipt is posted.
 - **Halt AI Actions** (both windows) does what Cancel reply does, then `requestHalt()` drops offers
   and orders not yet applied and, on the next player update, ends the order or pending change of
   every slot through the usual release (`player_halt`), with one notification for all of them
-  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first.
+  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first. In CHIM
+  Chat the first press only arms the button ("Press again to halt"); a second press within four
+  seconds sends it, and moving focus away disarms it.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the
 first free slot; with all slots in use the line is offered nothing
@@ -378,6 +380,12 @@ A line offers Sit with `"seat_orders": 1` next to `"companion_orders": 1`, and t
 with the verb `sit`. The model never names a seat: on the player update that applies the order,
 `SeatFinder` (`src/skyrim/SeatFinder`) looks for one and `SeatOrder`
 (`src/features/orders/SeatOrder`) watches the order from then on.
+
+Sit is offered to a living NPC in the normal posture (`kNormal`) or already sitting. A standing NPC
+may still have furniture recorded by the game, for example a bench it left; that does not withhold
+the offer, and it does not count as seated there. Sit is not offered while the NPC sleeps, or while
+it sits down or gets up with furniture recorded. `seat_offer` logs the posture and the furniture
+when Sit is left out of a line, or offered to an NPC with furniture recorded.
 
 **Finding a seat.** The loaded references within `[Seat] SearchRadius` of the player are visited
 (bounded to 4096 references and 4 ms). A reference is a seat when its base is furniture, it is

@@ -38,6 +38,8 @@ namespace chim {
         // was replaced (see LoadEpoch). Nothing reached the server; status is 0 and the link
         // handler is not told.
         bool           withdrawn = false;
+        // The answer's ETag header as sent, quotes included; empty when it had none.
+        std::string    etag;
     };
 
     // Single shared client. Requests are sent strictly in the order they were queued, which lets a
@@ -49,6 +51,9 @@ namespace chim {
         static constexpr std::size_t MAX_QUEUED_REQUESTS = 256;
         static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
         static constexpr int READ_TIMEOUT_SECONDS = 10;
+        // The worker does not reuse a connection idle for this long. Keep it well under the server's
+        // keep-alive time, which is 5 s in Apache by default.
+        static constexpr auto MAX_IDLE_CONNECTION = std::chrono::seconds(3);
         // postWav(): whole-request limit (longer than the server's 20 s provider limit) and the largest answer read.
         static constexpr int         UPLOAD_TIMEOUT_SECONDS = 30;
         static constexpr std::size_t MAX_UPLOAD_ANSWER_BYTES = 64 * 1024;
@@ -86,10 +91,18 @@ namespace chim {
         bool patch(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
             std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
 
+        // Queues a JSON PUT, which replaces a record, with the same load and send admission checks as POST.
+        bool put(const std::string& argPath, nlohmann::json argBody, Callback argCallback,
+            std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
+
+        // Queues a DELETE of argPath without a body, with the same load and send admission checks as POST.
+        bool del(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, std::function<bool()> argCanSend);
+
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post(). argLink, when set, is told instead of the
         // process link handler, so one request can refuse to change shared connection state.
-        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {});
+        // argHeaders are sent with this GET only (such as If-None-Match), short and without line breaks.
+        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {}, Headers argHeaders = {});
 
         // Game thread, right after a new LoadEpoch started: withdraws every queued request of an
         // older epoch, so none of them is sent. Their callbacks run on the worker with withdrawn set.
@@ -118,12 +131,24 @@ namespace chim {
         // Sends a short JSON request independently of the ordered dialogue queue.
         ApiResponse postSpeechTarget(const std::string& argBody, std::stop_token argStop) const;
 
+        // Sends a vanilla quest decision request (POST /api/v1/quests/vanilla-decide) outside the ordered
+        // queue, because the server may wait seconds for its decision model. Blocks up to 8 s; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postVanillaDecision(const std::string& argBody, std::stop_token argStop) const;
+
+        // Sends the chat's Hypnosis or its Undo (POST /api/v1/npc/hypnosis) outside the ordered queue, because
+        // the server waits for a model to rewrite the profile (chevo bounds that call at 90 s, under this timeout).
+        // Blocks up to HYPNOSIS_TIMEOUT_SECONDS; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
+
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,
             std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
             std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES) const;
-        enum class Method { GET, POST, PATCH };
+        enum class Method { GET, POST, PATCH, PUT, DELETE_ };
 
         struct Request {
             std::string    path;
@@ -138,6 +163,8 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
+            // Extra headers of a GET; empty for every other request.
+            Headers        headers;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.
@@ -145,7 +172,7 @@ namespace chim {
 
         ApiClient() = default;
 
-        // Worker loop: waits for requests and sends them one at a time over one kept connection.
+        // Worker loop: waits for requests and sends them one at a time over one connection, kept while it is in use.
         void run();
 
         // Sends one request on the worker's argClient and turns the HTTP result into an ApiResponse.

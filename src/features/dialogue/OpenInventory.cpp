@@ -560,43 +560,28 @@ namespace chim {
     }
 
     bool OpenInventory::begin(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken) {
-        // Qualified thread. One token, one acceptance. The helper's next call is the donor menu only when this
-        // returns true. Reach, the busy menus and the throttle are read here and the stamp moves only then.
-        // An unqualified call does not read them. It settles this exact unissued token and does not move the stamp.
+        // One token, one acceptance. The helper's next call is the donor menu only when this returns true.
+        // Chain, connection, load, kind and the throttle are checked on any thread; the stamp moves only on
+        // acceptance. The actor, reach and the busy menus are read again only on the game thread.
         if (argToken.empty()) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            Ended ended;
-            {
-                std::lock_guard lock(mutex);
-                if (!watch || watch->token != argToken || watch->issued) {
-                    return false;
-                }
-                const bool loaded = LoadEpoch::matches(watch->session);
-                const auto generation = generationFor(watch->gift);
-                const auto& offer = watch->gift ? giftOffer : openOffer;
-                const auto& activeConnection = watch->gift ? activeGiftConnection : activeOpenConnection;
-                const bool scene = loaded && generation && *generation == watch->connection &&
-                    DirectorSceneActions::holds(watch->chainId, watch->connection, watch->actorId, watch->characterId, watch->session);
-                const bool bound = loaded && generation && *generation == watch->connection &&
-                    (scene || (activeChain == watch->chainId && activeConnection && *activeConnection == watch->connection && offer &&
-                        offer->chainId == watch->chainId && offer->connection == watch->connection && offer->actorId == watch->actorId &&
-                        offer->characterId == watch->characterId && offer->session == watch->session && offer->gift == watch->gift));
-                const char* reason = bound ? "not_game_thread" : "superseded";
-                if (!loaded) {
-                    reason = "load";
-                }
-                takeLocked(ended, reason);
-            }
-            finish(std::move(ended));
-            return false;
+        // Papyrus registration does not keep this native on the game thread: some setups run it on a VM thread
+        // (the same case as EquipGear::begin). request() already read the actor, reach, throttle and the busy
+        // menus on the game thread just before it queued the helper, so off that thread only the state checks
+        // and the actor's FormID are compared here, and no other engine state is read. The menu is still reported
+        // applied only when the witness sees it open on the game thread.
+        const bool onMain = ActorCondition::onMainThread();
+        bool sameActor = argNpc != nullptr;
+        bool inReach = true;
+        bool blockedMenu = false;
+        if (onMain) {
+            const auto* state = argNpc ? argNpc->AsActorState() : nullptr;
+            sameActor = argNpc && state && argNpc->GetHandle().native_handle() != 0 &&
+                state->GetLifeState() == RE::ACTOR_LIFE_STATE::kAlive;
+            inReach = sameActor && withinReach(*argNpc);
+            blockedMenu = menuBusy();
         }
-        const auto* state = argNpc ? argNpc->AsActorState() : nullptr;
-        const bool sameActor = argNpc && state && argNpc->GetHandle().native_handle() != 0 &&
-            state->GetLifeState() == RE::ACTOR_LIFE_STATE::kAlive;
-        const bool inReach = sameActor && withinReach(*argNpc);
-        const bool blockedMenu = menuBusy();
         Ended ended;
         bool accepted = false;
         {
@@ -616,7 +601,7 @@ namespace chim {
                         offer->chainId == watch->chainId && offer->connection == watch->connection && offer->actorId == watch->actorId &&
                         offer->characterId == watch->characterId && offer->session == watch->session && offer->gift == watch->gift));
                 const bool actorMatches = sameActor && argNpc->GetFormID() == watch->actorId &&
-                    argNpc->GetHandle().native_handle() == watch->nativeHandle;
+                    (!onMain || argNpc->GetHandle().native_handle() == watch->nativeHandle);
                 if (!bound) {
                     takeLocked(ended, LoadEpoch::matches(watch->session) ? "superseded" : "load");
                 } else if (!actorMatches) {
@@ -634,6 +619,10 @@ namespace chim {
                     watch->until = Clock::now() + OBSERVATION_WINDOW;
                     stampLocked(watch->actorId, Clock::now());
                     accepted = true;
+                    if (!onMain) {
+                        spdlog::info("{}_begin_off_game_thread message_id={} checked_by=request", watch->action ? watch->action : OPEN_ACTION,
+                            watch->messageId);
+                    }
                 }
             }
         }

@@ -86,6 +86,21 @@ target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32)
 target_compile_definitions(chim_audio PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_audio PRIVATE /utf-8 /permissive- /W4)
 
+# Background Life terrain tiles: DDS decoding (DirectXTex), hill shading and JPEG encoding (WIC); and the
+# game's local map image: its Direct3D 11 readback and JPEG encoding. Separate for the same reason as
+# chim_net: Direct3D 11, DirectXTex and WIC need Windows 10 headers. No CommonLibSSE or game dependency.
+find_package(directxtex CONFIG REQUIRED)
+add_library(
+	chim_terrain STATIC
+	src/features/bgl/TerrainTile.cpp src/features/bgl/TerrainTile.h
+	src/features/bgl/LocalMapImage.cpp src/features/bgl/LocalMapImage.h
+)
+target_compile_features(chim_terrain PUBLIC cxx_std_23)
+target_include_directories(chim_terrain PUBLIC src)
+target_link_libraries(chim_terrain PRIVATE Microsoft::DirectXTex windowscodecs ole32 oleaut32)
+target_compile_definitions(chim_terrain PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_terrain PRIVATE /utf-8 /permissive- /W4)
+
 # add_commonlibsse_plugin generates the SKSE plugin declaration (name and version).
 add_commonlibsse_plugin(
 	chim
@@ -112,6 +127,7 @@ add_commonlibsse_plugin(
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
     src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h
+    src/skyrim/QuestDialogue.cpp src/skyrim/QuestDialogue.h
 	src/skyrim/ActorEffects.cpp src/skyrim/ActorEffects.h
 	src/skyrim/ActorFactions.cpp src/skyrim/ActorFactions.h
 	src/skyrim/GuardBounty.cpp src/skyrim/GuardBounty.h
@@ -132,7 +148,13 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
+		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
+		src/features/quests/QuestMilestoneWatch.cpp src/features/quests/QuestMilestoneWatch.h
+		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
+		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
+		src/features/bgl/BglLocalMap.cpp src/features/bgl/BglLocalMap.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
 		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
@@ -141,6 +163,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
 		src/features/bgl/BglLetterCourier.cpp src/features/bgl/BglLetterCourier.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
+		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
@@ -155,8 +178,11 @@ add_commonlibsse_plugin(
 		src/features/trading/CarriageTravel.cpp src/features/trading/CarriageTravel.h
 		src/features/trading/HireCarriage.cpp src/features/trading/HireCarriage.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
+		src/features/saves/RollbackPrompt.cpp src/features/saves/RollbackPrompt.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
+		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
+		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
 		src/features/books/BookReads.cpp src/features/books/BookReads.h
@@ -168,11 +194,13 @@ add_commonlibsse_plugin(
 		src/features/speech/NamedGesture.cpp src/features/speech/NamedGesture.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
+		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h
 		src/features/dialogue/InventoryDetail.cpp src/features/dialogue/InventoryDetail.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
@@ -186,6 +214,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
+		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
@@ -210,6 +239,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
@@ -218,9 +248,13 @@ add_commonlibsse_plugin(
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
+		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
+		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
+		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
@@ -236,7 +270,7 @@ add_commonlibsse_plugin(
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
-target_link_libraries(chim PRIVATE chim_net chim_audio runtimeobject windowsapp windowscodecs ole32 crypt32)
+target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)

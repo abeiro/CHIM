@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "skyrim/ActorApproach.h"
@@ -42,6 +43,8 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/dialogue/CheatConsole.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
@@ -362,6 +365,30 @@ namespace chim {
             return false;
         }
         return sendTo(listener, reason, argText, "standard", *argSession);
+    }
+
+    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession) {
+        // Chosen like a typed line, in the session the chat was opened for, but nothing is said for the player:
+        // the server writes the turn itself. Earlier automatic lines and Rechat give way to it as to a typed line.
+        invalidateCompanionComment();
+        CombatBark::get().invalidate("continue_speaking");
+        DialogueResults::resetRechat(true);
+        if (!argSession) {
+            tellPlayer(NOT_READY_NOTICE);
+            return false;
+        }
+        // An older server refuses the input mode, so nothing is sent until this connection reported it.
+        if (!ServerHandshake::get().continueSpeakingGeneration()) {
+            tellPlayer("This server cannot continue a conversation. Update the server to use Continue Speaking.");
+            return false;
+        }
+        const char* reason = "nearest";
+        auto*       listener = chooseListener(reason, true);
+        if (!listener) {
+            tellPlayer("Nobody is close enough to keep talking.");
+            return false;
+        }
+        return sendTo(listener, reason, std::string(), CONTINUE_INPUT_MODE, *argSession);
     }
 
     std::vector<DialogueRequests::DirectorSceneMember> DialogueRequests::explicitGroup(const LoadSession& argSession) {
@@ -948,6 +975,8 @@ namespace chim {
         }
         const auto observationTicket = invalidateObservation();
         invalidateCompanionComment();
+        // A new player line ends any vanilla quest decision still in flight for an earlier reply.
+        VanillaQuestDialogue::get().invalidate("new_request");
         // The request is queued after the npc.add for the listener, so the server knows them both.
         // argSession is the session the caller checked; it is not read again here. The world fields
         // are sampled now, on the game thread, within that session.
@@ -1014,14 +1043,31 @@ namespace chim {
         // A Soulgaze scene, an action's result and a book summary are observations the NPC comments on,
         // never player speech. A book summary names the book; the server reads its stored text.
         const bool bookSummary = std::string_view(argInputMode) == BOOK_SUMMARY_INPUT_MODE;
-        const bool scene = bookSummary || std::string_view(argInputMode) == "soulgaze" || std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
+        // Continue Speaking is a turn without words: like a book summary it carries no observation either.
+        const bool continueTurn = std::string_view(argInputMode) == CONTINUE_INPUT_MODE;
+        const bool scene = bookSummary || continueTurn || std::string_view(argInputMode) == "soulgaze" ||
+            std::string_view(argInputMode) == DialogueActions::RESULT_INPUT_MODE;
         if (scene) {
             body["dialogue"].erase("text");
         }
         if (bookSummary) {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
-        } else if (scene) {
+        } else if (scene && !continueTurn) {
             body["dialogue"]["observation"] = argText;
+        }
+        // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
+        // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
+        // chat shows Normal again once it is taken.
+        if (directPlayerLine && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
+            ChatView::showLineDelivery();
+        }
+        // A Cheat Mode line asks the NPC to go along with it; the server offers no action for it beyond this turn's.
+        if (directPlayerLine) {
+            PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
+        }
+        // Auto Chat is a typed line's choice only; the server then writes the line the NPC answers.
+        if (inputMode == "standard") {
+            PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         }
         // The structured inventory belongs only to the check that captured this generation. Any other
         // observe request leaves the argument empty, so it cannot attach the field.
@@ -1234,6 +1280,7 @@ namespace chim {
         // and only for a loaded managed listener who is not seated. The same generation is
         // required again immediately before the POST is written.
         const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
+        const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
@@ -1320,6 +1367,11 @@ namespace chim {
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
             body[Toast::CAPABILITY] = 1;
         }
+        // Cheat Mode's console command goes only with a line attachCompliance marked as a Cheat Mode line.
+        if (cheatConsoleGeneration && body["dialogue"].value(PlayerLineDelivery::COMPLIANCE_FIELD, std::string()) == PlayerLineDelivery::COMPLIANCE_OBEY &&
+            CheatConsole::get().offer(*argListener, argSession, chainId, *cheatConsoleGeneration)) {
+            body[CheatConsole::CAPABILITY] = 1;
+        }
         // A direct typed or spoken line is the only request that may receive one named gesture.
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
         if (directPlayerLine) {
@@ -1340,7 +1392,15 @@ namespace chim {
         const auto sleepOffer = sleepOrdersGeneration == actionReceiptsGeneration ? sleepOrdersGeneration : std::nullopt;
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId, sleepOffer)) {
             body[CompanionOrders::CAPABILITY] = 1;
-            if (CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener)) {
+            const bool seatOffered = CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener);
+            const auto occupied = argListener->GetOccupiedFurniture().get();
+            // Logged when Sit is left out, and when it is offered to an NPC with furniture recorded.
+            if (!seatOffered || occupied) {
+                const auto* state = argListener->AsActorState();
+                spdlog::info("seat_offer npc={:08X} offered={} supported={} posture={} furniture={:08X} chain_id={}", argListener->GetFormID(), seatOffered,
+                    CompanionOrders::get().supportsSit(), state ? static_cast<int>(state->GetSitSleepState()) : -1, occupied ? occupied->GetFormID() : 0, chainId);
+            }
+            if (seatOffered) {
                 body[CompanionOrders::SEAT_CAPABILITY] = 1;
                 if (seatOutcomesGeneration == actionReceiptsGeneration && seatOutcomesGeneration) {
                     body[SEAT_OUTCOME_CAPABILITY] = 1;
@@ -1454,6 +1514,7 @@ namespace chim {
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
+            CheatConsole::get().noteDirectLine(chainId, body.contains(CheatConsole::CAPABILITY) ? cheatConsoleGeneration : std::nullopt);
             if (useSoulGazeGeneration && !body.contains("rechat_mode") && !body.contains(UseSoulGaze::CAPABILITY) &&
                 UseSoulGaze::get().offer(*argListener, argSession, chainId, *useSoulGazeGeneration)) {
                 body[UseSoulGaze::CAPABILITY] = 1;
@@ -1646,7 +1707,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration ||
+            consumeGeneration || cheatConsoleGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1656,7 +1717,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1747,6 +1808,12 @@ namespace chim {
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
                     if (argBody.erase(Toast::CAPABILITY) > 0) {
                         spdlog::info("toast_dropped reason=server_capability_changed");
+                    }
+                }
+                if (cheatConsoleGeneration && ServerHandshake::get().cheatConsoleGeneration() != cheatConsoleGeneration) {
+                    if (argBody.erase(CheatConsole::CAPABILITY) > 0) {
+                        CheatConsole::get().withdrawOffer(chainId);
+                        spdlog::info("cheat_console_dropped reason=server_capability_changed");
                     }
                 }
                 if (forgiveCrimeGeneration && ServerHandshake::get().forgiveCrimeGeneration() != forgiveCrimeGeneration) {
@@ -1888,6 +1955,7 @@ namespace chim {
                 EquipGear::get().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
+                CheatConsole::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
                 AddBounty::get().withdrawOffer(chainId);
                 PayBounty::get().withdrawOffer(chainId);
@@ -1933,6 +2001,7 @@ namespace chim {
             EquipGear::get().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
+            CheatConsole::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
             AddBounty::get().withdrawOffer(chainId);
             PayBounty::get().withdrawOffer(chainId);
@@ -2230,19 +2299,25 @@ namespace chim {
         // so the player is told to update both together. Nothing is resent.
         const auto& body = argResponse.body;
         const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
-        spdlog::warn("dialogue_request_failed status={} server_too_old={} epoch={} session_id={} {}", argResponse.status, serverTooOld, argSession.localEpoch,
-            Log::shown(argSession.sessionId), Log::correlation(body).format());
+        // Auto Chat could not write the player's line; the server recorded and answered nothing.
+        const bool  autoChatUnavailable = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "auto_chat_unavailable";
+        spdlog::warn("dialogue_request_failed status={} server_too_old={} auto_chat_unavailable={} epoch={} session_id={} {}", argResponse.status, serverTooOld,
+            autoChatUnavailable, argSession.localEpoch, Log::shown(argSession.sessionId), Log::correlation(body).format());
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("dialogue_refusal_undelivered epoch={} error=no_task_interface", argSession.localEpoch);
             return;
         }
         try {
-            GameTask::add(tasks, [argListenerName, argSession, serverTooOld]() {
+            GameTask::add(tasks, [argListenerName, argSession, serverTooOld, autoChatUnavailable]() {
                 if (!LoadEpoch::matches(argSession)) {
                     return;
                 }
                 ChatView::setStatus({});
+                if (autoChatUnavailable) {
+                    tellPlayer(AUTO_CHAT_UNAVAILABLE_NOTICE);
+                    return;
+                }
                 tellPlayer(serverTooOld ? std::string(SERVER_MISMATCH_NOTICE) : argListenerName + " did not get your words (server error).");
             });
         } catch (const std::exception& argError) {
@@ -2253,6 +2328,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        VanillaQuestDialogue::get().invalidate("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         PluginDialogue::get().noteDirectLine({}, std::nullopt, "player_cancel");
@@ -2264,6 +2340,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
@@ -2305,6 +2382,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
@@ -2359,10 +2437,11 @@ namespace chim {
     }
 
     std::string DialogueRequests::describeTarget() {
-        // Shown in the chat header when it opens.
+        // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
+        // No target with Send and Direct disabled.
         const char* reason = nullptr;
         auto*       listener = chooseListener(reason, true);
-        return listener ? Text::from(listener->GetDisplayFullName()) : std::string("nobody nearby");
+        return listener ? Text::from(listener->GetDisplayFullName()) : std::string();
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup) {

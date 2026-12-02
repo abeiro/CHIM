@@ -4,8 +4,9 @@
     original CHIM master menu: the same centred panel, header (icon and title in the middle, close on
     the right) and footer help line. The original's Tools foldout is left out: this window exists for
     its tools, so they are shown at once under the Utilities heading. A compact tip beside the control
-    repeats its help (help_tip.js). CHIM 4 has three tools: the location export, saving
-    the place the player stands on, and the game voice export. The progress, counts, status line and Stop button under each tool are CHIM 4
+    repeats its help (help_tip.js). CHIM 4 has three tools: the location export, the game
+    voice export, and the Custom location card that saves the spot the player stands on (name, size, types,
+    description). The progress, counts, status line and Stop button under each tool are CHIM 4
     additions: the original menu closed and showed no progress. The title is a button that opens the
     CHIM menu, also a CHIM 4 addition. Behaviour is in utilities.js; the element IDs are part of its
     wiring.
@@ -48,7 +49,7 @@
                                 aria-describedby="locations-help">Send locations</button>
                         <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
                             <div class="tool-readback-head">
-                                <span class="layout-label" id="locations-readback-label">CHIM 4 progress: locations</span>
+                                <span class="layout-label" id="locations-readback-label">Locations progress</span>
                                 <button type="button" id="locations-stop" class="layout-reset-btn"
                                         aria-label="Stop sending locations" aria-describedby="locations-stop-help"
                                         data-help-id="locations-stop-help" disabled>Stop</button>
@@ -59,8 +60,25 @@
                         </div>
                     </section>
 
-                    <section class="layout-card" aria-labelledby="place-create" data-help-id="place-help">
-                        <label class="layout-label" for="place-name">Place name</label>
+                    <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
+                        <button type="button" class="setting-btn" id="voices-export"
+                                aria-describedby="voices-help">Export game voices</button>
+                        <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="voices-readback-label">Game voices progress</span>
+                                <button type="button" id="voices-stop" class="layout-reset-btn"
+                                        aria-label="Stop exporting game voices" aria-describedby="voices-stop-help"
+                                        data-help-id="voices-stop-help" disabled>Stop</button>
+                            </div>
+                            <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
+                            <p id="voices-counts" class="tool-counts"></p>
+                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                        </div>
+                    </section>
+
+                    <section class="layout-card tool-card-wide" aria-labelledby="place-create" data-help-id="place-help">
+                        <span class="layout-label tool-card-title" id="place-card-title">Custom location</span>
+                        <label class="layout-label" for="place-name">Name</label>
                         <input type="text" id="place-name" class="tool-input" maxlength="80" autocomplete="off"
                                placeholder="Hunter's Camp" aria-describedby="place-help" data-help-id="place-name-help">
                         <div class="tool-row">
@@ -72,39 +90,39 @@
                                 <option value="4096">Very large (a valley)</option>
                             </select>
                         </div>
+                        <fieldset class="tool-chips" id="place-types" data-help-id="place-types-help">
+                            <legend class="tool-row-label">Type</legend>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Home"> Home</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Camp"> Camp</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Town"> Town</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="City"> City</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Inn"> Inn</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Shop"> Shop</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Farm"> Farm</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="Landmark"> Landmark</label>
+                        </fieldset>
+                        <label class="layout-label" for="place-description">Description</label>
+                        <textarea id="place-description" class="tool-input tool-textarea" maxlength="1000" rows="2"
+                                  placeholder="A smoky camp of hides by the stream." data-help-id="place-description-help"></textarea>
                         <label class="tool-check" data-help-id="place-shared-help">
                             <input type="checkbox" id="place-shared"> Keep for every playthrough
                         </label>
                         <button type="button" class="setting-btn" id="place-create"
-                                aria-describedby="place-help">Save this place</button>
+                                aria-describedby="place-help">Save custom location here</button>
                         <div class="tool-readback" role="group" aria-labelledby="place-readback-label">
                             <div class="tool-readback-head">
-                                <span class="layout-label" id="place-readback-label">You are at</span>
+                                <span class="layout-label" id="place-readback-label">Custom location here</span>
                                 <span class="tool-actions">
                                     <button type="button" id="place-rename" class="layout-toggle-btn tool-small-btn"
-                                            data-help-id="place-rename-help" disabled>Rename</button>
+                                            data-help-id="place-rename-help" disabled>Save changes</button>
                                     <button type="button" id="place-remove" class="layout-reset-btn"
                                             data-help-id="place-remove-help" disabled>Remove</button>
                                 </span>
                             </div>
-                            <p id="place-here" class="tool-counts">No saved place here.</p>
+                            <p id="place-here" class="tool-counts">No custom location here.</p>
+                            <p id="place-detail" class="tool-counts"></p>
+                            <p id="place-bgl" class="tool-counts tool-note" hidden></p>
                             <p id="place-status" class="tool-status" role="status" aria-live="polite"></p>
-                        </div>
-                    </section>
-
-                    <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
-                        <button type="button" class="setting-btn" id="voices-export"
-                                aria-describedby="voices-help">Export game voices</button>
-                        <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
-                            <div class="tool-readback-head">
-                                <span class="layout-label" id="voices-readback-label">CHIM 4 progress: game voices</span>
-                                <button type="button" id="voices-stop" class="layout-reset-btn"
-                                        aria-label="Stop exporting game voices" aria-describedby="voices-stop-help"
-                                        data-help-id="voices-stop-help" disabled>Stop</button>
-                            </div>
-                            <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
-                            <p id="voices-counts" class="tool-counts"></p>
-                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
                         </div>
                     </section>
                 </div>
@@ -123,12 +141,14 @@
         <div class="visually-hidden">
             <p id="locations-help" data-tip="Send map locations to the server so NPCs know the places in your load order.">Sends every location of your load order (cities, dungeons, houses and the places inside them) to the CHIM server, with the markers that place them on the map. NPCs then know where they are. Run it once, and again after adding mods with new places. The game keeps running while locations are sent.</p>
             <p id="locations-stop-help">Stops the location export that is running.</p>
-            <p id="place-help" data-tip="Name this outdoor spot so NPCs can recognize it.">Saves the spot where you stand as a place with a name, such as a camp or a courtyard. NPCs then know when you are there, and which saved place is near when you are in the wilds. Only outdoors.</p>
-            <p id="place-name-help" data-tip="Enter the name NPCs will use for this place.">The name NPCs will use, up to 80 characters. To rename the saved place you are at, type the new name here and press Rename.</p>
-            <p id="place-size-help">How far around this spot still counts as the place.</p>
-            <p id="place-shared-help" data-tip="Share this saved place across all playthroughs.">Ticked: every playthrough knows the place. Not ticked: only this playthrough, like your character's own camp.</p>
-            <p id="place-rename-help">Gives the saved place you are at the name typed above.</p>
-            <p id="place-remove-help">Forgets the saved place you are at. NPCs no longer know it.</p>
+            <p id="place-help" data-tip="Save this outdoor spot as a custom location NPCs recognize.">Saves the spot where you stand as a custom location, such as a camp, a home or a courtyard. NPCs then know when you are there, and which custom location is near when you are in the wilds. The server hangs it from the nearest game location and its hold. The same locations can be edited on the Locations page of the CHIM server. Only outdoors.</p>
+            <p id="place-name-help" data-tip="Enter the name NPCs will use for this location.">The name NPCs will use, up to 80 characters. Standing in a custom location fills in its name, types and description; change them and press Save changes.</p>
+            <p id="place-size-help">How far around this spot still counts as the location.</p>
+            <p id="place-types-help" data-tip="Pick what kind of place this is.">What kind of place this is: Home, Camp, Town, City, Inn, Shop, Farm or Landmark. Home, Town or City let Background Life send NPCs here and make it a valid home for an NPC.</p>
+            <p id="place-description-help" data-tip="Describe the place for NPCs.">A short description NPCs read when you are here, up to 1000 characters. Optional.</p>
+            <p id="place-shared-help" data-tip="Share this custom location across all playthroughs.">Ticked: every playthrough knows the location. Not ticked: only this playthrough, like your character's own camp.</p>
+            <p id="place-rename-help">Saves the name, types and description typed above to the custom location you are in.</p>
+            <p id="place-remove-help">Forgets the custom location you are in. NPCs no longer know it.</p>
             <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
             <p id="menu-help">Open the CHIM menu. A running export goes on.</p>

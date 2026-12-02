@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -28,6 +29,8 @@ namespace chim {
         static constexpr auto EVENT_PATH = "/api/v1/context/event";
         // Optional root list on a finished identified time.skip. Objects are {"rid"} only.
         static constexpr const char* DIARY_NEARBY_FIELD = "diary_nearby";
+        // Optional root object {"text"} on a finished identified time.skip wait (the chat's Smart Wait).
+        static constexpr const char* SMART_WAIT_FIELD = "smart_wait";
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
 
@@ -70,6 +73,15 @@ namespace chim {
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
 
+        // An event another mod sent with CHIM_Functions.sendContextEvent (game thread). argEventType is an
+        // extension type (ext.<extension id>.<name>) that the caller already checked; the server refuses it
+        // unless that extension is enabled and declares the type. argCharacters are the actors the mod
+        // named, each with its role. Every witnesses() rid not already listed is added with role present,
+        // the same audience as a spoken line, so the NPCs near the player learn of it as they would hear
+        // a line said there. Same readiness rules as send().
+        static void sendExternal(const std::string& argEventType, const std::vector<std::pair<RE::Actor*, std::string>>& argCharacters,
+            nlohmann::json argPayload);
+
         // The player's followers loaded near the player, as [{rid}] (game thread). Also sent with book reads,
         // which the server turns into context events.
         static nlohmann::json party();
@@ -97,10 +109,12 @@ namespace chim {
         // event is sent without them, exactly as before. argDiaryNearby, when it is an array, is written
         // as diary_nearby only after that identity is written. argPrepareBody runs on the API worker
         // immediately before the body is sent and may remove diary_nearby. Party and characters stay.
+        // argSmartWait, when set, is written as smart_wait {"text"} on the same terms as diary_nearby;
+        // argPrepareBody may remove it too.
         static void sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
             std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {},
             const std::optional<EventIdentity>& argIdentity = std::nullopt, std::optional<nlohmann::json> argDiaryNearby = std::nullopt,
-            ApiClient::PrepareBody argPrepareBody = {});
+            ApiClient::PrepareBody argPrepareBody = {}, std::optional<std::string> argSmartWait = std::nullopt);
 
     private:
 

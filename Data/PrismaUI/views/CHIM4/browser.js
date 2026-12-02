@@ -11,7 +11,17 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.chim4BrowserVersion = 1;
+    window.chim4BrowserVersion = 3;
+    // The only server pages this shell frames, by query under the server's /ui/ path, with their
+    // frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
+    const PAGES = {
+        '': 'CHIM server home',
+        '?section=control&tab=requests': 'CHIM recorded request logs',
+        '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
+        '?section=roleplay&tab=diaries': 'CHIM Diaries',
+        '?section=roleplay&tab=questgen': 'CHIM AI Quest Manager'
+    };
 
     // Compare native decimal counters without rounding a 64-bit value through a JS number.
     function older(value) {
@@ -45,13 +55,13 @@
         let url;
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Server address is unavailable.'; return; }
         if (url.protocol !== 'http:' || url.username || url.password || url.hash ||
-            !url.pathname.endsWith('/ui/') || !['', '?section=control&tab=requests'].includes(url.search)) {
+            !url.pathname.endsWith('/ui/') || !Object.prototype.hasOwnProperty.call(PAGES, url.search)) {
             status.textContent = 'Server address is unavailable.';
             return;
         }
         const current = opening;
         frame = document.createElement('iframe');
-        frame.title = url.search ? 'CHIM recorded request logs' : 'CHIM server home';
+        frame.title = PAGES[url.search];
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {

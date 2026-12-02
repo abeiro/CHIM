@@ -40,6 +40,7 @@ own windows.
 - One named gesture on an ordinary NPC reply: [docs/design/named-gestures.md](docs/design/named-gestures.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 - The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
+- Watched quest stages and deaths reported for the server's dynamic lore: [docs/design/quest-milestones.md](docs/design/quest-milestones.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration
@@ -58,6 +59,15 @@ add `retained_token`, a different lowercase UUID, when the server keeps a newer 
 playthrough; the plugin then adopts that token with the grant, so later saves write it and later
 requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
 reply for an older load, is refused whole and the load gets no grant.
+
+A load that rewinds at least `timeline.rollback_prompt_days` in-game days (server setting, default 1)
+is archived by the server as another timeline before it answers; the `save/loaded` (or `save/created`)
+answer then carries a `rollback` object. Once the game world is clear, `saves/RollbackPrompt` asks
+"You went back N days. X events and Y memories happened after this save. Keep them as another
+timeline, or delete them?" in the confirmation dialog (or the game's message box when the dialog
+cannot open) and posts Keep or Delete to `POST /api/v1/save/rollback-decision`. Later, a closed or an
+ignored question sends nothing: the archive stays pending, which keeps it, and can be answered on the
+Control Panel (Playthrough Management > Other timelines). See `docs/design/prisma-overlays.md`.
 
 `dialogue.request` and `npc.add` carry the `session_id` of the session the work began in, copied when
 the line was typed, push-to-talk started or the NPC was sent, never replaced by a later session. The

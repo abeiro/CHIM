@@ -579,3 +579,72 @@ body {
         padding-bottom: 6px;
     }
 }
+
+/* Custom location: the card spans the grid, with a title, type chips, a description and a Background Life note. */
+.tool-card-wide {
+    grid-column: 1 / -1;
+}
+
+.tool-card-title {
+    color: rgb(242, 124, 17);
+    font-size: 1em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.tool-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.tool-chips legend {
+    float: left;
+    margin-right: 4px;
+    padding: 4px 0;
+}
+
+.tool-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid rgba(242, 124, 17, 0.25);
+    border-radius: 999px;
+    background: rgba(20, 20, 24, 0.6);
+    color: #ddd;
+    font-size: 0.85em;
+    cursor: pointer;
+}
+
+.tool-chip input {
+    margin: 0;
+    accent-color: rgb(242, 124, 17);
+}
+
+.tool-chip.is-checked {
+    border-color: rgba(242, 124, 17, 0.8);
+    background: rgba(242, 124, 17, 0.16);
+    color: #f4b36f;
+}
+
+.tool-chip:focus-within {
+    outline: 2px solid rgb(242, 124, 17);
+    outline-offset: 1px;
+}
+
+.tool-textarea {
+    resize: vertical;
+    min-height: 3.2em;
+}
+
+.tool-note {
+    color: #c9b98f;
+}
+
+.tool-note.is-ready {
+    color: #9fd39f;
+}

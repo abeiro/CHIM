@@ -17,6 +17,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ConsumeItem.h"
@@ -190,6 +191,16 @@ namespace chim {
         const auto chainId = text(argPayload, "chain_id");
         const auto requestId = text(argPayload, "origin_request_id");
         const auto action = text(result, "action");
+        // A one-companion instruction that named no order was answered by that companion's own line, which
+        // arrives as an ordinary reply. Only the order offer is dropped; nothing is reported.
+        if (text(result, "kind") == "director_spoken") {
+            if (!chainId.empty()) {
+                FollowActor::get().withdrawOffer(chainId);
+                CompanionOrders::get().withdrawOffer(chainId);
+            }
+            spdlog::info("director_spoken message_id={} chain_id={}", argMessageId, chainId);
+            return;
+        }
         if (text(result, "kind") == "director_no_action") {
             if (!chainId.empty()) {
                 FollowActor::get().withdrawOffer(chainId);
@@ -198,7 +209,8 @@ namespace chim {
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     GameTask::add(tasks, [session = *session]() {
                         if (LoadEpoch::matches(session)) {
-                            ChatView::addLine({}, "Director Mode found no supported order.", "system");
+                            // A server that answers instructions with a line only gets here when that line failed too.
+                            ChatView::addLine({}, "Director Mode found no supported order for that instruction. To direct a conversation between NPCs, add two or more of them to the group in the chat first.", "system");
                         }
                     });
                 }
@@ -322,6 +334,15 @@ namespace chim {
                 ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == CheatConsole::ACTION) {
+            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the command runs once.
+            CheatConsole::get().onAction(argMessageId, *session, argPayload);
+            if (receipt) {
+                // The server does not mark this action; a stray mark is not answered.
+                spdlog::info("cheat_console_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
             }
             return;
         }

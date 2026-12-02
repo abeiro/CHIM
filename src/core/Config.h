@@ -50,6 +50,10 @@ namespace chim {
         // [Context] LocationSettleSeconds: a new player location is reported only after the player has
         // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
         float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
+        // [Context] VanillaDialogue: whether vanilla dialogue-menu conversations and nearby ambient NPC chatter are
+        // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
+        // game being played, and each save keeps its own choice (VanillaDialogue).
+        bool vanillaDialogue = true;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
@@ -64,18 +68,24 @@ namespace chim {
         float menuToggleKey = 0.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
+        // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
+        // needs it (empty, never fully exported or the load order changed). The Send locations button works either way.
+        bool utilitiesAutoSyncLocations = true;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
 
-        // [Dialogue] RechatMode: off, tight or conversational.
+        // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;
         // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
         bool rechatOffWhileSneaking = true;
+        // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
+        // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
+        std::string playerMood = "neutral";
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
@@ -91,6 +101,9 @@ namespace chim {
             // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
             // voice silent after the line; another line in that time keeps it silent. 0 restores at once.
             float vanillaVoiceRestoreSeconds = 4.0f;
+            // MouthBusyWaitSeconds: how long an NPC's AI line waits while another mod marks its mouth
+            // busy (CHIM_Functions.setMouthBusy) before the line is skipped. 0 skips it at once.
+            float mouthBusyWaitSeconds = 20.0f;
         } audio;
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
@@ -127,6 +140,26 @@ namespace chim {
             // ExcludeKeywords: editor IDs of keywords whose furniture is never used as a seat, comma-separated.
             std::vector<std::string> excludeKeywords;
         } seat;
+
+        // [Quests]: how vanilla quest progression from CHIM dialogue runs a chosen line. Whether it is on,
+        // and whether it only logs (shadow mode), are the server's quest.vanilla.enabled and
+        // quest.vanilla.shadow settings, which the plugin mirrors (VanillaQuestDialogue).
+        struct Quests {
+            // VanillaDialogueRunMethod: "fragment" calls the chosen line's script fragments directly (the
+            // default); "say" lets the NPC say the line's topic and the game runs it.
+            std::string vanillaDialogueRunMethod = "fragment";
+            // VanillaDialogueMaxDistance: the NPC must still be loaded and within this distance of the
+            // player (game units) when the line runs.
+            float vanillaDialogueMaxDistance = 1024.0f;
+        } quests;
+
+        // [QuestMilestones]: watched quest stages reported for the server's dynamic lore (QuestMilestones).
+        struct QuestMilestones {
+            // ReadJournalEntry: 1 reads log_entry from the player's quest log at an engine offset that has
+            // not been checked in game yet (1.6.1170 only); 0, the default, sends log_entry as null and
+            // never touches that memory.
+            bool readJournalEntry = false;
+        } questMilestones;
 
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {

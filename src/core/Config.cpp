@@ -70,15 +70,19 @@ namespace chim {
                 number(key, value, 1.0f, 100000.0f, config.nearbyDistance);
             } else if (section == "context" && key == "locationsettleseconds") {
                 number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
+            } else if (section == "context" && key == "vanilladialogue") {
+                config.vanillaDialogue = flag(value);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
-                if (mode == "off" || mode == "tight" || mode == "conversational") {
+                if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
                     config.rechatMode = mode;
                 }
             } else if (section == "dialogue" && key == "rechatmaxturns") {
                 number(key, value, 0.0f, 1000.0f, config.rechatMaxTurns);
             } else if (section == "dialogue" && key == "rechatoffwhilesneaking") {
                 config.rechatOffWhileSneaking = flag(value);
+            } else if (section == "dialogue" && key == "playermood") {
+                config.playerMood = lower(value);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, 0.0f, 500.0f, config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -99,6 +103,8 @@ namespace chim {
                 number(key, value, 0.0f, 2.0f, config.audio.postClip);
             } else if (section == "audio" && key == "vanillavoicerestoreseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.vanillaVoiceRestoreSeconds);
+            } else if (section == "audio" && key == "mouthbusywaitseconds") {
+                number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
             } else if (section == "npcs" && key == "activatekey") {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
@@ -113,6 +119,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.menuToggleKey);
             } else if (section == "utilities" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
+            } else if (section == "utilities" && key == "autosynclocations") {
+                config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
             } else if (section == "vision" && key == "background") {
@@ -145,6 +153,17 @@ namespace chim {
                 config.seat.respectOwnership = flag(value);
             } else if (section == "seat" && key == "excludekeywords") {
                 config.seat.excludeKeywords = list(value);
+            } else if (section == "quests" && key == "vanilladialoguerunmethod") {
+                const auto method = lower(value);
+                if (method == "fragment" || method == "say") {
+                    config.quests.vanillaDialogueRunMethod = method;
+                } else {
+                    spdlog::warn("config_ignored key=quests.vanilladialoguerunmethod value={}", value);
+                }
+            } else if (section == "quests" && key == "vanilladialoguemaxdistance") {
+                number(key, value, 64.0f, 100000.0f, config.quests.vanillaDialogueMaxDistance);
+            } else if (section == "questmilestones" && key == "readjournalentry") {
+                config.questMilestones.readJournalEntry = flag(value);
             } else if (section == "lipsync" && key == "resolution") {
                 number(key, value, 100.0f, 100000.0f, config.lipSync.resolutionMicroseconds);
             } else if (section == "lipsync" && key == "intensity") {
@@ -209,15 +228,17 @@ namespace chim {
             fmt::join(config.npcRaces, ","), config.npcAddDistance,
             config.npcNameSettleSeconds, config.listenDistance, config.nearbyDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
-                     "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} lip_resolution_us={} lip_intensity={}",
+                     "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} mouth_busy_wait_seconds={} lip_resolution_us={} lip_intensity={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
-            config.audio.vanillaVoiceRestoreSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
+            config.audio.vanillaVoiceRestoreSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
         spdlog::info("config_vision background={} use_soulgaze={}", config.visionBackground, config.visionUseSoulGaze);
-        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={}", config.rechatMode,
-            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking);
+        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
+            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);
+        spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
+        spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {

@@ -9,6 +9,7 @@
 #include "core/Uuid.h"
 #include "features/bgl/BglLetterCourier.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ContextEvents.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
@@ -21,9 +22,9 @@
 #include "features/trading/CarriageTravel.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
-#include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
+#include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -40,7 +41,9 @@
 #include <mutex>
 #include <cctype>
 #include <format>
+#include <regex>
 #include <string_view>
+#include <utility>
 
 namespace {
     // Resolve a VM actor again for an engine callback. Identity is compared before the feature
@@ -69,6 +72,53 @@ namespace {
             }
             work(changed ? nullptr : actor, changed);
         });
+    }
+
+    // Papyrus keeps one copy of each string whatever its case, so a literal such as "actors" or "true"
+    // may reach a native as "Actors" or "TRUE", the case another script used first. JSON written in
+    // Papyrus is therefore lowercased outside its string values (true, false, null, numbers and
+    // structure), so its literals parse; string values keep their case.
+    std::string papyrusJson(const std::string& argJson) {
+        std::string result = argJson;
+        bool        inString = false;
+        bool        escaped = false;
+        for (auto& character : result) {
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (character == '\\') {
+                    escaped = true;
+                } else if (character == '"') {
+                    inString = false;
+                }
+            } else if (character == '"') {
+                inString = true;
+            } else {
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            }
+        }
+        return result;
+    }
+
+    // The keys of a payload built in Papyrus may have the wrong case for the same reason. Extension
+    // fields are snake_case, so every object key is lowercased, at any depth.
+    nlohmann::json lowercaseKeys(nlohmann::json argValue) {
+        if (argValue.is_array()) {
+            for (auto& item : argValue) {
+                item = lowercaseKeys(std::move(item));
+            }
+            return argValue;
+        }
+        if (!argValue.is_object()) {
+            return argValue;
+        }
+        auto result = nlohmann::json::object();
+        for (auto& [key, value] : argValue.items()) {
+            std::string lower = key;
+            std::ranges::transform(lower, lower.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            result[lower] = lowercaseKeys(std::move(value));
+        }
+        return result;
     }
 
     // Form id and pointer identity for one proof hop. The engine pointer is not kept across the task.
@@ -433,16 +483,11 @@ namespace chim {
         argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
         argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
         argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
-        argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
-        argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
-        argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
-        argVm->RegisterFunction("noteToastIdle", SCRIPT_NAME, noteToastIdle, false);
-        argVm->RegisterFunction("notifyToast", SCRIPT_NAME, notifyToast, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
-        // Room callbacks stay on the game thread. The notes only queue proof for the player update.
+        // Room callbacks may run on a VM thread. The notes only queue proof for the player update.
         argVm->RegisterFunction("beginRentRoomGrant", SCRIPT_NAME, beginRentRoomGrant, false);
         argVm->RegisterFunction("noteRentRoomGrant", SCRIPT_NAME, noteRentRoomGrant, false);
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
@@ -465,6 +510,10 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
+        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
+        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
+        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
@@ -592,22 +641,6 @@ namespace chim {
         return true;
     }
 
-    bool Papyrus::toast(RE::Actor* argNpc, const std::string& argToken) {
-        // The helper requests the idles and calls notifyToast. False means that call will not happen.
-        // A queued call is not evidence that either idle finished.
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || argToken.empty()) {
-            return false;
-        }
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "Toast", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=Toast", HELPERS_SCRIPT);
-            return false;
-        }
-        return true;
-    }
-
     bool Papyrus::openInventoryMenu(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken) {
         // The helper accepts the token and only then calls the donor menu. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -649,7 +682,7 @@ namespace chim {
     }
 
     bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
+        // Any thread. The claim is the last check before Game.ShowTrainingMenu.
         return Training::get().begin(argNpc, argToken);
     }
 
@@ -670,7 +703,7 @@ namespace chim {
 
     bool Papyrus::beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before SetPlayerEnemy.
+        // Any thread. The claim is the last check before SetPlayerEnemy.
         return ArrestPlayer::get().beginResist(argGuard, argPlayer, argFaction, argToken);
     }
 
@@ -710,7 +743,7 @@ namespace chim {
 
     bool Papyrus::beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Spell.Cast.
+        // Any thread. The claim is the last check before Spell.Cast.
         return CastSpellExecute::get().begin(argCaster, argSpell, argTarget, argToken);
     }
 
@@ -856,16 +889,6 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
-                notifyGiveGold(nullptr, actor, token, "not_game_thread");
-            } else if (actionId.empty()) {
-                notifyComeCloser(nullptr, actor, token, "not_game_thread");
-            } else {
-                DialogueActions::get().notifyInspectFailed(actor, actionId, token, "not_game_thread");
-            }
-            return false;
-        }
         if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
             // Give item uses the gold helper, so that helper's action id also names an item walk.
             const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
@@ -944,37 +967,6 @@ namespace chim {
         return GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
     }
 
-    bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The seated and animation checks need engine access.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            notifyToast(nullptr, actor, token, "not_game_thread");
-            return false;
-        }
-        return Toast::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The speaking window, or the cap, says the release idle may be requested.
-        return Toast::get().mayRelease(actor, token);
-    }
-
-    bool Papyrus::toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // A cancelled toast may still request the release idle on this standing actor.
-        return Toast::get().stopOwned(actor, token);
-    }
-
-    bool Papyrus::noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted) {
-        // idleId is the form the helper just passed to PlayIdle. accepted is that call's return value.
-        return Toast::get().noteIdle(actor, token, static_cast<RE::FormID>(idleId), accepted);
-    }
-
-    void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
-        // Dispatched records the idle requests. It does not record a finished animation.
-        runActorCallback(actor, [token = std::move(token), reason = std::move(reason)](RE::Actor* current, bool changed) {
-            Toast::get().onResult(current, token, changed ? "cancelled" : reason);
-        });
-    }
-
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {
         // A superseded helper may still release its own offset but cannot keep walking.
         return DialogueActions::get().isInspectCurrent(actor, actionId, token);
@@ -1021,5 +1013,80 @@ namespace chim {
         }
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
+    }
+    // Checks everything the mod can get wrong here, so a bad call is logged at its source; the server
+    // checks the payload against the extension's declaration. The actors are read again on the game thread.
+    bool Papyrus::sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
+        std::vector<std::string> argRoles, std::string argPayloadJson) {
+        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        static const std::regex ROLE(R"(^[a-z][a-z0-9_]{0,31}$)");
+        if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            return false;
+        }
+        if (argActors.size() != argRoles.size() || argActors.size() > MAX_EVENT_ACTORS) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=actors actors={} roles={}", argEventType, argActors.size(),
+                argRoles.size());
+            return false;
+        }
+        for (const auto& role : argRoles) {
+            if (!std::regex_match(role, ROLE)) {
+                spdlog::warn("papyrus_context_event_refused event_type={} reason=role", argEventType);
+                return false;
+            }
+        }
+        if (argPayloadJson.size() > MAX_EVENT_PAYLOAD_BYTES) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_size bytes={}", argEventType, argPayloadJson.size());
+            return false;
+        }
+        auto payload = nlohmann::json::parse(papyrusJson(argPayloadJson), nullptr, false);
+        if (payload.is_discarded() || !payload.is_object()) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=payload_not_object", argEventType);
+            return false;
+        }
+        payload = lowercaseKeys(std::move(payload));
+        const auto epoch = LoadEpoch::ready();
+        if (!LoadEpoch::isReady(epoch)) {
+            spdlog::info("papyrus_context_event_refused event_type={} reason=load_not_ready", argEventType);
+            return false;
+        }
+        // Form IDs and pointer identities only; no actor is dereferenced on the game thread unless it is
+        // still the same object.
+        std::vector<std::pair<ProofForm, std::string>> named;
+        named.reserve(argActors.size());
+        for (std::size_t index = 0; index < argActors.size(); ++index) {
+            named.emplace_back(proofForm(argActors[index]), std::move(argRoles[index]));
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_context_event_refused event_type={} reason=no_task_interface", argEventType);
+            return false;
+        }
+        GameTask::add(tasks, [epoch, type = std::move(argEventType), named = std::move(named), payload = std::move(payload)]() mutable {
+            if (!LoadEpoch::isReady(epoch)) {
+                spdlog::info("papyrus_context_event_dropped event_type={} reason=load_changed", type);
+                return;
+            }
+            std::vector<std::pair<RE::Actor*, std::string>> characters;
+            characters.reserve(named.size());
+            for (auto& [form, role] : named) {
+                if (auto* actor = admitProofForm<RE::Actor>(form)) {
+                    characters.emplace_back(actor, std::move(role));
+                }
+            }
+            ContextEvents::sendExternal(type, characters, std::move(payload));
+        });
+        return true;
+    }
+
+    void Papyrus::setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy) {
+        if (!argNpc) {
+            return;
+        }
+        MouthBusy::set(argNpc->GetFormID(), argBusy);
+    }
+
+    bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
+        return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
     }
 }

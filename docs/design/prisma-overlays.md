@@ -17,7 +17,7 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 | --- | --- | --- | --- |
 | `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing, LLM mode, the target's profile | Active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
 | `status_hud` (mini HUD) | Implemented, passive | The same facts, as icon tiles, badges (with an LLM mode badge) and the target row (with the profile) | Thinking icon, model badge, focus badge: no source in CHIM 4. |
-| `confirmation` | Implemented: purchase (one caller) and arrest (UI only) | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()` | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
+| `confirmation` | Implemented: purchase (one caller), arrest (UI only) and save rollback | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()`; Later/Delete/Keep for an archived save rollback (`RollbackPrompt`, see below) | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
 | `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
 
 ## Status displays
@@ -40,7 +40,6 @@ load or a closed display is dropped. Until an answer is known the pages show a d
 | `target.registration` | `AgentRegistry::find()` by the actor's rid, accepted only when the record's `sessionId` is the current `LoadSession` (and, for a runtime FormID, the name still matches) | `active` (managed and AI-driven), `inactive` (managed, not AI-driven), `pending` (`npc.add` sent, no answer yet), `none` |
 | `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
-| `besideOverlay` | Mini HUD only: the card is shown too | Layout only: the HUD moves left of the card, or to the bottom right corner in a view narrower than 580 px, where it does not fit beside the card |
 | `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful`, `experimental` or `rotate` | The LLM mode CHIM Actions shows (`rotate` shows as Rotate); `null` while unknown |
 | `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
 
@@ -54,7 +53,7 @@ displays and an error in CHIM Actions.
 A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the target
 name, cut to 128 bytes, and the profile label, cut to 64 bytes, before JSON escaping; a page refuses
 a state above 2048 characters. The pages show every value as text, validate the types, and hide
-completely on anything unexpected. Page version 2 for both.
+completely on anything unexpected. Page version 3 for both.
 
 Privacy: no client id, session id, URL, character id, model name, prompt, chat text or setting
 other than the LLM mode word reaches these pages. The pages contain no `fetch`, storage, timer or
@@ -82,7 +81,7 @@ They are omitted, not faked. Each needs the following before it can be shown:
 
 - **Show and hide.** `toggleOverlayFromMenu()` and `toggleStatusFromMenu()` first call
   `MasterMenuView::releaseFocus()` and do nothing unless the menu really owned focus. The two
-  displays are independent. Showing needs a compatible page of the newest load, a ready
+  displays show the same facts, so showing one hides the other. Showing needs a compatible page of the newest load, a ready
   `LoadSession` and no blocking game menu; otherwise the player gets a notice.
 - **No focus.** The views are never focused or unfocused, sit at order `-1` below the CHIM
   windows and use `pointer-events: none`. They register no listener.
@@ -132,9 +131,9 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
 
 - Each opening has a number. For purchase and payment, the page echoes it with
   `{"opening", "answer": "buy" | "give" | "cancel"}`.
-- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest",
-  "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `3` (`window.chim4ConfirmationVersion`,
+- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
+  "rollback", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `5` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
@@ -220,6 +219,58 @@ static bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t a
   `DISMISS`. Every closing without an answer (withdrawn, interrupted, page reload, load) reports
   nothing, as for a purchase. The handler is called once, on the game thread, after the view
   gave its focus back.
+
+## Save rollback question
+
+When a load (or, rarely, a save made earlier than recorded events) rewinds at least
+`timeline.rollback_prompt_days` in-game days, chevo moves the discarded events and memories into a
+timeline branch and rewinds the live data before it answers `save/loaded` (or `save/created`). The
+answer then carries `rollback: {branch_id, status, from_gamets, to_gamets, days, events, memories,
+decision_path}` (chevo `managers/SaveState/README.md`). Nothing waits for the player: the question
+only decides whether the archive is kept.
+
+`src/features/saves/RollbackPrompt` owns it. `SaveState` passes every 200 save answer to
+`RollbackPrompt::parse()`, which ignores an answer without `rollback`, a malformed one, or one whose
+`status` is not `pending`. The offer keeps the `LoadSession` of the load (for a later `save/created`,
+the ready session), so it is dropped as soon as another game loads.
+
+```cpp
+enum class ConfirmationView::RollbackAnswer { KEEP, DISCARD, DISMISS }; // DELETE is a <Windows.h> macro
+using RollbackAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, RollbackAnswer argAnswer);
+static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t argEpoch,
+                                           const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
+```
+
+- **When.** `RollbackPrompt::poll()` runs after each player update, next to the narrator welcome. It
+  asks once the world has been clear for 3 seconds: player 3D loaded, alive, not bleeding out and
+  out of combat, movement and activation controls enabled, game not paused, none of the game menus
+  whose opening interrupts the dialog (`ConfirmationView::isInterruptingMenuOpen()`: map, journal,
+  lockpicking, book, sleep/wait, item menus and the rest of `INTERRUPTING_MENUS`) open, game in the
+  foreground, chat and any other confirmation closed. An offer unanswered for 30 minutes is dropped,
+  also while a message box is (or was) shown for it.
+- **Text.** "You went back 3 days. 41 events and 6 memories happened after this save. Keep them as
+  another timeline, or delete them?" (singular forms, one decimal for partial days, "less than a
+  day" below 0.95).
+- **Page.** Title "Another timeline", then Later, Delete and Keep. Keep has the accented look of
+  Buy; Delete has the danger tint of Resist. Later is the Cancel button relabelled and has the focus
+  at opening; Escape, Later and the close control ("Decide later") send `dismiss`. Keep and Delete
+  are ignored for the first 400 ms. Native code accepts only `"keep" | "delete" | "dismiss"` for a
+  rollback opening; Keep or Delete counts only while the dialog still owns the screen of its own
+  game, otherwise it is `DISMISS`.
+- **Fallback.** When `openRollback()` refuses (gamepad, page missing or of another version, focus
+  taken), the game's message box asks the same text with Later, Delete and Keep, in the view's
+  order, so its default button answers nothing.
+- **Interruption.** A dialog that a game menu, pause or page reload takes away is asked again once
+  the world is clear, at most three openings in all. Combat, death or bleedout that starts under the
+  open dialog closes it without an answer and does not use up an opening.
+- **Answer.** Keep or Delete posts `POST /api/v1/save/rollback-decision` with `{type:
+  "save.rollback_decision", playthrough_id, branch_id, decision: "keep" | "delete"}` through
+  `ApiClient`, tied to the load's epoch so a newer load withdraws it. It is sent once and never
+  retried; `404`/`409` are logged. Later, Escape, the close control, an interrupted or expired
+  question, or a new load send nothing: the server keeps a pending branch, and Control Panel >
+  Playthrough Management > Other timelines can still answer it.
+
+Not run in PrismaUI or the game yet.
 
 ## Item interaction: not available
 
@@ -346,16 +397,13 @@ Not done, and not claimed:
 - **Not run in the game.** In particular these need a look on Skyrim SE 1.6.1170 with PrismaUI:
   that `HasFocus()` is true from the frame after `Focus(view, false, false)` (otherwise the
   dialog would close itself as interrupted); that the player update keeps running under that
-  focus; that Escape, Tab and Enter reach the page; that the emoji in the mini HUD render.
+  focus; that Escape, Tab and Enter reach the page; that the mini HUD's inline SVG icons render.
 - The menu list holds the game's own menus. A pausing menu added by another mod is noticed
   only if the game is still paused, or the dialog's focus still lost, at the next player update;
   one that opens and closes between two updates is not seen. A pause without any menu likewise.
-- The narrow layout puts the mini HUD in the bottom right corner because it cannot know the
-  card's height. In a view that is both narrower than 580 px and shorter than about 350 px the
-  two would meet; that size was not measured.
 - A Buy refused as interrupted is reported as a decline, so the notice says "You declined".
 - Terminator View's Settings panel uses the same top-right corner as the status card; shown
-  together they overlap. The mini HUD only makes room for the card.
+  together they overlap.
 - `IsGamepadEnabled()` is true for any enabled gamepad, also one the player is not holding;
   those players keep the game's box.
 - The displays stay on the last state for up to 500 ms.

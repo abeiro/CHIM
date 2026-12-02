@@ -7,6 +7,7 @@
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/vision/ManualCapture.h"
 #include "net/ApiClient.h"
 
 #include <nlohmann/json.hpp>
@@ -35,7 +36,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4ActionsSetState";
         static constexpr auto SAVE_RESULT_FUNCTION = "chim4ActionsSaveResult";
         // settings_menu.js sets window.chim4ActionsVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "3";
+        static constexpr auto PAGE_VERSION = "5";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
         // After the menu gave up the keyboard for the chat or for Soulgaze, the game is checked this
@@ -68,10 +69,13 @@ namespace chim {
         // Starts Soulgaze for CHIM Chat, which noted argListener with its actor pinned when it opened
         // and has already closed itself (game thread). The same handoff as this menu's Soulgaze
         // button follows: it waits for the game to run again and captures only for that very actor
-        // in that same game, while the game window is in the foreground. It replaces any handoff still
-        // waiting, and ends when the chat opens again after argChatOpening or its page argChatPage is
-        // replaced, even if the chat closed again before the next check.
-        static void handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage);
+        // in that same game argSession, while the game window is in the foreground. It replaces any
+        // handoff still waiting, and ends when the chat opens again after argChatOpening or its page
+        // argChatPage is replaced, even if the chat closed again before the next check. Without
+        // argCapture it describes the scene; with it, it stores the look of the place (argListener may
+        // then be null and is not compared) or the portrait of argListener (ManualCapture).
+        static void handOffSoulgaze(const LoadSession& argSession, const DialogueTarget* argListener, std::uint64_t argChatOpening,
+            std::uint64_t argChatPage, std::optional<ManualCapture::Subject> argCapture = std::nullopt);
 
     private:
         // Called with the JSON object of a 200 answer, on the game thread, while the opening is current.

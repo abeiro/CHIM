@@ -273,61 +273,6 @@ function ComeCloser(Actor npc, Actor player, String token) global
 	CHIM_Functions.notifyComeCloser(npc, token, "arrived")
 endFunction
 
-function Toast(Actor npc, String token) global
-	; Requests the donor ScriptProxy idles: 0x0010528A, then 0x00103656.
-	; The second request runs only while chim.dll still owns this token. PlayIdle's return is
-	; passed through as accepted or refused. It does not mean the idle finished.
-	; Speech still uses FakeDialogueWith with no body idle. This function owns these two requests.
-	if (!npc || !token)
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	if (!CHIM_Functions.toastCurrent(npc, token))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	Idle startIdle = Game.GetForm(0x0010528A) as Idle
-	Idle releaseIdle = Game.GetForm(0x00103656) as Idle
-	if (!startIdle || !releaseIdle)
-		Debug.Trace("[CHIM] Toast " + token + ": idle missing")
-		CHIM_Functions.notifyToast(npc, token, "idle_missing")
-		return
-	endIf
-	if (!CHIM_Functions.toastCurrent(npc, token))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	bool started = npc.PlayIdle(startIdle)
-	if (!CHIM_Functions.noteToastIdle(npc, token, 0x0010528A, started))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	Debug.Trace("[CHIM] Toast " + token + ": start requested " + started)
-	float waited = 0.0
-	Utility.Wait(0.5)
-	waited += 0.5
-	while (waited < 45.0 && CHIM_Functions.toastCurrent(npc, token) && !CHIM_Functions.toastMayRelease(npc, token))
-		Utility.Wait(0.5)
-		waited += 0.5
-	endWhile
-	if (!CHIM_Functions.toastCurrent(npc, token) || !CHIM_Functions.toastMayRelease(npc, token))
-		if (CHIM_Functions.toastStopOwned(npc, token))
-			bool stopped = npc.PlayIdle(releaseIdle)
-			CHIM_Functions.noteToastIdle(npc, token, 0x00103656, stopped)
-			Debug.Trace("[CHIM] Toast " + token + ": release requested after cancel " + stopped)
-		endIf
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	bool released = npc.PlayIdle(releaseIdle)
-	if (CHIM_Functions.noteToastIdle(npc, token, 0x00103656, released))
-		Debug.Trace("[CHIM] Toast " + token + ": release requested " + released)
-		CHIM_Functions.notifyToast(npc, token, "dispatched")
-		return
-	endIf
-	CHIM_Functions.notifyToast(npc, token, "cancelled")
-endFunction
-
 ; Capture the vanilla journal counters and return them with the request that owns the load.
 Function CaptureSkyrimStats(String requestId) Global
 	Int[] values = new Int[79]
@@ -677,4 +622,12 @@ function LetterCourierTrip(Actor player, ActorBase courierBase, String courierNa
 	courier.ClearKeepOffsetFromActor()
 	courier.Disable(true)
 	courier.Delete()
+endFunction
+
+; Vanilla quest dialogue, "say" run method: the NPC says the topic, and the game picks the line by its
+; own conditions and runs its script fragments the normal way. Called by chim.dll.
+function SayTopic(ObjectReference speaker, Topic dialogueTopic) global
+	if speaker && dialogueTopic
+		speaker.Say(dialogueTopic)
+	endif
 endFunction

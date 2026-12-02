@@ -106,6 +106,29 @@ namespace chim {
             return object;
         }
 
+        // True for an item a work shift may produce: a misc object (ore, ingots, pelts, tools...), an
+        // ingredient or a food, playable, named, not gold and not deleted. Weapons, armor, books, keys,
+        // potions, scrolls and leveled lists are left out: they carry more than a count and a price.
+        bool isProducible(const RE::TESBoundObject& argObject) {
+            const auto* name = argObject.GetName();
+            if (argObject.IsDeleted() || argObject.IsGold() || !argObject.GetPlayable() || !name || !*name) {
+                return false;
+            }
+            if (argObject.Is(RE::FormType::Misc) || argObject.Is(RE::FormType::Ingredient)) {
+                return true;
+            }
+            const auto* potion = argObject.As<RE::AlchemyItem>();
+            return potion && potion->IsFood();
+        }
+
+        // The kind of a producible item as bgl.item.find names it: "misc", "ingredient" or "food".
+        const char* producibleType(const RE::TESBoundObject& argObject) {
+            if (argObject.Is(RE::FormType::Misc)) {
+                return "misc";
+            }
+            return argObject.Is(RE::FormType::Ingredient) ? "ingredient" : "food";
+        }
+
         // The vendor faction an actor belongs to now that has a merchant container, or null. A faction
         // change of the save overrides the base record's rank; a negative rank means not a member.
         RE::TESFaction* vendorFactionOf(RE::Actor& argActor) {
@@ -222,13 +245,147 @@ namespace chim {
             spdlog::info("bgl_transfer_refused code={} reason=\"{}\"", argCode, argMessage);
             return RpcOutcome::failure(argCode, argMessage);
         }
+
+        // A work shift's output, the "produce" shape of bgl.transfer: argProduce {item, count} units of a
+        // producible item are made from nothing in the NPC's inventory, then the pay (gold, 0 for none) is
+        // made from nothing too. Each step is checked by its exact effect; when no pay arrived at all the
+        // units are removed again, anything less clear is reported as uncertain.
+        RpcOutcome produce(RE::Actor& argNpc, const std::string& argId, const nlohmann::json& argParams, const nlohmann::json& argProduce) {
+            const auto none = nlohmann::json();
+            if (!argParams.value("merchant", none).is_null() || !argParams.value("give", none).is_null() ||
+                !argParams.value("take", none).is_null() || !argProduce.is_object()) {
+                return RpcOutcome::failure("bad_params", "produce is an object, and a produce transfer has no merchant, give or take.");
+            }
+            const auto goldParam = argParams.value("gold", nlohmann::json(0));
+            if (!goldParam.is_number_integer() || goldParam.get<std::int64_t>() < 0 || goldParam.get<std::int64_t>() > BglEconomyRpc::MAX_GOLD) {
+                return RpcOutcome::failure("bad_params", "gold must be a whole number from 0 to 100000 for a produce transfer.");
+            }
+            const auto gold = static_cast<std::int32_t>(goldParam.get<std::int64_t>());
+            auto*      item = itemOf(argProduce.value("item", none));
+            if (!item || !isProducible(*item)) {
+                return refused("bad_item", "produce.item must name a playable misc object, ingredient or food of this game.");
+            }
+            const auto countParam = argProduce.value("count", none);
+            if (!countParam.is_number_integer() || countParam.get<std::int64_t>() < 1 || countParam.get<std::int64_t>() > BglEconomyRpc::MAX_ITEM_COUNT) {
+                return refused("bad_count", "produce.count must be a whole number from 1 to 100.");
+            }
+            const auto count = static_cast<std::int32_t>(countParam.get<std::int64_t>());
+            auto*      goldForm = TradeTransfer::goldForm();
+            if (!goldForm) {
+                return refused("gold_unavailable", "The game's gold form is not the expected one.");
+            }
+            if (inventoryMenuOpen()) {
+                return refused("busy", "An inventory menu is open; try again later.");
+            }
+
+            const auto before = capture(&argNpc, nullptr, item, goldForm);
+            const auto seen = " Stacks: " + describe(before) + ".";
+            if (!before.npcItem.usable || before.npcItem.total + count > TradeTransfer::MAX_STACK_TOTAL) {
+                return refused("item_not_plain", "The NPC's stack of the item holds units a transfer must not change." + seen);
+            }
+            if (gold > 0 && (!before.npcGold.usable || before.npcGold.total + gold > TradeTransfer::MAX_STACK_TOTAL)) {
+                return refused("gold_not_plain", "The NPC's gold stack holds units a transfer must not change." + seen);
+            }
+            spdlog::info("bgl_transfer_started id={} npc={:08X} produce={:08X} count={} gold={} before=({})", argId, argNpc.GetFormID(),
+                item->GetFormID(), count, gold, describe(before));
+
+            // Step 1, the item.
+            argNpc.AddObjectToContainer(item, nullptr, count, nullptr);
+            const auto afterItem = capture(&argNpc, nullptr, item, goldForm);
+            if (afterItem.npcItem.total != before.npcItem.total + count || afterItem.npcGold.total != before.npcGold.total) {
+                const bool untouched = afterItem.npcItem.total == before.npcItem.total && afterItem.npcGold.total == before.npcGold.total;
+                spdlog::warn("bgl_transfer_item_not_exact id={} untouched={} before=({}) after=({})", argId, untouched, describe(before), describe(afterItem));
+                return untouched ? refused("item_not_moved", "The game did not add the item.")
+                                 : RpcOutcome::failure("uncertain", "The item could not be checked; nothing more was done.");
+            }
+
+            // Step 2, the pay.
+            auto after = afterItem;
+            if (gold > 0) {
+                argNpc.AddObjectToContainer(goldForm, nullptr, gold, nullptr);
+                after = capture(&argNpc, nullptr, item, goldForm);
+                if (after.npcGold.total != before.npcGold.total + gold || after.npcItem.total != afterItem.npcItem.total) {
+                    const bool noGold = after.npcGold.total == before.npcGold.total && after.npcItem.total == afterItem.npcItem.total;
+                    spdlog::warn("bgl_transfer_gold_not_exact id={} no_gold={} before=({}) after=({})", argId, noGold, describe(before), describe(after));
+                    if (!noGold) {
+                        return RpcOutcome::failure("uncertain", "The pay could not be checked; the shift may be half done.");
+                    }
+                    static_cast<void>(argNpc.RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr));
+                    const auto restored = capture(&argNpc, nullptr, item, goldForm);
+                    const bool back = restored.npcItem.total == before.npcItem.total && restored.npcGold.total == before.npcGold.total;
+                    return back ? refused("gold_not_moved", "No pay arrived, so the item was removed again.")
+                                : RpcOutcome::failure("uncertain", "No pay arrived and the item could not be removed exactly.");
+                }
+            }
+            spdlog::info("bgl_transfer_done id={} after=({})", argId, describe(after));
+            return RpcOutcome::success({
+                {"transfer_id", argId},
+                {"item_count", after.npcItem.total},
+                {"gold", after.npcGold.total},
+                {"merchant_gold", nullptr},
+                {"merchant_item_count", nullptr},
+            });
+        }
     }
 
     void BglEconomyRpc::install() {
-        // Both calls read or change engine inventories, so they run on the game thread.
+        // Every call reads or changes engine forms and inventories, so they run on the game thread.
         RpcDispatcher::get().add(MERCHANT_METHOD, RpcDispatcher::Thread::Game, getMerchant);
         RpcDispatcher::get().add(TRANSFER_METHOD, RpcDispatcher::Thread::Game, transfer);
         RpcDispatcher::get().add(LIST_METHOD, RpcDispatcher::Thread::Game, listMerchants);
+        RpcDispatcher::get().add(ITEM_FIND_METHOD, RpcDispatcher::Thread::Game, findItems);
+    }
+
+    RpcOutcome BglEconomyRpc::findItems(const nlohmann::json& argParams) {
+        // 1. Every form of the game's form map is read once under the map's read lock; only bound objects a
+        //    work shift may produce (isProducible) are candidates.
+        // 2. A match is a display name equal to the asked one, ignoring ASCII case and outer spaces.
+        // 3. Ordered by FormID, at most the limit; truncated says more matched.
+        const auto name = argParams.value("name", nlohmann::json());
+        if (!name.is_string() || name.get<std::string>().size() > MAX_ITEM_FIND_NAME || Text::folded(name.get<std::string>()).empty()) {
+            return RpcOutcome::failure("bad_params", "name must be a text of 1 to 255 characters.");
+        }
+        std::size_t limit = DEFAULT_ITEM_FIND_LIMIT;
+        if (argParams.contains("limit")) {
+            const auto value = argParams["limit"];
+            if (!value.is_number_integer() || value.get<std::int64_t>() < 1 || value.get<std::int64_t>() > static_cast<std::int64_t>(MAX_ITEM_FIND_LIMIT)) {
+                return RpcOutcome::failure("bad_params", "limit must be an integer from 1 to 20.");
+            }
+            limit = static_cast<std::size_t>(value.get<std::int64_t>());
+        }
+        const auto wanted = Text::folded(name.get<std::string>());
+        std::vector<RE::TESBoundObject*> matches;
+        {
+            const auto& [forms, lock] = RE::TESForm::GetAllForms();
+            const RE::BSReadLockGuard guard(lock);
+            if (forms) {
+                for (const auto& [formId, form] : *forms) {
+                    auto* object = form ? form->As<RE::TESBoundObject>() : nullptr;
+                    if (object && isProducible(*object) && Text::folded(Text::from(object->GetName())) == wanted) {
+                        matches.push_back(object);
+                    }
+                }
+            }
+        }
+        std::sort(matches.begin(), matches.end(), [](const RE::TESBoundObject* argLeft, const RE::TESBoundObject* argRight) {
+            return argLeft->GetFormID() < argRight->GetFormID();
+        });
+        nlohmann::json items = nlohmann::json::array();
+        for (std::size_t index = 0; index < matches.size() && index < limit; ++index) {
+            auto*      object = matches[index];
+            const auto formId = object->GetFormID();
+            const bool runtime = ReferenceResolver::isRuntimeForm(formId);
+            items.push_back({
+                {"rid", ReferenceResolver::toRid(formId)},
+                {"plugin", runtime ? nlohmann::json() : nlohmann::json(ReferenceResolver::owningPlugin(formId))},
+                {"baseid", runtime ? nlohmann::json() : nlohmann::json(std::format("{:08X}", ReferenceResolver::localFormId(formId)))},
+                {"name", Text::from(object->GetName())},
+                {"value", object->GetGoldValue()},
+                {"type", producibleType(*object)},
+            });
+        }
+        spdlog::info("bgl_item_find matched={} listed={}", matches.size(), items.size());
+        return RpcOutcome::success({{"items", std::move(items)}, {"truncated", matches.size() > limit}});
     }
 
     RpcOutcome BglEconomyRpc::listMerchants(const nlohmann::json& argParams) {
@@ -347,7 +504,8 @@ namespace chim {
     RpcOutcome BglEconomyRpc::transfer(const nlohmann::json& argParams) {
         // 1. A transfer id already answered gets that answer again: the server may repeat a call whose
         //    answer it lost, and the deal must not happen twice.
-        // 2. The parties, the item and the shape of the deal are checked; nothing has moved yet.
+        // 2. The parties, the item and the shape of the deal are checked; nothing has moved yet. A
+        //    "produce" transfer (a work shift's output) has no other side and goes to produce().
         // 3. The four stacks are read and the deal is checked against them.
         // 4. The item moves, then the gold, each checked by its exact effect; a deal whose gold did not
         //    move at all gets its item back, anything less clear is reported as uncertain.
@@ -377,6 +535,10 @@ namespace chim {
             }
             if (npc->IsPlayerRef() || npc->IsDeleted() || npc->IsDead()) {
                 return refused("actor_unavailable", "The actor is the player, dead or deleted.");
+            }
+            const auto produceParam = argParams.value("produce", nlohmann::json());
+            if (!produceParam.is_null()) {
+                return produce(*npc, transferId, argParams, produceParam);
             }
             RE::TESObjectREFR* container = nullptr;
             RE::Actor*         merchant = nullptr;

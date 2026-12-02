@@ -1,6 +1,8 @@
 // ServerHandshake implementation. See ServerHandshake.h.
 
 #include "features/connection/ServerHandshake.h"
+#include "features/quests/QuestMilestones.h"
+#include "features/quests/VanillaQuestDialogue.h"
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
@@ -110,6 +112,32 @@ namespace chim {
                 targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
+            // An older server refuses the "continue" input mode, so the chat sends it only on this explicit true.
+            const auto continueSpeaking = capabilities->find("continue_speaking");
+            result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
+                continueSpeaking->get<bool>();
+            // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
+            const auto deliveryExtras = capabilities->find("chat_delivery_extras");
+            result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
+                deliveryExtras->get<bool>();
+            // Cheat Mode lines go only to a server that says it takes dialogue.compliance.
+            const auto compliance = capabilities->find("player_compliance");
+            result.playerCompliance = compliance != capabilities->end() && compliance->is_boolean() && compliance->get<bool>();
+            // The Cheat Mode console command is offered only to a server that says it takes it.
+            const auto cheatConsole = capabilities->find("cheat_console");
+            result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
+            // Auto Chat goes only to a server that says it writes the player's line.
+            const auto autoChat = capabilities->find("auto_chat");
+            result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
+            // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
+            const auto hypnosis = capabilities->find("npc_hypnosis");
+            result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
+            // Game event comments go only to a server that says it takes dialogue.event_comment.
+            const auto eventComments = capabilities->find("event_comments");
+            result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
+            const auto smartWait = capabilities->find("smart_wait");
+            result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -451,6 +479,11 @@ namespace chim {
         } else {
             InteractCompositions::get().clearOffers();
         }
+        // A compatible server is asked for its vanilla quest switches again; anything else keeps them as read.
+        if (result.state == State::Compatible) {
+            VanillaQuestDialogue::get().refreshSettings("connect");
+            QuestMilestones::get().onHandshake();
+        }
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -512,6 +545,62 @@ namespace chim {
     std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::chatDeliveryExtras() const {
+        // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    bool ServerHandshake::playerCompliance() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.playerCompliance;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::cheatConsoleGeneration() const {
+        // The same connection rule as toastGeneration(), for the Cheat Mode console command alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.cheatConsole) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::autoChat() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat;
+    }
+
+    bool ServerHandshake::npcHypnosis() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
+    }
+
+    bool ServerHandshake::eventComments() const {
+        // Same connection rule as Auto Chat.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {
+        // Same connection rule as Continue Speaking: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.smartWait) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {
+        // Same connection rule as scene notes: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking) {
             return std::nullopt;
         }
         return generation;

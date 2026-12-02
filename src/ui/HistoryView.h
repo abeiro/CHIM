@@ -10,6 +10,8 @@
 namespace chim {
     class HistoryView {
     public:
+        // history.js sets window.chim4HistoryVersion; a page that answers another version is never shown.
+        static constexpr auto PAGE_VERSION = "2";
         // Created after the other views; there is no new shortcut or saved setting.
         static void init();
         // The master menu must release its actual focus before this view can take it.

@@ -7,15 +7,18 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/bgl/BglDrive.h"
+#include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/SmartWait.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -35,6 +38,7 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
+#include "features/bgl/BglPlaces.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
@@ -44,9 +48,13 @@
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
 #include "features/quests/QuestObjectiveComments.h"
+#include "features/quests/QuestMilestones.h"
+#include "features/quests/VanillaQuestDialogue.h"
+#include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
+#include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -57,6 +65,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
+#include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/voices/VoiceExport.h"
@@ -67,6 +76,7 @@
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -166,8 +176,12 @@ namespace chim {
             OpenInventory::get().onPlayerUpdate();
             // A training menu waiting for its open expires here even when no later menu event arrives.
             Training::get().onPlayerUpdate();
+            // A toast waiting for its release idle is checked here. It returns at once when none has started.
+            Toast::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // An archived save rollback waits here for the clear game world before asking Keep or Delete.
+            RollbackPrompt::poll();
             // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
             NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
@@ -465,6 +479,9 @@ namespace chim {
         switch (argMessage->type) {
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
+                // INFO records on a background thread, so no listing ever scans a file on the game thread.
+                QuestDialogue::get().buildIndex();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
                 // an unqualified runtime or slot the hook is refused and the reason is logged.
@@ -528,6 +545,7 @@ namespace chim {
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
                 HistoryView::init();
+                BackgroundLifeView::init();
                 NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
@@ -552,6 +570,7 @@ namespace chim {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
+                            BackgroundLifeView::onGameEnding();
                             NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
@@ -574,7 +593,8 @@ namespace chim {
                     if (session) {
                         NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
-                    ReferenceResolver::sendPluginManifest();
+                    // Once this load's manifest is accepted, the location catalog is checked against it.
+                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() { LocationExport::get().onManifestAccepted(epoch); });
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -596,6 +616,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -609,6 +630,7 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                CheatConsole::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
@@ -621,6 +643,7 @@ namespace chim {
                 NpcRegistration::clearPending();
                 // The server cancels pending dialogue on load; lines of the old game are not spoken.
                 Soulgaze::get().cancel();
+                ManualCapture::get().cancel();
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
@@ -637,6 +660,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -650,6 +674,7 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                CheatConsole::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
@@ -707,7 +732,8 @@ namespace chim {
         LocationExport::get().setProgressHandler(showLocations);
         NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
             UtilitiesView::setNamedPlace({argState.busy, argState.outdoors, argState.hasPlace, argState.placeId, argState.placeName, argState.placeKind,
-                argState.count, argState.limit, argState.message});
+                argState.placeTags, argState.placeDescription, argState.placeParent, argState.placeHold, argState.bglPlace, argState.count,
+                argState.limit, argState.message});
         });
         UtilitiesView::init(
             static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
@@ -719,8 +745,12 @@ namespace chim {
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
         UtilitiesView::setPlaceActions(
-            [](const std::string& argName, double argRadius, bool argShared) { NamedPlaces::get().create(argName, argRadius, argShared); },
-            [](std::int64_t argPlaceId, const std::string& argName) { NamedPlaces::get().rename(argPlaceId, argName); },
+            [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);
+            },
+            [](std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
+            },
             [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
     }
 
@@ -753,8 +783,16 @@ namespace chim {
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
+                    VanillaQuestDialogue::get().invalidate("cell_change");
                 }));
         }
+        // A reference attached with its cell: a door that is not persistent becomes a building of the
+        // Background Life map. BglPlaces takes only the ID of a door and reads it on the game thread.
+        listen<RE::TESCellAttachDetachEvent>([](const RE::TESCellAttachDetachEvent& argEvent) {
+            if (argEvent.attached && argEvent.reference) {
+                BglPlaces::onReferenceAttached(argEvent.reference.get());
+            }
+        });
         listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
             if (event.movedRef) {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
@@ -788,11 +826,18 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
             }
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                const auto speakerRef = argEvent.speakerRef.get();
+                VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
+            }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
             CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
+            VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // Only stages the server watches go further; every other stage ends at one hash lookup.
+            QuestMilestones::get().onQuestStage(argEvent.formID, argEvent.stage);
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
@@ -853,6 +898,15 @@ namespace chim {
                 if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     CarriageTravel::get().onLoadingMenuOpened();
                 }
+                // The local map is drawn while the map menu is open; Background Life may save it for the town.
+                if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
+                    BglLocalMap::onMapMenu(argEvent.opening);
+                }
+                // A Smart Wait scene belongs to the Wait menu it opened; SmartWait's state lives on the game thread.
+                if (argEvent.menuName == RE::SleepWaitMenu::MENU_NAME) {
+                    const bool opening = argEvent.opening;
+                    GameTask::add(SKSE::GetTaskInterface(), [opening]() { SmartWait::onSleepWaitMenu(opening); });
+                }
                 if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     RoomRental::get().onVanillaDialogueOpened();
                     HireCarriage::get().cancel("interrupted");
@@ -866,6 +920,7 @@ namespace chim {
                 }
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();
+                    ManualCapture::get().onMenuOpened();
                     BackgroundVision::get().onMenuOpened();
                     UseSoulGaze::get().cancel("menu_opened");
                     PushToTalk::get().onMenuOpened(argEvent.menuName);
@@ -917,6 +972,10 @@ namespace chim {
                 ConsumeItem::get().onActorLost(actor->GetFormID());
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
+        });
+        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
+            ActionEvents::onTrackedStat(argEvent.stat);
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);

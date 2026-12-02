@@ -13,6 +13,7 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 #include "ui/BrowserView.h"
 #include "ui/ChatView.h"
@@ -20,6 +21,7 @@
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
@@ -55,6 +57,9 @@ namespace chim {
         // Game thread only. Who the chat a chat handoff opens talks to: set with each handoff, and
         // only one handoff is ever live, so the next one replaces it.
         ChatView::OpenMode handoffChatMode = ChatView::OpenMode::KEEP;
+        // Game thread only. What a Soulgaze handoff does once the game runs again: Describe Scene when
+        // empty, or one of the chat's capture actions. Set with each handoff, like handoffChatMode.
+        std::optional<ManualCapture::Subject> handoffCapture;
         // Game thread only. Why Narrator Mode is not offered in this opening, empty when it is.
         std::string narratorProblem;
 
@@ -141,7 +146,7 @@ namespace chim {
 
         // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
 
@@ -388,6 +393,22 @@ namespace chim {
                 handoffChatMode = ChatView::OpenMode::DIRECTOR;
             }
             handOff(action != "soulgaze", owned);
+        } else if (action == "questManager" || action == "backgroundLife") {
+            // AI Quest Manager is the server's own page in the Server browser; Background Life is CHIM's
+            // own page. The menu closes first and gives up the keyboard; the next window waits for the
+            // pause to lift.
+            const bool owned = argEpoch == session.localEpoch && LoadEpoch::matches(session) && api(prisma)->HasFocus(view) &&
+                !ViewSupport::isGameMenuBlocking();
+            close();
+            if (!owned) {
+                RE::DebugNotification(action == "questManager" ? "Server browser is unavailable." : "Background Life is unavailable.", nullptr, false);
+                return;
+            }
+            if (action == "questManager") {
+                BrowserView::openAfterHandoff(BrowserView::Page::QUEST_MANAGER);
+            } else {
+                BackgroundLifeView::openAfterHandoff();
+            }
         } else {
             spdlog::warn("actions_menu_command_ignored reason=unknown_action");
         }
@@ -405,6 +426,8 @@ namespace chim {
             return;
         }
         // close() already ended every earlier handoff, so the ticket read next belongs to this one.
+        // The menu's Soulgaze button always describes the scene.
+        handoffCapture.reset();
         startHandoff(argToChat, "actions_menu", origin, listener ? &*listener : nullptr);
     }
 
@@ -439,7 +462,8 @@ namespace chim {
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
-    void SettingsView::handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage) {
+    void SettingsView::handOffSoulgaze(const LoadSession& argSession, const DialogueTarget* argListener, std::uint64_t argChatOpening,
+        std::uint64_t argChatPage, std::optional<ManualCapture::Subject> argCapture) {
         // The chat closed itself first. A new ticket ends any handoff still waiting, of this menu or of
         // an earlier chat opening, so only the newest press can start a capture.
         handoff.fetch_add(1);
@@ -448,7 +472,8 @@ namespace chim {
             RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
-        startHandoff(false, "chat", argListener.session, &argListener, argChatOpening, argChatPage);
+        handoffCapture = argCapture;
+        startHandoff(false, "chat", argSession, argListener, argChatOpening, argChatPage);
     }
 
     void SettingsView::startHandoff(bool argToChat, const char* argFrom, const LoadSession& argSession, const DialogueTarget* argListener,
@@ -549,10 +574,12 @@ namespace chim {
         // Soulgaze needs that very actor. The chat keeps its own choice when the narrator is
         // addressed, when the menu found nobody or when nobody would answer now; only another actor
         // than the one the menu was opened for is refused.
+        // Capture Visual Description is of the place, so it needs no NPC and nobody is compared.
+        const bool isPlace = !argToChat && handoffCapture == ManualCapture::Subject::Place;
         std::string problem;
         const auto current = DialogueRequests::prepareTarget(problem);
         const bool isSame = argListener && current && isSameListener(*argListener, *current);
-        const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : !isSame;
+        const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : (!isSame && !isPlace);
         handoff.fetch_add(1);
         if (isChanged) {
             spdlog::info("{}_handoff_dropped to={} reason=target_changed listener={:08X}", argFrom, name,
@@ -569,10 +596,15 @@ namespace chim {
             }
             return;
         }
+        PushToTalk::get().cancel("soulgaze");
+        if (handoffCapture) {
+            // The chat's capture actions store a look; ManualCapture checks the pinned actor again itself.
+            ManualCapture::get().start(*handoffCapture, isPlace ? nullptr : argListener);
+            return;
+        }
         // Started as the Soulgaze key does, with the pinned listener of the opening as the one who
         // must still answer. Soulgaze says so itself when it is busy or blocked, and the pinned actor
         // is checked once more before the scene is sent.
-        PushToTalk::get().cancel("soulgaze");
         Soulgaze::get().onKeyDown(DialogueRequests::sendScene, argListener);
     }
 

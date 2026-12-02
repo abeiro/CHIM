@@ -7,6 +7,7 @@
 #include "core/Log.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -47,6 +48,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
         chim::BuildInfo::BUILD_COMMIT);
 
     chim::Config::load(chim::Config::DEFAULT_INI_PATH);
+    // The Vanilla Dialogue switch starts from chim.ini until a save or the chat changes it.
+    chim::VanillaDialogue::reset();
     // Without the API the plugin still loads; requests are then refused and logged, and the player
     // is told once a game runs.
     if (!chim::ApiClient::get().start(chim::Config::get().apiUrl, chim::GameEvents::onApiResult)) {

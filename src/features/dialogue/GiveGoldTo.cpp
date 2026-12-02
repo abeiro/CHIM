@@ -20,6 +20,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -171,7 +172,7 @@ namespace chim {
         // True while a CHIM window, a pause or a game menu owns the screen. The gift menu is one of
         // those menus; this action does not open it.
         bool screenBusy() {
-            if (ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
+            if (ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible() || ConfirmationView::isVisible() ||
                 InteractView::isVisible()) {
                 return true;

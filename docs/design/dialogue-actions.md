@@ -682,7 +682,9 @@ does not take the action from the spoken line.
 
 The donor is HerikaServer `015c076e`. Its ScriptProxy program requests `PlayIdle` `0x0010528A`, then
 `PlayIdle` `0x00103656`. The second command is what keeps the actor from staying in the first pose.
-CHIM_4 asks `CHIM_Helpers.Toast` to make those two requests on the captured actor. The actor's
+The plugin makes those two requests itself, with `AIProcess::PlayIdle` on the game thread. No Papyrus
+script takes part, because Papyrus can run CHIM natives on a VM thread where the actor cannot be read.
+The player update checks a started toast every half second until the second request. The actor's
 native handle, the load and the chain are checked again before the first request and before the
 second. A seat, sleep, combat, death, bleedout, load, new line or a lost capability cancels the gap.
 An eligible actor may still get a cleanup request for `0x00103656` while the engine identifies the
@@ -690,7 +692,7 @@ first idle on that exact actor. Cleanup is logged as cancellation.
 
 `PlayIdle`'s return value is logged as `accepted` with `completion=false`. `toast_requests_issued`
 means both requests were recorded. Neither line means the idle started on screen or finished.
-`toast_requested` means the helper was queued. This slice does not post an action receipt.
+A direct line and a Director scene do not post an action receipt.
 
 The gap before the second request stays open while that actor's line is being prepared or spoken,
 including the download before sound starts. Two quiet reads after that line leaves are required so
@@ -700,7 +702,8 @@ same ceiling used for a text line. The cap only allows the second request.
 The flag is offered only for the current listener when, on the game thread, that actor is not the
 player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
 and character, is alive, awake, outside combat and out of a seat. The corresponding transitions
-also refuse the offer. Eligibility is checked again before issuing or releasing the idle.
+also refuse the offer. Eligibility is checked again before issuing or releasing the idle. Toast is not
+offered in VR, where the plugin does not request idles.
 
 Not verified in game.
 

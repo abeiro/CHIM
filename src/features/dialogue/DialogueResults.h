@@ -70,11 +70,13 @@ namespace chim {
         // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
-        // The Rechat mode in use: "off", "tight" or "conversational". It is [Dialogue] RechatMode until
-        // the player picks another one in the chat; that choice lasts until the game is closed.
+        // The Rechat mode in use: "off", "tight", "conversational", "group" or "random". It is [Dialogue]
+        // RechatMode until the player picks another one in the chat; that choice lasts until the game is closed.
+        // Every mode but off is sent as the root line's rechat_mode; the server orders the follow-ups (group:
+        // the other hearers first) and turns random into tight, conversational or group once per exchange.
         static std::string_view rechatMode();
-        // Game thread, from the chat's Rechat Mode control: uses argMode ("off", "tight" or
-        // "conversational") from the next line on and ends the current follow-up exchange, as a new line
+        // Game thread, from the chat's Rechat Mode control: uses argMode (one of rechatMode()'s values)
+        // from the next line on and ends the current follow-up exchange, as a new line
         // does. Returns false, changing nothing, for any other value.
         static bool setRechatMode(const std::string& argMode);
 
@@ -92,9 +94,11 @@ namespace chim {
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
         // game or session is dropped. argPartProofs, when set, is the echoed result's part proofs; a
         // none is sent as skipped and an empty list is left off. The report omits latency durations.
+        // argOnRecorded, when set, runs on the request worker once the server answered 200 to a "spoken"
+        // report, so work that needs the reply recorded as played can start after it.
         static void reportSpoken(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId, SpeechOutcome argOutcome,
             std::uint64_t argOriginEpoch, const std::string& argSessionId, const char* argPresentation = nullptr, bool argSubtitleDispatched = false,
-            std::optional<std::vector<SpeechOutputProof>> argPartProofs = std::nullopt);
+            std::optional<std::vector<SpeechOutputProof>> argPartProofs = std::nullopt, std::function<void()> argOnRecorded = {});
 
         // API worker: the answer to GET /api/v1/messages/{id}. argMicrophoneEpoch is the speaker's
         // microphone epoch when the message was announced, so a reply announced before push-to-talk
