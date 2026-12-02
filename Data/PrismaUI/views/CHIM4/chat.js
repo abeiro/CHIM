@@ -163,10 +163,15 @@
  * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
  * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
  * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
+ * Icon toolbar (no protocol change, so the page version stays): Speech mode, Mode and Mood are icon-only chips that
+ * show the icon of the choice in use, copied from its tile; the name is the chip's tooltip and screen-reader text,
+ * and a click opens the same list, each tile with its icon and name. Standard mode reads "Talk". The message box
+ * says "Whisper something to ..." (or close, or shout) while that speech mode is set for the next line. Rechat
+ * shows its icon before its name; Continue Speaking, Soulgaze and More are icon buttons with accessible names.
  * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
  * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
- * carries "compliance": "obey": the NPC goes along with the line, using only the actions already offered on that
- * turn. "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
+ * carries "compliance": "obey": the NPC does whatever the line asks, with an offered action or, where the server
+ * offers it, a console command the game runs (no protocol change for that: the plugin adds it). "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
  * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
  */
 (function () {
@@ -276,6 +281,8 @@
     var modelAsked = false;
     // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
     var SPEECH_LABELS = {whisper: 'Whisper', close: 'Close', normal: 'Standard', shout: 'Shout'};
+    // The message box's placeholder while a speech mode other than Standard is set for the next line.
+    var SPEECH_PLACEHOLDERS = {whisper: 'Whisper something to ', close: 'Say something close to ', shout: 'Shout something to '};
     var MOODS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm', 'amused', 'proud',
         'grateful', 'hopeful', 'worried', 'ashamed', 'affectionate', 'curious'];
     // The mood the plugin reports while a typed mood is in use, and the most characters that mood may have.
@@ -547,8 +554,11 @@
             input.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         } else if (directArmed) {
             input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
+        } else if (draftTarget === 'npc' && SPEECH_PLACEHOLDERS[speechMode]) {
+            // A whisper, close talk or shout for the next line says so where you type it.
+            input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
         } else if (cheatMode && draftTarget === 'npc') {
-            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything an offered action can do. Enter sends.';
+            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything. Enter sends.';
         } else {
             input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
         }
@@ -621,7 +631,7 @@
         }
         if (cheatMode) {
             showStatus(playerCompliance
-                ? 'Cheat Mode: the NPC goes along with what you ask, using only actions it is offered.'
+                ? 'Cheat Mode: the NPC does whatever you ask, by any means.'
                 : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
         }
         updatePlaceholder();
@@ -1589,6 +1599,7 @@
     // original's colour (badgeClass). The dropdown takes presses from the first value the plugin reports.
     function showTileChoice(selector, value, badgeClass) {
         var label = '';
+        var activeTile = null;
         selector.toggle.disabled = false;
         selector.tiles.forEach(function (tile) {
             var active = tile.dataset[selector.attribute] === value;
@@ -1596,17 +1607,34 @@
             tile.classList.toggle('is-active', active);
             tile.setAttribute('aria-selected', active ? 'true' : 'false');
             if (active) {
-                label = tile.textContent;
+                label = tile.textContent.trim();
+                activeTile = tile;
             }
         });
         selector.badge.textContent = label;
-        selector.badge.className = 'mode-badge ' + badgeClass;
+        selector.badge.className = 'mode-badge ' + badgeClass + (selector.badge.classList.contains('sr-only') ? ' sr-only' : '');
+        showChipIcon(selector, activeTile, label);
         // A chip for the next line is lit while it is set away from its default.
         var defaults = {speech: 'normal', mood: 'neutral', chatmode: 'standard'};
         if (Object.prototype.hasOwnProperty.call(defaults, selector.attribute)) {
             selector.toggle.classList.toggle('is-set', value !== defaults[selector.attribute]);
         }
         refreshFoldSummaries();
+    }
+
+    // Icon chips: the trigger shows the icon of the tile in use (its label stays as screen-reader text in the badge),
+    // and an icon-only chip's tooltip names the control and the choice.
+    function showChipIcon(selector, tile, label) {
+        var slot = selector.toggle.querySelector('.chat-chip-icon');
+        if (!slot) {
+            return;
+        }
+        var icon = tile ? tile.querySelector('svg') : null;
+        slot.innerHTML = icon ? icon.outerHTML : '';
+        if (selector.badge.classList.contains('sr-only')) {
+            var name = document.getElementById(selector.list.getAttribute('aria-labelledby'));
+            selector.toggle.title = (name ? name.textContent + ': ' : '') + label;
+        }
     }
 
     // Opens or closes one drawer, marks its openers and keeps the choice for the next opening. Storage can
@@ -1818,12 +1846,14 @@
             showTileChoice(moodSelector, mood, 'mood custom');
             moodSelector.badge.textContent = custom;
             moodSelector.badge.title = custom;
+            moodSelector.toggle.title = 'Mood: ' + custom;
         } else if (MOODS.indexOf(mood) >= 0) {
             playerMood = mood;
             customMood = '';
             showTileChoice(moodSelector, mood, mood === 'neutral' ? 'off' : 'mood');
             moodSelector.badge.removeAttribute('title');
         }
+        updatePlaceholder();
     }
 
     // The typed mood as the plugin will keep it: runs of whitespace become one space and the ends are trimmed.
