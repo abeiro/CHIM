@@ -578,6 +578,52 @@ bool function MakeFollower(Actor npc, String token) global
 	return true
 endFunction
 
+function LetterCourierTrip(Actor player, ActorBase courierBase, String courierName, float distance, String token) global
+	; Called by chim.dll for bgl.letter.collect. A copy of the vanilla courier appears distance units
+	; behind the player (the engine sets an actor on the ground when it is moved), walks up and, once close, chim.dll takes the fee
+	; (letterCourierArrived). Then it walks off and fades away; it is deleted, so none is left behind.
+	; The walk gives up after 90 seconds, or when chim.dll no longer waits for this token.
+	if (!player || !courierBase || !token)
+		CHIM_Functions.letterCourierFailed(token, "actors_unavailable")
+		return
+	endIf
+	float angle = player.GetAngleZ()
+	Actor courier = player.PlaceAtMe(courierBase, 1, false, true) as Actor
+	if (!courier)
+		CHIM_Functions.letterCourierFailed(token, "not_placed")
+		return
+	endIf
+	courier.MoveTo(player, -distance * Math.Sin(angle), -distance * Math.Cos(angle), 0.0, true)
+	courier.SetDisplayName(courierName, true)
+	courier.Enable(true)
+	Debug.Trace("[CHIM] LetterCourierTrip " + token + ": start, distance " + courier.GetDistance(player))
+
+	courier.KeepOffsetFromActor(player, 0.0, 80.0, 0.0, 0.0, 0.0, 180.0, 50.0, 20.0)
+	float waited = 0.0
+	while (waited < 90.0 && courier.GetDistance(player) > 192.0 && !courier.IsDead() && !courier.IsInCombat() && !player.IsDead() && CHIM_Functions.letterCourierCurrent(token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	courier.ClearKeepOffsetFromActor()
+
+	if (courier.GetDistance(player) <= 256.0 && !courier.IsDead() && CHIM_Functions.letterCourierCurrent(token))
+		courier.SetLookAt(player)
+		CHIM_Functions.letterCourierArrived(courier, token)
+		Utility.Wait(3.0)
+		courier.ClearLookAt()
+	else
+		Debug.Trace("[CHIM] LetterCourierTrip " + token + ": did not reach the player")
+		CHIM_Functions.letterCourierFailed(token, "not_reached")
+	endIf
+
+	; Walk off, then fade out and remove the copy.
+	courier.KeepOffsetFromActor(player, 0.0, -2000.0, 0.0, 0.0, 0.0, 0.0, 300.0, 100.0)
+	Utility.Wait(8.0)
+	courier.ClearKeepOffsetFromActor()
+	courier.Disable(true)
+	courier.Delete()
+endFunction
+
 ; Vanilla quest dialogue, "say" run method: the NPC says the topic, and the game picks the line by its
 ; own conditions and runs its script fragments the normal way. Called by chim.dll.
 function SayTopic(ObjectReference speaker, Topic dialogueTopic) global

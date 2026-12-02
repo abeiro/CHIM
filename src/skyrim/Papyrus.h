@@ -56,6 +56,12 @@ namespace chim {
         // Queuing the helper does not move gold or an item.
         static bool giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.LetterCourierTrip(player, base, name, distance, token): a copy
+        // of base appears argDistance units behind the player, named argName, walks up, calls
+        // letterCourierArrived or letterCourierFailed, then walks off and fades away. Returns false when
+        // the helper could not be queued; queuing it does not mean the courier appeared.
+        static bool letterCourierTrip(RE::Actor* argPlayer, RE::TESNPC* argBase, const std::string& argName, float argDistance, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
@@ -146,6 +152,15 @@ namespace chim {
 
         // Lets a suspended give-gold or give-item helper stop when the line or connection changed.
         static bool giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.letterCourierCurrent: the letter courier's helper may keep walking for this token.
+        static bool letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken);
+
+        // CHIM_Functions.letterCourierArrived: the courier reached the player; the fee is taken on the game thread.
+        static void letterCourierArrived(RE::StaticFunctionTag*, RE::Actor* argCourier, std::string argToken);
+
+        // CHIM_Functions.letterCourierFailed: the courier could not appear or could not reach the player.
+        static void letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason);
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
