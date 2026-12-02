@@ -140,12 +140,16 @@ namespace chim {
         // requests. hostAndPort was set by start() before this thread existed and never changes.
         // httplib checks a kept socket before each request and opens a new one when the server has
         // closed it, honours "Connection: close" and drops the socket after any failed request.
+        // That check cannot see a close that is still on its way: a request sent just as the server's
+        // keep-alive time runs out (5 s in Apache by default) fails, and the plugin takes the server for
+        // down. So a connection idle for MAX_IDLE_CONNECTION is closed here and the request opens a new one.
         // A request's prepareBody runs on this thread after its canSend check, just before send().
         httplib::Client client(hostAndPort);
         client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
         client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
         client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
         client.set_keep_alive(true);
+        auto lastUsed = std::chrono::steady_clock::now();
         while (true) {
             Request request;
             bool    withdrawn = false;
@@ -186,7 +190,11 @@ namespace chim {
                 }
                 continue;
             }
+            if (std::chrono::steady_clock::now() - lastUsed >= MAX_IDLE_CONNECTION) {
+                client.stop();
+            }
             const auto response = send(request, client);
+            lastUsed = std::chrono::steady_clock::now();
             // A request that brings its own handler does not also call the process handler.
             try {
                 if (request.linkHandler) {

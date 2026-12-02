@@ -51,6 +51,9 @@ namespace chim {
         static constexpr std::size_t MAX_QUEUED_REQUESTS = 256;
         static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
         static constexpr int READ_TIMEOUT_SECONDS = 10;
+        // The worker does not reuse a connection idle for this long. Keep it well under the server's
+        // keep-alive time, which is 5 s in Apache by default.
+        static constexpr auto MAX_IDLE_CONNECTION = std::chrono::seconds(3);
         // postWav(): whole-request limit (longer than the server's 20 s provider limit) and the largest answer read.
         static constexpr int         UPLOAD_TIMEOUT_SECONDS = 30;
         static constexpr std::size_t MAX_UPLOAD_ANSWER_BYTES = 64 * 1024;
@@ -169,7 +172,7 @@ namespace chim {
 
         ApiClient() = default;
 
-        // Worker loop: waits for requests and sends them one at a time over one kept connection.
+        // Worker loop: waits for requests and sends them one at a time over one connection, kept while it is in use.
         void run();
 
         // Sends one request on the worker's argClient and turns the HTTP result into an ApiResponse.
