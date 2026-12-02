@@ -120,6 +120,9 @@ namespace chim {
             const auto deliveryExtras = capabilities->find("chat_delivery_extras");
             result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
                 deliveryExtras->get<bool>();
+            // Cheat Mode lines go only to a server that says it takes dialogue.compliance.
+            const auto compliance = capabilities->find("player_compliance");
+            result.playerCompliance = compliance != capabilities->end() && compliance->is_boolean() && compliance->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -536,6 +539,12 @@ namespace chim {
         // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    bool ServerHandshake::playerCompliance() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.playerCompliance;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {

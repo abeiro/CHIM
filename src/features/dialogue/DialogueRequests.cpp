@@ -1060,6 +1060,10 @@ namespace chim {
         if (directPlayerLine && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
             ChatView::showLineDelivery();
         }
+        // A Cheat Mode line asks the NPC to go along with it; the server offers no action for it beyond this turn's.
+        if (directPlayerLine) {
+            PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
+        }
         // The structured inventory belongs only to the check that captured this generation. Any other
         // observe request leaves the argument empty, so it cannot attach the field.
         const bool detailCurrent = argInventoryObservation && argInventoryObservation->is_object() && argInventoryDetailGeneration &&

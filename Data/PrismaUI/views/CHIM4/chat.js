@@ -163,6 +163,10 @@
  * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
  * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
  * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
+ * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
+ * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
+ * carries "compliance": "obey": the NPC goes along with the line, using only the actions already offered on that
+ * turn. Without the server's support the page sends no such line and says why; the plugin refuses one too.
  */
 (function () {
     'use strict';
@@ -175,7 +179,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 31;
+    window.chim4ChatVersion = 32;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -228,11 +232,16 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat'};
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
     var injectNoteRequest = '';
+    // True while Cheat Mode is chosen: each line to the NPCs carries "compliance": "obey". Kept for this page.
+    var cheatMode = false;
+    // Whether the server takes Cheat Mode lines, as the plugin last reported it.
+    var playerCompliance = false;
+    var CHEAT_UNAVAILABLE = 'This CHIM server does not offer Cheat Mode yet. Update the server to use it.';
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
@@ -538,6 +547,8 @@
             input.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         } else if (directArmed) {
             input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
+        } else if (cheatMode && draftTarget === 'npc') {
+            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything an offered action can do. Enter sends.';
         } else {
             input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
         }
@@ -563,13 +574,19 @@
             mode = 'director';
         } else if (injectChat) {
             mode = 'inject_chat';
+        } else if (cheatMode) {
+            mode = 'cheat';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
     }
 
-    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat stays
-    // chosen until another mode is. The badge changes only once the choice is in use.
+    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat and
+    // Cheat Mode stay chosen until another mode is. The badge changes only once the choice is in use.
     function chooseMode(mode) {
+        if (mode === 'cheat' && !playerCompliance) {
+            showStatus(CHEAT_UNAVAILABLE);
+            return;
+        }
         if (mode === 'event_inject') {
             if (sceneNoteButton.disabled) {
                 showStatus('Choose Talk to NPCs to post a scene note.');
@@ -593,6 +610,7 @@
             narratorCommand('narratorTarget', {target: 'npc'});
         }
         injectChat = mode === 'inject_chat';
+        cheatMode = mode === 'cheat';
         if (mode === 'director') {
             if (directButton.disabled) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
@@ -605,6 +623,10 @@
         if (injectChat) {
             showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
         }
+        if (cheatMode) {
+            showStatus('Cheat Mode: the NPC goes along with what you ask, using only actions it is offered.');
+        }
+        updatePlaceholder();
         showMode();
     }
 
@@ -1557,6 +1579,7 @@
         updatePlaceholder();
         if (armed) {
             injectChat = false;
+            cheatMode = false;
         }
         showMode();
         if (armed) {
@@ -2206,6 +2229,13 @@
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
         showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
+        // Cheat Mode needs the server's support; a server that lost it ends Cheat Mode.
+        playerCompliance = data.playerCompliance === true;
+        if (!playerCompliance && cheatMode) {
+            cheatMode = false;
+            updatePlaceholder();
+            showMode();
+        }
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -2334,7 +2364,8 @@
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
-    // private narrator and >text gives a Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // private narrator, >text gives a Director instruction and #text is one Cheat Mode line. Any other symbol, and a
+    // prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
@@ -2368,6 +2399,9 @@
         }
         if (text.charAt(0) === '>') {
             return {kind: 'direct', text: rest};
+        }
+        if (text.charAt(0) === '#') {
+            return {kind: 'cheat', text: rest};
         }
         return null;
     }
@@ -2411,6 +2445,10 @@
             showStatus('Choose Talk to NPCs to use Director Mode.');
             return true;
         }
+        if (shortcut.kind === 'cheat' && draftTarget === 'npc' && !playerCompliance) {
+            showStatus(CHEAT_UNAVAILABLE);
+            return true;
+        }
         return false;
     }
 
@@ -2435,8 +2473,8 @@
                 if (shortcut.kind === 'direct') {
                     kind = 'direct';
                 }
-                if (shortcut.kind === 'speech' && (kind !== 'send' || draftTarget !== 'npc')) {
-                    // Only a line to the NPCs is whispered or shouted; elsewhere the symbols are kept as typed.
+                if ((shortcut.kind === 'speech' || shortcut.kind === 'cheat') && (kind !== 'send' || draftTarget !== 'npc')) {
+                    // Only a line to the NPCs is whispered, shouted or a Cheat Mode line; elsewhere the symbols are kept as typed.
                     text = input.value.replace(/[\r\n]+/g, ' ').trim();
                     shortcut = null;
                 }
@@ -2458,6 +2496,11 @@
             var command = {action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
             if (shortcut && shortcut.kind === 'speech') {
                 command.speech = shortcut.speech;
+            }
+            // Cheat Mode, chosen or for this "#" line, goes only with an ordinary line to the NPCs.
+            var cheatLine = (shortcut && shortcut.kind === 'cheat') || (cheatMode && (!shortcut || shortcut.kind === 'speech'));
+            if (cheatLine && kind === 'send' && draftTarget === 'npc' && playerCompliance) {
+                command.compliance = 'obey';
             }
             var result = sendCommand(command);
             if (pending === sent && result === 'missing') {

@@ -8,6 +8,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -1092,7 +1093,9 @@ namespace chim {
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
-            {"playerMoodCustom", PlayerLineDelivery::customMood()}};
+            {"playerMoodCustom", PlayerLineDelivery::customMood()},
+            // Whether the server takes Cheat Mode lines; the page says so instead of sending one it would drop.
+            {"playerCompliance", ServerHandshake::get().playerCompliance()}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
@@ -1376,7 +1379,8 @@ namespace chim {
                 return;
             }
             if (action != "query") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"));
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
+                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY);
             } else {
                 onQuery(page, request);
             }
@@ -1502,7 +1506,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1524,7 +1528,14 @@ namespace chim {
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
-            if (!text.empty() && session) {
+            // A Cheat Mode line is only an ordinary line to the NPCs, and only for a server that takes it. Otherwise
+            // it is not sent at all, so the player never gets an ordinary answer to what was meant as an order.
+            const bool compliance = argCompliance && !argDirector && argTarget == "npc";
+            if (compliance && !ServerHandshake::get().playerCompliance()) {
+                refusal = "This CHIM server does not offer Cheat Mode yet. Your line was kept.";
+            } else if (!text.empty() && session) {
+                // Set for every line, so an earlier Cheat Mode mark never reaches this one.
+                PlayerLineDelivery::setComplianceNext(compliance);
                 // A % or !! shortcut whispers or shouts this one line. It replaces the Speech mode only for the
                 // line, which uses it up; a line that is not sent gives the earlier choice back.
                 const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
@@ -1535,6 +1546,9 @@ namespace chim {
                     outcome = "accepted";
                 } else if (speechShortcut) {
                     PlayerLineDelivery::setSpeechMode(previousSpeech);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setComplianceNext(false);
                 }
                 if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
