@@ -71,6 +71,8 @@ namespace chim {
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
         // one-line speech shortcuts. Version 30 brings back Delete Events and the delete button of each Recent
         // Context line, answered by chim4ChatDeleteResult.
+        // one-line speech shortcuts. Version 30 adds the original chatbox's Profile menu and Add BGL button
+        // (ChatProfilePanel), so a version 29 page that lacks them is never opened.
         static constexpr auto PAGE_VERSION = "30";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 

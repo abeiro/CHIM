@@ -242,6 +242,7 @@ add_commonlibsse_plugin(
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
