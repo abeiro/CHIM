@@ -1057,7 +1057,7 @@ namespace chim {
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
         // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
         // chat shows Normal again once it is taken.
-        if (directPlayerLine && PlayerLineDelivery::attach(body)) {
+        if (directPlayerLine && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
             ChatView::showLineDelivery();
         }
         // The structured inventory belongs only to the check that captured this generation. Any other

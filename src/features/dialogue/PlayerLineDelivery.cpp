@@ -165,7 +165,7 @@ namespace chim {
         return true;
     }
 
-    bool PlayerLineDelivery::attach(nlohmann::json& argBody) {
+    bool PlayerLineDelivery::attach(nlohmann::json& argBody, bool argExtras) {
         // Normal and neutral add nothing, so the field is left out rather than sent; null is never sent.
         if (!argBody.is_object() || !argBody.contains("dialogue") || !argBody["dialogue"].is_object()) {
             return false;
@@ -184,12 +184,19 @@ namespace chim {
             }
         }
         auto& dialogue = argBody["dialogue"];
-        if (used) {
+        // Close and a typed mood need a server that reported chat_delivery_extras; otherwise the line goes as normal speech.
+        const bool sendSpeech = used && (argExtras || SPEECH_MODES[static_cast<std::size_t>(speech)] != "close");
+        if (used && !sendSpeech) {
+            spdlog::info("player_line_delivery_dropped field=speech_mode reason=server_capability");
+        }
+        if (sendSpeech) {
             dialogue[SPEECH_MODE_FIELD] = std::string(SPEECH_MODES[static_cast<std::size_t>(speech)]);
         }
         // The server refuses a request with both mood fields, so a typed mood is sent alone.
         if (current == CUSTOM_MOOD) {
-            if (!custom.empty()) {
+            if (!argExtras) {
+                spdlog::info("player_line_delivery_dropped field=player_mood_custom reason=server_capability");
+            } else if (!custom.empty()) {
                 dialogue[CUSTOM_MOOD_FIELD] = custom;
             }
         } else if (current != MOODS[0]) {

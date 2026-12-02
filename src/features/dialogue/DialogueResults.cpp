@@ -1513,7 +1513,13 @@ namespace chim {
         }
         std::lock_guard lock(rechatMutex);
         if (LoadEpoch::matches(argSession)) {
-            argRequest["rechat_mode"] = std::string(mode);
+            // An older server refuses Group and Random with 400; without chat_delivery_extras they go as Conversational.
+            std::string sentMode(mode);
+            if ((mode == "group" || mode == "random") && !ServerHandshake::get().chatDeliveryExtras()) {
+                spdlog::info("rechat_mode_downgraded mode={} sent=conversational reason=server_capability", mode);
+                sentMode = "conversational";
+            }
+            argRequest["rechat_mode"] = sentMode;
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
             // This plugin accepts reply lines before their count is known. The server applies it to the

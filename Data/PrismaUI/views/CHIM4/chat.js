@@ -521,6 +521,8 @@
     function showTargetName(name) {
         target.textContent = name || 'No target';
         target.classList.toggle('no-target', !name);
+        // The title bar's presence dot is dimmed while nobody would answer.
+        target.parentElement.classList.toggle('is-empty', !name);
         target.title = name;
         targetRail.textContent = name || 'No target';
         targetRail.title = name;

@@ -116,6 +116,10 @@ namespace chim {
             const auto continueSpeaking = capabilities->find("continue_speaking");
             result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
                 continueSpeaking->get<bool>();
+            // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
+            const auto deliveryExtras = capabilities->find("chat_delivery_extras");
+            result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
+                deliveryExtras->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -526,6 +530,12 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::chatDeliveryExtras() const {
+        // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {

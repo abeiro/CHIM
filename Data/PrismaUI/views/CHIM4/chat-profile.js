@@ -355,8 +355,10 @@
         }
     });
     // Esc closes the menu before chat.js would close the chat: this listener runs first, in the capture phase.
+    // An open dropdown or More menu sits in front of it, so chat.js closes that first.
     document.addEventListener('keydown', function (event) {
-        if ((event.key === 'Escape' || event.keyCode === 27) && !panel.hidden) {
+        var frontMenu = document.querySelector('.chatbox-tile-options:not(.hidden), .chat-more-menu:not([hidden]), .chat-mood-custom:not(.hidden)');
+        if ((event.key === 'Escape' || event.keyCode === 27) && !panel.hidden && !frontMenu) {
             event.preventDefault();
             event.stopPropagation();
             setPanelOpen(false, true);

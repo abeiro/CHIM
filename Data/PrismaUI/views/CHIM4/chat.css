@@ -2216,7 +2216,7 @@ body {
     background: var(--chim-good-text, #a6e3b6);
 }
 
-.chat-target-pill:has(.no-target) .chat-target-dot {
+.chat-target-pill.is-empty .chat-target-dot {
     background: var(--chim-text-dim, #75746f);
 }
 

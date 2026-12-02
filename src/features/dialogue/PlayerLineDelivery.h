@@ -53,9 +53,11 @@ namespace chim {
         static std::optional<std::string> normalizeCustomMood(std::string_view argText);
 
         // Adds the fields to argBody["dialogue"] when they are not normal or neutral, and puts the speech mode
-        // back to normal. The caller passes only an ordinary typed or spoken line. Returns true when the speech
-        // mode was used up by this line, so the chat can show Normal again.
-        static bool attach(nlohmann::json& argBody);
+        // back to normal. The caller passes only an ordinary typed or spoken line. Without argExtras (the server
+        // has not reported chat_delivery_extras) close speech and a typed mood are left out, since an older server
+        // refuses close with 400. Returns true when the speech mode was used up by this line, so the chat can show
+        // Normal again.
+        static bool attach(nlohmann::json& argBody, bool argExtras);
 
     private:
         // Indexes into SPEECH_MODES and MOODS; -1 for the mood means [Dialogue] PlayerMood is in use, and
