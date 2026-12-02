@@ -1392,7 +1392,15 @@ namespace chim {
         const auto sleepOffer = sleepOrdersGeneration == actionReceiptsGeneration ? sleepOrdersGeneration : std::nullopt;
         if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId, sleepOffer)) {
             body[CompanionOrders::CAPABILITY] = 1;
-            if (CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener)) {
+            const bool seatOffered = CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener);
+            const auto occupied = argListener->GetOccupiedFurniture().get();
+            // Logged when Sit is left out, and when it is offered to an NPC with furniture recorded.
+            if (!seatOffered || occupied) {
+                const auto* state = argListener->AsActorState();
+                spdlog::info("seat_offer npc={:08X} offered={} supported={} posture={} furniture={:08X} chain_id={}", argListener->GetFormID(), seatOffered,
+                    CompanionOrders::get().supportsSit(), state ? static_cast<int>(state->GetSitSleepState()) : -1, occupied ? occupied->GetFormID() : 0, chainId);
+            }
+            if (seatOffered) {
                 body[CompanionOrders::SEAT_CAPABILITY] = 1;
                 if (seatOutcomesGeneration == actionReceiptsGeneration && seatOutcomesGeneration) {
                     body[SEAT_OUTCOME_CAPABILITY] = 1;

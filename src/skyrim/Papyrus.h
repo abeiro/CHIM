@@ -56,11 +56,6 @@ namespace chim {
         // Queuing the helper does not move gold or an item.
         static bool giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken);
 
-        // Game thread only. Queues CHIM_Helpers.Toast(npc, token). The helper requests the start idle and,
-        // when the toast is still current, the release idle. Returns false when it could not be queued.
-        // Queuing the helper does not mean either idle finished.
-        static bool toast(RE::Actor* argNpc, const std::string& argToken);
-
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
@@ -151,21 +146,6 @@ namespace chim {
 
         // Lets a suspended give-gold or give-item helper stop when the line or connection changed.
         static bool giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
-
-        // CHIM_Functions.toastCurrent: the helper may keep waiting for this token.
-        static bool toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
-
-        // CHIM_Functions.toastMayRelease: the speaking window has left this actor, or the gap reached its cap.
-        static bool toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
-
-        // CHIM_Functions.toastStopOwned: a cancelled toast may still request the release idle.
-        static bool toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
-
-        // CHIM_Functions.noteToastIdle: records one PlayIdle request. accepted is that call's return value.
-        static bool noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted);
-
-        // CHIM_Functions.notifyToast: the helper stopped or finished its requests. dispatched is not completion.
-        static void notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason);
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);

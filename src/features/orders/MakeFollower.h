@@ -88,11 +88,12 @@ namespace chim {
         // the helper has returned. Returns at once when nothing is open.
         void onPlayerUpdate();
 
-        // Qualified thread. CHIM_Helpers calls this once, immediately before DialogueFollowerScript.SetFollower.
+        // Any thread. CHIM_Helpers calls this once, immediately before DialogueFollowerScript.SetFollower.
         // True only for the token just issued for this actor, while that load and connection are still
         // current and the actor is not already following. A false result must not recruit. A second
         // call is not accepted. The empty stock slot was required before the helper was entered.
-        // An unqualified call settles the exact unissued token and does not read the actor.
+        // Off the game thread only the state checks and the actor's FormID are compared; the actor was read on
+        // the game thread just before the helper was queued.
         bool begin(RE::Actor* argActor, const std::string& argToken);
 
         // Qualified thread. CHIM_Helpers calls this once, immediately after SetFollower returns. This records

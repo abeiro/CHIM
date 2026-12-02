@@ -1877,10 +1877,18 @@
     // be missing or refuse access; the drawer then simply starts closed next time.
     function setDrawerOpen(name, open) {
         var drawer = DRAWERS[name];
+        var active = document.activeElement;
         drawer.panel.hidden = !open;
         drawer.openers.forEach(function (opener) {
             opener.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
+        // The edge tab hides while its drawer is open, and a closed drawer holds no focus: focus that would be lost
+        // moves to the drawer's close arrow, or back to the title bar button.
+        if (open && active === drawer.openers[1]) {
+            drawer.panel.querySelector('.chat-drawer-close').focus();
+        } else if (!open && active && drawer.panel.contains(active)) {
+            drawer.openers[0].focus();
+        }
         try {
             window.localStorage.setItem(drawer.storageKey, open ? '1' : '0');
         } catch (error) {

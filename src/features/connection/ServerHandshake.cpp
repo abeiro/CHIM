@@ -132,6 +132,9 @@ namespace chim {
             // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
             const auto hypnosis = capabilities->find("npc_hypnosis");
             result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
+            // Game event comments go only to a server that says it takes dialogue.event_comment.
+            const auto eventComments = capabilities->find("event_comments");
+            result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
             const auto smartWait = capabilities->find("smart_wait");
             result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
@@ -611,6 +614,12 @@ namespace chim {
     bool ServerHandshake::narratorPromptTexts() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.narratorPromptTexts;
+    }
+
+    bool ServerHandshake::eventComments() const {
+        // Same connection rule as Auto Chat.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
     }
 
     std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {

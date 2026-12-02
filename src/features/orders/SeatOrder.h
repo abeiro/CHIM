@@ -24,7 +24,8 @@ namespace chim {
         // How long a seat that could not be reached is skipped by later searches.
         static constexpr auto UNREACHABLE_FOR = std::chrono::minutes(10);
 
-        // A direct Sit may keep a seat, but never interrupts sleep or furniture use.
+        // True for a living NPC in the normal posture, whatever furniture the game still records for it, or
+        // already sitting. False while it sleeps, or sits down or gets up with furniture recorded.
         static bool canStart(RE::Actor& argNpc);
 
         // A new Sit order. argResumeFollow: the NPC was following, and follows again when it stands up.

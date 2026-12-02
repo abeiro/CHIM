@@ -3,17 +3,13 @@
  * look. The popover itself reuses chat.css's .chatbox-profile-menu, as the private narrator panel does.
  */
 
-/* Add BGL, beside the Current Target name. */
+/* Add BGL, a secondary button beside Wait Here; chat.css's button scale sets its size. */
 .chatbox-bgl-add {
     flex: 0 0 auto;
-    height: 20px;
-    padding: 0 5px;
-    border: 1px solid rgba(242, 124, 17, 0.3);
-    border-radius: 4px;
-    background: rgba(30, 30, 40, 0.9);
-    color: #ddd;
-    font-size: 0.7em;
-    line-height: 18px;
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 3px;
+    background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
+    color: var(--chim-text-strong, #f6f2e9);
     white-space: nowrap;
     cursor: pointer;
     pointer-events: auto;
@@ -24,14 +20,13 @@
 }
 
 .chatbox-bgl-add:hover:not(:disabled) {
-    border-color: rgba(242, 124, 17, 0.68);
-    background: rgba(242, 124, 17, 0.16);
+    border-color: var(--chim-frame-bright, #d4d7db);
+    background: var(--chim-surface-raised-hover, rgba(62, 65, 70, 0.9));
 }
 
-.chatbox-bgl-add:focus-visible {
-    outline: none;
-    border-color: rgb(242, 124, 17);
-    box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
+.chatbox-bgl-add:focus {
+    outline: 2px solid var(--chim-focus, #fff);
+    outline-offset: 2px;
 }
 
 .chatbox-bgl-add:disabled {
@@ -46,8 +41,8 @@
 }
 
 .chatbox-bgl-add.enrolled {
-    color: #a9d8a9;
-    border-color: rgba(120, 200, 120, 0.4);
+    color: var(--chim-good-text, #a6e3b6);
+    border-color: var(--chim-good-border, rgba(134, 214, 156, 0.55));
 }
 
 .chatbox-profile-menu-toggle:disabled {

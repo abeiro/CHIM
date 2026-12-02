@@ -271,7 +271,12 @@ namespace chim {
     }
 
     bool SeatFinder::isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat) {
-        // The AI process records the furniture an actor sits on.
+        // The AI process records the furniture an actor sits on. The record can be there while the actor
+        // stands, so the normal posture never counts as seated.
+        const auto* state = argNpc.AsActorState();
+        if (!state || state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal) {
+            return false;
+        }
         const auto occupied = argNpc.GetOccupiedFurniture().get();
         return occupied && occupied.get() == &argSeat;
     }

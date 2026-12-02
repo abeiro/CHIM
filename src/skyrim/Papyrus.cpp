@@ -21,7 +21,6 @@
 #include "features/trading/CarriageTravel.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
-#include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
 #include "features/speech/MouthBusy.h"
@@ -480,16 +479,11 @@ namespace chim {
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
-        argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
-        argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
-        argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
-        argVm->RegisterFunction("noteToastIdle", SCRIPT_NAME, noteToastIdle, false);
-        argVm->RegisterFunction("notifyToast", SCRIPT_NAME, notifyToast, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
-        // Room callbacks stay on the game thread. The notes only queue proof for the player update.
+        // Room callbacks may run on a VM thread. The notes only queue proof for the player update.
         argVm->RegisterFunction("beginRentRoomGrant", SCRIPT_NAME, beginRentRoomGrant, false);
         argVm->RegisterFunction("noteRentRoomGrant", SCRIPT_NAME, noteRentRoomGrant, false);
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
@@ -626,22 +620,6 @@ namespace chim {
         return true;
     }
 
-    bool Papyrus::toast(RE::Actor* argNpc, const std::string& argToken) {
-        // The helper requests the idles and calls notifyToast. False means that call will not happen.
-        // A queued call is not evidence that either idle finished.
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || argToken.empty()) {
-            return false;
-        }
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "Toast", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=Toast", HELPERS_SCRIPT);
-            return false;
-        }
-        return true;
-    }
-
     bool Papyrus::openInventoryMenu(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken) {
         // The helper accepts the token and only then calls the donor menu. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -683,7 +661,7 @@ namespace chim {
     }
 
     bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
+        // Any thread. The claim is the last check before Game.ShowTrainingMenu.
         return Training::get().begin(argNpc, argToken);
     }
 
@@ -704,7 +682,7 @@ namespace chim {
 
     bool Papyrus::beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before SetPlayerEnemy.
+        // Any thread. The claim is the last check before SetPlayerEnemy.
         return ArrestPlayer::get().beginResist(argGuard, argPlayer, argFaction, argToken);
     }
 
@@ -744,7 +722,7 @@ namespace chim {
 
     bool Papyrus::beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Spell.Cast.
+        // Any thread. The claim is the last check before Spell.Cast.
         return CastSpellExecute::get().begin(argCaster, argSpell, argTarget, argToken);
     }
 
@@ -890,16 +868,6 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
-                notifyGiveGold(nullptr, actor, token, "not_game_thread");
-            } else if (actionId.empty()) {
-                notifyComeCloser(nullptr, actor, token, "not_game_thread");
-            } else {
-                DialogueActions::get().notifyInspectFailed(actor, actionId, token, "not_game_thread");
-            }
-            return false;
-        }
         if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
             // Give item uses the gold helper, so that helper's action id also names an item walk.
             const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
@@ -957,37 +925,6 @@ namespace chim {
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound gift walk without changing the movement slot. An item walk uses the same helper.
         return GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The seated and animation checks need engine access.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            notifyToast(nullptr, actor, token, "not_game_thread");
-            return false;
-        }
-        return Toast::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The speaking window, or the cap, says the release idle may be requested.
-        return Toast::get().mayRelease(actor, token);
-    }
-
-    bool Papyrus::toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // A cancelled toast may still request the release idle on this standing actor.
-        return Toast::get().stopOwned(actor, token);
-    }
-
-    bool Papyrus::noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted) {
-        // idleId is the form the helper just passed to PlayIdle. accepted is that call's return value.
-        return Toast::get().noteIdle(actor, token, static_cast<RE::FormID>(idleId), accepted);
-    }
-
-    void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
-        // Dispatched records the idle requests. It does not record a finished animation.
-        runActorCallback(actor, [token = std::move(token), reason = std::move(reason)](RE::Actor* current, bool changed) {
-            Toast::get().onResult(current, token, changed ? "cancelled" : reason);
-        });
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {

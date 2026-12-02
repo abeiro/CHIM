@@ -106,6 +106,9 @@ namespace chim {
             bool        autoChat = false;
             // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
             bool        npcHypnosis = false;
+            // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
+            // comment on a player level-up, learned shout or Word of Power, or bleedout.
+            bool        eventComments = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
@@ -264,6 +267,10 @@ namespace chim {
 
         // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
         bool npcHypnosis() const;
+
+        // True only while the current connection explicitly accepts dialogue.event_comment. An older server refuses
+        // the type, so no game event comment is asked for without it.
+        bool eventComments() const;
 
         // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
         std::optional<std::uint64_t> smartWaitGeneration() const;

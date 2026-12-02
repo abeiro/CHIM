@@ -177,6 +177,8 @@ namespace chim {
             OpenInventory::get().onPlayerUpdate();
             // A training menu waiting for its open expires here even when no later menu event arrives.
             Training::get().onPlayerUpdate();
+            // A toast waiting for its release idle is checked here. It returns at once when none has started.
+            Toast::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
@@ -979,6 +981,10 @@ namespace chim {
                 ConsumeItem::get().onActorLost(actor->GetFormID());
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
+        });
+        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
+            ActionEvents::onTrackedStat(argEvent.stat);
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
