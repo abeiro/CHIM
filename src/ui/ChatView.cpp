@@ -18,6 +18,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/ChatProfilePanel.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -1010,11 +1011,13 @@ namespace chim {
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())}};
+        bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
                 // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
+                narratorAddressed = active;
                 const auto object = NarratorDialogue::targetObject(*session);
                 if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
@@ -1048,6 +1051,10 @@ namespace chim {
         readModelMode();
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
+        // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
+        ChatProfilePanel::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); }, domPageId, openingSequence,
+            LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
         openingObjectReason.clear();
@@ -1080,6 +1087,7 @@ namespace chim {
         soulgazeListener.reset();
         soulgazeProblem.clear();
         shownWebOperation.clear();
+        ChatProfilePanel::close();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -1145,6 +1153,8 @@ namespace chim {
             onLineDeliveryCommand(readText("speech"), readText("mood"));
         } else if (action == "llmMode") {
             onModelCommand(readText("mode"));
+        } else if (ChatProfilePanel::onCommand(action, command, token, argOriginEpoch)) {
+            // The Profile menu and Add BGL button: handled, refused or ignored there.
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
