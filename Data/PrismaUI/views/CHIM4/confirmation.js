@@ -1,15 +1,15 @@
 /* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment
-   or Submit/Resist/Cancel for an arrest. Native code pushes the question and its kind in; the page sends back one answer per
+   Submit/Resist/Cancel for an arrest or Keep/Delete/Later for an archived save rollback. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 4;
+    window.chim4ConfirmationVersion = 5;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
     var MAX_MESSAGE_LENGTH = 1024;
-    // A click or key that was already on its way when the dialog appeared must not buy, give, submit
-    // or resist anything.
+    // A click or key that was already on its way when the dialog appeared must not buy, give, submit,
+    // resist, keep or delete anything.
     var ARM_DELAY_MS = 400;
 
     var root = document.getElementById('chim-confirmation');
@@ -20,11 +20,15 @@
     var giveButton = document.getElementById('confirmation-give');
     var submitButton = document.getElementById('confirmation-submit');
     var resistButton = document.getElementById('confirmation-resist');
+    var keepButton = document.getElementById('confirmation-keep');
+    var deleteButton = document.getElementById('confirmation-delete');
     var closeButton = document.getElementById('confirmation-close');
 
     // What each kind of question shows. Tab order: Cancel first, so the harmless answer is the
     // resting choice; then the effectful buttons in reading order; then the header's close control.
     // dismiss is what Cancel, Escape and the close control send; effectful answers wait for the arm delay.
+    // cancelText names the Cancel button; a rollback calls it Later, because a dismissed rollback stays
+    // pending on the server and can still be answered on the Control Panel.
     var KINDS = {
         purchase: {
             title: 'Confirm purchase',
@@ -49,9 +53,18 @@
             shown: [submitButton, resistButton],
             controls: [cancelButton, submitButton, resistButton, closeButton],
             effectful: {submit: true, resist: true}
+        },
+        rollback: {
+            title: 'Another timeline',
+            closeLabel: 'Decide later',
+            cancelText: 'Later',
+            dismiss: 'dismiss',
+            shown: [deleteButton, keepButton],
+            controls: [cancelButton, deleteButton, keepButton, closeButton],
+            effectful: {keep: true, 'delete': true}
         }
     };
-    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton];
+    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton];
 
     var opening = '', active = false, openedAt = 0, kind = KINDS.purchase;
 
@@ -75,6 +88,7 @@
         title.textContent = kind.title;
         closeButton.setAttribute('aria-label', kind.closeLabel);
         closeButton.title = kind.closeLabel + ' (Esc)';
+        cancelButton.textContent = kind.cancelText || 'Cancel';
         ANSWER_BUTTONS.forEach(function (button) { button.hidden = kind.shown.indexOf(button) < 0; });
     }
 
@@ -91,7 +105,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -103,7 +117,7 @@
             return;
         }
         if (state.status !== 'open' || !newer(state.opening, opening)
-            || (state.kind !== 'purchase' && state.kind !== 'payment' && state.kind !== 'arrest')
+            || !Object.prototype.hasOwnProperty.call(KINDS, state.kind)
             || typeof state.message !== 'string' || state.message.length === 0
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
@@ -122,6 +136,8 @@
     giveButton.addEventListener('click', function () { answer('give'); });
     submitButton.addEventListener('click', function () { answer('submit'); });
     resistButton.addEventListener('click', function () { answer('resist'); });
+    keepButton.addEventListener('click', function () { answer('keep'); });
+    deleteButton.addEventListener('click', function () { answer('delete'); });
 
     // A click beside the panel must not take the keyboard away from the buttons.
     root.addEventListener('mousedown', function (event) {

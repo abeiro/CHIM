@@ -60,6 +60,15 @@ playthrough; the plugin then adopts that token with the grant, so later saves wr
 requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
 reply for an older load, is refused whole and the load gets no grant.
 
+A load that rewinds at least `timeline.rollback_prompt_days` in-game days (server setting, default 1)
+is archived by the server as another timeline before it answers; the `save/loaded` (or `save/created`)
+answer then carries a `rollback` object. Once the game world is clear, `saves/RollbackPrompt` asks
+"You went back N days. X events and Y memories happened after this save. Keep them as another
+timeline, or delete them?" in the confirmation dialog (or the game's message box when the dialog
+cannot open) and posts Keep or Delete to `POST /api/v1/save/rollback-decision`. Later, a closed or an
+ignored question sends nothing: the archive stays pending, which keeps it, and can be answered on the
+Control Panel (Playthrough Management > Other timelines). See `docs/design/prisma-overlays.md`.
+
 `dialogue.request` and `npc.add` carry the `session_id` of the session the work began in, copied when
 the line was typed, push-to-talk started or the NPC was sent, never replaced by a later session. The
 server echoes it in every `dialogue.result` (player lines, NPC and narrator replies) and in every

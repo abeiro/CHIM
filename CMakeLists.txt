@@ -177,6 +177,7 @@ add_commonlibsse_plugin(
 		src/features/trading/CarriageTravel.cpp src/features/trading/CarriageTravel.h
 		src/features/trading/HireCarriage.cpp src/features/trading/HireCarriage.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
+		src/features/saves/RollbackPrompt.cpp src/features/saves/RollbackPrompt.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
