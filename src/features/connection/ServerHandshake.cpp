@@ -221,6 +221,15 @@ namespace chim {
             const auto authored = capabilities->find("narrator_sync_authored");
             result.narratorSyncAuthored = authored != capabilities->end() &&
                 authored->is_boolean() && authored->get<bool>();
+            const auto narratorFlag = [&capabilities](const char* argKey) {
+                const auto flag = capabilities->find(argKey);
+                return flag != capabilities->end() && flag->is_boolean() && flag->get<bool>();
+            };
+            result.narratorCancel = narratorFlag("narrator_cancel");
+            result.narratorRetire = narratorFlag("narrator_retire");
+            result.narratorTriggers = narratorFlag("narrator_triggers");
+            result.narratorBooks = narratorFlag("narrator_books");
+            result.narratorPromptTexts = narratorFlag("narrator_prompt_texts");
         }
         return result;
     }
@@ -592,6 +601,31 @@ namespace chim {
     bool ServerHandshake::npcHypnosis() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
+    }
+
+    bool ServerHandshake::narratorCancel() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorCancel;
+    }
+
+    bool ServerHandshake::narratorRetire() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorRetire;
+    }
+
+    bool ServerHandshake::narratorTriggers() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorTriggers;
+    }
+
+    bool ServerHandshake::narratorBooks() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorBooks;
+    }
+
+    bool ServerHandshake::narratorPromptTexts() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorPromptTexts;
     }
 
     bool ServerHandshake::eventComments() const {
@@ -1023,7 +1057,12 @@ namespace chim {
             && logged.timeSkipNearby == argResult.timeSkipNearby
             && logged.dialoguePluginActions == argResult.dialoguePluginActions
             && logged.interactCompositions == argResult.interactCompositions
-            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored) {
+            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored
+            && logged.narratorCancel == argResult.narratorCancel
+            && logged.narratorRetire == argResult.narratorRetire
+            && logged.narratorTriggers == argResult.narratorTriggers
+            && logged.narratorBooks == argResult.narratorBooks
+            && logged.narratorPromptTexts == argResult.narratorPromptTexts) {
             return;
         }
         anythingLogged = true;
@@ -1033,7 +1072,8 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={} "
+                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
@@ -1042,7 +1082,9 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored);
+                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored,
+                    argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
+                    argResult.narratorPromptTexts);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

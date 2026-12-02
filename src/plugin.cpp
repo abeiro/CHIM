@@ -15,6 +15,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/bgl/BglLetterCourier.h"
 #include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/schedule/ScheduleTask.h"
@@ -75,6 +76,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
     chim::BglNearbyRpc::install();
+    chim::BglLetterCourier::install();
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();

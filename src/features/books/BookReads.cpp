@@ -111,6 +111,8 @@ namespace chim {
         }
         if (!session || !recorded) {
             spdlog::info("narrator_book_refused reason=not_recorded");
+            // The press happens in the book menu, so the reason is a short notice; requestBook gives its own.
+            RE::DebugNotification("CHIM: This book is not recorded yet. Close it, open it again and wait a moment.", nullptr, false);
             return true;
         }
         if (NarratorDialogue::requestBook(*session, rid)) {

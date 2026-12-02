@@ -112,6 +112,14 @@ function noteHireCarriageTravel(Actor driver, ObjectReference destination, Strin
 bool function beginMakeFollower(Actor npc, String token) Global Native
 ; MakeFollower calls this immediately after SetFollower returns. This records that call.
 function noteMakeFollower(Actor npc, String token) Global Native
+; LetterCourierTrip asks this while its courier walks. True while chim.dll still waits for this trip
+; in the load being played; false makes the helper send the courier away.
+bool function letterCourierCurrent(String token) Global Native
+; The courier reached the player. chim.dll takes the fee into the courier's inventory on the game
+; thread and answers the server collected. Nothing is charged for a trip that already ended.
+function letterCourierArrived(Actor courier, String token) Global Native
+; The courier could not appear or could not reach the player. The server sends the letters without the fee.
+function letterCourierFailed(String token, String reason) Global Native
 
 ; Integration for other mods (docs/mod-integration.md).
 ; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
