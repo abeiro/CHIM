@@ -36,6 +36,7 @@ namespace chim {
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
+        static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
         // The server setting behind the LLM Model control, the same one the CHIM Actions settings menu edits.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
         static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
@@ -68,8 +69,9 @@ namespace chim {
         // second press and an empty target name means nobody would answer; the commands are unchanged.
         // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
-        // one-line speech shortcuts.
-        static constexpr auto PAGE_VERSION = "29";
+        // one-line speech shortcuts. Version 30 brings back Delete Events and the delete button of each Recent
+        // Context line, answered by chim4ChatDeleteResult.
+        static constexpr auto PAGE_VERSION = "30";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -189,6 +191,9 @@ namespace chim {
         static void readModelMode();
         static void onModelCommand(const std::string& argMode);
         static void showModelMode(const std::string& argProblem);
+        // Delete Events ("deleteEvents") and a Recent Context line's delete ("deleteLine"): both need the game
+        // the opening was made in, and the result is shown in the Recent Context and sent to the page.
+        static void onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;

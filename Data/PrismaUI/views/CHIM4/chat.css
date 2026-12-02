@@ -1132,6 +1132,97 @@ body {
     background: var(--chim-stop-fill-hover, rgba(184, 34, 34, 0.6));
 }
 
+/* Delete Events sits before Halt, which keeps the right end. Its tiles open upwards, since the row is at the
+   bottom of the window, and the armed Delete is drawn like the armed Halt. */
+.chat-delete-events {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-left: auto;
+}
+
+.chat-delete-events + .chat-halt {
+    margin-left: 0;
+}
+
+.chat-delete-label {
+    color: #a7a7b0;
+    font-size: 0.72em;
+    letter-spacing: 0.45px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.chat-delete-selector {
+    width: 116px;
+}
+
+.chat-delete-selector .chatbox-tile-trigger {
+    min-height: 30px;
+}
+
+.chatbox-tile-options.chat-delete-options {
+    top: auto;
+    bottom: calc(100% + 6px);
+    width: 220px;
+}
+
+#focus-chatbox-shell .chat-delete-confirm.is-confirming,
+#focus-chatbox-shell .chat-delete-confirm.is-confirming:hover:enabled {
+    border-color: var(--chim-stop-border-hover, rgba(235, 106, 106, 0.76));
+    background: var(--chim-stop-fill-hover, rgba(184, 34, 34, 0.6));
+}
+
+.chat-delete-events[aria-busy="true"] .chat-delete-confirm,
+.chat-delete-events[aria-busy="true"] .chatbox-tile-trigger {
+    cursor: wait;
+}
+
+/* Each player and NPC line of the focused window's Recent Context has a small delete button, pressed twice.
+   The idle viewer never shows it. */
+.story-entry.has-delete {
+    padding-right: 25px;
+}
+
+.story-entry-delete {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: #777780;
+    font: inherit;
+    font-size: 0.9em;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.story-entry-delete:hover,
+.story-entry-delete:focus-visible,
+.story-entry-delete.confirm-delete {
+    outline: none;
+    border-color: rgba(184, 62, 67, 0.7);
+    background: rgba(128, 35, 40, 0.45);
+    color: #ff9a9e;
+}
+
+.story-entry-delete:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+#chim-chatbox-viewer > #chim-chatbox .story-entry-delete {
+    display: none;
+}
+
+#chim-chatbox-viewer > #chim-chatbox .story-entry.has-delete {
+    padding-right: 0;
+}
+
 /* The original chatbox's dropdowns (tile selectors) and mode badges, as in AIAgent chatbox.css. */
 
 .chatbox-tile-selector {

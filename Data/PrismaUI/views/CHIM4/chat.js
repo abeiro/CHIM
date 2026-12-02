@@ -128,6 +128,15 @@
  * top, centre or bottom; the choice is kept in this page's storage, never sent. The plugin also sends it unasked when a line used a whisper or shout, since Speech then returns to Normal;
  * Mood stays until the player changes it. Push-to-talk lines use the same choice. Neither is sent to the server for a
  * Soulgaze scene, an observation, a book summary, Rechat or the narrator.
+ * Delete Events (page version 30): the original chatbox's "Last 5/10/20/50/100" choice and Delete button, and a delete
+ * button on each player and NPC line of the focused window's Recent Context. Each sends only on a second press within
+ * DELETE_CONFIRM_MS. Web -> native: {"action": "deleteEvents", "count", "token", "opening", "request"} and {"action":
+ * "deleteLine", "kind", "text", "occurrence", "token", "opening", "request"}; occurrence counts the newer shown lines
+ * with the same kind and text. The plugin finds the lines in the server's saved history of this game, which deletes
+ * only what it allows and keeps lines from before the loaded save or still used by a memory. It answers once with
+ * window.chim4ChatDeleteResult(json) {"page", "opening", "request", "mode", "outcome", "deleted": [{"kind", "text"}],
+ * "message", ...} and adds the message to the Recent Context as a system line; the deleted lines are taken out of it.
+ * One delete runs at a time.
  */
 (function () {
     'use strict';
@@ -140,7 +149,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 29;
+    window.chim4ChatVersion = 30;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -174,7 +183,23 @@
     var speechSelector = tileSelector('speech', 'speech');
     var moodSelector = tileSelector('mood', 'mood');
     var modelSelector = tileSelector('model', 'model');
-    var TILE_SELECTORS = [speechSelector, moodSelector, modelSelector, rechatSelector];
+    var deleteSelector = tileSelector('delete', 'count');
+    var TILE_SELECTORS = [speechSelector, moodSelector, modelSelector, rechatSelector, deleteSelector];
+    // Delete Events: the count chosen, the button, and the group that is marked busy while a delete runs.
+    var deleteGroup = document.querySelector('.chat-delete-events');
+    var deleteButton = document.getElementById('chat-delete-events');
+    var DELETE_COUNTS = ['5', '10', '20', '50', '100'];
+    var DELETE_LABEL = 'Delete';
+    // A delete, of the chosen count or of one line, asks for a second press within this time.
+    var DELETE_CONFIRM_MS = 4000;
+    // With no answer after this long the controls take presses again; the plugin still refuses a second
+    // delete while the first runs.
+    var DELETE_WAIT_MS = 30000;
+    var deleteCount = '5';
+    var deleteArmTimer = 0;
+    // The delete waiting for its answer: {request, row (the line, for a line delete), timer}, or null.
+    var deletePending = null;
+    var deleteRequest = 0;
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -1459,6 +1484,157 @@
         haltButton.textContent = HALT_LABEL;
     }
 
+    // Puts Delete back to its first press, and every armed line delete too; nothing is sent.
+    function disarmDeleteEvents() {
+        clearTimeout(deleteArmTimer);
+        deleteArmTimer = 0;
+        deleteButton.classList.remove('is-confirming');
+        deleteButton.textContent = DELETE_LABEL;
+        Array.prototype.forEach.call(log.querySelectorAll('.story-entry-delete.confirm-delete'), disarmLineDelete);
+    }
+
+    // Puts one line's delete button back to its first press.
+    function disarmLineDelete(button) {
+        clearTimeout(button.armTimer);
+        button.classList.remove('confirm-delete');
+        button.title = 'Delete this line';
+    }
+
+    // Marks the delete controls busy, or free again, while a delete waits for its answer.
+    function setDeleteBusy(busy) {
+        deleteGroup.setAttribute('aria-busy', busy ? 'true' : 'false');
+        deleteButton.disabled = busy;
+        deleteSelector.toggle.disabled = busy;
+        if (busy) {
+            closeTileMenu(deleteSelector, false);
+        }
+    }
+
+    // Sends one delete and waits for its answer. Returns false, saying why, when it could not be sent.
+    function sendDelete(command, row) {
+        if (deletePending) {
+            showStatus('The last delete is still waiting for the server.');
+            return false;
+        }
+        deleteRequest++;
+        command.token = draftToken;
+        command.opening = opening;
+        command.request = String(deleteRequest);
+        var sent = sendCommand(command);
+        if (sent !== 'sent') {
+            showStatus(sent === 'missing' ? 'Deleting needs the game.' : 'The delete could not be sent. Try again.');
+            return false;
+        }
+        deletePending = {request: command.request, row: row, timer: setTimeout(endDeleteWait, DELETE_WAIT_MS)};
+        setDeleteBusy(true);
+        return true;
+    }
+
+    // Frees the delete controls once the answer came, or after DELETE_WAIT_MS without one.
+    function endDeleteWait() {
+        if (!deletePending) {
+            return;
+        }
+        clearTimeout(deletePending.timer);
+        if (deletePending.row && deletePending.row.parentNode) {
+            deletePending.row.querySelector('.story-entry-delete').disabled = false;
+        }
+        deletePending = null;
+        setDeleteBusy(false);
+    }
+
+    // Text of a shown line, compared without surrounding spaces as the plugin compares it.
+    function lineText(row) {
+        var text = row.querySelector('.story-entry-text');
+        return text ? text.textContent.trim() : '';
+    }
+
+    // A Recent Context line's delete button. The first press only arms it; a second press within
+    // DELETE_CONFIRM_MS asks the plugin to delete that line from this game's saved history.
+    function createLineDeleteButton(row) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'story-entry-delete';
+        button.textContent = '\u00d7';
+        button.title = 'Delete this line';
+        button.setAttribute('aria-label', 'Delete this line');
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (button.disabled) {
+                return;
+            }
+            if (!button.classList.contains('confirm-delete')) {
+                disarmDeleteEvents();
+                button.classList.add('confirm-delete');
+                button.title = 'Press again to delete';
+                button.armTimer = setTimeout(function () { disarmLineDelete(button); }, DELETE_CONFIRM_MS);
+                showStatus('Press the line\'s delete again to delete it from this game\'s saved conversation.');
+                return;
+            }
+            disarmLineDelete(button);
+            // Identical newer lines are counted, so the plugin picks this one of several.
+            var text = lineText(row);
+            var occurrence = 0;
+            for (var next = row.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.dataset.kind === row.dataset.kind && lineText(next) === text) {
+                    occurrence++;
+                }
+            }
+            if (sendDelete({action: 'deleteLine', kind: row.dataset.kind, text: text, occurrence: occurrence}, row)) {
+                button.disabled = true;
+            }
+        });
+        return button;
+    }
+
+    // Takes the newest shown line of this kind and text out of the Recent Context, if there is one.
+    function removeShownLine(kind, text) {
+        var wanted = String(text).trim();
+        for (var row = log.lastElementChild; row; row = row.previousElementSibling) {
+            if (row.dataset.kind === kind && lineText(row) === wanted) {
+                removeRow(row);
+                return;
+            }
+        }
+    }
+
+    // Removes one line; the oldest line left keeps its time stamp, as when old lines are dropped.
+    function removeRow(row) {
+        var next = row.nextElementSibling;
+        var stamp = row.firstChild && row.firstChild.textContent;
+        log.removeChild(row);
+        if (next && next.firstChild && stamp && next.firstChild.textContent === '') {
+            next.firstChild.textContent = next.firstChild.dataset.stamp || '';
+        }
+        logEmpty.hidden = log.children.length > 0;
+    }
+
+    // The single answer to a delete. Deleted lines leave the Recent Context even when the window was closed
+    // and opened again meanwhile; the plugin has already added its message there as a system line.
+    window.chim4ChatDeleteResult = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || typeof data.request !== 'string' || !Array.isArray(data.deleted)) {
+            return;
+        }
+        var pendingRow = deletePending && deletePending.request === data.request ? deletePending.row : null;
+        data.deleted.forEach(function (line) {
+            if (!line || (line.kind !== 'player' && line.kind !== 'npc') || typeof line.text !== 'string') {
+                return;
+            }
+            // A line delete removes the very line pressed, even if the saved text reads slightly differently.
+            if (pendingRow && pendingRow.parentNode && data.mode === 'line') {
+                removeRow(pendingRow);
+                pendingRow = null;
+                return;
+            }
+            removeShownLine(line.kind, line.text);
+        });
+        if (deletePending && deletePending.request === data.request) {
+            endDeleteWait();
+        }
+    };
+
     // Track narrator text separately so a new opening preserves an unrelated page notice.
     function showStatus(text, fromNarrator = false) {
         status.textContent = text;
@@ -1538,6 +1714,11 @@
         body.appendChild(text);
         row.appendChild(time);
         row.appendChild(body);
+        if (line.kind === 'player' || line.kind === 'npc') {
+            row.dataset.kind = line.kind;
+            row.classList.add('has-delete');
+            row.appendChild(createLineDeleteButton(row));
+        }
         log.appendChild(row);
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
@@ -1645,6 +1826,7 @@
         }
         opening = data.opening;
         disarmHalt();
+        disarmDeleteEvents();
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
         showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
@@ -2194,6 +2376,35 @@
         input.focus();
     });
     haltButton.addEventListener('blur', disarmHalt);
+
+    // Delete Events deletes the newest saved conversation lines of this game, so the first press only arms it
+    // and says what is kept; a second press within DELETE_CONFIRM_MS sends it.
+    showTileChoice(deleteSelector, deleteCount, 'off');
+    bindTileSelector(deleteSelector, function (count) {
+        if (DELETE_COUNTS.indexOf(count) >= 0) {
+            deleteCount = count;
+            disarmDeleteEvents();
+            showTileChoice(deleteSelector, count, 'off');
+        }
+    });
+    deleteButton.addEventListener('click', function () {
+        if (!deleteButton.classList.contains('is-confirming')) {
+            disarmDeleteEvents();
+            deleteButton.classList.add('is-confirming');
+            deleteButton.textContent = 'Press again to delete';
+            deleteArmTimer = setTimeout(disarmDeleteEvents, DELETE_CONFIRM_MS);
+            showStatus('Deletes the last ' + deleteCount + ' saved conversation lines of this game. Lines from before the ' +
+                'save you loaded, or still used by a memory, are kept. Press Delete again to confirm.');
+            return;
+        }
+        disarmDeleteEvents();
+        sendDelete({action: 'deleteEvents', count: Number(deleteCount)}, null);
+    });
+    deleteButton.addEventListener('blur', function () {
+        if (deleteButton.classList.contains('is-confirming')) {
+            disarmDeleteEvents();
+        }
+    });
 
     // Each choice asks the plugin; the badge changes only when it answers with what is in use.
     bindTileSelector(rechatSelector, function (mode) {
