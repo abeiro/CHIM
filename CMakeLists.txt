@@ -244,6 +244,7 @@ add_commonlibsse_plugin(
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
+		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h

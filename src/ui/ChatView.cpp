@@ -18,6 +18,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/ChatEventDelete.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -938,6 +939,43 @@ namespace chim {
         }
     }
 
+    void ChatView::onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // The page asks only after the player pressed twice. The result goes to the Recent Context as a
+        // system line, and to the page so it can take the deleted lines out and free its controls.
+        const auto request = argCommand.value("request", nlohmann::json());
+        const auto session = LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch ? LoadEpoch::sessionOf(argOriginEpoch) : std::nullopt;
+        const auto page = domPageId;
+        const auto opening = std::to_string(openingSequence);
+        auto report = [page, opening, request](const nlohmann::json& argResult) {
+            const auto message = argResult.value("message", std::string());
+            if (!message.empty()) {
+                addLine({}, message, "system");
+            }
+            auto data = argResult;
+            data["page"] = page;
+            data["opening"] = opening;
+            data["request"] = request;
+            callPage(DELETE_RESULT_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        };
+        if (!session || !request.is_string() || request.get<std::string>().size() > MAX_PAGE_ID_LENGTH) {
+            spdlog::info("chat_command_refused action={} reason=other_game", argAction);
+            report({{"mode", argAction == "deleteLine" ? "line" : "recent"}, {"outcome", "other_game"}, {"deleted", nlohmann::json::array()},
+                {"message", "Load a game before deleting conversation lines."}});
+            return;
+        }
+        if (argAction == "deleteEvents") {
+            const auto count = argCommand.value("count", nlohmann::json());
+            ChatEventDelete::deleteRecent(*session, count.is_number_integer() ? count.get<int>() : 0, report);
+            return;
+        }
+        const auto kind = argCommand.value("kind", nlohmann::json());
+        const auto text = argCommand.value("text", nlohmann::json());
+        const auto occurrence = argCommand.value("occurrence", nlohmann::json());
+        ChatEventDelete::deleteLine(*session,
+            {kind.is_string() ? kind.get<std::string>() : std::string(), text.is_string() ? Text::limit(text.get<std::string>(), MAX_LINE_LENGTH) : std::string()},
+            occurrence.is_number_integer() && occurrence.get<int>() < 100 ? occurrence.get<int>() : -1, report);
+    }
+
     void ChatView::showModelMode(const std::string& argProblem) {
         // "" tells the page the mode is unknown, so the control stays disabled rather than guessing.
         callPage(SET_MODEL_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
@@ -1145,6 +1183,8 @@ namespace chim {
             onLineDeliveryCommand(readText("speech"), readText("mood"));
         } else if (action == "llmMode") {
             onModelCommand(readText("mode"));
+        } else if (action == "deleteEvents" || action == "deleteLine") {
+            onDeleteCommand(action, command, token, argOriginEpoch);
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);

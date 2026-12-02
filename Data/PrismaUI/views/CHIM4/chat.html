@@ -4,8 +4,9 @@
     While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
     the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
     under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Mode,
-    LLM Model, Position, Continue Speaking, Vanilla Dialogue and Delete Events) are left out rather than shown
-    disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
+    Continue Speaking and Vanilla Dialogue) are left out rather than shown disabled. Red is kept for the risky
+    actions, Halt AI Actions and Delete Events (with each Recent Context line's delete button), which ask for a
+    second press. The private
     narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
     a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
@@ -314,6 +315,24 @@
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-secondary">
                                 <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
                                 <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
+                                <!-- The original's Delete Events: the newest saved conversation lines of this game, pressed twice. -->
+                                <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
+                                    <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
+                                    <div class="chatbox-tile-selector chat-delete-selector">
+                                        <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
+                                            <span id="chat-delete-current" class="mode-badge off">Last 5</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                        <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
+                                        </div>
+                                    </div>
+                                    <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
+                                </div>
                                 <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                             </div>
                         </div>
