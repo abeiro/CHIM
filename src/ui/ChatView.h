@@ -77,8 +77,9 @@ namespace chim {
         // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
         // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
         // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
-        // five, so it is never opened.
-        static constexpr auto PAGE_VERSION = "31";
+        // five, so it is never opened. Version 32 adds Hypnosis to the Mode dropdown (ChatHypnosis: the hypnosis and
+        // hypnosisUndo commands and chim4ChatSetHypnosis); a version 31 page lacks it.
+        static constexpr auto PAGE_VERSION = "32";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

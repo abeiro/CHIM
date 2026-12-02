@@ -22,6 +22,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatEventDelete.h"
+#include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
@@ -1127,6 +1128,10 @@ namespace chim {
                 NarratorDialogue::onLoad(*session);
             }
         }
+        // Hypnosis is for the same NPC as the Profile menu, never the narrator.
+        target["hypnosis"] = ChatHypnosis::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); },
+            domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
@@ -1173,6 +1178,7 @@ namespace chim {
         captureProblem.clear();
         shownWebOperation.clear();
         ChatProfilePanel::close();
+        ChatHypnosis::close();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -1247,6 +1253,8 @@ namespace chim {
             onDeleteCommand(action, command, token, argOriginEpoch);
         } else if (ChatProfilePanel::onCommand(action, command, token, argOriginEpoch)) {
             // The Profile menu and Add BGL button: handled, refused or ignored there.
+        } else if (ChatHypnosis::onCommand(action, command, token, argOriginEpoch)) {
+            // Hypnosis and its Undo: handled, refused or ignored there.
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);

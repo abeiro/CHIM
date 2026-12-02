@@ -291,6 +291,11 @@ namespace chim {
         return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);
     }
 
+    ApiResponse ApiClient::postHypnosis(const std::string& argBody, std::stop_token argStop) const {
+        // One profile rewrite by a model; the answer is a short JSON object.
+        return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
         std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that

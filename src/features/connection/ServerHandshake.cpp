@@ -120,6 +120,9 @@ namespace chim {
             const auto deliveryExtras = capabilities->find("chat_delivery_extras");
             result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
                 deliveryExtras->get<bool>();
+            // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
+            const auto hypnosis = capabilities->find("npc_hypnosis");
+            result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -536,6 +539,11 @@ namespace chim {
         // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    bool ServerHandshake::npcHypnosis() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {
