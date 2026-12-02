@@ -2675,15 +2675,20 @@ body {
     margin-top: 0;
 }
 
-/* Edge tabs: a vertical label on the outer side of the window opens or closes each drawer. */
+/* Edge tabs: a vertical label on the outer side of the window opens a closed drawer. The label is turned with a
+   transform, not writing-mode, which the game's PrismaUI renderer ignores; each tab hides while its drawer is open,
+   where the drawer's own arrow closes it, so it never lies over the drawer. */
 .chat-edge {
     position: absolute;
     top: 50%;
     z-index: 5;
     display: flex;
+    flex-direction: column;
     align-items: center;
     gap: 8px;
-    padding: 14px 5px;
+    box-sizing: border-box;
+    width: 27px;
+    padding: 12px 0;
     border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
     background: var(--chim-surface-strong, rgba(6, 7, 9, 0.95));
     color: var(--chim-text-muted, #a9a7a0);
@@ -2692,12 +2697,15 @@ body {
     font-weight: 600;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    writing-mode: vertical-rl;
+    transform: translateY(-50%);
     cursor: pointer;
 }
 
-.chat-edge:hover,
 .chat-edge[aria-expanded="true"] {
+    display: none;
+}
+
+.chat-edge:hover {
     border-color: var(--chim-frame-bright, #d4d7db);
     color: var(--chim-text-strong, #f6f2e9);
 }
@@ -2706,18 +2714,49 @@ body {
     left: -27px;
     border-right: 0;
     border-radius: 5px 0 0 5px;
-    transform: translateY(-50%) rotate(180deg);
 }
 
 .chat-edge-advanced {
     right: -27px;
     border-left: 0;
     border-radius: 0 5px 5px 0;
-    transform: translateY(-50%);
+}
+
+/* The label box takes the turned text's length; the text inside is centred on it and turned a quarter. */
+.chat-edge-label {
+    position: relative;
+    display: block;
+    width: 1.4em;
+}
+
+.chat-edge-scene .chat-edge-label {
+    height: 3.8em;
+}
+
+.chat-edge-advanced .chat-edge-label {
+    height: 5.8em;
+}
+
+.chat-edge-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+/* Scene reads bottom to top on the left edge, Advanced top to bottom on the right. */
+.chat-edge-scene .chat-edge-text {
+    transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.chat-edge-advanced .chat-edge-text {
+    transform: translate(-50%, -50%) rotate(90deg);
 }
 
 .chat-edge-arrow {
     font-size: 0.8em;
+    line-height: 1;
 }
 
 .chat-edge:focus-visible,

@@ -41,9 +41,9 @@
     <div id="focus-chatbox-modal" class="focus-chatbox-modal focus-position-center" hidden>
         <div class="focus-chatbox-backdrop"></div>
         <div id="focus-chatbox-shell" class="focus-chatbox-shell chat-a2" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-            <!-- Edge tabs: open or close a drawer. The drawers sit beside the window, never over the conversation,
-                 except on narrow screens where they slide over it. -->
-            <button id="chat-scene-edge" class="chat-edge chat-edge-scene" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene: who is here and what they do (Ctrl+[)"><span class="chat-edge-arrow" aria-hidden="true">&#9664;</span>Scene</button>
+            <!-- Edge tabs: open a closed drawer and hide while it is open; its own arrow closes it. The drawers sit
+                 beside the window, never over the conversation, except on narrow screens where they slide over it. -->
+            <button id="chat-scene-edge" class="chat-edge chat-edge-scene" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene: who is here and what they do (Ctrl+[)"><span class="chat-edge-arrow" aria-hidden="true">&#9664;</span><span class="chat-edge-label"><span class="chat-edge-text">Scene</span></span></button>
 
             <aside id="chat-scene-drawer" class="chatbox-targets-window chat-drawer chat-drawer-scene" aria-labelledby="chat-scene-title" hidden>
                 <div class="chat-drawer-header">
@@ -493,7 +493,7 @@
                 </div>
             </aside>
 
-            <button id="chat-advanced-edge" class="chat-edge chat-edge-advanced" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced: model, rechat, narrator, history (Ctrl+])">Advanced<span class="chat-edge-arrow" aria-hidden="true">&#9654;</span></button>
+            <button id="chat-advanced-edge" class="chat-edge chat-edge-advanced" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced: model, rechat, narrator, history (Ctrl+])"><span class="chat-edge-label"><span class="chat-edge-text">Advanced</span></span><span class="chat-edge-arrow" aria-hidden="true">&#9654;</span></button>
         </div>
     </div>
     <script src="chat.js"></script>
