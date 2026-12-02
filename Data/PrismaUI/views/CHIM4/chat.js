@@ -75,6 +75,8 @@
  * "narratorWebConfirm" | "narratorWebDecline", "operation", "token", "opening"}. The code is sent once, never logged
  * and cleared from the page. A staged edit changes nothing until the player presses Approve, and each shown edit is
  * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
+ * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
+ *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
  * Welcome review (page version 18): pending settings also carry "welcome_enabled" (boolean or null) and
  * "welcome_cooldown" (whole minutes 1-1440 or null); null is shown as not reported. An older page would hide them.
  * Book review: pending settings may also carry "book_mode" ("auto" or "stop") and "book_lines_per_batch" (a whole
@@ -126,6 +128,9 @@
  * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
  * button per mode (a dropdown again from version 29), Halt AI Actions sends only on a second press within HALT_CONFIRM_MS, and with nobody to answer
  * (an empty "name" for the NPCs) Send and Direct are disabled and the message box says why.
+ * One-line shortcuts (page version 28): "@text" switches the composer to the private narrator and keeps the text for
+ *   Enter, ">text" sends it as a Director instruction and "((text))" fills the Scene Note box. No new command and no
+ *   narrator protocol change.
  * Line delivery (page version 29): chim4ChatSetTarget also carries "speechMode" ("whisper", "normal" or "shout") and
  * "playerMood" ("neutral" or one of MOODS below), how the player's next ordinary typed or spoken line is delivered.
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
@@ -189,6 +194,15 @@
  * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
  * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
  * turns the typed instruction into the player character's line and the NPC answers that line.
+ * Version 33 joined Cheat Mode, Auto Chat and Hypnosis, which each shipped as version 32 alone, and version 34 added
+ * Smart Wait to that join. Neither changed the narrator protocol.
+ * Narrator review fixes (page version 35): the target's "narrator" data also carries "automaticProblem" ("" or one line
+ * the Private narrator panel shows while the game lacks the player update hook every automatic narrator feature needs)
+ * and "retire" (true when the server takes retire). Retire, beside Select narrator, is shown only with "retire" true and
+ * never for the shipped default narrator; it asks in the panel first and then sends {"action": "narratorRetire",
+ * "narrator", "checkpoint", "token", "opening"}. The chat closes once the retire is queued; the next opening shows the
+ * manifest without that entry. The transcript is labelled with the narrator whose history it is. Approving a web edit
+ * keeps the chat open: the status line says the edit is applying, then gives the outcome.
  */
 (function () {
     'use strict';
@@ -201,7 +215,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 34;
+    window.chim4ChatVersion = 35;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -405,6 +419,15 @@
     var narratorBind = document.getElementById('narrator-bind');
     var narratorObject = document.getElementById('narrator-object');
     var narratorTalkObject = document.getElementById('narrator-talk-object');
+    var narratorRetire = document.getElementById('narrator-retire');
+    var narratorRetireConfirm = document.getElementById('narrator-retire-confirm');
+    var narratorRetireQuestion = document.getElementById('narrator-retire-question');
+    var narratorRetireYes = document.getElementById('narrator-retire-yes');
+    var narratorRetireNo = document.getElementById('narrator-retire-no');
+    var narratorAutomatic = document.getElementById('narrator-automatic');
+    var narratorHistoryLabel = document.getElementById('narrator-history-label');
+    // The shipped default narrator; the server refuses to retire it, so Retire is never offered for it.
+    var DEFAULT_NARRATOR_ID = '6e617272-6174-4f72-8d65-6661756c7401';
     var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
     var narratorState = null;
 
@@ -1012,9 +1035,12 @@
         return !!(entry && entry.object && typeof entry.object === 'object');
     }
 
-    // Shows the selected narrator's transcript, or an object's own transcript once the game has sent it.
+    // Shows the selected narrator's transcript, or an object's own transcript once the game has sent it. Only those
+    // two histories are ever sent, so another ordinary definition chosen in the list still shows the selected one's,
+    // and the label names whose transcript it is.
     function showNarratorHistory(id, entry) {
         narratorHistory.textContent = '';
+        narratorHistoryLabel.textContent = 'Private transcript';
         var speaker = narratorState && narratorState.definitions[narratorState.selected];
         var lines = narratorState && Array.isArray(narratorState.history) ? narratorState.history : [];
         if (isObjectEntry(entry)) {
@@ -1025,6 +1051,7 @@
         if (!speaker || !speaker.settings) {
             return;
         }
+        narratorHistoryLabel.textContent = 'Transcript of ' + speaker.settings.name;
         lines.forEach(function (line) {
             if (line && typeof line.body === 'string') {
                 var row = document.createElement('p');
@@ -1051,7 +1078,14 @@
         }
         narratorSelect.disabled = !id || object || id === (narratorState && narratorState.selected);
         narratorTalkObject.disabled = !object || !!(narratorState && narratorState.active && narratorState.object === id);
+        narratorRetire.hidden = !(narratorState && narratorState.retire === true && entry && id !== DEFAULT_NARRATOR_ID);
+        hideRetireConfirm();
         showNarratorHistory(id, entry);
+    }
+
+    function hideRetireConfirm() {
+        narratorRetireConfirm.hidden = true;
+        narratorRetireQuestion.textContent = '';
     }
 
     function showNarrator(data) {
@@ -1086,6 +1120,9 @@
         narratorToggleMode.classList.toggle('random', active);
         narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
             (selectedName ? 'Selected: ' + selectedName : 'No narrator selected') + (active ? ', answering' : '');
+        var automatic = narratorState && typeof narratorState.automaticProblem === 'string' ? narratorState.automaticProblem : '';
+        narratorAutomatic.textContent = automatic;
+        narratorAutomatic.hidden = automatic === '';
         populateNarratorDefinition();
     }
 
@@ -1702,6 +1739,31 @@
     });
     narratorTalkObject.addEventListener('click', function () {
         narratorCommand('narratorTarget', {target: 'object', narrator: narratorDefinition.value});
+    });
+    // Retire asks in the panel first; only Retire in that question sends, for the definition it named.
+    narratorRetire.addEventListener('click', function () {
+        var id = narratorDefinition.value;
+        var entry = narratorState && narratorState.definitions[id];
+        if (!entry || !entry.settings || id === DEFAULT_NARRATOR_ID) {
+            return;
+        }
+        narratorRetireQuestion.textContent = 'Retire ' + entry.settings.name + '? It is removed from this save\'s narrators. ' +
+            'Its history is kept, and loading an older save brings it back.';
+        narratorRetireConfirm.setAttribute('data-narrator', id);
+        narratorRetireConfirm.hidden = false;
+        narratorRetireNo.focus();
+    });
+    narratorRetireNo.addEventListener('click', function () {
+        hideRetireConfirm();
+        narratorRetire.focus();
+    });
+    narratorRetireYes.addEventListener('click', function () {
+        var id = narratorRetireConfirm.getAttribute('data-narrator') || '';
+        hideRetireConfirm();
+        if (id === '' || id !== narratorDefinition.value || id === DEFAULT_NARRATOR_ID) {
+            return;
+        }
+        narratorCommand('narratorRetire', {narrator: id});
     });
     narratorForm.addEventListener('submit', function (event) {
         event.preventDefault();

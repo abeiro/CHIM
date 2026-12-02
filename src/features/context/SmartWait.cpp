@@ -4,6 +4,7 @@
 
 #include "features/connection/ServerHandshake.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "skyrim/GameEvents.h"
 #include "ui/ViewSupport.h"
 
 #include <spdlog/spdlog.h>
@@ -39,6 +40,10 @@ namespace chim {
         }
         if (REL::Module::IsVR()) {
             return "Smart Wait is not offered in VR.";
+        }
+        // The narrator's account of the wait starts from the player update, so without that hook it would never be told.
+        if (!GameEvents::playerUpdateHooked()) {
+            return "Smart Wait needs Skyrim 1.6.1170: the private narrator could not tell of the wait on this game version.";
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());

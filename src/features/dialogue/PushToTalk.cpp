@@ -86,6 +86,8 @@ namespace chim {
         Soulgaze::get().cancel();
         UseSoulGaze::get().cancel("push_to_talk");
         const auto maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
+        // Outside the chat nothing else shows that the key now talks to the narrator, so the take names who hears it.
+        const auto listener = NarratorDialogue::targetName(*session);
         std::uint64_t takeId;
         {
             std::lock_guard lock(mutex);
@@ -101,6 +103,9 @@ namespace chim {
             heldTake = takeId;
             narratorTakeAdmission = admission;
             pending = Take{takeId, {}, std::move(turn), maxLength};
+            if (!listener.empty()) {
+                notice = "CHIM: Speaking privately to " + listener + ".";
+            }
         }
         wakeUp.notify_all();
         spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);

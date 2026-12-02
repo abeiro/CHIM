@@ -80,8 +80,12 @@ namespace chim {
         // five, so it is never opened. Version 32 was taken by four separate Mode additions, each alone on its own
         // branch: Cheat Mode ("playerCompliance" in the target, "compliance": "obey" on a send and the cheat console),
         // Auto Chat ("autoChat" in the target and on a send), Hypnosis and Smart Wait. Version 34 joins all four; a
-        // version 32 page lacks three of them, so it is never opened.
-        static constexpr auto PAGE_VERSION = "34";
+        // version 32 page lacks three of them, so it is never opened. Version 35 adds two fields to the target's
+        // "narrator" data, "automaticProblem" (a line for the Private narrator panel while the player update hook,
+        // which every automatic narrator feature needs, is missing) and "retire" (the server takes retire), plus
+        // {"action": "narratorRetire", "narrator", "checkpoint"} from the panel's confirmed Retire button; Approve
+        // of a web edit keeps the chat open until its outcome. A version 34 page would show neither.
+        static constexpr auto PAGE_VERSION = "35";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -171,6 +175,10 @@ namespace chim {
         static CueState narratorCueState(std::uint64_t argCue);
         static void admitNarratorOutput(std::uint64_t argCue, const std::function<void()>& argStart);
         static void clearNarratorCue(std::uint64_t argCue);
+
+        // Game thread: the approved web edit argOperation has an outcome. The open chat that sent its approval
+        // replaces "Applying" with that outcome; a closed chat shows it at the next opening.
+        static void onNarratorWebSettled(const std::string& argOperation);
 
     private:
         // Shows and focuses the window, or hides it when it is open.
@@ -338,6 +346,10 @@ namespace chim {
         // The staged web edit shown to an opening, game thread only; cleared once answered or the chat closes.
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;
+        // The web edit whose approval this chat sent and whose outcome it still waits for, and an outcome that
+        // arrived while the chat was closed, shown at the next opening. Game thread only.
+        static inline std::string         applyingWebOperation;
+        static inline std::string         webOutcome;
         static inline std::uint32_t       toggleKey = 0;
         static inline std::uint32_t       contextKey = 0;
         // Set by openFromWindow(DIRECTOR) and taken by the next open(): that opening arms Direct.

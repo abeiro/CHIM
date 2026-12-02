@@ -110,6 +110,8 @@ namespace chim {
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
         // Only the voice features depend on push-to-talk starting.
         std::atomic_bool voicePolling{false};
+        // Set once installPlayerUpdate succeeded; read by the features that need the player update.
+        std::atomic_bool playerUpdateInstalled{false};
 
         // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
         // attacking, sneaking or in a scene, and no dialogue menu is open. The narrator adds its own speech checks.
@@ -439,6 +441,10 @@ namespace chim {
         ConnectionNotice::get().onApiResult(argReachable);
     }
 
+    bool GameEvents::playerUpdateHooked() {
+        return playerUpdateInstalled.load();
+    }
+
     void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
         // Messages are already logged by ServerSocket. Three shapes arrive: {"type":"message_available"}
         // announces a queued message (AI dialogue) to fetch, {"type":"rpc.request"} is a game call the
@@ -487,6 +493,7 @@ namespace chim {
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
                     const bool updateInstalled = installPlayerUpdate(voice);
+                    playerUpdateInstalled = updateInstalled;
                     RpcDispatcher::get().setBoundGameAvailable(updateInstalled);
                     if (updateInstalled) {
                         // Schedule tasks require the player update hook for native expiry.
@@ -779,6 +786,11 @@ namespace chim {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
                     VanillaQuestDialogue::get().invalidate("cell_change");
+                    // A pending private narrator reply belongs to the place it was asked in; the scene is read on
+                    // the game thread, since this event may arrive off it.
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, []() { NarratorDialogue::onPlayerCellChanged(); });
+                    }
                 }));
         }
         // A reference attached with its cell: a door that is not persistent becomes a building of the
