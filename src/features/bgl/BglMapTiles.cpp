@@ -230,17 +230,33 @@ namespace chim {
             BglTerrain::cancelBuild();
             finish("Stopped by a load.", true);
         }
-        // Dropped tiles were never sent, so a later build or page visit may queue them again.
+        // Dropped tiles were never sent, so a later build or page visit may queue them again. The answer of the
+        // request on its way is dropped (uploadRun), so its tiles are released too.
         if (!uploads.empty()) {
             spdlog::info("bgl_map_tiles_upload_dropped tiles={} reason=load_changed", uploads.size());
         }
-        for (const auto& upload : uploads) {
-            queuedNames.erase(upload.editorId + "/" + upload.file.filename().string());
-        }
-        uploads.clear();
+        releaseInFlight();
+        dropWaiting(true);
         ++uploadRun;
         uploadInFlight = false;
         uploadDisabled = false;
+    }
+
+    void BglMapTiles::releaseInFlight() {
+        for (const auto& name : inFlightNames) {
+            queuedNames.erase(name);
+        }
+        inFlightNames.clear();
+    }
+
+    void BglMapTiles::dropWaiting(bool argAll, RE::FormID argWorld) {
+        std::erase_if(uploads, [this, argAll, argWorld](const Upload& argUpload) {
+            if (!argAll && argUpload.world != argWorld) {
+                return false;
+            }
+            queuedNames.erase(argUpload.editorId + "/" + argUpload.file.filename().string());
+            return true;
+        });
     }
 
     void BglMapTiles::finish(const std::string& argMessage, bool argQuiet) {
@@ -300,16 +316,21 @@ namespace chim {
         RE::FormID  world = 0;
         std::string editorId;
         auto        tiles = nlohmann::json::array();
+        inFlightNames.clear();
         while (tiles.empty() && !uploads.empty()) {
             world = uploads.front().world;
             editorId = uploads.front().editorId;
             while (!uploads.empty() && uploads.front().world == world && tiles.size() < UPLOAD_BATCH) {
                 const auto  upload = std::move(uploads.front());
                 uploads.pop_front();
+                auto        name = upload.editorId + "/" + upload.file.filename().string();
                 std::string jpeg;
                 if (!readJpeg(upload.file, MAX_TILE_BYTES, jpeg)) {
+                    // Trimmed from the cache before its turn: the next build or page visit makes and queues it again.
+                    queuedNames.erase(name);
                     continue;
                 }
+                inFlightNames.push_back(std::move(name));
                 tiles.push_back({{"level", upload.level}, {"x", upload.x}, {"y", upload.y}, {"sig", std::format("{:016x}", upload.signature)},
                     {"jpeg", Text::base64(jpeg)}});
             }
@@ -320,6 +341,7 @@ namespace chim {
         nlohmann::json body{{"type", "bgl.map.tiles"}, {"worldspace", {{"rid", ReferenceResolver::toRid(world)}, {"editor_id", editorId}}},
             {"tiles", std::move(tiles)}};
         uploadInFlight = true;
+        inFlightWorld = world;
         const auto queued = ApiClient::get().post(
             UPLOAD_PATH, std::move(body),
             [run = uploadRun](const ApiResponse& argResponse) {
@@ -332,17 +354,21 @@ namespace chim {
                 const auto stored = count("stored");
                 const auto unchanged = count("unchanged");
                 const auto refused = count("refused");
-                ViewSupport::onGameThread([run, status = argResponse.status, connected = argResponse.connected, withdrawn = argResponse.withdrawn, stored,
-                                              unchanged, refused, error = argResponse.error]() {
-                    BglMapTiles::get().onUploadAnswered(run, status, connected, withdrawn, stored, unchanged, refused, error);
+                const bool unknownMap = argResponse.status == 404 && answer.is_object() && answer.contains("error") && answer["error"].is_string()
+                                        && answer["error"].get<std::string>() == "unknown_map";
+                ViewSupport::onGameThread([run, status = argResponse.status, connected = argResponse.connected, withdrawn = argResponse.withdrawn,
+                                              unknownMap, stored, unchanged, refused, error = argResponse.error]() {
+                    BglMapTiles::get().onUploadAnswered(run, status, connected, withdrawn, unknownMap, stored, unchanged, refused, error);
                 });
             },
             LoadEpoch::current());
         if (!queued) {
-            // No server connection is configured, or the ApiClient queue is full: tiles are not sent this load.
+            // No server connection is configured, or the ApiClient queue is full: tiles are not sent this load, and
+            // are released so a later build or page visit after the next load queues them again.
             uploadInFlight = false;
             uploadDisabled = true;
-            uploads.clear();
+            releaseInFlight();
+            dropWaiting(true);
             if (!failureLogged) {
                 failureLogged = true;
                 spdlog::warn("bgl_map_tiles_upload_failed reason=not_queued");
@@ -350,17 +376,30 @@ namespace chim {
         }
     }
 
-    void BglMapTiles::onUploadAnswered(std::uint64_t argRun, int argStatus, bool argConnected, bool argWithdrawn, std::size_t argStored,
-        std::size_t argUnchanged, std::size_t argRefused, const std::string& argError) {
-        // An older chevo without the endpoint ends the upload until the next load; other failures are logged once.
+    void BglMapTiles::onUploadAnswered(std::uint64_t argRun, int argStatus, bool argConnected, bool argWithdrawn, bool argUnknownMap,
+        std::size_t argStored, std::size_t argUnchanged, std::size_t argRefused, const std::string& argError) {
+        // An older chevo without the endpoint ends the upload until the next load; a worldspace the server has no map
+        // for drops only that worldspace's tiles; other failures are logged once.
         if (argRun != uploadRun) {
             return;
         }
         uploadInFlight = false;
         if (argWithdrawn) {
+            releaseInFlight();
+            sendNextUpload();
+            return;
+        }
+        if (argUnknownMap) {
+            // The location export has not sent this worldspace yet, or no map draws it. Its tiles are released, so a
+            // build after Send locations sends them.
+            spdlog::info("bgl_map_tiles_upload_unknown_map world={:08X} tiles={}", inFlightWorld, inFlightNames.size());
+            releaseInFlight();
+            dropWaiting(false, inFlightWorld);
+            sendNextUpload();
             return;
         }
         if (argStatus == 200) {
+            inFlightNames.clear();
             progress.uploaded += argStored + argUnchanged;
             progress.refused += argRefused;
             if (progress.running) {
@@ -369,7 +408,8 @@ namespace chim {
             report();
         } else if (argStatus == 404 || argStatus == 405) {
             uploadDisabled = true;
-            uploads.clear();
+            releaseInFlight();
+            dropWaiting(true);
             spdlog::info("bgl_map_tiles_upload_unsupported status={}", argStatus);
             return;
         } else {
@@ -377,10 +417,12 @@ namespace chim {
                 failureLogged = true;
                 spdlog::warn("bgl_map_tiles_upload_failed status={} error={}", argStatus, argError);
             }
+            // The failed batch may be sent again by a later build or page visit.
+            releaseInFlight();
             // A server that cannot be reached is not asked again for every tile in this load.
             if (!argConnected) {
                 uploadDisabled = true;
-                uploads.clear();
+                dropWaiting(true);
                 return;
             }
         }

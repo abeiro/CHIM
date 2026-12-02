@@ -116,9 +116,16 @@ namespace chim {
         // Sends up to UPLOAD_BATCH waiting tiles of one worldspace, unless a request is on its way.
         void sendNextUpload();
 
-        // One upload request was answered; counts it and sends the next.
-        void onUploadAnswered(std::uint64_t argRun, int argStatus, bool argConnected, bool argWithdrawn, std::size_t argStored, std::size_t argUnchanged,
-            std::size_t argRefused, const std::string& argError);
+        // One upload request was answered; counts it and sends the next. argUnknownMap: the server has no map for
+        // the batch's worldspace (404 unknown_map), so only that worldspace's tiles are dropped.
+        void onUploadAnswered(std::uint64_t argRun, int argStatus, bool argConnected, bool argWithdrawn, bool argUnknownMap, std::size_t argStored,
+            std::size_t argUnchanged, std::size_t argRefused, const std::string& argError);
+
+        // Forgets that tiles were queued, so a later build or page visit may queue them again: the request on its
+        // way (when its answer failed) and, with argAll, every waiting tile too, or with argWorld only that
+        // worldspace's waiting tiles.
+        void releaseInFlight();
+        void dropWaiting(bool argAll, RE::FormID argWorld = 0);
 
         ProgressHandler onProgress;
         Progress        progress;
@@ -135,6 +142,9 @@ namespace chim {
         std::deque<Upload>              uploads;
         std::unordered_set<std::string> queuedNames;
         bool                            uploadInFlight = false;
+        // The names and worldspace of the request on its way.
+        std::vector<std::string>        inFlightNames;
+        RE::FormID                      inFlightWorld = 0;
         // Changes on each load, so the answer of a request of the old game is not counted.
         std::uint64_t                   uploadRun = 0;
         // Set by a server without the endpoint (404 or 405) or one that cannot be reached; cleared by a load.
