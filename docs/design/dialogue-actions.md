@@ -1034,7 +1034,7 @@ it), for at most 15 s, stopping at 160. Close enough, it faces the player and pl
 (Skyrim.esm `000B5E1F`) and reports `arrived` one second later.
 
 After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
-player is still grabbing that reference the grab ends (`PlayerCharacter::EndGrabObject`), then
+player is still grabbing that reference the grab ends (`PlayerCharacter::DestroyMouseSprings`, as `EndGrabObject` does), then
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
 when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
 

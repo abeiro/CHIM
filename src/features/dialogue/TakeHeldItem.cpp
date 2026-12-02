@@ -395,8 +395,10 @@ namespace chim {
             finish(argPending, "unobservable", false);
             return;
         }
-        if (player->GetGrabbedRef().get() == item) {
-            player->EndGrabObject();
+        // EndGrabObject is compiled out of a VR-enabled CommonLib build; this is what it does on SE/AE.
+        if (player->GetGrabbedRef().get() == item &&
+            player->GetPlayerRuntimeData().grabType == RE::PlayerCharacter::GrabbingType::kNormal) {
+            player->DestroyMouseSprings();
         }
         npc->PickUpObject(item, count, false, true);
         auto* npcAfter = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
