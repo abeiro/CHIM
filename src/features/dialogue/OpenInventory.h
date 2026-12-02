@@ -87,9 +87,10 @@ namespace chim {
         // Any thread: a load or a new game drops the offers, the throttle and a menu still waiting.
         void clear();
 
-        // Qualified thread. CHIM_Helpers calls this once, immediately before the donor menu call.
+        // Any thread. CHIM_Helpers calls this once, immediately before the donor menu call.
         // True only for the token just issued for argNpc and argKind. A false result must not open a menu.
-        // An unqualified call settles that unissued token and does not move the throttle stamp.
+        // Off the game thread only the state checks and the actor's FormID are compared; request() read the
+        // actor, reach and busy menus on the game thread just before it queued the helper.
         bool begin(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken);
 
         // Game thread. True when an item menu, the console or a load already owns the screen.

@@ -116,18 +116,23 @@ namespace chim {
     }
 
     bool ActorApproach::beginIssue(RE::Actor* argActor, RE::Actor* argTarget, const std::string& argToken) {
-        // Last engine check before KeepOffsetFromActor. A VM thread cannot validate loaded actors.
-        if (!ActorCondition::onMainThread()) {
-            return false;
-        }
+        // Last check before KeepOffsetFromActor. Papyrus registration does not keep the caller on the game thread
+        // (see EquipGear::begin). The feature read both actors there before it queued the helper, and the helper
+        // checks death, combat and distance itself, so off that thread only the slot and the FormIDs are compared.
+        const bool onMain = ActorCondition::onMainThread();
         std::lock_guard lock(slotsMutex);
         auto* slot = findToken(argToken);
-        if (!sameActor(slot, argActor) || slot->actorHandle != argActor->GetHandle().native_handle() ||
-            !argTarget || slot->targetId != argTarget->GetFormID() || slot->targetHandle != argTarget->GetHandle().native_handle() ||
-            slot->phase != Phase::Permitted || slot->chainId.empty() ||
-            !LoadEpoch::matches(slot->session) || !argActor->Is3DLoaded() || !argTarget->Is3DLoaded() || argActor->IsDead() ||
-            argActor->IsInCombat() || distance(argActor, argTarget) < 0.0f) {
+        if (!sameActor(slot, argActor) || !argTarget || slot->targetId != argTarget->GetFormID() || slot->phase != Phase::Permitted ||
+            slot->chainId.empty() || !LoadEpoch::matches(slot->session)) {
             return false;
+        }
+        if (onMain && (slot->actorHandle != argActor->GetHandle().native_handle() || slot->targetHandle != argTarget->GetHandle().native_handle() ||
+            !argActor->Is3DLoaded() || !argTarget->Is3DLoaded() || argActor->IsDead() || argActor->IsInCombat() ||
+            distance(argActor, argTarget) < 0.0f)) {
+            return false;
+        }
+        if (!onMain) {
+            spdlog::info("approach_begin_off_game_thread actor={:08X} purpose={} checked_by=request", slot->actorId, static_cast<int>(slot->purpose));
         }
         slot->phase = Phase::Issuing;
         return true;

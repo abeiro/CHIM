@@ -49,9 +49,9 @@ namespace chim {
         // Distance in game units, or a negative value when either reference is missing.
         static float distance(const RE::TESObjectREFR* argFrom, const RE::TESObjectREFR* argTo);
 
-        // Game thread, immediately before KeepOffsetFromActor. True only when argToken still owns
-        // argActor, the target and the load and chain are current, and argActor is loaded, alive and
-        // not in combat.
+        // Any thread, immediately before KeepOffsetFromActor. True only when argToken still owns argActor
+        // and the target, load and chain are current. On the game thread argActor must also be loaded,
+        // alive and not in combat; off it, the feature and the helper have already checked that.
         static bool beginIssue(RE::Actor* argActor, RE::Actor* argTarget, const std::string& argToken);
 
         // Immediately after KeepOffsetFromActor. Marks the offset as ours.
