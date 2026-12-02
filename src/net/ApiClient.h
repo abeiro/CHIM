@@ -133,6 +133,13 @@ namespace chim {
         // from a worker thread. argStop cancels it as for postWav().
         ApiResponse postVanillaDecision(const std::string& argBody, std::stop_token argStop) const;
 
+        // Sends the chat's Hypnosis or its Undo (POST /api/v1/npc/hypnosis) outside the ordered queue, because
+        // the server waits for a model to rewrite the profile (chevo bounds that call at 90 s, under this timeout).
+        // Blocks up to HYPNOSIS_TIMEOUT_SECONDS; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
+
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,

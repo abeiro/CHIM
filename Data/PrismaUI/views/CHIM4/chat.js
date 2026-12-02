@@ -9,6 +9,12 @@
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
  *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
+ *   {"action": "hypnosis", "text", "token", "opening"}  Hypnosis: rewrites the answering NPC's personality, speech style and goals
+ *     from text, sent only after a second Enter on the same text (page version 32)
+ *   {"action": "hypnosisUndo", "token", "opening"}  puts back that NPC's profile from before the last Hypnosis
+ * The target's "hypnosis" {"offered", "reason", "listener", "undo", "busy"} says whether Hypnosis is offered (and why
+ * not) and whether Undo is; window.chim4ChatSetHypnosis(json) sends the same with "page", "opening" and "message"
+ * (a status line, "" for none) whenever it changes.
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
  *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
@@ -241,7 +247,14 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis'};
+    // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
+    // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
+    var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
+    var hypnosisArmed = false;
+    var hypnosisConfirmText = '';
+    var HYPNOSIS_MAX = 500;
+    var hypnosisUndoButton = document.getElementById('chat-hypnosis-undo');
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
@@ -595,6 +608,8 @@
             mode = 'cheat';
         } else if (autoChat) {
             mode = 'auto_chat';
+        } else if (hypnosisArmed) {
+            mode = 'hypnosis';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
         modeSelector.tiles.forEach(function (tile) {
@@ -628,6 +643,10 @@
             }
             return;
         }
+        if (mode === 'hypnosis' && !hypnosisState.offered) {
+            showStatus(hypnosisState.reason || 'Hypnosis is not offered here.');
+            return;
+        }
         // Every other mode talks to the NPCs: a private narrator target is left first.
         if (draftTarget !== 'npc') {
             narratorCommand('narratorTarget', {target: 'npc'});
@@ -639,6 +658,7 @@
         injectChat = mode === 'inject_chat';
         cheatMode = mode === 'cheat';
         autoChat = mode === 'auto_chat';
+        setHypnosisArmed(mode === 'hypnosis');
         if (mode === 'director') {
             if (directButton.disabled) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
@@ -660,7 +680,62 @@
         if (autoChat) {
             showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
         }
+        if (hypnosisArmed) {
+            showStatus('Hypnosis: type one instruction for ' + hypnosisState.listener + ' and press Enter. It rewrites their personality, speech style and goals.');
+        }
         showMode();
+    }
+
+    // Chooses or leaves Hypnosis. Leaving it forgets a first Enter that was waiting for its confirmation.
+    function setHypnosisArmed(armed) {
+        hypnosisArmed = armed && hypnosisState.offered;
+        hypnosisConfirmText = '';
+    }
+
+    // Hypnosis on Enter: the first press arms the text, a second press on the same text sends it to the plugin.
+    function submitHypnosis(text) {
+        if (hypnosisState.busy) {
+            showStatus('Hypnosis is still waiting for the server.');
+            return;
+        }
+        if (text.length > HYPNOSIS_MAX) {
+            showStatus('Keep the instruction under ' + HYPNOSIS_MAX + ' characters.');
+            return;
+        }
+        if (hypnosisConfirmText !== text) {
+            hypnosisConfirmText = text;
+            showStatus('Press Enter again to rewrite ' + hypnosisState.listener + "'s personality, speech style and goals from this instruction.");
+            return;
+        }
+        hypnosisConfirmText = '';
+        if (sendCommand({action: 'hypnosis', text: text, token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Hypnosis did not reach the game.');
+            return;
+        }
+        // One instruction, as in the original: the mode goes back to Standard and the box is emptied.
+        input.value = '';
+        editRevision++;
+        setHypnosisArmed(false);
+        showMode();
+    }
+
+    // Shows what the plugin says about Hypnosis for this opening: offered or not, Undo, and the busy state.
+    function showHypnosis(data) {
+        var value = data && typeof data === 'object' ? data : {};
+        hypnosisState = {
+            offered: value.offered === true,
+            reason: typeof value.reason === 'string' ? value.reason : '',
+            listener: typeof value.listener === 'string' ? value.listener : '',
+            undo: value.undo === true,
+            busy: value.busy === true
+        };
+        if (!hypnosisState.offered && hypnosisArmed) {
+            setHypnosisArmed(false);
+            showMode();
+        }
+        hypnosisUndoButton.hidden = !hypnosisState.undo;
+        hypnosisUndoButton.disabled = hypnosisState.busy;
+        hypnosisUndoButton.title = hypnosisState.undo ? 'Put back ' + hypnosisState.listener + "'s personality, speech style and goals from before the Hypnosis" : '';
     }
 
     // Continue Speaking: the NPC a typed line would reach keeps talking. The plugin says why when it cannot.
@@ -1614,6 +1689,7 @@
             injectChat = false;
             cheatMode = false;
             autoChat = false;
+            setHypnosisArmed(false);
         }
         showMode();
         if (armed) {
@@ -2308,6 +2384,10 @@
         visualContextState = 'unknown';
         visualContextLocation = '';
         showSoulgaze(data.soulgaze);
+        // Hypnosis is chosen for one opening at most; each opening says whether it is offered for its NPC.
+        setHypnosisArmed(false);
+        showHypnosis(data.hypnosis);
+        showMode();
         showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
@@ -2519,6 +2599,11 @@
         if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {
+                return;
+            }
+            if (!shortcut && hypnosisArmed && kind === 'send' && draftTarget === 'npc' && text !== '') {
+                submitHypnosis(text);
+                input.focus();
                 return;
             }
             if (!shortcut && injectChat && kind === 'send' && draftTarget === 'npc' && text !== '') {
@@ -3056,6 +3141,26 @@
     };
 
     // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.
+    window.chim4ChatSetHypnosis = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showHypnosis(data);
+        if (typeof data.message === 'string' && data.message !== '') {
+            showStatus(data.message);
+        }
+    };
+
+    hypnosisUndoButton.addEventListener('click', function () {
+        if (hypnosisState.busy || !hypnosisState.undo) {
+            return;
+        }
+        if (sendCommand({action: 'hypnosisUndo', token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Undo did not reach the game.');
+        }
+    });
+
     window.chim4ChatSetRechatMode = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {

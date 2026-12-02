@@ -104,6 +104,8 @@ namespace chim {
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
+            // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
+            bool        npcHypnosis = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -249,6 +251,9 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.
         bool autoChat() const;
+
+        // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
+        bool npcHypnosis() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
