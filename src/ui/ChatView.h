@@ -77,8 +77,9 @@ namespace chim {
         // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
         // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
         // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
-        // five, so it is never opened.
-        static constexpr auto PAGE_VERSION = "31";
+        // five, so it is never opened. Version 32 adds Cheat Mode: "playerCompliance" in the target and
+        // "compliance": "obey" on a send; a version 31 page has no Cheat Mode.
+        static constexpr auto PAGE_VERSION = "32";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -250,7 +251,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.

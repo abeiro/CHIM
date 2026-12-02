@@ -209,4 +209,24 @@ namespace chim {
         }
         return used;
     }
+
+    void PlayerLineDelivery::setComplianceNext(bool argOn) {
+        complianceNext = argOn;
+    }
+
+    void PlayerLineDelivery::attachCompliance(nlohmann::json& argBody, bool argServer) {
+        // Taken and cleared in one step, so one Cheat Mode line never marks a second.
+        if (!complianceNext.exchange(false)) {
+            return;
+        }
+        if (!argBody.is_object() || !argBody.contains("dialogue") || !argBody["dialogue"].is_object()) {
+            return;
+        }
+        if (!argServer) {
+            spdlog::info("player_line_delivery_dropped field=compliance reason=server_capability");
+            return;
+        }
+        argBody["dialogue"][COMPLIANCE_FIELD] = COMPLIANCE_OBEY;
+        spdlog::info("player_line_delivery compliance={}", COMPLIANCE_OBEY);
+    }
 }
