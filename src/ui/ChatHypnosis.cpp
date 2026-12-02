@@ -58,9 +58,14 @@ namespace chim {
         opening = argOpening;
         target.reset();
         reason.clear();
-        // A kept Undo of an earlier game is never offered again.
+        // A kept Undo of an earlier game is never offered again, and a request of an earlier game is cancelled.
         if (lastUndo && !LoadEpoch::matches(lastUndo->target.session)) {
             lastUndo.reset();
+        }
+        if (inFlight && !LoadEpoch::matches(inFlightSession)) {
+            inFlight->request_stop();
+            inFlight.reset();
+            busy = false;
         }
         const auto character = argActor && argSession && !argNarrator ? registeredId(argActor, *argSession) : 0;
         if (!ServerHandshake::get().npcHypnosis()) {
@@ -133,7 +138,7 @@ namespace chim {
             body["expected_profile_hash"] = undo.expectedProfileHash;
             busy = true;
             show("Undoing the Hypnosis of " + origin.name + "...");
-            send(std::move(body), [origin](int argStatus, const Json& argBody) {
+            send(origin.session, std::move(body), [origin](int argStatus, const Json& argBody) {
                 const bool undone = argStatus == 200 && textOf(argBody, "type") == "npc.hypnosis.undone" &&
                                     recordId(argBody, "character_id") == origin.characterId;
                 spdlog::info("chat_hypnosis_undo status={} undone={}", argStatus, undone);
@@ -160,7 +165,7 @@ namespace chim {
         body["instruction"] = std::move(text);
         busy = true;
         show("Hypnotising " + origin.name + "... Rewriting their personality, speech style and goals.");
-        send(std::move(body), [origin](int argStatus, const Json& argBody) {
+        send(origin.session, std::move(body), [origin](int argStatus, const Json& argBody) {
             const bool applied = argStatus == 200 && textOf(argBody, "type") == "npc.hypnosis.result" &&
                                  recordId(argBody, "character_id") == origin.characterId;
             spdlog::info("chat_hypnosis_applied status={} applied={}", argStatus, applied);
@@ -189,18 +194,28 @@ namespace chim {
         return true;
     }
 
-    void ChatHypnosis::send(Json argBody, std::function<void(int, const Json&)> argOnAnswer) {
+    void ChatHypnosis::send(const LoadSession& argSession, Json argBody, std::function<void(int, const Json&)> argOnAnswer) {
         // Raw UTF-8 keeps the body small; text that is not UTF-8 is replaced rather than refused.
         auto body = argBody.dump(-1, ' ', false, Json::error_handler_t::replace);
-        std::thread([body = std::move(body), onAnswer = std::move(argOnAnswer)]() {
+        auto stop = std::make_shared<std::stop_source>();
+        inFlight = stop;
+        inFlightSession = argSession;
+        std::thread([body = std::move(body), stop, onAnswer = std::move(argOnAnswer)]() {
             ApiResponse response;
             try {
-                std::stop_source never;
-                response = ApiClient::get().postHypnosis(body, never.get_token());
+                response = ApiClient::get().postHypnosis(body, stop->get_token());
             } catch (const std::exception& error) {
                 spdlog::warn("chat_hypnosis_failed reason=exception what={}", error.what());
             }
-            ViewSupport::onGameThread([response = std::move(response), onAnswer]() {
+            ViewSupport::onGameThread([response = std::move(response), stop, onAnswer]() {
+                // A cancelled request belongs to a game that is gone; open() already freed the state.
+                if (stop->stop_requested()) {
+                    spdlog::info("chat_hypnosis_dropped reason=other_game");
+                    return;
+                }
+                if (inFlight == stop) {
+                    inFlight.reset();
+                }
                 busy = false;
                 onAnswer(response.status, response.body);
             });

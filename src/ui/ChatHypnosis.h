@@ -12,7 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 
 namespace chim {
@@ -57,8 +59,9 @@ namespace chim {
             std::string  expectedProfileHash;
         };
 
-        // Sends argBody on a worker thread; argOnAnswer gets the answer on the game thread.
-        static void send(nlohmann::json argBody, std::function<void(int, const nlohmann::json&)> argOnAnswer);
+        // Sends argBody for the game argSession on a worker thread; argOnAnswer gets the answer on the game thread,
+        // unless the request was cancelled because that game is no longer the one played.
+        static void send(const LoadSession& argSession, nlohmann::json argBody, std::function<void(int, const nlohmann::json&)> argOnAnswer);
         // Tells the page the state of Hypnosis and, when not empty, the status line to show.
         static void show(const std::string& argMessage = {});
         // The page state for this opening's target.
@@ -77,5 +80,8 @@ namespace chim {
         static inline std::optional<Undo> lastUndo;
         // True from a request until its answer, so one Hypnosis or Undo at a time reaches the server.
         static inline bool          busy = false;
+        // The request on its way and its game; cancelled once that game is replaced, so it never waits out its timeout.
+        static inline std::shared_ptr<std::stop_source> inFlight;
+        static inline LoadSession   inFlightSession;
     };
 }
