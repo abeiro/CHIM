@@ -2,8 +2,9 @@
 // with its parent, keywords, cleared flag and marker references (the five BGSLocationRefType
 // special refs and the world and horse markers) with their cell, worldspace and position. The
 // server stores them by plugin and local FormID and works out hierarchy, holds and map positions.
-// Started from the Utilities window; a single location is also sent the first time the player
-// enters it in a session, so locations added by mods appear without a full export.
+// Started from the Utilities window, or automatically once per load when the server's sync-status
+// says the catalog needs it; a single location is also sent the first time the player enters it in a
+// session, so locations added by mods appear without a full export.
 // Replaces the previous CHIM plugin's sendLocationFast and getLocationCenterMarker (Plugin/Papyrus.cpp).
 
 #pragma once
@@ -24,6 +25,9 @@ namespace chim {
     public:
         static constexpr auto BATCH_PATH = "/api/v1/locations/batch";
         static constexpr auto UPSERT_PATH = "/api/v1/locations/upsert";
+        // Answers whether the catalog needs a full export: empty, never fully exported, or the plugin
+        // manifest changed since the last complete one (a batch with final true).
+        static constexpr auto SYNC_STATUS_PATH = "/api/v1/locations/sync-status";
         // Records per request. The server takes at most 200; 100 keeps each request small and each
         // game-thread slice short.
         static constexpr std::size_t BATCH_SIZE = 100;
@@ -63,6 +67,16 @@ namespace chim {
         // Stops after the batch that is on its way; locations already stored stay on the server.
         void stop();
 
+        // Any thread: the plugin manifest of the load argEpoch was accepted. Once per epoch, and only
+        // while it is still the ready one and [Utilities] AutoSyncLocations is on, asks the server's
+        // sync-status and starts the export when it says the catalog needs it. An answer that is not
+        // a usable 200 is logged once and nothing else happens in that load.
+        void onManifestAccepted(std::uint64_t argEpoch);
+
+        // Game thread, kPreLoadGame and kNewGame: an export that started automatically stops after the
+        // batch on its way, without a notification. A manual export goes on as before.
+        void onGameEnding();
+
         // Returns the latest progress, such as for a window that just opened.
         const Progress& getProgress() const { return progress; }
 
@@ -96,6 +110,15 @@ namespace chim {
         // An editor ID the server accepts: 1 to 255 printable characters without spaces; else empty.
         static std::string usableEditorId(const char* argEditorId);
 
+        // Game thread: lists the locations and sends the first batch. argAutomatic marks a start from sync-status.
+        void begin(bool argAutomatic);
+
+        // Game thread: queues GET sync-status for argEpoch, once per epoch.
+        void requestSyncStatus(std::uint64_t argEpoch);
+
+        // Game thread: sync-status of argEpoch said the catalog needs an export for argReason.
+        void onSyncNeeded(std::uint64_t argEpoch, const std::string& argReason);
+
         // Game thread: builds the next batch and queues it, or ends the export when none is left.
         void sendNextBatch();
 
@@ -119,5 +142,15 @@ namespace chim {
         // Changes with every start, so late answers of an older export are ignored.
         std::uint64_t                 runId = 0;
         bool                          stopRequested = false;
+        // True while the running export was started by sync-status rather than the button.
+        bool                          automatic = false;
+        // Set when a load stopped an automatic export, so its end shows no notification.
+        bool                          quietFinish = false;
+        // Set when a batch was not stored (non-200), so the export never sends final: true and the server asks again next load.
+        bool                          batchFailed = false;
+        // Set once a batch with final: true went out, so the export is not closed twice.
+        bool                          finalSent = false;
+        // The last epoch whose sync-status was asked, so each load asks at most once.
+        std::uint64_t                 syncCheckedEpoch = 0;
     };
 }

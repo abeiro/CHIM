@@ -585,7 +585,8 @@ namespace chim {
                     if (session) {
                         NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
-                    ReferenceResolver::sendPluginManifest();
+                    // Once this load's manifest is accepted, the location catalog is checked against it.
+                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() { LocationExport::get().onManifestAccepted(epoch); });
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -607,6 +608,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -648,6 +650,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -718,7 +721,8 @@ namespace chim {
         LocationExport::get().setProgressHandler(showLocations);
         NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
             UtilitiesView::setNamedPlace({argState.busy, argState.outdoors, argState.hasPlace, argState.placeId, argState.placeName, argState.placeKind,
-                argState.count, argState.limit, argState.message});
+                argState.placeTags, argState.placeDescription, argState.placeParent, argState.placeHold, argState.bglPlace, argState.count,
+                argState.limit, argState.message});
         });
         UtilitiesView::init(
             static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
@@ -730,8 +734,12 @@ namespace chim {
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
         UtilitiesView::setPlaceActions(
-            [](const std::string& argName, double argRadius, bool argShared) { NamedPlaces::get().create(argName, argRadius, argShared); },
-            [](std::int64_t argPlaceId, const std::string& argName) { NamedPlaces::get().rename(argPlaceId, argName); },
+            [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);
+            },
+            [](std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
+            },
             [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
     }
 

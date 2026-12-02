@@ -147,6 +147,11 @@ namespace chim {
             {"place_id", std::to_string(argState.placeId)},
             {"name", Text::limit(argState.placeName, 400)},
             {"kind", argState.placeKind},
+            {"tags", argState.placeTags},
+            {"description", Text::limit(argState.placeDescription, 4000)},
+            {"parent", Text::limit(argState.placeParent, 400)},
+            {"hold", Text::limit(argState.placeHold, 400)},
+            {"bgl_place", argState.bglPlace},
             {"count", argState.count},
             {"limit", argState.limit},
             {"message", Text::limit(argState.message, 1000)}}
@@ -262,7 +267,7 @@ namespace chim {
             if (onStopLocations) {
                 onStopLocations();
             }
-        } else if (action == "create_place" || action == "rename_place" || action == "remove_place") {
+        } else if (action == "create_place" || action == "update_place" || action == "remove_place") {
             // Place commands change server data, so they are taken only from the window the player
             // has open now, and their fields must have the right types.
             // argEpoch was read on PrismaUI's thread; a load may have begun before this runs, so the
@@ -293,15 +298,27 @@ namespace chim {
                     placeId = std::stoll(text);
                 }
             }
+            // Types and description: only text is taken; NamedPlaces and the server check them again.
+            std::vector<std::string> tags;
+            if (const auto list = command.find("tags"); list != command.end() && list->is_array()) {
+                for (const auto& tag : *list) {
+                    if (tag.is_string() && tags.size() < 32) {
+                        tags.push_back(tag.get<std::string>());
+                    }
+                }
+            }
+            const auto description = command.find("description");
+            const auto descriptionText = description != command.end() && description->is_string() ? description->get<std::string>() : std::string();
             if (action == "create_place") {
                 const auto radius = command.find("radius");
                 const auto shared = command.find("shared");
                 if (onCreatePlace && radius != command.end() && radius->is_number()) {
-                    onCreatePlace(nameText, radius->get<double>(), shared != command.end() && shared->is_boolean() && shared->get<bool>());
+                    onCreatePlace(nameText, radius->get<double>(), shared != command.end() && shared->is_boolean() && shared->get<bool>(), tags,
+                        descriptionText);
                 }
-            } else if (action == "rename_place") {
+            } else if (action == "update_place") {
                 if (onRenamePlace && placeId > 0) {
-                    onRenamePlace(placeId, nameText);
+                    onRenamePlace(placeId, nameText, tags, descriptionText);
                 }
             } else if (onRemovePlace && placeId > 0) {
                 onRemovePlace(placeId);
