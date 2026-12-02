@@ -693,3 +693,24 @@ function SayTopic(ObjectReference speaker, Topic dialogueTopic) global
 		speaker.Say(dialogueTopic)
 	endif
 endFunction
+
+function LetterNoteToCourier(Book noteBase, String title, String token) global
+	; Called by chim.dll for bgl.letter.queue. Places one copy of noteBase, disabled and persistent,
+	; names it with the letter's title and gives it to the vanilla courier, as the old plugin did:
+	; WICourierScript keeps it in its container and the courier brings it to the player. chim.dll shows
+	; the letter's text when the note is read.
+	WICourierScript courier = Game.GetFormFromFile(0x00039F82, "Skyrim.esm") as WICourierScript
+	if (!courier || !noteBase || !title)
+		CHIM_Functions.letterNoteFailed(token, "no_courier")
+		return
+	endIf
+	ObjectReference note = Game.GetPlayer().PlaceAtMe(noteBase, 1, true, true)
+	if (!note)
+		CHIM_Functions.letterNoteFailed(token, "not_placed")
+		return
+	endIf
+	note.SetDisplayName(title, true)
+	courier.addRefToContainer(note)
+	Debug.Trace("[CHIM] LetterNoteToCourier " + token + ": given to the courier")
+	CHIM_Functions.letterNoteHandedOff(token)
+endFunction

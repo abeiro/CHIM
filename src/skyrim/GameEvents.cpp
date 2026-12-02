@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/bgl/BglDrive.h"
+#include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglRoster.h"
 #include "features/books/BookReads.h"
@@ -930,6 +931,9 @@ namespace chim {
                     ContextEvents::onDialogueMenuOpened();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
+                    // A letter note closed to show its letter opens again with that text.
+                    BglLetterNotes::get().onBookMenuClosed();
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();

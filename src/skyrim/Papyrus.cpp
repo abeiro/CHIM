@@ -8,6 +8,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglLetterCourier.h"
+#include "features/bgl/BglLetterNotes.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/ComeCloser.h"
@@ -486,6 +487,8 @@ namespace chim {
         argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
         argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
         argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
+        argVm->RegisterFunction("letterNoteHandedOff", SCRIPT_NAME, letterNoteHandedOff, false);
+        argVm->RegisterFunction("letterNoteFailed", SCRIPT_NAME, letterNoteFailed, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
@@ -639,6 +642,22 @@ namespace chim {
             RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterCourierTrip", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=LetterCourierTrip", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::letterNoteToCourier(RE::TESObjectBOOK* argNote, const std::string& argTitle, const std::string& argToken) {
+        // The helper places and hands over the note, and reports back through the letterNote natives.
+        // False means no report will come.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNote || argTitle.empty() || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNote), RE::BSFixedString(argTitle), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterNoteToCourier", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LetterNoteToCourier", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -981,6 +1000,16 @@ namespace chim {
     void Papyrus::letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason) {
         // Marks the trip under its lock; the server then sends the letters without the fee.
         BglLetterCourier::get().onFailed(argToken, argReason);
+    }
+
+    void Papyrus::letterNoteHandedOff(RE::StaticFunctionTag*, std::string argToken) {
+        // Marks the letter under its lock; no engine object is touched.
+        BglLetterNotes::get().onHandedOff(argToken);
+    }
+
+    void Papyrus::letterNoteFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason) {
+        // Marks the letter under its lock, so the server's next queue call places the note again.
+        BglLetterNotes::get().onHandOffFailed(argToken, argReason);
     }
 
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {

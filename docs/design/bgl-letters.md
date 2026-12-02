@@ -52,9 +52,36 @@ for a game that does not know the method) and `wrong_session`.
 5. Without that courier actor (the quest is missing, renamed, or its alias is empty), or when the
    helper cannot be queued, the fee is taken at once with the same notice and no actor.
 
-## Not covered
+## Letters from NPCs: the vanilla courier
 
-`bgl.letter.queue` and `bgl.letter.status`, the vanilla courier for letters from an NPC to the
-player, are still not answered by this plugin; the server keeps those letters stored.
+The server sends a letter an NPC wrote to the player with `bgl.letter.queue`
+(`playthrough_id`, `session_id`, `letter_id`, `title`, `body`) and reads it back with
+`bgl.letter.status` (the same without `title` and `body`). `src/features/bgl/BglLetterNotes.cpp`
+answers both on the game thread, for the load being played only (`wrong_session` otherwise).
+
+Queue:
+
+1. The body is stored in `Data/SKSE/Plugins/CHIM/letters/<hash of the title>.txt`, and the title in
+   `id-<letter_id>.txt`, so the text survives loads and restarts (`storage_failed` when it cannot).
+2. When neither the player nor the courier's container already holds a note with that title, and
+   this load did not already send it, `CHIM_Helpers.LetterNoteToCourier` places one copy of
+   Skyrim.esm's `DBHandPrintNote` (`000C2BE4`: "Note", no script, never placed in the game),
+   names it with the title and hands it to `WICourierScript.addRefToContainer` (quest `00039F82`),
+   as the old plugin did. The courier then finds the player like any vanilla delivery.
+3. The answer only states what the inventories show now: `receipt` `observed` with
+   `observed_delivery` and `player_holding` true when the player holds the note; otherwise
+   `queued`, with `courier_holding` true while `WICourierContainerRef` (`00039FB9`, the script's
+   `pCourierContainer`) holds it. The server stores its receipts from those fields, so the first
+   call usually answers `courier_holding` false and a later one true.
+
+Status answers the same fields and places nothing. After a restart the title comes from the
+`id-<letter_id>.txt` file; with no title it answers `queued` with nothing held.
+
+Reading: when the book menu shows a `DBHandPrintNote` whose name has a stored text, the menu is
+closed and opened again with the letter (`BookMenu::OpenBookMenu`, as the old plugin's
+DynamicDiaryBook did). Its title is the reference's name when read in the world, or the selected
+inventory entry's name when read from the inventory. `BookReads` reports only the reopened read,
+with the letter's title and text, so the server marks the letter read. Every other book is reported
+with that same visible name instead of the base book's name.
 
 Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. Nothing here was run in the game.
