@@ -150,6 +150,14 @@ namespace chim {
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
             bool        narratorSyncAuthored = false;
+            // server.capabilities.narrator_cancel, narrator_retire, narrator_triggers, narrator_books and
+            // narrator_prompt_texts, each JSON true on its own. Cancel and retire are sent only when present; the
+            // other three never stop a request (older servers lack the flags) and only change a 400's wording.
+            bool        narratorCancel = false;
+            bool        narratorRetire = false;
+            bool        narratorTriggers = false;
+            bool        narratorBooks = false;
+            bool        narratorPromptTexts = false;
         };
 
         // Whether this connection can apply web-authored narrator edits.
@@ -259,6 +267,15 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
         std::optional<std::uint64_t> smartWaitGeneration() const;
+
+        // Any thread: true only while the current compatible connection reports that narrator capability as JSON
+        // true. narratorCancel and narratorRetire gate the checkpoint route's cancel and retire actions; the other
+        // three only say whether a refused narrator request should be blamed on an outdated server.
+        bool narratorCancel() const;
+        bool narratorRetire() const;
+        bool narratorTriggers() const;
+        bool narratorBooks() const;
+        bool narratorPromptTexts() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
