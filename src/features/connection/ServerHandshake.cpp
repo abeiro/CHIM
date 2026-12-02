@@ -112,6 +112,14 @@ namespace chim {
                 targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
+            // An older server refuses the "continue" input mode, so the chat sends it only on this explicit true.
+            const auto continueSpeaking = capabilities->find("continue_speaking");
+            result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
+                continueSpeaking->get<bool>();
+            // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
+            const auto deliveryExtras = capabilities->find("chat_delivery_extras");
+            result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
+                deliveryExtras->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -519,6 +527,21 @@ namespace chim {
     std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::chatDeliveryExtras() const {
+        // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {
+        // Same connection rule as scene notes: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking) {
             return std::nullopt;
         }
         return generation;

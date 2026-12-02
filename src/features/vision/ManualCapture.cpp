@@ -1,0 +1,206 @@
+// One frame per Capture Visual Description or Update Targeted NPC Portrait press. See ManualCapture.h.
+#include "features/vision/ManualCapture.h"
+#include "skyrim/GameTask.h"
+
+#include "core/AgentRegistry.h"
+#include "core/LoadEpoch.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "net/ApiClient.h"
+#include "core/Text.h"
+#include "features/context/ContextEvents.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "features/vision/BackgroundVision.h"
+#include "features/vision/Soulgaze.h"
+#include "features/vision/UseSoulGaze.h"
+#include "features/vision/WindowCapture.h"
+#include "skyrim/ActorsInView.h"
+
+#include <thread>
+#include <vector>
+
+namespace chim {
+    ManualCapture& ManualCapture::get() {
+        static auto* instance = new ManualCapture();
+        return *instance;
+    }
+
+    void ManualCapture::cancel() {
+        std::stop_source request{std::nostopstate};
+        {
+            std::lock_guard lock(stopMutex);
+            request = stop;
+        }
+        request.request_stop();
+    }
+
+    void ManualCapture::onMenuOpened() {
+        // Only a menu that covers gameplay can be in the frame, the same rule as the Soulgaze key.
+        if (busy.load() && Soulgaze::inputBlocked()) {
+            cancel();
+        }
+    }
+
+    void ManualCapture::start(Subject argSubject, const DialogueTarget* argNpc) {
+        // 1. Refuse where a frame would not show the game, or while another key-press capture runs.
+        // 2. Choose the subject: the location, or the pinned NPC if it is the same actor and in view.
+        // 3. Freeze plain values, capture and upload on a worker, and report on the game thread.
+        const bool isPortrait = argSubject == Subject::Portrait;
+        const char* what = isPortrait ? "portrait" : "place";
+        if (REL::Module::IsVR() || Soulgaze::inputBlocked()) {
+            spdlog::info("manual_capture_refused subject={} reason=blocked", what);
+            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            return;
+        }
+        if (busy.load() || Soulgaze::get().isBusy()) {
+            spdlog::info("manual_capture_refused subject={} reason=busy", what);
+            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            return;
+        }
+        const auto readyEpoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(readyEpoch);
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!session || !player || !window || !window->hWnd || !tasks) {
+            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            return;
+        }
+
+        // Only NPCs the server manages are listed: it resolves these ids to its own names, and only
+        // they may be named in the description.
+        std::vector<std::string> visibleRids;
+        bool npcInView = false;
+        for (const auto& actor : ActorsInView::read(BackgroundVision::VIEW_DISTANCE, BackgroundVision::MAX_VISIBLE * 2)) {
+            const auto rid = ReferenceResolver::toRid(actor.formId);
+            const auto agent = AgentRegistry::get().find(rid);
+            if (!agent || agent->state != Agent::State::MANAGED || visibleRids.size() >= BackgroundVision::MAX_VISIBLE) {
+                continue;
+            }
+            visibleRids.push_back(rid);
+            npcInView = npcInView || (argNpc && actor.formId == argNpc->listenerId);
+        }
+
+        RE::FormID subjectId = 0;
+        std::string name;
+        if (isPortrait) {
+            // The NPC noted when the chat opened, compared by game, form and live actor, so no portrait
+            // is taken of another NPC, of a reused form or in a game loaded since.
+            const auto pinned = argNpc ? argNpc->listenerHandle.get() : RE::NiPointer<RE::Actor>();
+            if (!argNpc || !pinned || argNpc->session != *session || RE::TESForm::LookupByID<RE::Actor>(argNpc->listenerId) != pinned.get()) {
+                spdlog::info("manual_capture_refused subject=portrait reason=target_changed");
+                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                return;
+            }
+            name = argNpc->listenerName;
+            if (!npcInView) {
+                spdlog::info("manual_capture_refused subject=portrait reason=not_in_view listener={:08X}", argNpc->listenerId);
+                RE::DebugNotification(("CHIM: look at " + Text::limit(name, 64) + " to update their portrait.").c_str(), nullptr, false);
+                return;
+            }
+            subjectId = argNpc->listenerId;
+        } else {
+            const auto* location = player->GetCurrentLocation();
+            if (!location) {
+                spdlog::info("manual_capture_refused subject=place reason=no_location");
+                RE::DebugNotification("CHIM: this place has no location to describe.", nullptr, false);
+                return;
+            }
+            subjectId = location->GetFormID();
+            name = Text::from(location->GetFullName());
+        }
+        if (busy.exchange(true)) {
+            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            return;
+        }
+        // The key-press capture keeps the window: an autonomous Soulgaze in flight is stopped first.
+        UseSoulGaze::get().cancel("superseded");
+
+        std::string visible;
+        for (const auto& rid : visibleRids) {
+            visible += (visible.empty() ? "" : ",") + rid;
+        }
+        const ApiClient::Headers headers{
+            {"X-Chim-Vision-Mode", VISION_MODE},
+            {"X-Chim-Playthrough-Id", session->playthroughId},
+            {"X-Chim-Session-Id", session->sessionId},
+            {"X-Chim-Subject", isPortrait ? "npc" : "location"},
+            {"X-Chim-Subject-Rid", ReferenceResolver::toRid(subjectId)},
+            {"X-Chim-Visible-Rids", visible},
+            {"X-Chim-Gamets", std::to_string(SaveState::currentGamets())},
+            // Read before the capture, on the clock of the equipment reports, so the frame is never
+            // taken for newer than it is.
+            {"X-Chim-Frame-Tm", std::to_string(ContextEvents::currentGametm())},
+        };
+        const auto hwnd = reinterpret_cast<std::uintptr_t>(window->hWnd);
+        std::stop_token token;
+        {
+            std::lock_guard lock(stopMutex);
+            stop = std::stop_source{};
+            token = stop.get_token();
+        }
+        spdlog::info("manual_capture_started subject={} rid={} in_view={}", what, ReferenceResolver::toRid(subjectId), visibleRids.size());
+        try {
+            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session] {
+                int status = 0;
+                std::string type;
+                std::string reason;
+                try {
+                    // The frame lives only in this block: it is sent once and released, never written to disk.
+                    const auto image = captureSkyrimWindow(hwnd, origin.localEpoch, token);
+                    if (image && !token.stop_requested() && LoadEpoch::matches(origin)) {
+                        const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
+                        status = answer.status;
+                        if (answer.body.is_object()) {
+                            type = answer.body.value("type", std::string{});
+                            reason = answer.body.value("reason", answer.body.value("error", std::string{}));
+                        }
+                    }
+                } catch (...) {
+                    spdlog::warn("manual_capture_failed reason=worker");
+                }
+                GameTask::add(tasks, [this, argSubject, name, status, type, reason, token, origin] {
+                    busy.store(false);
+                    // A capture stopped by a menu or of a game no longer played tells nothing.
+                    if (token.stop_requested() || !LoadEpoch::matches(origin)) {
+                        spdlog::info("manual_capture_dropped reason=cancelled");
+                        return;
+                    }
+                    report(argSubject, name, status, type, reason);
+                });
+            }).detach();
+        } catch (const std::system_error&) {
+            busy.store(false);
+            spdlog::warn("manual_capture_failed reason=thread_start");
+            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+        }
+    }
+
+    void ManualCapture::report(Subject argSubject, const std::string& argName, int argStatus, const std::string& argType, const std::string& argReason) {
+        // The server's reason decides the words; an unknown answer is reported as a plain failure.
+        const bool isPortrait = argSubject == Subject::Portrait;
+        const auto name = Text::limit(argName.empty() ? std::string(isPortrait ? "this NPC" : "this place") : argName, 64);
+        spdlog::info("manual_capture_finished subject={} status={} type={} reason={}", isPortrait ? "portrait" : "place", argStatus, argType, argReason);
+        std::string message;
+        if (argStatus == 200 && argType == "vision.stored") {
+            message = isPortrait ? "CHIM: portrait of " + name + " updated." : "CHIM: visual description of " + name + " stored.";
+        } else if (argStatus == 200 && argReason == "locked") {
+            message = "CHIM: " + name + " has an authored or locked description; it was not changed.";
+        } else if (argStatus == 200 && argReason == "fresh") {
+            message = "CHIM: " + name + " was captured moments ago. Try again shortly.";
+        } else if (argStatus == 200 && argReason == "no_connector") {
+            message = "CHIM: no vision connector is set up on the server.";
+        } else if (argStatus == 200 && argReason == "not_visible") {
+            message = "CHIM: Soulgaze could not see " + name + " clearly.";
+        } else if (argStatus == 200 && argReason == "unknown_subject") {
+            message = isPortrait ? "CHIM: the server does not know " + name + " yet." : "CHIM: the server does not know " + name + " yet. Sync locations first.";
+        } else if (argStatus == 429) {
+            message = "CHIM: Soulgaze is busy on the server. Try again shortly.";
+        } else if (argStatus == 400 || argStatus == 404) {
+            message = "CHIM: this server cannot store Soulgaze captures. Update the server.";
+        } else {
+            message = "CHIM: Soulgaze could not store the capture.";
+        }
+        RE::DebugNotification(message.c_str(), nullptr, false);
+    }
+}

@@ -8,6 +8,9 @@
  *   {"action": "cancel", "token", "opening"}  the Cancel reply button
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
+ *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
+ *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
+ *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
  * whose token is not the game being played, so text typed for a previous game is never sent. opening
  * is the one given by the last chim4ChatSetTarget; a command of an earlier opening is ignored. page is
@@ -114,8 +117,52 @@
  * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
  * "opening", "mode"} with the mode in use, which is only then shown.
  * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
- * button per mode, Halt AI Actions sends only on a second press within HALT_CONFIRM_MS, and with nobody to answer
+ * button per mode (a dropdown again from version 29), Halt AI Actions sends only on a second press within HALT_CONFIRM_MS, and with nobody to answer
  * (an empty "name" for the NPCs) Send and Direct are disabled and the message box says why.
+ * Line delivery (page version 29): chim4ChatSetTarget also carries "speechMode" ("whisper", "normal" or "shout") and
+ * "playerMood" ("neutral" or one of MOODS below), how the player's next ordinary typed or spoken line is delivered.
+ * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
+ * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
+ * shown. Speech mode, Mood and Rechat Mode are the original chatbox's dropdowns, and so is LLM Model: the plugin
+ * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "problem"} when the window opens and after
+ * {"action": "llmMode", "mode", "opening"}; mode is one of MODEL_MODES or "" while the server has not said, and
+ * problem says why a choice did not apply. A line typed as "!!text" or "%text" to the NPCs is sent with "speech"
+ * ("shout" or "whisper") in its send command, for that line alone. The Position buttons move the window to the
+ * top, centre or bottom; the choice is kept in this page's storage, never sent. The plugin also sends it unasked when a line used a whisper or shout, since Speech then returns to Normal;
+ * Mood stays until the player changes it. Push-to-talk lines use the same choice. Neither is sent to the server for a
+ * Soulgaze scene, an observation, a book summary, Rechat or the narrator.
+ * Delete Events (page version 30): the original chatbox's "Last 5/10/20/50/100" choice and Delete button, and a delete
+ * button on each player and NPC line of the focused window's Recent Context. Each sends only on a second press within
+ * DELETE_CONFIRM_MS. Web -> native: {"action": "deleteEvents", "count", "token", "opening", "request"} and {"action":
+ * "deleteLine", "kind", "text", "occurrence", "token", "opening", "request"}; occurrence counts the newer shown lines
+ * with the same kind and text. The plugin finds the lines in the server's saved history of this game, which deletes
+ * only what it allows and keeps lines from before the loaded save or still used by a memory. It answers once with
+ * window.chim4ChatDeleteResult(json) {"page", "opening", "request", "mode", "outcome", "deleted": [{"kind", "text"}],
+ * "message", ...} and adds the message to the Recent Context as a system line; the deleted lines are taken out of it.
+ * One delete runs at a time.
+ * Soulgaze menu and Vanilla Dialogue (page version 30): the Soulgaze button is the original's dropdown again. Its
+ * "soulgaze" data also carries "capture" and "portrait" (booleans) with "captureReason" and "portraitReason"; each
+ * action is enabled only when offered. {"action": "soulgaze", "kind", "token", "opening"} sends Capture Visual
+ * Description ("capture", the player's location), Update Targeted NPC Portrait ("portrait", the NPC who would
+ * answer, named by "listener") or Describe Scene ("describe", the same as no kind). Any of them closes the chat, so
+ * one is sent at most once per opening. window.chim4ChatSetVisualContext(json) {"page", "opening", "state":
+ * "stored" | "missing" | "unknown", "location"} sets the dot on the trigger: filled when the location has a stored
+ * visual description, a hollow ring when it has none, dim while the server has not said. chim4ChatSetTarget also
+ * carries "vanillaDialogue" (true, false or null while unknown), the per-save Vanilla Dialogue switch. Its button
+ * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
+ * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
+ * "enabled"} with the value in use.
+ * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
+ * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
+ * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
+ * from the edge tabs, the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
+ * never sent. More holds Direct, Scene Note, Cancel reply and Clear Text. A chip set away from its default is lit.
+ * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
+ * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
+ * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
+ * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
+ * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
+ * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
  */
 (function () {
     'use strict';
@@ -128,7 +175,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 28;
+    window.chim4ChatVersion = 31;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -146,7 +193,57 @@
     var cancelButton = document.getElementById('chat-cancel');
     var waitButton = document.getElementById('chat-wait');
     var haltButton = document.getElementById('chat-halt');
-    var rechatOptions = Array.prototype.slice.call(document.querySelectorAll('#chat-rechat .chat-rechat-option'));
+    // The original chatbox's dropdowns: a trigger showing the choice in use as a badge, and a list of tiles.
+    // attribute is the data attribute that names each tile's value.
+    function tileSelector(key, attribute) {
+        var list = document.getElementById('chat-' + key + '-options');
+        return {
+            toggle: document.getElementById('chat-' + key + '-toggle'),
+            badge: document.getElementById('chat-' + key + '-current'),
+            list: list,
+            tiles: Array.prototype.slice.call(list.querySelectorAll('.chatbox-option-tile')),
+            attribute: attribute
+        };
+    }
+    var rechatSelector = tileSelector('rechat', 'mode');
+    var speechSelector = tileSelector('speech', 'speech');
+    var moodSelector = tileSelector('mood', 'mood');
+    var modelSelector = tileSelector('model', 'model');
+    var deleteSelector = tileSelector('delete', 'count');
+    // Delete Events: the count chosen, the button, and the group that is marked busy while a delete runs.
+    var deleteGroup = document.querySelector('.chat-delete-events');
+    var deleteButton = document.getElementById('chat-delete-events');
+    var DELETE_COUNTS = ['5', '10', '20', '50', '100'];
+    var DELETE_LABEL = 'Delete';
+    // A delete, of the chosen count or of one line, asks for a second press within this time.
+    var DELETE_CONFIRM_MS = 4000;
+    // With no answer after this long the controls take presses again; the plugin still refuses a second
+    // delete while the first runs.
+    var DELETE_WAIT_MS = 30000;
+    var deleteCount = '5';
+    var deleteArmTimer = 0;
+    // The delete waiting for its answer: {request, row (the line, for a line delete), timer}, or null.
+    var deletePending = null;
+    var deleteRequest = 0;
+    var modeSelector = tileSelector('mode', 'chatmode');
+    var continueButton = document.getElementById('chat-continue');
+    // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
+    // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
+    var injectChat = false;
+    // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
+    var injectNoteRequest = '';
+    // Continue Speaking ignores presses closer together than this, so a double click asks only once.
+    var CONTINUE_REPEAT_MS = 1500;
+    var lastContinueAt = 0;
+    // The Soulgaze menu uses the same dropdown; its tiles are actions, never a choice that stays selected.
+    var soulgazeSelector = tileSelector('soulgaze', 'soulgazeAction');
+    // Every dropdown, so opening one closes the others and Esc or an outside click closes any.
+    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, rechatSelector, deleteSelector, soulgazeSelector];
+    // The window position buttons, and the key this page keeps the choice under in its own storage.
+    var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
+    var POSITION_STORAGE_KEY = 'chim4_chat_position';
+    var POSITIONS = ['top', 'center', 'bottom'];
     var directorChip = document.getElementById('chat-director-chip');
     // Halt asks for a second press within this time; the first press only arms it.
     var HALT_CONFIRM_MS = 4000;
@@ -157,12 +254,34 @@
     // The target name last shown, for the message box's placeholder.
     var targetLabel = '';
     // The Rechat modes the plugin accepts, in the order the control shows them, with their labels.
-    var RECHAT_MODES = ['off', 'tight', 'conversational'];
-    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational'};
+    var RECHAT_MODES = ['off', 'tight', 'conversational', 'group', 'random'];
+    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational', group: 'Group', random: 'Random'};
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
     var directArmed = false;
     // The mode the plugin last said is in use; '' before it said.
     var rechatMode = '';
+    // The LLM modes the server accepts; '' until the plugin reports the one in use.
+    var MODEL_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
+    var modelMode = '';
+    // True from an LLM Model choice until the plugin answers, so only that answer writes the status line.
+    var modelAsked = false;
+    // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
+    var SPEECH_LABELS = {whisper: 'Whisper', close: 'Close', normal: 'Standard', shout: 'Shout'};
+    var MOODS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm', 'amused', 'proud',
+        'grateful', 'hopeful', 'worried', 'ashamed', 'affectionate', 'curious'];
+    // The mood the plugin reports while a typed mood is in use, and the most characters that mood may have.
+    var CUSTOM_MOOD = 'custom';
+    var CUSTOM_MOOD_MAX = 80;
+    // The speech mode and mood the plugin last said are in use; '' before it said. customMood is the typed
+    // mood's text while playerMood is CUSTOM_MOOD, '' otherwise.
+    var speechMode = '';
+    var playerMood = '';
+    var customMood = '';
+    var moodCustomForm = document.getElementById('chat-mood-custom');
+    var moodCustomInput = document.getElementById('chat-mood-custom-text');
+    var moodCustomError = document.getElementById('chat-mood-custom-error');
+    // True from a press of Speech or Mood until the plugin answers, so only that answer writes the status line.
+    var deliveryAsked = false;
     // Game token the text in the box was typed for; kept as a string, never as a number.
     var draftToken = '';
     var draftTarget = 'npc';
@@ -174,6 +293,23 @@
     // The focused window; hidden while the game has the keyboard.
     var chat = document.getElementById('focus-chatbox-modal');
     var chatShell = document.getElementById('focus-chatbox-shell');
+    // Page version 31: where the conversation shows while the window is open, the two drawers with their
+    // openers, and the More menu of the action row.
+    var chatLogSlot = document.getElementById('chat-log-slot');
+    var DRAWERS = {
+        scene: {
+            panel: document.getElementById('chat-scene-drawer'),
+            openers: [document.getElementById('chat-scene-toggle'), document.getElementById('chat-scene-edge')],
+            storageKey: 'chim4_chat_drawer_scene'
+        },
+        advanced: {
+            panel: document.getElementById('chat-advanced-drawer'),
+            openers: [document.getElementById('chat-advanced-toggle'), document.getElementById('chat-advanced-edge')],
+            storageKey: 'chim4_chat_drawer_advanced'
+        }
+    };
+    var moreToggle = document.getElementById('chat-more-toggle');
+    var moreMenu = document.getElementById('chat-more-menu');
     // The Recent Context panel and the idle viewer it lives in while the chat is closed.
     var context = document.getElementById('chim-chatbox');
     var contextViewer = document.getElementById('chim-chatbox-viewer');
@@ -329,11 +465,27 @@
     var webPending = null;
     var webExpiryTimer = 0;
 
-    var soulgazeButton = document.getElementById('chat-soulgaze');
+    var soulgazeButton = soulgazeSelector.toggle;
     var soulgazeNote = document.getElementById('chat-soulgaze-note');
+    var soulgazeDot = document.getElementById('chat-soulgaze-status-dot');
+    var soulgazeStatusText = document.getElementById('chat-soulgaze-status-text');
+    var soulgazeCaptureTile = document.getElementById('chat-soulgaze-capture');
+    var soulgazePortraitTile = document.getElementById('chat-soulgaze-portrait');
+    var soulgazeDescribeTile = document.getElementById('chat-soulgaze-describe');
     var SOULGAZE_UNAVAILABLE = 'Soulgaze is unavailable here.';
-    // The opening whose Describe Scene was sent; that opening never sends a second one.
+    var SOULGAZE_KINDS = ['capture', 'portrait', 'describe'];
+    // The opening whose Soulgaze action was sent; every action closes the chat, so that opening sends no second one.
     var soulgazeSentOpening = '';
+    // What the plugin last said about the current location's stored visual description.
+    var visualContextState = 'unknown';
+    var visualContextLocation = '';
+    // Why no Soulgaze action is offered in this opening, or '' when one is.
+    var soulgazeUnavailable = SOULGAZE_UNAVAILABLE;
+
+    var vanillaButton = document.getElementById('chat-vanilla-dialogue');
+    var vanillaStateChip = document.getElementById('chat-vanilla-dialogue-state');
+    // The per-save Vanilla Dialogue switch as the plugin reported it; null while unknown or while a change waits.
+    var vanillaEnabled = null;
 
     var groupBox = document.getElementById('chat-group');
     var groupLabel = document.getElementById('chat-group-label');
@@ -369,6 +521,8 @@
     function showTargetName(name) {
         target.textContent = name || 'No target';
         target.classList.toggle('no-target', !name);
+        // The title bar's presence dot is dimmed while nobody would answer.
+        target.parentElement.classList.toggle('is-empty', !name);
         target.title = name;
         targetRail.textContent = name || 'No target';
         targetRail.title = name;
@@ -394,8 +548,108 @@
         var silent = nobodyListening && !pending;
         sendButton.disabled = silent;
         directButton.disabled = draftTarget !== 'npc' || silent;
+        continueButton.disabled = draftTarget !== 'npc' || nobodyListening;
         if (directButton.disabled && directArmed) {
             setDirectArmed(false);
+        }
+    }
+
+    // The Mode badge follows what is in use: the private narrator as the target, an armed Direct, or Inject & Chat.
+    function showMode() {
+        var mode = 'standard';
+        if (draftTarget !== 'npc') {
+            mode = 'narrator';
+        } else if (directArmed) {
+            mode = 'director';
+        } else if (injectChat) {
+            mode = 'inject_chat';
+        }
+        showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+    }
+
+    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat stays
+    // chosen until another mode is. The badge changes only once the choice is in use.
+    function chooseMode(mode) {
+        if (mode === 'event_inject') {
+            if (sceneNoteButton.disabled) {
+                showStatus('Choose Talk to NPCs to post a scene note.');
+            } else {
+                setSceneNoteOpen(true, false);
+            }
+            return;
+        }
+        if (mode === 'narrator') {
+            if (draftTarget === 'npc') {
+                if (narratorTarget.disabled || !narratorState || narratorState.active) {
+                    showStatus('No private narrator is ready. Choose one under Private narrator first.');
+                } else {
+                    narratorCommand('narratorTarget', {target: 'narrator'});
+                }
+            }
+            return;
+        }
+        // Every other mode talks to the NPCs: a private narrator target is left first.
+        if (draftTarget !== 'npc') {
+            narratorCommand('narratorTarget', {target: 'npc'});
+        }
+        injectChat = mode === 'inject_chat';
+        if (mode === 'director') {
+            if (directButton.disabled) {
+                showStatus('Choose Talk to NPCs to use Director Mode.');
+            } else {
+                setDirectArmed(true);
+            }
+        } else if (directArmed) {
+            setDirectArmed(false);
+        }
+        if (injectChat) {
+            showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
+        }
+        showMode();
+    }
+
+    // Continue Speaking: the NPC a typed line would reach keeps talking. The plugin says why when it cannot.
+    function requestContinue(afterNote) {
+        if (draftTarget !== 'npc') {
+            showStatus('Continue Speaking is for the NPCs. Choose Talk to NPCs first.');
+            return;
+        }
+        if (nobodyListening) {
+            showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
+            return;
+        }
+        var now = Date.now();
+        if (!afterNote && now - lastContinueAt < CONTINUE_REPEAT_MS) {
+            return;
+        }
+        lastContinueAt = now;
+        if (sendCommand({action: 'continue', token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Continue Speaking did not reach the game.');
+        }
+    }
+
+    // Inject & Chat: the line goes into the scene note box and is posted from there, so it keeps the note's own
+    // checks and receipt. The NPC is asked to go on only once the server confirmed the note.
+    function injectAndChat(text) {
+        if (sceneNoteButton.disabled) {
+            showStatus('Choose Talk to NPCs to post a scene note.');
+            return;
+        }
+        if (notePending) {
+            showStatus('Still waiting for the server to confirm your last scene note.');
+            return;
+        }
+        sceneNoteInput.value = text;
+        noteRevision++;
+        input.value = '';
+        editRevision++;
+        submitSceneNote();
+        injectNoteRequest = notePending ? notePending.request : '';
+        if (notePending) {
+            showStatus('Posting your scene note; the NPC reacts once the server confirms it.');
+        } else {
+            // Not sent: the text stays in the scene note box, shown so it is not lost.
+            setSceneNoteOpen(true, false);
         }
     }
 
@@ -627,6 +881,7 @@
             selectedEntry.settings.name : '';
         var active = !!(narratorState && narratorState.active);
         narratorToggleName.textContent = selectedName || 'None selected';
+        refreshFoldSummaries();
         narratorToggleMode.textContent = active ? 'Narrator' : 'NPCs';
         narratorToggleMode.classList.toggle('random', active);
         narratorSlot.textContent = !narratorState ? 'Load a game to use the private narrator' :
@@ -985,6 +1240,13 @@
     // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
     // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
     function setNarratorPanelOpen(open, returnFocus) {
+        if (open) {
+            setDrawerOpen('advanced', true);
+            var fold = narratorPanel.closest('details');
+            if (fold) {
+                fold.open = true;
+            }
+        }
         narratorPanel.hidden = !open;
         narratorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         // A pairing code typed but not sent does not outlive the popover.
@@ -996,32 +1258,95 @@
         }
     }
 
-    // Shows whether this opening offers Soulgaze, as the plugin read it when the window opened. Anything
-    // malformed counts as not offered, and an opening that already sent the scene does not offer it again.
+    // Enables one Soulgaze action tile, or disables it with the reason as its tooltip.
+    function showSoulgazeAction(tile, offered, text, reason) {
+        tile.disabled = !offered;
+        tile.title = offered ? text : (reason || SOULGAZE_UNAVAILABLE);
+    }
+
+    // Shows which Soulgaze actions this opening offers, as the plugin read them when the window opened.
+    // Anything malformed counts as not offered, and an opening that already sent an action offers none again.
     function showSoulgaze(data) {
-        var offered = !!(data && data.offered === true && soulgazeSentOpening !== opening);
-        var listener = offered && typeof data.listener === 'string' ? data.listener : '';
+        var fresh = !!data && soulgazeSentOpening !== opening;
+        var describe = fresh && data.offered === true;
+        var capture = fresh && data.capture === true;
+        var portrait = fresh && data.portrait === true;
+        var listener = fresh && typeof data.listener === 'string' ? data.listener : '';
         var reason = data && typeof data.reason === 'string' && data.reason !== '' ? data.reason : SOULGAZE_UNAVAILABLE;
-        var text = offered ? 'Describe Scene: closes the chat and describes what you are looking at' +
-            (listener ? ', for ' + listener + ' to comment on.' : '.') : reason;
-        soulgazeButton.disabled = !offered;
+        showSoulgazeAction(soulgazeDescribeTile, describe, 'Describe Scene: closes the chat and describes what you are looking at' +
+            (listener ? ', for ' + listener + ' to comment on.' : '.'), reason);
+        showSoulgazeAction(soulgazeCaptureTile, capture, 'Closes the chat and stores a visual description of the current location.',
+            data && typeof data.captureReason === 'string' ? data.captureReason : '');
+        showSoulgazeAction(soulgazePortraitTile, portrait, 'Closes the chat and refreshes the portrait of ' +
+            (listener || 'the NPC you are looking at') + '.', data && typeof data.portraitReason === 'string' ? data.portraitReason : '');
+        var any = describe || capture || portrait;
+        if (!any) {
+            closeTileMenu(soulgazeSelector, false);
+        }
+        soulgazeButton.disabled = !any;
+        soulgazeUnavailable = any ? '' : reason;
+        renderSoulgazeStatus();
+    }
+
+    // The trigger always reads "Soulgaze"; the dot, its tooltip and the announced text carry whether the current
+    // location has a stored visual description. While no action is offered the tooltip says why instead.
+    function renderSoulgazeStatus() {
+        var place = visualContextLocation || 'the current location';
+        var status = visualContextState === 'stored' ? 'Visual description stored for ' + place + '. Capture again to refresh it.' :
+            visualContextState === 'missing' ? 'No visual description stored for ' + place + '.' :
+            'The server has not said whether ' + place + ' has a stored visual description.';
+        soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
+        soulgazeStatusText.textContent = status;
+        soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Visual Description' : 'Capture Visual Description';
+        var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
         soulgazeNote.textContent = text;
     }
 
-    // Sends Describe Scene once for this opening. The plugin closes the chat when it goes on; when the
+    // Sends one Soulgaze action once for this opening. The plugin closes the chat when it goes on; when the
     // command did not reach it, the chat stays as it was and the status line says so.
-    function describeScene() {
-        if (soulgazeButton.disabled || soulgazeSentOpening === opening) {
+    function sendSoulgaze(kind) {
+        var tile = kind === 'capture' ? soulgazeCaptureTile : kind === 'portrait' ? soulgazePortraitTile : soulgazeDescribeTile;
+        if (SOULGAZE_KINDS.indexOf(kind) < 0 || tile.disabled || soulgazeButton.disabled || soulgazeSentOpening === opening) {
             return;
         }
-        var result = sendCommand({action: 'soulgaze', token: draftToken, opening: opening});
+        var result = sendCommand({action: 'soulgaze', kind: kind, token: draftToken, opening: opening});
         if (result === 'sent') {
             soulgazeSentOpening = opening;
             soulgazeButton.disabled = true;
             return;
         }
         showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Soulgaze did not reach CHIM. Press Soulgaze to try again.');
+    }
+
+    // Native owns the Vanilla Dialogue value, so anything but a boolean leaves the button pending and disabled.
+    function showVanillaDialogue(enabled) {
+        vanillaEnabled = enabled === true || enabled === false ? enabled : null;
+        var pending = vanillaEnabled === null;
+        var description = pending ? 'Waiting for the current setting.' : vanillaEnabled ?
+            'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context.' :
+            'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are not added to AI context. Normal dialogue and subtitles still work.';
+        vanillaStateChip.textContent = pending ? '\u2026' : (vanillaEnabled ? 'ON' : 'OFF');
+        vanillaButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (vanillaEnabled ? 'is-on' : 'is-off'));
+        // 'mixed' is the honest ARIA value while the value in use is unknown.
+        vanillaButton.setAttribute('aria-pressed', pending ? 'mixed' : String(vanillaEnabled));
+        vanillaButton.disabled = pending;
+        vanillaButton.title = 'Vanilla Dialogue. ' + description;
+        vanillaButton.setAttribute('aria-label', 'Vanilla Dialogue. ' + description);
+    }
+
+    // Asks the plugin for the other value and waits, disabled, for the value it then uses; nothing is assumed.
+    function toggleVanillaDialogue() {
+        if (vanillaEnabled === null) {
+            return;
+        }
+        var wanted = !vanillaEnabled;
+        showVanillaDialogue(null);
+        var result = sendCommand({action: 'vanillaDialogue', enabled: wanted, opening: opening});
+        if (result !== 'sent') {
+            showVanillaDialogue(!wanted);
+            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla Dialogue did not reach CHIM. Press it again to retry.');
+        }
     }
 
     // Empties the message being typed and puts the cursor back in it. Counts as an edit, so a line
@@ -1037,7 +1362,7 @@
     // Puts the Recent Context in the focused window or back in the idle viewer. The viewer always shows
     // it whole; the minimised state applies only while focused, as in the original chatbox.
     function setContextPlacement(focused) {
-        var destination = focused ? chatShell : contextViewer;
+        var destination = focused ? chatLogSlot : contextViewer;
         if (context.parentElement !== destination) {
             destination.appendChild(context);
         }
@@ -1069,7 +1394,8 @@
         opening = data.opening;
         // The game closed the chat: only the public Recent Context stays, back in the idle viewer.
         setNarratorPanelOpen(false, false);
-        // The Soulgaze button belongs to the opening just closed; the next opening enables it again.
+        // The Soulgaze menu belongs to the opening just closed; the next opening enables it again.
+        closeTileMenu(soulgazeSelector, false);
         soulgazeButton.disabled = true;
         chat.hidden = true;
         setContextPlacement(false);
@@ -1230,7 +1556,222 @@
         input.classList.toggle('is-director', armed);
         updatePlaceholder();
         if (armed) {
+            injectChat = false;
+        }
+        showMode();
+        if (armed) {
             showStatus('Director Mode: Enter gives the NPCs a Director instruction. Use Send for a normal line.');
+        }
+    }
+
+    // Marks value as the choice in use: its tile is selected and the trigger's badge shows its label in the
+    // original's colour (badgeClass). The dropdown takes presses from the first value the plugin reports.
+    function showTileChoice(selector, value, badgeClass) {
+        var label = '';
+        selector.toggle.disabled = false;
+        selector.tiles.forEach(function (tile) {
+            var active = tile.dataset[selector.attribute] === value;
+            tile.disabled = false;
+            tile.classList.toggle('is-active', active);
+            tile.setAttribute('aria-selected', active ? 'true' : 'false');
+            if (active) {
+                label = tile.textContent;
+            }
+        });
+        selector.badge.textContent = label;
+        selector.badge.className = 'mode-badge ' + badgeClass;
+        // A chip for the next line is lit while it is set away from its default.
+        var defaults = {speech: 'normal', mood: 'neutral', chatmode: 'standard'};
+        if (Object.prototype.hasOwnProperty.call(defaults, selector.attribute)) {
+            selector.toggle.classList.toggle('is-set', value !== defaults[selector.attribute]);
+        }
+        refreshFoldSummaries();
+    }
+
+    // Opens or closes one drawer, marks its openers and keeps the choice for the next opening. Storage can
+    // be missing or refuse access; the drawer then simply starts closed next time.
+    function setDrawerOpen(name, open) {
+        var drawer = DRAWERS[name];
+        drawer.panel.hidden = !open;
+        drawer.openers.forEach(function (opener) {
+            opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        try {
+            window.localStorage.setItem(drawer.storageKey, open ? '1' : '0');
+        } catch (error) {
+            // Only the remembered state is lost.
+        }
+    }
+
+    // Whether a drawer was left open last time; closed when storage has nothing or refuses access.
+    function drawerWasOpen(name) {
+        try {
+            return window.localStorage.getItem(DRAWERS[name].storageKey) === '1';
+        } catch (error) {
+            return false;
+        }
+    }
+
+    // Opens or closes the More menu of the action row; closing by keyboard gives focus back to its button.
+    function setMoreOpen(open, returnFocus) {
+        moreMenu.hidden = !open;
+        moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open && returnFocus) {
+            moreToggle.focus();
+        }
+    }
+
+    // Writes the one-line summary each folded Advanced section shows: what is set inside it.
+    function refreshFoldSummaries() {
+        var conversation = document.getElementById('chat-fold-conversation');
+        var narrator = document.getElementById('chat-fold-narrator');
+        var windowFold = document.getElementById('chat-fold-window');
+        if (conversation) {
+            conversation.textContent = modelSelector.badge.textContent + ' \u00b7 ' + rechatSelector.badge.textContent;
+        }
+        if (narrator) {
+            narrator.textContent = narratorToggleName.textContent;
+        }
+        if (windowFold) {
+            var active = positionButtons.filter(function (button) {
+                return button.classList.contains('active');
+            })[0];
+            windowFold.textContent = active ? active.title.replace('Move chatbox to ', '').replace('Center chatbox', 'centre') : '';
+        }
+    }
+
+    // The tile of the choice in use, or the first tile when none is selected yet.
+    function selectedTile(selector) {
+        for (var index = 0; index < selector.tiles.length; index++) {
+            if (selector.tiles[index].getAttribute('aria-selected') === 'true') {
+                return selector.tiles[index];
+            }
+        }
+        return selector.tiles[0];
+    }
+
+    // Closes one dropdown; with returnFocus its trigger takes the keyboard again.
+    function closeTileMenu(selector, returnFocus) {
+        selector.toggle.setAttribute('aria-expanded', 'false');
+        selector.list.classList.add('hidden');
+        if (returnFocus) {
+            selector.toggle.focus();
+        }
+    }
+
+    // Closes every dropdown but argExcept; returns true when one was open.
+    function closeAllTileMenus(argExcept) {
+        var closed = false;
+        TILE_SELECTORS.forEach(function (selector) {
+            if (selector !== argExcept && !selector.list.classList.contains('hidden')) {
+                closeTileMenu(selector, false);
+                closed = true;
+            }
+        });
+        return closed;
+    }
+
+    // Opens a dropdown (closing the others) with the choice in use focused, or closes it when open.
+    function toggleTileMenu(selector) {
+        if (selector.toggle.disabled) {
+            return;
+        }
+        var opening = selector.list.classList.contains('hidden');
+        closeAllTileMenus(opening ? selector : null);
+        // A dropdown takes the place of the Custom mood's text box, which keeps the mood in use.
+        moodCustomForm.classList.add('hidden');
+        if (!opening) {
+            closeTileMenu(selector, false);
+            return;
+        }
+        selector.toggle.setAttribute('aria-expanded', 'true');
+        selector.list.classList.remove('hidden');
+        selectedTile(selector).focus();
+    }
+
+    // Wires one dropdown: the trigger opens it, the arrow keys move between tiles, Esc or Tab closes it, and a
+    // tile press closes it and hands the value to onChoose.
+    function bindTileSelector(selector, onChoose) {
+        selector.toggle.addEventListener('click', function () {
+            toggleTileMenu(selector);
+        });
+        selector.toggle.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.keyCode === 40) {
+                event.preventDefault();
+                if (selector.list.classList.contains('hidden')) {
+                    toggleTileMenu(selector);
+                }
+            }
+        });
+        selector.tiles.forEach(function (tile, index) {
+            tile.addEventListener('click', function () {
+                closeTileMenu(selector, true);
+                onChoose(tile.dataset[selector.attribute]);
+            });
+            tile.addEventListener('keydown', function (event) {
+                var step = 0;
+                if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.keyCode === 40 || event.keyCode === 39) {
+                    step = 1;
+                } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.keyCode === 38 || event.keyCode === 37) {
+                    step = -1;
+                } else if (event.key === 'Tab' || event.keyCode === 9) {
+                    closeTileMenu(selector, false);
+                    return;
+                }
+                if (step !== 0) {
+                    event.preventDefault();
+                    var count = selector.tiles.length;
+                    selector.tiles[(index + step + count) % count].focus();
+                }
+            });
+        });
+    }
+
+    // Shows the LLM mode the plugin reported. "" means the server has not said, so the control is disabled
+    // rather than showing a guess.
+    function showModelMode(mode) {
+        if (MODEL_MODES.indexOf(mode) >= 0) {
+            modelMode = mode;
+            showTileChoice(modelSelector, mode, mode);
+            return;
+        }
+        modelMode = '';
+        closeTileMenu(modelSelector, false);
+        modelSelector.toggle.disabled = true;
+        modelSelector.badge.textContent = 'Unknown';
+        modelSelector.badge.className = 'mode-badge off';
+    }
+
+    // Moves the window to the top, centre or bottom of the screen and marks that button pressed.
+    function applyPosition(position) {
+        var chosen = POSITIONS.indexOf(position) >= 0 ? position : 'center';
+        POSITIONS.forEach(function (name) {
+            chat.classList.toggle('focus-position-' + name, name === chosen);
+        });
+        positionButtons.forEach(function (button) {
+            var active = button.dataset.position === chosen;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        refreshFoldSummaries();
+    }
+
+    // The position kept by this page, or centre. Storage can be missing or refuse access; the window then
+    // simply opens in the centre.
+    function loadPosition() {
+        try {
+            return window.localStorage.getItem(POSITION_STORAGE_KEY) || 'center';
+        } catch (error) {
+            return 'center';
+        }
+    }
+
+    // Keeps the position for the next opening; a refusal only means it is not remembered.
+    function savePosition(position) {
+        try {
+            window.localStorage.setItem(POSITION_STORAGE_KEY, position);
+        } catch (error) {
+            // Nothing else depends on it.
         }
     }
 
@@ -1240,10 +1781,66 @@
             return;
         }
         rechatMode = mode;
-        rechatOptions.forEach(function (option) {
-            option.disabled = false;
-            option.setAttribute('aria-pressed', option.dataset.mode === mode ? 'true' : 'false');
-        });
+        showTileChoice(rechatSelector, mode, mode);
+    }
+
+    // Shows the speech mode and mood the plugin reported; a value it does not know leaves that control as it was.
+    // A typed mood shows its own text in the badge (as text, never markup); without its text it is not shown.
+    function showLineDelivery(speech, mood, custom) {
+        if (Object.prototype.hasOwnProperty.call(SPEECH_LABELS, speech)) {
+            speechMode = speech;
+            showTileChoice(speechSelector, speech, speech === 'normal' ? 'standard' : speech);
+        }
+        if (mood === CUSTOM_MOOD && typeof custom === 'string' && custom !== '') {
+            playerMood = mood;
+            customMood = custom;
+            showTileChoice(moodSelector, mood, 'mood custom');
+            moodSelector.badge.textContent = custom;
+            moodSelector.badge.title = custom;
+        } else if (MOODS.indexOf(mood) >= 0) {
+            playerMood = mood;
+            customMood = '';
+            showTileChoice(moodSelector, mood, mood === 'neutral' ? 'off' : 'mood');
+            moodSelector.badge.removeAttribute('title');
+        }
+    }
+
+    // The typed mood as the plugin will keep it: runs of whitespace become one space and the ends are trimmed.
+    function normalizeCustomMood(text) {
+        return String(text || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // Opens the Custom mood's text box with the typed mood in use, or closes it; with returnFocus the Mood
+    // trigger takes the keyboard again.
+    function setMoodCustomOpen(open, returnFocus) {
+        moodCustomForm.classList.toggle('hidden', !open);
+        moodCustomInput.setAttribute('aria-invalid', 'false');
+        moodCustomError.hidden = true;
+        if (open) {
+            closeAllTileMenus(null);
+            moodCustomInput.value = customMood;
+            moodCustomInput.focus();
+            moodCustomInput.select();
+        } else if (returnFocus) {
+            moodSelector.toggle.focus();
+        }
+    }
+
+    // Use: asks the plugin for the typed mood. An empty or too long text is shown as an error and not sent.
+    function applyCustomMood() {
+        var text = normalizeCustomMood(moodCustomInput.value);
+        // Characters are counted as the plugin counts them, so a pair of UTF-16 halves is one character.
+        if (text === '' || text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '_').length > CUSTOM_MOOD_MAX) {
+            moodCustomInput.setAttribute('aria-invalid', 'true');
+            moodCustomError.hidden = false;
+            moodCustomInput.focus();
+            return;
+        }
+        setMoodCustomOpen(false, true);
+        if (playerMood !== '' && (playerMood !== CUSTOM_MOOD || text !== customMood)) {
+            deliveryAsked = true;
+            sendCommand({action: 'lineDelivery', mood: CUSTOM_MOOD, customMood: text, opening: opening});
+        }
     }
 
     // Puts Halt back to its first press: the label and the armed look go, and nothing is sent.
@@ -1253,6 +1850,157 @@
         haltButton.classList.remove('is-confirming');
         haltButton.textContent = HALT_LABEL;
     }
+
+    // Puts Delete back to its first press, and every armed line delete too; nothing is sent.
+    function disarmDeleteEvents() {
+        clearTimeout(deleteArmTimer);
+        deleteArmTimer = 0;
+        deleteButton.classList.remove('is-confirming');
+        deleteButton.textContent = DELETE_LABEL;
+        Array.prototype.forEach.call(log.querySelectorAll('.story-entry-delete.confirm-delete'), disarmLineDelete);
+    }
+
+    // Puts one line's delete button back to its first press.
+    function disarmLineDelete(button) {
+        clearTimeout(button.armTimer);
+        button.classList.remove('confirm-delete');
+        button.title = 'Delete this line';
+    }
+
+    // Marks the delete controls busy, or free again, while a delete waits for its answer.
+    function setDeleteBusy(busy) {
+        deleteGroup.setAttribute('aria-busy', busy ? 'true' : 'false');
+        deleteButton.disabled = busy;
+        deleteSelector.toggle.disabled = busy;
+        if (busy) {
+            closeTileMenu(deleteSelector, false);
+        }
+    }
+
+    // Sends one delete and waits for its answer. Returns false, saying why, when it could not be sent.
+    function sendDelete(command, row) {
+        if (deletePending) {
+            showStatus('The last delete is still waiting for the server.');
+            return false;
+        }
+        deleteRequest++;
+        command.token = draftToken;
+        command.opening = opening;
+        command.request = String(deleteRequest);
+        var sent = sendCommand(command);
+        if (sent !== 'sent') {
+            showStatus(sent === 'missing' ? 'Deleting needs the game.' : 'The delete could not be sent. Try again.');
+            return false;
+        }
+        deletePending = {request: command.request, row: row, timer: setTimeout(endDeleteWait, DELETE_WAIT_MS)};
+        setDeleteBusy(true);
+        return true;
+    }
+
+    // Frees the delete controls once the answer came, or after DELETE_WAIT_MS without one.
+    function endDeleteWait() {
+        if (!deletePending) {
+            return;
+        }
+        clearTimeout(deletePending.timer);
+        if (deletePending.row && deletePending.row.parentNode) {
+            deletePending.row.querySelector('.story-entry-delete').disabled = false;
+        }
+        deletePending = null;
+        setDeleteBusy(false);
+    }
+
+    // Text of a shown line, compared without surrounding spaces as the plugin compares it.
+    function lineText(row) {
+        var text = row.querySelector('.story-entry-text');
+        return text ? text.textContent.trim() : '';
+    }
+
+    // A Recent Context line's delete button. The first press only arms it; a second press within
+    // DELETE_CONFIRM_MS asks the plugin to delete that line from this game's saved history.
+    function createLineDeleteButton(row) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'story-entry-delete';
+        button.textContent = '\u00d7';
+        button.title = 'Delete this line';
+        button.setAttribute('aria-label', 'Delete this line');
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (button.disabled) {
+                return;
+            }
+            if (!button.classList.contains('confirm-delete')) {
+                disarmDeleteEvents();
+                button.classList.add('confirm-delete');
+                button.title = 'Press again to delete';
+                button.armTimer = setTimeout(function () { disarmLineDelete(button); }, DELETE_CONFIRM_MS);
+                showStatus('Press the line\'s delete again to delete it from this game\'s saved conversation.');
+                return;
+            }
+            disarmLineDelete(button);
+            // Identical newer lines are counted, so the plugin picks this one of several.
+            var text = lineText(row);
+            var occurrence = 0;
+            for (var next = row.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.dataset.kind === row.dataset.kind && lineText(next) === text) {
+                    occurrence++;
+                }
+            }
+            if (sendDelete({action: 'deleteLine', kind: row.dataset.kind, text: text, occurrence: occurrence}, row)) {
+                button.disabled = true;
+            }
+        });
+        return button;
+    }
+
+    // Takes the newest shown line of this kind and text out of the Recent Context, if there is one.
+    function removeShownLine(kind, text) {
+        var wanted = String(text).trim();
+        for (var row = log.lastElementChild; row; row = row.previousElementSibling) {
+            if (row.dataset.kind === kind && lineText(row) === wanted) {
+                removeRow(row);
+                return;
+            }
+        }
+    }
+
+    // Removes one line; the oldest line left keeps its time stamp, as when old lines are dropped.
+    function removeRow(row) {
+        var next = row.nextElementSibling;
+        var stamp = row.firstChild && row.firstChild.textContent;
+        log.removeChild(row);
+        if (next && next.firstChild && stamp && next.firstChild.textContent === '') {
+            next.firstChild.textContent = next.firstChild.dataset.stamp || '';
+        }
+        logEmpty.hidden = log.children.length > 0;
+    }
+
+    // The single answer to a delete. Deleted lines leave the Recent Context even when the window was closed
+    // and opened again meanwhile; the plugin has already added its message there as a system line.
+    window.chim4ChatDeleteResult = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || typeof data.request !== 'string' || !Array.isArray(data.deleted)) {
+            return;
+        }
+        var pendingRow = deletePending && deletePending.request === data.request ? deletePending.row : null;
+        data.deleted.forEach(function (line) {
+            if (!line || (line.kind !== 'player' && line.kind !== 'npc') || typeof line.text !== 'string') {
+                return;
+            }
+            // A line delete removes the very line pressed, even if the saved text reads slightly differently.
+            if (pendingRow && pendingRow.parentNode && data.mode === 'line') {
+                removeRow(pendingRow);
+                pendingRow = null;
+                return;
+            }
+            removeShownLine(line.kind, line.text);
+        });
+        if (deletePending && deletePending.request === data.request) {
+            endDeleteWait();
+        }
+    };
 
     // Track narrator text separately so a new opening preserves an unrelated page notice.
     function showStatus(text, fromNarrator = false) {
@@ -1333,6 +2081,11 @@
         body.appendChild(text);
         row.appendChild(time);
         row.appendChild(body);
+        if (line.kind === 'player' || line.kind === 'npc') {
+            row.dataset.kind = line.kind;
+            row.classList.add('has-delete');
+            row.appendChild(createLineDeleteButton(row));
+        }
         log.appendChild(row);
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
@@ -1440,6 +2193,7 @@
         }
         opening = data.opening;
         disarmHalt();
+        disarmDeleteEvents();
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
         showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
@@ -1449,6 +2203,9 @@
         waitButton.disabled = waitName === '';
         waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
         showRechatMode(data.rechatMode);
+        // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
+        moodCustomForm.classList.add('hidden');
+        showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -1461,7 +2218,11 @@
         // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
         clearWebCode();
         showWeb(null);
+        // The dot of the previous opening may be of another place; the plugin sends this one's next.
+        visualContextState = 'unknown';
+        visualContextLocation = '';
         showSoulgaze(data.soulgaze);
+        showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
         } else if (statusFromNarrator) {
@@ -1572,12 +2333,31 @@
     };
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
-    // ones are kept: ((text)) opens a Scene Note, @text talks to the private narrator and >text gives a
-    // Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
+    // private narrator and >text gives a Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
+        }
+        // The original's Inject & Chat: (text) is posted as a scene note, then the NPC reacts to it.
+        var inject = /^\((?!\()(.*)\)$/.exec(text);
+        if (inject && inject[1].trim() !== '') {
+            return {kind: 'injectChat', text: inject[1].trim()};
+        }
+        // The original's one-line speech shortcuts: !! shouts, %% talks close (the nearby group hears) and %
+        // whispers this line only. %% is read first, so it never becomes a whisper of "%text".
+        var loud = /^!!\s*(\S[\s\S]*)$/.exec(text);
+        if (loud) {
+            return {kind: 'speech', speech: 'shout', text: loud[1].trim()};
+        }
+        var close = /^%%\s*(\S[\s\S]*)$/.exec(text);
+        if (close) {
+            return {kind: 'speech', speech: 'close', text: close[1].trim()};
+        }
+        var quiet = /^%(?!%)\s*(\S[\s\S]*)$/.exec(text);
+        if (quiet) {
+            return {kind: 'speech', speech: 'whisper', text: quiet[1].trim()};
         }
         var rest = text.slice(1).trim();
         if (rest === '') {
@@ -1606,6 +2386,10 @@
             editRevision++;
             setSceneNoteOpen(true, false);
             showNoteStatus('Check the scene note, then press Post (Ctrl+Enter).', '');
+            return true;
+        }
+        if (shortcut.kind === 'injectChat') {
+            injectAndChat(shortcut.text);
             return true;
         }
         if (shortcut.kind === 'narrator') {
@@ -1641,10 +2425,20 @@
             if (shortcut && routeShortcut(shortcut)) {
                 return;
             }
+            if (!shortcut && injectChat && kind === 'send' && draftTarget === 'npc' && text !== '') {
+                injectAndChat(text);
+                input.focus();
+                return;
+            }
             if (shortcut) {
                 text = shortcut.text;
                 if (shortcut.kind === 'direct') {
                     kind = 'direct';
+                }
+                if (shortcut.kind === 'speech' && (kind !== 'send' || draftTarget !== 'npc')) {
+                    // Only a line to the NPCs is whispered or shouted; elsewhere the symbols are kept as typed.
+                    text = input.value.replace(/[\r\n]+/g, ' ').trim();
+                    shortcut = null;
                 }
             }
         }
@@ -1661,7 +2455,11 @@
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
-            var result = sendCommand({action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+            var command = {action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
+            if (shortcut && shortcut.kind === 'speech') {
+                command.speech = shortcut.speech;
+            }
+            var result = sendCommand(command);
             if (pending === sent && result === 'missing') {
                 pending = null;
                 showStatus('The chat is not connected to the game. Your line was kept.');
@@ -1805,6 +2603,16 @@
         setNoteBusy(false);
         var unedited = noteRevision === sent.revision && sceneNoteInput.value === sent.value && draftToken === sent.token;
         var kept = unedited ? ' Your note was kept.' : '';
+        var injected = sent.request === injectNoteRequest;
+        injectNoteRequest = '';
+        if (data.outcome === 'posted' && injected) {
+            if (unedited) {
+                sceneNoteInput.value = '';
+            }
+            showNoteStatus('Scene note posted. Asking the NPC to react...', 'posted');
+            requestContinue(true);
+            return;
+        }
         if (data.outcome === 'posted') {
             if (unedited) {
                 sceneNoteInput.value = '';
@@ -1824,6 +2632,11 @@
             showNoteStatus('The scene note never reached the game and was not posted.' + kept, 'problem');
         } else {
             showNoteStatus((message ? message + ' ' : '') + 'The scene note was not sent.' + kept, 'problem');
+        }
+        // Inject & Chat's text waits in the scene note box. It is shown after the status line said why, so it can be
+        // posted again; the NPC is not asked to go on.
+        if (injected && data.outcome !== 'posted') {
+            setSceneNoteOpen(true, false);
         }
     };
 
@@ -1860,6 +2673,22 @@
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            // An open dropdown closes first, and its trigger keeps the keyboard.
+            var openSelector = TILE_SELECTORS.filter(function (selector) {
+                return !selector.list.classList.contains('hidden');
+            })[0];
+            if (openSelector) {
+                closeTileMenu(openSelector, true);
+                return;
+            }
+            if (!moreMenu.hidden) {
+                setMoreOpen(false, true);
+                return;
+            }
+            if (!moodCustomForm.classList.contains('hidden')) {
+                setMoodCustomOpen(false, true);
+                return;
+            }
             if (!narratorPanel.hidden) {
                 setNarratorPanelOpen(false, true);
                 return;
@@ -1913,13 +2742,28 @@
     });
     // A click outside the popover and its button closes it, as the original's menus do.
     document.addEventListener('click', function (event) {
-        if (!narratorPanel.hidden && !narratorPanel.contains(event.target) && !narratorToggle.contains(event.target)) {
+        // In the Advanced drawer (page version 31) the narrator editor is a section of the drawer, so an
+        // outside click leaves it open; only its toggle, close button or Esc closes it.
+        if (!narratorPanel.hidden && !narratorPanel.closest('.chat-drawer') && !narratorPanel.contains(event.target) &&
+            !narratorToggle.contains(event.target)) {
             setNarratorPanelOpen(false, false);
+        }
+        if (!moreMenu.hidden && !moreMenu.parentNode.contains(event.target)) {
+            setMoreOpen(false, false);
+        }
+        TILE_SELECTORS.forEach(function (selector) {
+            if (!selector.list.classList.contains('hidden') && !selector.list.parentNode.contains(event.target)) {
+                closeTileMenu(selector, false);
+            }
+        });
+        if (!moodCustomForm.classList.contains('hidden') && !moodSelector.list.parentNode.contains(event.target)) {
+            setMoodCustomOpen(false, false);
         }
     });
 
-    // The Soulgaze button sends Describe Scene; Clear Text empties the typed message.
-    soulgazeButton.addEventListener('click', describeScene);
+    // The Soulgaze menu sends its actions; Vanilla Dialogue asks for the other value; Clear Text empties the typed message.
+    bindTileSelector(soulgazeSelector, sendSoulgaze);
+    vanillaButton.addEventListener('click', toggleVanillaDialogue);
     document.getElementById('chat-clear').addEventListener('click', clearDraft);
 
     closeButton.addEventListener('click', function () {
@@ -1957,15 +2801,148 @@
     });
     haltButton.addEventListener('blur', disarmHalt);
 
-    // A press asks for that mode; the pressed button moves only when the plugin answers.
-    rechatOptions.forEach(function (option) {
-        option.addEventListener('click', function () {
-            if (rechatMode === '' || option.dataset.mode === rechatMode) {
-                return;
-            }
-            sendCommand({action: 'rechatMode', mode: option.dataset.mode, opening: opening});
+    // Delete Events deletes the newest saved conversation lines of this game, so the first press only arms it
+    // and says what is kept; a second press within DELETE_CONFIRM_MS sends it.
+    showTileChoice(deleteSelector, deleteCount, 'off');
+    bindTileSelector(deleteSelector, function (count) {
+        if (DELETE_COUNTS.indexOf(count) >= 0) {
+            deleteCount = count;
+            disarmDeleteEvents();
+            showTileChoice(deleteSelector, count, 'off');
+        }
+    });
+    deleteButton.addEventListener('click', function () {
+        if (!deleteButton.classList.contains('is-confirming')) {
+            disarmDeleteEvents();
+            deleteButton.classList.add('is-confirming');
+            deleteButton.textContent = 'Press again to delete';
+            deleteArmTimer = setTimeout(disarmDeleteEvents, DELETE_CONFIRM_MS);
+            showStatus('Deletes the last ' + deleteCount + ' saved conversation lines of this game. Lines from before the ' +
+                'save you loaded, or still used by a memory, are kept. Press Delete again to confirm.');
+            return;
+        }
+        disarmDeleteEvents();
+        sendDelete({action: 'deleteEvents', count: Number(deleteCount)}, null);
+    });
+    deleteButton.addEventListener('blur', function () {
+        if (deleteButton.classList.contains('is-confirming')) {
+            disarmDeleteEvents();
+        }
+    });
+
+    // Each choice asks the plugin; the badge changes only when it answers with what is in use.
+    bindTileSelector(rechatSelector, function (mode) {
+        if (rechatMode !== '' && mode !== rechatMode) {
+            sendCommand({action: 'rechatMode', mode: mode, opening: opening});
+        }
+    });
+    bindTileSelector(modeSelector, chooseMode);
+    continueButton.addEventListener('click', function () {
+        requestContinue(false);
+    });
+    bindTileSelector(speechSelector, function (speech) {
+        if (speechMode !== '' && speech !== speechMode) {
+            deliveryAsked = true;
+            sendCommand({action: 'lineDelivery', speech: speech, opening: opening});
+        }
+    });
+    bindTileSelector(modelSelector, function (mode) {
+        if (modelMode !== '' && mode !== modelMode) {
+            modelAsked = true;
+            sendCommand({action: 'llmMode', mode: mode, opening: opening});
+        }
+    });
+    positionButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyPosition(button.dataset.position);
+            savePosition(button.dataset.position);
         });
     });
+    applyPosition(loadPosition());
+    bindTileSelector(moodSelector, function (mood) {
+        // Custom asks for the text first; it is sent only from the text box.
+        if (mood === CUSTOM_MOOD) {
+            if (playerMood !== '') {
+                setMoodCustomOpen(true, false);
+            }
+            return;
+        }
+        if (playerMood !== '' && mood !== playerMood && MOODS.indexOf(mood) >= 0) {
+            deliveryAsked = true;
+            sendCommand({action: 'lineDelivery', mood: mood, opening: opening});
+        }
+    });
+
+    moodCustomForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        applyCustomMood();
+    });
+    document.getElementById('chat-mood-custom-cancel').addEventListener('click', function () {
+        setMoodCustomOpen(false, true);
+    });
+    // Enter in the box uses the mood and never reaches the message box's own keys.
+    moodCustomInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+            event.preventDefault();
+            event.stopPropagation();
+            applyCustomMood();
+        }
+    });
+    moodCustomInput.addEventListener('input', function () {
+        moodCustomInput.setAttribute('aria-invalid', 'false');
+        moodCustomError.hidden = true;
+    });
+
+    // The plugin's speech mode and mood, after a press or after a line used a whisper, close talk or shout.
+    window.chim4ChatSetLineDelivery = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showLineDelivery(data.speech, data.mood, data.customMood);
+        if (!deliveryAsked) {
+            return;
+        }
+        deliveryAsked = false;
+        var speechText = speechMode === 'normal' ? 'Standard' : SPEECH_LABELS[speechMode] + ' (next line only)';
+        showStatus('Speech mode: ' + speechText + '. Mood: ' + moodSelector.badge.textContent + '.');
+    };
+
+    // The plugin's LLM mode, when the window opens and after a choice; problem says why a choice did not apply.
+    window.chim4ChatSetModel = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showModelMode(data.mode);
+        if (typeof data.problem === 'string' && data.problem !== '') {
+            modelAsked = false;
+            showStatus(data.problem);
+        } else if (modelAsked && modelMode !== '') {
+            modelAsked = false;
+            showStatus('LLM Model: ' + modelSelector.badge.textContent + '. It applies to every conversation from the next line.');
+        }
+    };
+
+    // Whether the player's current location has a stored visual description, for this page and opening.
+    window.chim4ChatSetVisualContext = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        visualContextState = data.state === 'stored' || data.state === 'missing' ? data.state : 'unknown';
+        visualContextLocation = typeof data.location === 'string' ? data.location.trim() : '';
+        renderSoulgazeStatus();
+    };
+
+    // The plugin's answer to the Vanilla Dialogue button: the value now in use, for this page and opening.
+    window.chim4ChatSetVanillaDialogue = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showVanillaDialogue(data.enabled);
+    };
 
     // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.
     window.chim4ChatSetRechatMode = function (json) {
@@ -1976,4 +2953,43 @@
         showRechatMode(data.mode);
         showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
     };
+
+    // Page version 31: the drawers open from their edge tabs, title bar buttons, close arrows, Ctrl+[ and Ctrl+],
+    // and start as they were last left. More opens its menu; a choice in it closes the menu.
+    Object.keys(DRAWERS).forEach(function (name) {
+        DRAWERS[name].openers.forEach(function (opener) {
+            opener.addEventListener('click', function () {
+                setDrawerOpen(name, DRAWERS[name].panel.hidden);
+            });
+        });
+        setDrawerOpen(name, drawerWasOpen(name));
+    });
+    Array.prototype.slice.call(document.querySelectorAll('.chat-drawer-close')).forEach(function (button) {
+        button.addEventListener('click', function () {
+            setDrawerOpen(button.dataset.drawer, false);
+            DRAWERS[button.dataset.drawer].openers[0].focus();
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (!event.ctrlKey || event.altKey || event.metaKey) {
+            return;
+        }
+        var name = event.key === '[' || event.keyCode === 219 ? 'scene' : (event.key === ']' || event.keyCode === 221 ? 'advanced' : '');
+        if (name !== '') {
+            event.preventDefault();
+            setDrawerOpen(name, DRAWERS[name].panel.hidden);
+        }
+    });
+    moreToggle.addEventListener('click', function () {
+        setMoreOpen(moreMenu.hidden, false);
+        if (!moreMenu.hidden) {
+            moreMenu.querySelector('button:not(:disabled)').focus();
+        }
+    });
+    moreMenu.addEventListener('click', function (event) {
+        if (event.target.closest('button')) {
+            setMoreOpen(false, false);
+        }
+    });
+    refreshFoldSummaries();
 }());

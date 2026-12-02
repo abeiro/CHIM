@@ -92,6 +92,11 @@ namespace chim {
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
+            // server.capabilities.continue_speaking: dialogue/observe accepts input_mode "continue".
+            bool        continueSpeaking = false;
+            // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
+            // player_mood_custom and a game-sent rechat_mode of "group" or "random".
+            bool        chatDeliveryExtras = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -220,6 +225,13 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts scene note text.
         std::optional<std::uint64_t> directorSceneNotesGeneration() const;
+
+        // Identifies the current connection only if it explicitly accepts a Continue Speaking turn.
+        std::optional<std::uint64_t> continueSpeakingGeneration() const;
+
+        // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
+        // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
+        bool chatDeliveryExtras() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;

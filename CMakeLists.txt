@@ -178,6 +178,7 @@ add_commonlibsse_plugin(
 		src/features/trading/HireCarriage.cpp src/features/trading/HireCarriage.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
+		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
@@ -196,6 +197,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h
 		src/features/dialogue/InventoryDetail.cpp src/features/dialogue/InventoryDetail.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
@@ -233,6 +235,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
@@ -241,8 +244,10 @@ add_commonlibsse_plugin(
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
+		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h

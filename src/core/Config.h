@@ -50,6 +50,10 @@ namespace chim {
         // [Context] LocationSettleSeconds: a new player location is reported only after the player has
         // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
         float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
+        // [Context] VanillaDialogue: whether vanilla dialogue-menu conversations and nearby ambient NPC chatter are
+        // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
+        // game being played, and each save keeps its own choice (VanillaDialogue).
+        bool vanillaDialogue = true;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
@@ -73,12 +77,15 @@ namespace chim {
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
 
-        // [Dialogue] RechatMode: off, tight or conversational.
+        // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;
         // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
         bool rechatOffWhileSneaking = true;
+        // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
+        // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
+        std::string playerMood = "neutral";
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {

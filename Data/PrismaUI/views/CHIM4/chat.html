@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window, laid out like the original CHIM chatbox (CHIM fc56996, chatbox.html).
-    While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
-    the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
-    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Mode,
-    LLM Model, Position, Continue Speaking, Vanilla Dialogue and Delete Events) are left out rather than shown
-    disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
-    narrator editor is a CHIM 4 addition,
-    opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
-    a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
-    itself; Clear Text clears only the message being typed. Behaviour is in chat.js; the element IDs are part of its wiring.
+    CHIM 4 chat window (page version 31). While the game has the keyboard only the Recent Context viewer shows, at the
+    bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
+    same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
+    beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
+    tabs on the window's edges, the title bar buttons, Ctrl+[ and Ctrl+]; each keeps the state it was last left in.
+    The Scene drawer (left) is about who is here: the target, the group conversation, the NPC's Profile menu, Add
+    BGL and Wait Here. The Advanced drawer (right) holds the server settings (LLM Model, Rechat Mode, Vanilla
+    Dialogue), the private narrator, the window position and the two risky actions, Delete Events and Halt AI
+    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note, Cancel reply
+    and Clear Text. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
+    and Add BGL); the element IDs are part of their wiring.
 -->
 <html lang="en">
 <head>
@@ -17,6 +18,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM Chat</title>
     <link rel="stylesheet" href="chat.css">
+    <link rel="stylesheet" href="chat-profile.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
@@ -36,73 +38,342 @@
             </div>
         </section>
     </div>
-
     <div id="focus-chatbox-modal" class="focus-chatbox-modal focus-position-center" hidden>
         <div class="focus-chatbox-backdrop"></div>
-        <div id="focus-chatbox-shell" class="focus-chatbox-shell" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-            <div class="focus-chatbox-primary">
-                <div class="chatbox-targets-window" role="region" aria-label="Conversation Targets">
-                    <div class="chatbox-targets-panel">
-                        <div class="chatbox-side-header">Targets</div>
-                        <div class="chatbox-targets-list">
-                            <div class="chatbox-target-item active" aria-label="Current target">
-                                <span class="chatbox-target-meta">
-                                    <span id="chat-target-rail" class="chatbox-target-name">No target</span>
-                                </span>
-                                <span class="chatbox-target-distance">Current</span>
+        <div id="focus-chatbox-shell" class="focus-chatbox-shell chat-a2" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+            <!-- Edge tabs: open or close a drawer. The drawers sit beside the window, never over the conversation,
+                 except on narrow screens where they slide over it. -->
+            <button id="chat-scene-edge" class="chat-edge chat-edge-scene" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene: who is here and what they do (Ctrl+[)"><span class="chat-edge-arrow" aria-hidden="true">&#9664;</span>Scene</button>
+
+            <aside id="chat-scene-drawer" class="chatbox-targets-window chat-drawer chat-drawer-scene" aria-labelledby="chat-scene-title" hidden>
+                <div class="chat-drawer-header">
+                    <span id="chat-scene-title" class="chat-drawer-title">Scene</span>
+                    <button class="chat-drawer-close" type="button" data-drawer="scene" aria-label="Close the Scene drawer" title="Close (Ctrl+[)">&#9664;</button>
+                </div>
+                <div class="chat-drawer-body">
+                    <section class="chat-drawer-section" aria-labelledby="chat-targets-label">
+                        <div id="chat-targets-label" class="chatbox-control-label">Who answers</div>
+                        <div class="chatbox-target-item active" aria-label="Current target">
+                            <span class="chatbox-target-meta">
+                                <span id="chat-target-rail" class="chatbox-target-name">No target</span>
+                            </span>
+                            <span class="chatbox-target-distance">Current</span>
+                        </div>
+                        <!-- CHIM 4 addition: the group conversation. Each nearby NPC is a toggle button; chat.js fills the list. -->
+                        <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
+                            <div class="chatbox-group-header">
+                                <div id="chat-group-label" class="chatbox-control-label" tabindex="-1">Group conversation</div>
+                                <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
                             </div>
-                            <!-- CHIM 4 addition: the group conversation. Each nearby NPC is a toggle button; chat.js fills the list. -->
-                            <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
-                                <div class="chatbox-group-header">
-                                    <div id="chat-group-label" class="chatbox-control-label" tabindex="-1">Group conversation</div>
-                                    <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
+                            <ul id="chat-group-list" class="chatbox-group-list"></ul>
+                            <p id="chat-group-more" class="chatbox-group-more" aria-hidden="true" hidden>Scroll for more &#9662;</p>
+                            <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
+                        </div>
+                    </section>
+                    <section class="chat-drawer-section" aria-labelledby="profile-toggle-label">
+                        <!-- The original's Profile menu toggle, beside the CHIM 4 private narrator; chat-profile.js fills it. -->
+                        <div class="chatbox-profile-inline">
+                            <div id="profile-toggle-label" class="chatbox-control-label">Profile</div>
+                            <button id="profile-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="profile-panel" aria-labelledby="profile-toggle-label profile-toggle-name profile-toggle-mode" disabled>
+                                <span id="profile-toggle-name" class="chatbox-profile-name">No Profile</span>
+                                <span id="profile-toggle-mode" class="profile-mode-dot">Fixed</span>
+                            </button>
+                        </div>
+                        <!-- The original chatbox's Profile menu, for the NPC who answers. Each change asks the plugin; the
+                             menu shows only what the server then reports. Behaviour is in chat-profile.js. -->
+                        <div id="profile-panel" class="chatbox-profile-menu" role="group" aria-labelledby="profile-panel-title profile-panel-eyebrow" hidden>
+                            <div class="profile-menu-header">
+                                <div>
+                                    <div id="profile-panel-eyebrow" class="profile-menu-eyebrow">Profile &amp; LLM</div>
+                                    <div id="profile-panel-title" class="profile-menu-target">No target selected</div>
+                                    <div id="profile-panel-slot" class="profile-menu-slot">No profile slot</div>
                                 </div>
-                                <ul id="chat-group-list" class="chatbox-group-list"></ul>
-                                <p id="chat-group-more" class="chatbox-group-more" aria-hidden="true" hidden>Scroll for more &#9662;</p>
-                                <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
+                                <button id="profile-close" class="profile-menu-close" type="button" aria-label="Close profile menu" title="Close (Esc)">&times;</button>
+                            </div>
+                            <p id="profile-problem" class="profile-menu-problem" role="status" aria-live="polite" hidden></p>
+                            <div class="profile-menu-section">
+                                <label class="profile-menu-label" for="profile-select">Assigned Profile</label>
+                                <select id="profile-select" class="profile-menu-select" aria-describedby="profile-assign-hint" disabled>
+                                    <option value="">No profile available</option>
+                                </select>
+                                <div id="profile-assign-hint" class="profile-menu-hint">Select a single NPC target to assign a profile.</div>
+                            </div>
+                            <div class="profile-menu-section profile-default-list">
+                                <button id="profile-random" class="profile-default-toggle off" type="button" data-setting="random" aria-pressed="false" aria-describedby="profile-random-hint" disabled>
+                                    <span class="profile-default-label">&#x1F3B2; Random LLM</span>
+                                    <span class="profile-default-state">OFF</span>
+                                </button>
+                                <div id="profile-random-hint" class="profile-menu-hint"></div>
+                                <button id="profile-middle-term" class="profile-default-toggle off" type="button" data-setting="middleTerm" aria-pressed="false" aria-describedby="profile-middle-term-hint" disabled>
+                                    <span class="profile-default-label">&#x1F4C3; Middle Term Memory</span>
+                                    <span class="profile-default-state">OFF</span>
+                                </button>
+                                <div id="profile-middle-term-hint" class="profile-menu-hint">For this NPC only.</div>
+                                <div class="profile-menu-hint">Auto Diary and Auto Diary Wait: automatic diaries after a wait need your consent for each NPC on the server's Diaries page.</div>
+                            </div>
+                            <div class="profile-menu-section">
+                                <div class="profile-menu-label">Configured Connectors</div>
+                                <div id="profile-connectors" class="profile-connector-list">
+                                    <div class="profile-connector-empty">Select a target profile to view its connectors.</div>
+                                </div>
+                                <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read again</button>
                             </div>
                         </div>
-                    </div>
+                        <div class="chat-drawer-actions">
+                            <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
+                            <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Add BGL</button>
+                            <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
+                        </div>
+                    </section>
                 </div>
-                <div class="focus-chatbox-panel">
-                    <div class="focus-chatbox-header">
-                        <button id="chat-menu" class="focus-chatbox-title" type="button" aria-label="CHIM Chat: open the CHIM menu" title="Open the CHIM menu"><span id="chat-title">CHIM Chat</span></button>
-                        <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
-                    </div>
-                    <div class="focus-chatbox-main">
-                        <div class="chatbox-controls">
-                            <div class="chatbox-control-grid">
-                                <div class="chatbox-control-block">
-                                    <div class="chatbox-control-label">Current target</div>
-                                    <div class="chatbox-current-target-row">
-                                        <div class="chatbox-control-value">
-                                            <span id="chat-target" class="target-name no-target">No target</span>
-                                        </div>
-                                    </div>
-                                    <div class="chatbox-profile-inline">
-                                        <div id="narrator-toggle-label" class="chatbox-control-label">Private narrator</div>
-                                        <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Open the CHIM 4 private narrator">
-                                            <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
-                                            <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
-                                            <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
-                                        </button>
+            </aside>
+
+            <div class="focus-chatbox-panel">
+                <div class="focus-chatbox-header">
+                    <button id="chat-menu" class="focus-chatbox-title" type="button" aria-label="CHIM Chat: open the CHIM menu" title="Open the CHIM menu"><span id="chat-title">CHIM Chat</span></button>
+                    <span class="chat-target-pill is-empty" title="Who answers">
+                        <span class="chat-target-dot" aria-hidden="true"></span>
+                        <span id="chat-target" class="target-name no-target">No target</span>
+                    </span>
+                    <span class="chat-header-spacer"></span>
+                    <button id="chat-scene-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene drawer (Ctrl+[)">&#9664; Scene</button>
+                    <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
+                    <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
+                </div>
+                <!-- chat.js moves the Recent Context here while the window is open. -->
+                <div id="chat-log-slot" class="chat-log-slot"></div>
+                <div class="focus-chatbox-main chat-composer">
+                    <!-- The choices for your next line, beside the message box. A choice asks the plugin; the badge changes
+                         only when the plugin answers with what is in use. Speech mode is for one line and returns to
+                         Standard after it; Mood, including a Custom mood you type, stays until you change it. -->
+                    <div class="chatbox-controls chat-chips">
+                        <div class="chatbox-control-block selector-stack">
+                            <div class="chatbox-control-label" id="chat-speech-label">Speech mode</div>
+                            <div class="chatbox-control-value">
+                                <div class="chatbox-tile-selector">
+                                    <button id="chat-speech-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-speech-options" aria-labelledby="chat-speech-label chat-speech-current" title="Switch speech mode for your next line" disabled>
+                                        <span id="chat-speech-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <div id="chat-speech-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-speech-label">
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="normal" disabled>Standard</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="whisper" disabled>Whisper</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="close" title="Close-range talk the nearby group can hear" disabled>Close</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="shout" disabled>Shout</button>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                        <!-- The original's Mode dropdown. Narrator and Director switch the existing private narrator target and
+                             Direct button, Event Inject opens the Scene Note, and Inject & Chat posts each line as a scene note
+                             and then asks the NPC to react (Continue Speaking). (text) does that for one line. -->
+                        <div class="chatbox-control-block selector-stack">
+                            <div class="chatbox-control-label" id="chat-mode-label">Mode</div>
+                            <div class="chatbox-control-value">
+                                <div class="chatbox-tile-selector">
+                                    <button id="chat-mode-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-mode-options" aria-labelledby="chat-mode-label chat-mode-current" title="Switch mode" disabled>
+                                        <span id="chat-mode-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <div id="chat-mode-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-mode-label">
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="standard" disabled>Standard</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="narrator" title="Talk to your private narrator (@ at the start of a line)" disabled>Narrator</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="director" title="Enter gives the NPCs a Director instruction (&gt; at the start of a line)" disabled>Director</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="event_inject" title="Open a public scene note (((text)) in the message box)" disabled>Event Inject</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="inject_chat" title="Post each line as a scene note, then the NPC reacts to it ((text) for one line)" disabled>Inject &amp; Chat</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chatbox-control-block selector-stack">
+                            <div class="chatbox-control-label" id="chat-mood-label">Mood</div>
+                            <div class="chatbox-control-value">
+                                <div class="chatbox-tile-selector">
+                                    <button id="chat-mood-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-mood-options" aria-labelledby="chat-mood-label chat-mood-current" title="Your mood, sent with your lines until you change it" disabled>
+                                        <span id="chat-mood-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <div id="chat-mood-options" class="chatbox-tile-options chat-mood-options hidden" role="listbox" aria-labelledby="chat-mood-label">
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="neutral" disabled>Neutral</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="happy" disabled>Happy</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="sad" disabled>Sad</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="angry" disabled>Angry</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="fearful" disabled>Fearful</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="surprised" disabled>Surprised</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="disgusted" disabled>Disgusted</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="calm" disabled>Calm</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="amused" disabled>Amused</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="proud" disabled>Proud</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="grateful" disabled>Grateful</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="hopeful" disabled>Hopeful</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="worried" disabled>Worried</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="ashamed" disabled>Ashamed</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="affectionate" disabled>Affectionate</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="curious" disabled>Curious</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="custom" title="Describe your mood in your own words" disabled>Custom&#8230;</button>
+                                    </div>
+                                    <!-- The Custom mood's text box: nothing is sent until Use (or Enter); Cancel or Esc keeps the mood in use. -->
+                                    <form id="chat-mood-custom" class="chat-mood-custom hidden" role="group" aria-labelledby="chat-mood-custom-label" novalidate>
+                                        <label id="chat-mood-custom-label" class="chat-mood-custom-label" for="chat-mood-custom-text">Custom mood</label>
+                                        <input id="chat-mood-custom-text" class="chat-mood-custom-input" type="text" maxlength="80" autocomplete="off" spellcheck="true"
+                                               placeholder="e.g. tired but hopeful" aria-describedby="chat-mood-custom-error">
+                                        <span id="chat-mood-custom-error" class="chat-mood-custom-error" role="alert" hidden>Describe the mood in 1 to 80 characters, or pick another mood.</span>
+                                        <div class="chat-mood-custom-actions">
+                                            <button id="chat-mood-custom-cancel" class="chat-mood-custom-button" type="button">Cancel</button>
+                                            <button id="chat-mood-custom-apply" class="chat-mood-custom-button is-primary" type="submit">Use</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="chat-shortcut-hint" aria-hidden="true"><kbd>%</kbd> <kbd>!!</kbd> <kbd>@</kbd> <kbd>&gt;</kbd></span>
+                    </div>
+                    <div class="chat-input-row">
+                        <div class="chat-input-wrap">
+                            <textarea
+                                id="chat-input"
+                                class="focus-chatbox-input"
+                                rows="2"
+                                maxlength="1000"
+                                aria-label="Message"
+                                aria-describedby="chat-director-chip"
+                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note, (text) posts it and lets the NPC react, % whispers, %% talks close, !! shouts"
+                                spellcheck="true"></textarea>
+                            <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
+                            <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
+                        </div>
+                        <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
+                    </div>
+                    <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
+                        <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
+                    </div>
+                    <!-- CHIM 4 addition: a public Director scene note, written in its own box so a message or a private
+                         narrator draft is never posted by it. Opened by the Scene Note button; Post is the only way to send it. -->
+                    <section id="scene-note" class="scene-note" aria-labelledby="scene-note-title" hidden>
+                        <div class="scene-note-header">
+                            <span id="scene-note-title" class="scene-note-title">Public scene note</span>
+                        </div>
+                        <p id="scene-note-audience" class="scene-note-audience">Every eligible NPC in this loaded game can see this note for five minutes.</p>
+                        <textarea
+                            id="scene-note-input"
+                            class="scene-note-input"
+                            rows="2"
+                            maxlength="500"
+                            aria-labelledby="scene-note-title"
+                            aria-describedby="scene-note-audience scene-note-hint"
+                            spellcheck="true"></textarea>
+                        <div class="scene-note-actions">
+                            <button id="scene-note-post" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Post scene note</button>
+                            <button id="scene-note-close" class="focus-btn focus-btn-compact" type="button">Close</button>
+                            <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter posts. Esc closes.</span>
+                        </div>
+                        <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
+                    </section>
+                    <!-- One quiet row: what you do most besides talking. More holds the rest of the chat actions. -->
+                    <div class="focus-chatbox-actions chat-toolbar">
+                        <button id="chat-continue" class="focus-btn" type="button" title="The NPC keeps talking without you saying anything">Continue Speaking</button>
+                        <!-- The original Soulgaze menu: Capture Visual Description, Update Targeted NPC Portrait and Describe
+                             Scene. The dot is filled when the current location has a stored visual description, a hollow ring
+                             when it has none, and dim while the server has not said. chat.js enables each action only when
+                             the plugin offers it for this opening. -->
+                        <div id="chat-soulgaze-selector" class="focus-chatbox-soulgaze">
+                            <button id="chat-soulgaze-toggle" class="focus-btn focus-btn-soulgaze" type="button" aria-expanded="false" aria-controls="chat-soulgaze-options" aria-describedby="chat-soulgaze-note" disabled title="Soulgaze is unavailable here.">
+                                <span>Soulgaze</span>
+                                <span id="chat-soulgaze-status-dot" class="soulgaze-status-dot is-unknown" aria-hidden="true"></span>
+                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                            </button>
+                            <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
+                            <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored visual description.</span>
+                            <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze actions">
+                                <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a visual description of the current location.">Capture Visual Description</button>
+                                <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Targeted NPC Portrait</button>
+                                <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
+                            </div>
+                        </div>
+                        <div class="chat-more">
+                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle" type="button" aria-expanded="false" aria-controls="chat-more-menu" title="More chat actions">More <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span></button>
+                            <div id="chat-more-menu" class="chat-more-menu" role="group" aria-label="More chat actions" hidden>
+                                <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
+                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
+                                <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
+                                <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
+                            </div>
+                        </div>
+                        <span class="chat-header-spacer"></span>
+                        <span class="chat-shortcut-hint" aria-hidden="true"><kbd>Ctrl [</kbd> scene <kbd>Ctrl ]</kbd> advanced</span>
+                    </div>
+                </div>
+            </div>
 
-                                <div class="chatbox-control-block selector-stack">
-                                    <div class="chatbox-control-label" id="chat-rechat-label">Rechat mode</div>
-                                    <div class="chatbox-control-value">
-                                        <!-- CHIM 4: one button per mode. A press asks the plugin for that mode; the pressed
-                                             button moves only when the plugin answers with the mode in use. -->
-                                        <div id="chat-rechat" class="chat-rechat" role="group" aria-labelledby="chat-rechat-label">
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="off" aria-pressed="false" disabled title="Rechat off">Off</button>
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="tight" aria-pressed="false" disabled title="Tight Rechat">Tight</button>
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="conversational" aria-pressed="false" disabled title="Conversational Rechat">Conversational</button>
+            <aside id="chat-advanced-drawer" class="chatbox-targets-window chat-drawer chat-drawer-advanced" aria-labelledby="chat-advanced-title" hidden>
+                <div class="chat-drawer-header">
+                    <span id="chat-advanced-title" class="chat-drawer-title">Advanced</span>
+                    <button class="chat-drawer-close" type="button" data-drawer="advanced" aria-label="Close the Advanced drawer" title="Close (Ctrl+])">&#9654;</button>
+                </div>
+                <div class="chat-drawer-body">
+                    <!-- Each section folds; a folded one shows a one-line summary of what is set. -->
+                    <details class="chat-fold" data-fold="conversation" open>
+                        <summary><span class="chatbox-control-label">Conversation</span><span class="chat-fold-summary" id="chat-fold-conversation"></span></summary>
+                        <div class="chat-fold-body">
+                            <div id="chat-model-control" class="chatbox-control-block selector-stack">
+                                <div class="chatbox-control-label" id="chat-model-label">LLM Model</div>
+                                <div class="chatbox-control-value">
+                                    <div class="chatbox-tile-selector">
+                                        <button id="chat-model-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-model-options" aria-labelledby="chat-model-label chat-model-current" title="Switch the LLM model used for conversation (a server-wide setting)" disabled>
+                                            <span id="chat-model-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                        <div id="chat-model-options" class="chatbox-tile-options chat-model-options hidden" role="listbox" aria-labelledby="chat-model-label">
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="standard" disabled>Standard</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="fast" disabled>Fast</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="powerful" disabled>Powerful</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="experimental" disabled>Experimental</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="rotate" disabled>Rotate</button>
                                         </div>
                                     </div>
                                 </div>
                             </div>
-
+                            <div class="chatbox-control-block selector-stack">
+                                <div class="chatbox-control-label" id="chat-rechat-label">Rechat Mode</div>
+                                <div class="chatbox-control-value">
+                                    <div class="chatbox-tile-selector">
+                                        <button id="chat-rechat-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-rechat-options" aria-labelledby="chat-rechat-label chat-rechat-current" title="Switch Rechat mode" disabled>
+                                            <span id="chat-rechat-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                            <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                        </button>
+                                        <div id="chat-rechat-options" class="chatbox-tile-options chat-rechat-options hidden" role="listbox" aria-labelledby="chat-rechat-label">
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="off" disabled>Off</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="tight" disabled>Tight</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="conversational" disabled>Conversational</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="group" title="The other NPCs nearby answer first" disabled>Group</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="random" title="The server picks Tight, Conversational or Group for each exchange" disabled>Random</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- The original per-save Vanilla Dialogue switch. It stays disabled until the plugin reports the
+                                 value it uses, so the row never shows a guess. -->
+                            <div class="focus-chatbox-capture-controls">
+                                <button id="chat-vanilla-dialogue" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Vanilla Dialogue. Waiting for the current setting." aria-label="Vanilla Dialogue. Waiting for the current setting.">
+                                    <span>Vanilla Dialogue</span>
+                                    <span id="chat-vanilla-dialogue-state" class="capture-background-chat-state">&#8230;</span>
+                                </button>
+                                <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
+                                <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context. When off, neither is captured; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
+                            </div>
+                        </div>
+                    </details>
+                    <details class="chat-fold" data-fold="narrator">
+                        <summary><span class="chatbox-control-label">Private narrator</span><span class="chat-fold-summary" id="chat-fold-narrator"></span></summary>
+                        <div class="chat-fold-body">
+                            <div class="chatbox-profile-inline">
+                                <div id="narrator-toggle-label" class="chatbox-control-label">Private narrator</div>
+                                <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Open the CHIM 4 private narrator">
+                                    <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
+                                    <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
+                                    <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
+                                </button>
+                            </div>
                             <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
                             <div id="narrator-panel" class="chatbox-profile-menu" role="group" aria-labelledby="narrator-panel-title narrator-panel-eyebrow" hidden>
                                 <div class="profile-menu-header">
@@ -179,69 +450,47 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="chat-input-wrap">
-                            <textarea
-                                id="chat-input"
-                                class="focus-chatbox-input"
-                                rows="2"
-                                maxlength="1000"
-                                aria-label="Message"
-                                aria-describedby="chat-director-chip"
-                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note"
-                                spellcheck="true"></textarea>
-                            <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
-                            <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
+                    </details>
+                    <details class="chat-fold" data-fold="window" open>
+                        <summary><span class="chatbox-control-label">Window &amp; history</span><span class="chat-fold-summary" id="chat-fold-window"></span></summary>
+                        <div class="chat-fold-body">
+                            <!-- The original's window position: top, centre or bottom of the screen, kept by this page. -->
+                            <div class="focus-chatbox-position-picker">
+                                <span class="focus-chatbox-position-label" id="chat-position-label">Position</span>
+                                <div class="focus-chatbox-position-buttons" role="group" aria-labelledby="chat-position-label">
+                                    <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move chatbox to top">&#8593;</button>
+                                    <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center chatbox">&#8722;</button>
+                                    <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move chatbox to bottom">&#8595;</button>
+                                </div>
+                            </div>
+                            <!-- The original's Delete Events: the newest saved conversation lines of this game, pressed twice. -->
+                            <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
+                                <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
+                                <div class="chatbox-tile-selector chat-delete-selector">
+                                    <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
+                                        <span id="chat-delete-current" class="mode-badge off">Last 5</span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
+                                    </div>
+                                </div>
+                                <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
+                            </div>
+                            <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                         </div>
-                        <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
-                            <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
-                        </div>
-                        <!-- CHIM 4 addition: a public Director scene note, written in its own box so a message or a private
-                             narrator draft is never posted by it. Opened by the Scene Note button; Post is the only way to send it. -->
-                        <section id="scene-note" class="scene-note" aria-labelledby="scene-note-title" hidden>
-                            <div class="scene-note-header">
-                                <span id="scene-note-title" class="scene-note-title">Public scene note</span>
-                            </div>
-                            <p id="scene-note-audience" class="scene-note-audience">Every eligible NPC in this loaded game can see this note for five minutes.</p>
-                            <textarea
-                                id="scene-note-input"
-                                class="scene-note-input"
-                                rows="2"
-                                maxlength="500"
-                                aria-labelledby="scene-note-title"
-                                aria-describedby="scene-note-audience scene-note-hint"
-                                spellcheck="true"></textarea>
-                            <div class="scene-note-actions">
-                                <button id="scene-note-post" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Post scene note</button>
-                                <button id="scene-note-close" class="focus-btn focus-btn-compact" type="button">Close</button>
-                                <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter posts. Esc closes.</span>
-                            </div>
-                            <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
-                        </section>
-                        <!-- Talking comes first, Send as the one solid button. Routine stops are neutral; Halt AI Actions,
-                             the one risky action, is red, set apart at the right and asks for a second press. -->
-                        <div class="focus-chatbox-actions">
-                            <div class="focus-chatbox-actions-row focus-chatbox-actions-row-primary">
-                                <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
-                                <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
-                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
-                                <!-- The original Soulgaze button without its menu arrow. CHIM 4 offers only its Describe Scene, so the
-                                     button does that directly; chat.js enables it only when Soulgaze is offered for this opening. -->
-                                <button id="chat-soulgaze" class="focus-btn focus-btn-soulgaze" type="button" disabled aria-describedby="chat-soulgaze-note" title="Soulgaze is unavailable here."><span>Soulgaze</span></button>
-                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
-                                <span class="focus-chatbox-actions-divider" aria-hidden="true"></span>
-                                <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
-                            </div>
-                            <div class="focus-chatbox-actions-row focus-chatbox-actions-row-secondary">
-                                <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
-                                <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
-                                <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
-                            </div>
-                        </div>
-                    </div>
+                    </details>
                 </div>
-            </div>
+            </aside>
+
+            <button id="chat-advanced-edge" class="chat-edge chat-edge-advanced" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced: model, rechat, narrator, history (Ctrl+])">Advanced<span class="chat-edge-arrow" aria-hidden="true">&#9654;</span></button>
         </div>
     </div>
     <script src="chat.js"></script>
+    <script src="chat-profile.js"></script>
 </body>
 </html>

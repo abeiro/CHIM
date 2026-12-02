@@ -109,6 +109,8 @@ namespace chim {
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
         // input_mode of a book summary, and the request field that names the open book ({"rid": ...}).
         static constexpr auto BOOK_SUMMARY_INPUT_MODE = "book_summary";
+        // input_mode of Continue Speaking. The request carries neither text nor an observation.
+        static constexpr auto CONTINUE_INPUT_MODE = "continue";
         static constexpr auto BOOK_SUMMARY_FIELD = "book_summary";
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
@@ -141,6 +143,12 @@ namespace chim {
         // is ready yet), the chat shows why and nothing is sent. Returns true only when the request was
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // Game thread. The chat's Continue Speaking: asks the NPC a typed line would reach now to keep talking,
+        // without a new player line (dialogue/observe, input_mode "continue", no text). Sent only to a server
+        // that reported continue_speaking. When it cannot be sent the chat shows why. Returns true only when the
+        // request was queued for the server.
+        static bool sendContinue(const std::optional<LoadSession>& argSession);
 
         // One NPC the player explicitly selected for the group conversation, still eligible now.
         struct DirectorSceneMember {

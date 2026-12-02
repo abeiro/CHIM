@@ -1,6 +1,7 @@
 // Context events. See ContextEvents.h.
 
 #include "features/context/ContextEvents.h"
+#include "features/context/VanillaDialogue.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -190,6 +191,10 @@ namespace chim {
         // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
         // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
         // their subtitles are not reported a second time as ambient dialogue.
+        // The Vanilla Dialogue switch is off: the conversation is not added to AI context at all.
+        if (!VanillaDialogue::isEnabled()) {
+            return;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* node = argMenu->selectedResponseNode;
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
@@ -279,7 +284,9 @@ namespace chim {
             auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;
             const bool isNew = !subtitlesOnScreen.contains(key);
             onScreen.insert(std::move(key));
-            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+            // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
+            // later reports only lines that begin afterwards, never the ones already showing.
+            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker) || !VanillaDialogue::isEnabled()) {
                 continue;
             }
             // Registering first (idempotent) lets the npc.add reach the server before the event.

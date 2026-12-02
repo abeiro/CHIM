@@ -34,6 +34,14 @@ namespace chim {
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
+        static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
+        static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
+        static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
+        static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
+        static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
+        // The server setting behind the LLM Model control, the same one the CHIM Actions settings menu edits.
+        static constexpr auto MODEL_KEY = "llm.conversation_mode";
+        static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -61,7 +69,16 @@ namespace chim {
         // version 24 page that would hide it is never opened. Version 26 adds the Director opening, Wait
         // Here, Halt AI Actions and the Rechat Mode control. Version 27 is the review layout: Halt asks for a
         // second press and an empty target name means nobody would answer; the commands are unchanged.
-        static constexpr auto PAGE_VERSION = "28";
+        // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
+        // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
+        // one-line speech shortcuts. Version 30 was taken by five separate additions, each alone on its own
+        // branch: Delete Events with the delete button of each Recent Context line (chim4ChatDeleteResult); the
+        // Profile menu and Add BGL button (ChatProfilePanel); the Mode dropdown and Continue Speaking; the
+        // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
+        // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
+        // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
+        // five, so it is never opened.
+        static constexpr auto PAGE_VERSION = "31";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -126,6 +143,9 @@ namespace chim {
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
+        // Shows the speech mode and mood the next ordinary line will carry (PlayerLineDelivery), such as after
+        // a whispered or shouted line returned the speech mode to normal. Kept while the window is hidden.
+        static void showLineDelivery();
         // Any thread: refresh only the current opening's addressed history, never its draft or target.
         static void refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject);
 
@@ -168,8 +188,30 @@ namespace chim {
         static void switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
+        // reach keeps talking without a new player line. The chat stays open, as after Send, and says why when not sent.
+        static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
+        // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.
+        static void onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood);
+        // The LLM Model control (game thread). readModelMode asks the server for the mode in use for this
+        // opening; onModelCommand changes it only while the value read is still stored; showModelMode tells
+        // the page what is in use ("" when unknown) and argProblem when a change did not happen.
+        static void readModelMode();
+        static void onModelCommand(const std::string& argMode);
+        static void showModelMode(const std::string& argProblem);
+        // Delete Events ("deleteEvents") and a Recent Context line's delete ("deleteLine"): both need the game
+        // the opening was made in, and the result is shown in the Recent Context and sent to the page.
+        static void onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // The Soulgaze dot (game thread). readVisualContext asks the server whether the player's location has
+        // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
+        // or "unknown" with the place's name.
+        static void readVisualContext();
+        static void showVisualContext(const char* argState, const std::string& argLocation);
+        // The Vanilla Dialogue switch (game thread): uses argEnabled when it is a boolean and a game is
+        // being played, then tells the page the value in use (null without a game).
+        static void onVanillaDialogue(const nlohmann::json& argEnabled);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
@@ -184,7 +226,11 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"continue","token","opening"} (Continue
+        // Speaking, see onContinue), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // {"action":"soulgaze","kind","token","opening"} (Describe Scene, or with kind "capture" or "portrait" the
+        // Capture Visual Description and Update Targeted NPC Portrait actions), {"action":"vanillaDialogue",
+        // "enabled","opening"} (the per-save Vanilla Dialogue switch), {"action":"sceneNote"|"sceneNoteQuery",...}
         // (a public Director scene note, see onSceneNote), or a narrator web command:
         // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
         // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
@@ -194,16 +240,17 @@ namespace chim {
         // send or cancel also needs that epoch and the page's token to be the game still being played.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
-        // Handles Describe Scene of a current opening: when this opening offered Soulgaze, the token and
-        // argOriginEpoch are the game still played and the chat holds the keyboard, closes the chat and
-        // hands the NPC noted at opening to the CHIM Actions Soulgaze handoff. Otherwise the chat stays
-        // open and its status line says why.
-        static void onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Handles a Soulgaze action of a current opening: argKind "" or "describe" (Describe Scene), "capture"
+        // (Capture Visual Description) or "portrait" (Update Targeted NPC Portrait). When this opening offered
+        // it, the token and argOriginEpoch are the game still played and the chat holds the keyboard, closes
+        // the chat and hands the NPC noted at opening (none needed for a capture) to the CHIM Actions Soulgaze
+        // handoff. Otherwise the chat stays open and its status line says why.
+        static void onSoulgaze(const std::string& argKind, std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.
@@ -260,6 +307,12 @@ namespace chim {
         static inline std::uint64_t       domGeneration = 0;
         static inline std::string         domPageId;
         static inline bool                isOpen = false;
+        // LLM Model state, game thread only: the mode the server last reported, whether it is a stored global
+        // value (not the default), whether it is known at all, and whether a change is waiting for its answer.
+        static inline std::string         modelMode;
+        static inline bool                modelStored = false;
+        static inline bool                modelKnown = false;
+        static inline bool                modelWriting = false;
         static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.

@@ -150,8 +150,12 @@ function ShowDialogue()
 		modeName = "Tight"
 	elseif mode == "conversational"
 		modeName = "Conversational"
+	elseif mode == "group"
+		modeName = "Group"
+	elseif mode == "random"
+		modeName = "Random"
 	endif
-	AddHelp(AddTextOption("Rechat", modeName, OPTION_FLAG_DISABLED), ConfigHelp("Dialogue.RechatMode", "Off, Tight or Conversational: whether NPCs keep talking to each other after a reply."))
+	AddHelp(AddTextOption("Rechat", modeName, OPTION_FLAG_DISABLED), ConfigHelp("Dialogue.RechatMode", "Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first."))
 	AddNumber("Max Follow-ups", "Dialogue.RechatMaxTurns", "{0}", "Unlimited", "NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load. A fraction rounds down.")
 	AddFlag("Stop While Sneaking", "Dialogue.RechatOffWhileSneaking", "No follow-up is requested while you sneak.")
 
