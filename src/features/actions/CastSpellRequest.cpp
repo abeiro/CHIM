@@ -71,8 +71,9 @@ namespace chim {
     }
 
     bool CastSpellRequest::markExecutor(nlohmann::json& argBody) {
-        // The server reads only the integer 1, on the line that still has both the offer and receipts.
-        if (!argBody.is_object() || !argBody.contains(OFFER) || !argBody.contains("action_receipts") || argBody.contains("rechat_mode")) {
+        // The server reads only the integer 1, on the line that still has both the offer and receipts. The line that
+        // opens a Rechat is marked too.
+        if (!argBody.is_object() || !argBody.contains(OFFER) || !argBody.contains("action_receipts")) {
             return false;
         }
         argBody[EXECUTOR] = 1;
