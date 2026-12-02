@@ -8,6 +8,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -1092,7 +1093,9 @@ namespace chim {
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
-            {"playerMoodCustom", PlayerLineDelivery::customMood()}};
+            {"playerMoodCustom", PlayerLineDelivery::customMood()},
+            // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
+            {"autoChat", ServerHandshake::get().autoChat()}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
@@ -1376,7 +1379,8 @@ namespace chim {
                 return;
             }
             if (action != "query") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"));
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
+                    readText("autoChat") == "1");
             } else {
                 onQuery(page, request);
             }
@@ -1502,7 +1506,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argAutoChat) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1529,12 +1533,18 @@ namespace chim {
                 // line, which uses it up; a line that is not sent gives the earlier choice back.
                 const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
                 const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
+                // Auto Chat (the mode or a ** line) marks this one NPC line; a line that is not sent clears the mark.
+                const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session);
+                PlayerLineDelivery::setAutoChat(autoChat);
                 if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
                 } else if (speechShortcut) {
                     PlayerLineDelivery::setSpeechMode(previousSpeech);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setAutoChat(false);
                 }
                 if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);

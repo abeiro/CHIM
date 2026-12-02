@@ -6,6 +6,8 @@
 // dialogue.player_mood; it is kept only as one line of at most CUSTOM_MOOD_MAX_CHARACTERS characters.
 // The speech volume is for one line: it returns to normal once a line carries it. The mood stays until the
 // player changes it; it starts at [Dialogue] PlayerMood. Nothing is saved with the game.
+// Auto Chat (the chat's Auto Chat mode or ** prefix) is also for one line: it is sent as dialogue.auto_chat true, and
+// the server writes the player's line from the typed instruction; the NPC answers the written line.
 
 #pragma once
 
@@ -25,6 +27,7 @@ namespace chim {
         static constexpr auto SPEECH_MODE_FIELD = "speech_mode";
         static constexpr auto MOOD_FIELD = "player_mood";
         static constexpr auto CUSTOM_MOOD_FIELD = "player_mood_custom";
+        static constexpr auto AUTO_CHAT_FIELD = "auto_chat";
         // Every value the server accepts, in the order the chat shows them. The first of each is the default
         // and is never sent. "close" is the original chatbox's close-range talk that the nearby group hears.
         static constexpr std::array<std::string_view, 4> SPEECH_MODES{"normal", "whisper", "close", "shout"};
@@ -59,12 +62,20 @@ namespace chim {
         // Normal again.
         static bool attach(nlohmann::json& argBody, bool argExtras);
 
+        // Any thread: marks the next ordinary typed line as Auto Chat, or clears the mark (a line that was not sent).
+        static void setAutoChat(bool argOn);
+        // Takes the Auto Chat mark and, when it was set, argCapable (the server reported auto_chat) and the line has
+        // a listener other than the player, adds dialogue.auto_chat true. The caller passes only a typed
+        // "standard" line. Without the capability the line goes as typed. Returns true when the field was added.
+        static bool attachAutoChat(nlohmann::json& argBody, bool argCapable);
+
     private:
         // Indexes into SPEECH_MODES and MOODS; -1 for the mood means [Dialogue] PlayerMood is in use, and
         // CUSTOM_CHOICE that customText is.
         static constexpr int CUSTOM_CHOICE = -2;
         static inline std::atomic<int> speechChoice{0};
         static inline std::atomic<int> moodChoice{-1};
+        static inline std::atomic<bool> autoChatNext{false};
         // The typed mood. Written with moodChoice under customMutex, so a reader never pairs one with the other's old value.
         static inline std::mutex customMutex;
         static inline std::string customText;

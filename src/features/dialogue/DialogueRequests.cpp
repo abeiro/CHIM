@@ -1060,6 +1060,10 @@ namespace chim {
         if (directPlayerLine && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
             ChatView::showLineDelivery();
         }
+        // Auto Chat is a typed line's choice only; the server then writes the line the NPC answers.
+        if (inputMode == "standard") {
+            PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
+        }
         // The structured inventory belongs only to the check that captured this generation. Any other
         // observe request leaves the argument empty, so it cannot attach the field.
         const bool detailCurrent = argInventoryObservation && argInventoryObservation->is_object() && argInventoryDetailGeneration &&

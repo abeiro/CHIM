@@ -163,6 +163,9 @@
  * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
  * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
  * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
+ * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
+ * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
+ * turns the typed instruction into the player character's line and the NPC answers that line.
  */
 (function () {
     'use strict';
@@ -175,7 +178,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 31;
+    window.chim4ChatVersion = 32;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -228,11 +231,15 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', auto_chat: 'autochat'};
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
     var injectNoteRequest = '';
+    // True while Auto Chat is chosen: each line to the NPCs is an instruction the server turns into the player's line.
+    var autoChat = false;
+    // Whether the server writes Auto Chat lines, as the plugin last reported; the mode and ** are offered only then.
+    var autoChatAvailable = false;
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
@@ -563,8 +570,18 @@
             mode = 'director';
         } else if (injectChat) {
             mode = 'inject_chat';
+        } else if (autoChat) {
+            mode = 'auto_chat';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+        modeSelector.tiles.forEach(function (tile) {
+            if (tile.dataset.chatmode === 'auto_chat') {
+                tile.disabled = !autoChatAvailable;
+                tile.title = autoChatAvailable
+                    ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line)'
+                    : 'Auto Chat needs a server that writes the player\'s line. Update the server to use it.';
+            }
+        });
     }
 
     // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat stays
@@ -592,7 +609,12 @@
         if (draftTarget !== 'npc') {
             narratorCommand('narratorTarget', {target: 'npc'});
         }
+        if (mode === 'auto_chat' && !autoChatAvailable) {
+            showStatus('Auto Chat needs a server that writes the player\'s line. Update the server to use it.');
+            return;
+        }
         injectChat = mode === 'inject_chat';
+        autoChat = mode === 'auto_chat';
         if (mode === 'director') {
             if (directButton.disabled) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
@@ -604,6 +626,9 @@
         }
         if (injectChat) {
             showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
+        }
+        if (autoChat) {
+            showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
         }
         showMode();
     }
@@ -1557,6 +1582,7 @@
         updatePlaceholder();
         if (armed) {
             injectChat = false;
+            autoChat = false;
         }
         showMode();
         if (armed) {
@@ -2206,6 +2232,12 @@
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
         showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
+        // Auto Chat is offered only while the server writes the line; a mode chosen earlier is dropped otherwise.
+        autoChatAvailable = data.autoChat === true;
+        if (!autoChatAvailable) {
+            autoChat = false;
+        }
+        showMode();
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -2334,8 +2366,14 @@
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
-    // private narrator and >text gives a Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // private narrator, >text gives a Director instruction and **text is an Auto Chat instruction. Any other symbol, and a
+    // prefix with nothing after it, stays plain text.
     function readShortcut(text) {
+        // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
+        var auto = /^\*\*\s*(\S[\s\S]*)$/.exec(text);
+        if (auto) {
+            return {kind: 'autoChat', text: auto[1].trim()};
+        }
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
@@ -2435,7 +2473,12 @@
                 if (shortcut.kind === 'direct') {
                     kind = 'direct';
                 }
-                if (shortcut.kind === 'speech' && (kind !== 'send' || draftTarget !== 'npc')) {
+                if (shortcut.kind === 'autoChat' && (kind !== 'send' || draftTarget !== 'npc' || !autoChatAvailable)) {
+                    // Only a line to the NPCs, on a server that writes it, is Auto Chat; elsewhere ** is kept as typed.
+                    text = input.value.replace(/[\r\n]+/g, ' ').trim();
+                    shortcut = null;
+                }
+                if (shortcut && shortcut.kind === 'speech' && (kind !== 'send' || draftTarget !== 'npc')) {
                     // Only a line to the NPCs is whispered or shouted; elsewhere the symbols are kept as typed.
                     text = input.value.replace(/[\r\n]+/g, ' ').trim();
                     shortcut = null;
@@ -2458,6 +2501,11 @@
             var command = {action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
             if (shortcut && shortcut.kind === 'speech') {
                 command.speech = shortcut.speech;
+            }
+            // Auto Chat: a ** line, or any line to the NPCs while the mode is chosen (a % or !! line included).
+            var lineAutoChat = shortcut ? shortcut.kind === 'autoChat' || (autoChat && shortcut.kind === 'speech') : autoChat;
+            if (lineAutoChat && autoChatAvailable && kind === 'send' && draftTarget === 'npc') {
+                command.autoChat = '1';
             }
             var result = sendCommand(command);
             if (pending === sent && result === 'missing') {

@@ -153,6 +153,33 @@ namespace chim {
         return true;
     }
 
+    void PlayerLineDelivery::setAutoChat(bool argOn) {
+        autoChatNext = argOn;
+    }
+
+    bool PlayerLineDelivery::attachAutoChat(nlohmann::json& argBody, bool argCapable) {
+        // The mark is taken in one step, so one Auto Chat never reaches two lines.
+        if (!autoChatNext.exchange(false)) {
+            return false;
+        }
+        if (!argCapable) {
+            spdlog::info("player_line_auto_chat_dropped reason=server_capability");
+            return false;
+        }
+        // The server refuses the field on a line without a listener, or to the player, so it is left out there.
+        const bool shaped = argBody.is_object() && argBody.contains("dialogue") && argBody["dialogue"].is_object() &&
+            argBody.contains("routing") && argBody["routing"].is_object() && argBody["routing"].contains("listener_rid") &&
+            argBody["routing"]["listener_rid"].is_string();
+        const auto listener = shaped ? argBody["routing"]["listener_rid"].get<std::string>() : std::string();
+        if (listener.empty() || listener == "00000014") {
+            spdlog::info("player_line_auto_chat_dropped reason=no_listener");
+            return false;
+        }
+        argBody["dialogue"][AUTO_CHAT_FIELD] = true;
+        spdlog::info("player_line_auto_chat");
+        return true;
+    }
+
     bool PlayerLineDelivery::setMood(std::string_view argMood) {
         // Only an exact listed value is kept, so the server never receives one it would refuse.
         const auto index = indexOf(MOODS, argMood);
