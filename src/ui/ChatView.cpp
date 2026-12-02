@@ -8,6 +8,8 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ServerHandshake.h"
+#include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -22,6 +24,7 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ChatEventDelete.h"
+#include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
@@ -870,6 +873,38 @@ namespace chim {
         }
     }
 
+    void ChatView::onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // Like a typed line, it belongs to the game the opening was made in. It needs the chat in front with no game
+        // menu open, so the Wait menu never opens over another one.
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || !session) {
+            spdlog::info("chat_command_refused action=smartWait reason=other_game");
+            reportOutcome(argPage, argRequest, "other_game");
+            setStatus("The game changed. Open the chat again to use Smart Wait.");
+            return;
+        }
+        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            spdlog::info("chat_command_refused action=smartWait reason=not_focused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus("Smart Wait needs the chat in front with no other menu open.");
+            return;
+        }
+        std::string problem;
+        if (!SmartWait::begin(*session, argText, problem)) {
+            spdlog::info("chat_command_refused action=smartWait reason=refused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus(problem);
+            return;
+        }
+        // The page clears the box on "accepted"; the chat then gives the keyboard and the pause back, and the Wait
+        // menu opens once the game runs again. A push-to-talk take would answer into the wait, so it ends first.
+        reportOutcome(argPage, argRequest, "accepted");
+        PushToTalk::get().cancel("smart_wait");
+        close();
+        RE::DebugNotification("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
+    }
+
     void ChatView::onRechatCommand(const std::string& argMode) {
         // The page shows the mode in use only after this answer, so a refused value never looks chosen.
         if (!DialogueResults::setRechatMode(argMode)) {
@@ -1092,7 +1127,14 @@ namespace chim {
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
-            {"playerMoodCustom", PlayerLineDelivery::customMood()}};
+            {"playerMoodCustom", PlayerLineDelivery::customMood()},
+            // Whether the server takes Cheat Mode lines, a hint for the page; onSend decides against the current connection.
+            {"playerCompliance", ServerHandshake::get().playerCompliance()},
+            // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
+            {"autoChat", ServerHandshake::get().autoChat()}};
+        // Smart Wait is offered only by a server that takes the scene, and only where the game would let the player wait.
+        const auto smartWaitProblem = readySession ? SmartWait::problem() : std::string("Load a game before using Smart Wait.");
+        target["smartWait"] = {{"offered", smartWaitProblem.empty()}, {"reason", smartWaitProblem}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
@@ -1127,6 +1169,10 @@ namespace chim {
                 NarratorDialogue::onLoad(*session);
             }
         }
+        // Hypnosis is for the same NPC as the Profile menu, never the narrator.
+        target["hypnosis"] = ChatHypnosis::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); },
+            domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
@@ -1173,6 +1219,7 @@ namespace chim {
         captureProblem.clear();
         shownWebOperation.clear();
         ChatProfilePanel::close();
+        ChatHypnosis::close();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -1237,6 +1284,15 @@ namespace chim {
             onOrderCommand(action, token, argOriginEpoch);
         } else if (action == "continue") {
             onContinue(token, argOriginEpoch);
+        } else if (action == "smartWait") {
+            // Settled like a typed line: a request is a positive decimal number, unique within one page.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action=smartWait reason=bad_request");
+                return;
+            }
+            onSmartWait(page, request, readText("text"), token, argOriginEpoch);
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {
@@ -1247,6 +1303,8 @@ namespace chim {
             onDeleteCommand(action, command, token, argOriginEpoch);
         } else if (ChatProfilePanel::onCommand(action, command, token, argOriginEpoch)) {
             // The Profile menu and Add BGL button: handled, refused or ignored there.
+        } else if (ChatHypnosis::onCommand(action, command, token, argOriginEpoch)) {
+            // Hypnosis and its Undo: handled, refused or ignored there.
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
@@ -1376,7 +1434,8 @@ namespace chim {
                 return;
             }
             if (action != "query") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"));
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
+                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1");
             } else {
                 onQuery(page, request);
             }
@@ -1502,7 +1561,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1524,17 +1583,42 @@ namespace chim {
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
-            if (!text.empty() && session) {
+            // A Cheat Mode line is only an ordinary line to the NPCs, and only for a server that takes it. Otherwise
+            // it is not sent at all, so the player never gets an ordinary answer to what was meant as an order.
+            const bool compliance = argCompliance && !argDirector && argTarget == "npc";
+            if (compliance && !ServerHandshake::get().playerCompliance()) {
+                refusal = "This CHIM server does not offer Cheat Mode yet. Your line was kept.";
+            } else if (!text.empty() && session) {
+                // Set for every line, so an earlier Cheat Mode mark never reaches this one.
+                PlayerLineDelivery::setComplianceNext(compliance);
                 // A % or !! shortcut whispers or shouts this one line. It replaces the Speech mode only for the
                 // line, which uses it up; a line that is not sent gives the earlier choice back.
                 const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
                 const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
-                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+                // Auto Chat (the mode or a ** line) marks this one NPC line; a line that is not sent clears the mark.
+                const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session);
+                // Without the server's capability the line is not sent at all: it stays in the box with a status, so a
+                // typed instruction is never spoken as the player's words.
+                const bool autoChatRefused = autoChat && !ServerHandshake::get().autoChat();
+                PlayerLineDelivery::setAutoChat(autoChat && !autoChatRefused);
+                if (autoChatRefused) {
+                    refusal = "Auto Chat needs a server that writes the player's line. Your line was kept.";
+                    spdlog::info("chat_auto_chat_refused reason=server_capability");
+                    if (speechShortcut) {
+                        PlayerLineDelivery::setSpeechMode(previousSpeech);
+                    }
+                } else if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
                 } else if (speechShortcut) {
                     PlayerLineDelivery::setSpeechMode(previousSpeech);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setComplianceNext(false);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setAutoChat(false);
                 }
                 if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);

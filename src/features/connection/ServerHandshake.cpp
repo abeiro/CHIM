@@ -120,6 +120,21 @@ namespace chim {
             const auto deliveryExtras = capabilities->find("chat_delivery_extras");
             result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
                 deliveryExtras->get<bool>();
+            // Cheat Mode lines go only to a server that says it takes dialogue.compliance.
+            const auto compliance = capabilities->find("player_compliance");
+            result.playerCompliance = compliance != capabilities->end() && compliance->is_boolean() && compliance->get<bool>();
+            // The Cheat Mode console command is offered only to a server that says it takes it.
+            const auto cheatConsole = capabilities->find("cheat_console");
+            result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
+            // Auto Chat goes only to a server that says it writes the player's line.
+            const auto autoChat = capabilities->find("auto_chat");
+            result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
+            // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
+            const auto hypnosis = capabilities->find("npc_hypnosis");
+            result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
+            // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
+            const auto smartWait = capabilities->find("smart_wait");
+            result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -536,6 +551,41 @@ namespace chim {
         // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    bool ServerHandshake::playerCompliance() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.playerCompliance;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::cheatConsoleGeneration() const {
+        // The same connection rule as toastGeneration(), for the Cheat Mode console command alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.cheatConsole) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::autoChat() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat;
+    }
+
+    bool ServerHandshake::npcHypnosis() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {
+        // Same connection rule as Continue Speaking: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.smartWait) {
+            return std::nullopt;
+        }
+        return generation;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {

@@ -381,7 +381,7 @@ namespace chim {
 
     void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
         std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity,
-        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody) {
+        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody, std::optional<std::string> argSmartWait) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
         // replaced, so a later revoke still withdraws the queued event, and the answer is used only
@@ -417,6 +417,14 @@ namespace chim {
                 body[DIARY_NEARBY_FIELD] = std::move(*argDiaryNearby);
             } else {
                 spdlog::info("time_skip_nearby_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
+            }
+        }
+        // A Smart Wait scene is accepted only on an identified skip, so without the identity it is dropped.
+        if (argSmartWait) {
+            if (identityWritten) {
+                body[SMART_WAIT_FIELD] = {{"text", std::move(*argSmartWait)}};
+            } else {
+                spdlog::info("smart_wait_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
             }
         }
         const std::string eventType = argEventType;

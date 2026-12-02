@@ -9,6 +9,13 @@
  *   {"action": "menu", "opening"}      the title: the chat closes and the CHIM menu opens
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14)
  *   {"action": "continue", "token", "opening"}  Continue Speaking: the NPC keeps talking (page version 30)
+ *   {"action": "hypnosis", "text", "token", "opening"}  Hypnosis: rewrites the answering NPC's personality, speech style and goals
+ *     from text, sent only after a second Enter on the same text (page version 32)
+ *   {"action": "hypnosisUndo", "token", "opening"}  puts back that NPC's profile from before the last Hypnosis
+ * The target's "hypnosis" {"offered", "reason", "listener", "undo", "busy"} says whether Hypnosis is offered (and why
+ * not) and whether Undo is; window.chim4ChatSetHypnosis(json) sends the same with "page", "opening" and "message"
+ * (a status line, "" for none) whenever it changes.
+ *   {"action": "smartWait", "text", "token", "page", "request", "opening"}  Smart Wait (page version 32, below)
  *   {"action": "soulgaze", "token", "opening"}  the Soulgaze button: Describe Scene (page version 14); from page
  *     version 30 it may carry "kind": "describe", "capture" or "portrait" (see below)
  * token is the opaque load token of the last chim4ChatSetTarget; the plugin refuses a line or cancel
@@ -152,6 +159,12 @@
  * stays disabled until a boolean is reported; a press sends {"action": "vanillaDialogue", "enabled", "opening"} with
  * the value wanted, and the button waits, disabled, for window.chim4ChatSetVanillaDialogue(json) {"page", "opening",
  * "enabled"} with the value in use.
+ * Smart Wait (page version 32): the Mode dropdown's Smart Wait arms the next Enter only. chim4ChatSetTarget carries
+ * "smartWait" {"offered", "reason"}; a press while it is not offered shows the reason. The line is sent as
+ * {"action": "smartWait", "text", "token", "page", "request", "opening"} (one line, at most 500 bytes) and settled by
+ * chim4ChatSendResult like a typed line, so a refusal keeps the text. Once sent the mode returns to Standard. On
+ * "accepted" the plugin closes the chat and opens the game's Wait menu; the scene goes with that wait's time.skip,
+ * and once the wait has finished the selected private narrator tells only the player what happened.
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
  * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
  * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
@@ -168,6 +181,14 @@
  * and a click opens the same list, each tile with its icon and name. Standard mode reads "Talk". The message box
  * says "Whisper something to ..." (or close, or shout) while that speech mode is set for the next line. Rechat
  * shows its icon before its name; Continue Speaking, Soulgaze and More are icon buttons with accessible names.
+ * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
+ * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
+ * carries "compliance": "obey": the NPC does whatever the line asks, with an offered action or, where the server
+ * offers it, a console command the game runs (no protocol change for that: the plugin adds it). "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
+ * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
+ * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
+ * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
+ * turns the typed instruction into the player character's line and the NPC answers that line.
  */
 (function () {
     'use strict';
@@ -180,7 +201,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 31;
+    window.chim4ChatVersion = 34;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -233,11 +254,30 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis', smart_wait: 'director'};
+    // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
+    // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
+    var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
+    var hypnosisArmed = false;
+    var hypnosisConfirmText = '';
+    var HYPNOSIS_MAX = 500;
+    var hypnosisUndoButton = document.getElementById('chat-hypnosis-undo');
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
+    // Smart Wait (page version 32): the next Enter sends a scene description for the Wait menu, once.
+    var smartWait = false;
+    var smartWaitOffer = {offered: false, reason: ''};
+    var SMART_WAIT_MAX_BYTES = 500;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
     var injectNoteRequest = '';
+    // True while Cheat Mode is chosen: each line to the NPCs carries "compliance": "obey". Kept for this page.
+    var cheatMode = false;
+    // Whether the server took Cheat Mode lines when the window opened. Only a hint: the plugin decides at send time.
+    var playerCompliance = false;
+    // True while Auto Chat is chosen: each line to the NPCs is an instruction the server turns into the player's line.
+    var autoChat = false;
+    // Whether the server writes Auto Chat lines, as the plugin last reported; the mode and ** are offered only then.
+    var autoChatAvailable = false;
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
@@ -541,13 +581,17 @@
 
     // The empty message box says who is listening and what Enter does.
     function updatePlaceholder() {
-        if (nobodyListening) {
+        if (smartWait) {
+            input.placeholder = 'Describe what happens while you wait. Enter opens the Wait menu.';
+        } else if (nobodyListening) {
             input.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         } else if (directArmed) {
             input.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
         } else if (draftTarget === 'npc' && SPEECH_PLACEHOLDERS[speechMode]) {
             // A whisper, close talk or shout for the next line says so where you type it.
             input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
+        } else if (cheatMode && draftTarget === 'npc') {
+            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything. Enter sends.';
         } else {
             input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
         }
@@ -567,19 +611,44 @@
     // The Mode badge follows what is in use: the private narrator as the target, an armed Direct, or Inject & Chat.
     function showMode() {
         var mode = 'standard';
-        if (draftTarget !== 'npc') {
+        if (smartWait) {
+            mode = 'smart_wait';
+        } else if (draftTarget !== 'npc') {
             mode = 'narrator';
         } else if (directArmed) {
             mode = 'director';
         } else if (injectChat) {
             mode = 'inject_chat';
+        } else if (cheatMode) {
+            mode = 'cheat';
+        } else if (autoChat) {
+            mode = 'auto_chat';
+        } else if (hypnosisArmed) {
+            mode = 'hypnosis';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+        modeSelector.tiles.forEach(function (tile) {
+            if (tile.dataset.chatmode === 'auto_chat') {
+                tile.disabled = !autoChatAvailable;
+                tile.title = autoChatAvailable
+                    ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line)'
+                    : 'Auto Chat needs a server that writes the player\'s line. Update the server to use it.';
+            }
+        });
     }
 
-    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat stays
-    // chosen until another mode is. The badge changes only once the choice is in use.
+    // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat and
+    // Cheat Mode stay chosen until another mode is. The badge changes only once the choice is in use.
     function chooseMode(mode) {
+        if (mode === 'smart_wait') {
+            chooseSmartWait();
+            return;
+        }
+        if (smartWait) {
+            smartWait = false;
+            updatePlaceholder();
+            showMode();
+        }
         if (mode === 'event_inject') {
             if (sceneNoteButton.disabled) {
                 showStatus('Choose Talk to NPCs to post a scene note.');
@@ -598,11 +667,22 @@
             }
             return;
         }
+        if (mode === 'hypnosis' && !hypnosisState.offered) {
+            showStatus(hypnosisState.reason || 'Hypnosis is not offered here.');
+            return;
+        }
         // Every other mode talks to the NPCs: a private narrator target is left first.
         if (draftTarget !== 'npc') {
             narratorCommand('narratorTarget', {target: 'npc'});
         }
+        if (mode === 'auto_chat' && !autoChatAvailable) {
+            showStatus('Auto Chat needs a server that writes the player\'s line. Update the server to use it.');
+            return;
+        }
         injectChat = mode === 'inject_chat';
+        cheatMode = mode === 'cheat';
+        autoChat = mode === 'auto_chat';
+        setHypnosisArmed(mode === 'hypnosis');
         if (mode === 'director') {
             if (directButton.disabled) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
@@ -615,6 +695,116 @@
         if (injectChat) {
             showStatus('Inject & Chat: Enter posts your line as a public scene note, then the NPC reacts to it.');
         }
+        if (cheatMode) {
+            showStatus(playerCompliance
+                ? 'Cheat Mode: the NPC does whatever you ask, by any means.'
+                : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
+        }
+        updatePlaceholder();
+        if (autoChat) {
+            showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
+        }
+        if (hypnosisArmed) {
+            showStatus('Hypnosis: type one instruction for ' + hypnosisState.listener + ' and press Enter. It rewrites their personality, speech style and goals.');
+        }
+        showMode();
+    }
+
+    // Chooses or leaves Hypnosis. Leaving it forgets a first Enter that was waiting for its confirmation.
+    function setHypnosisArmed(armed) {
+        hypnosisArmed = armed && hypnosisState.offered;
+        hypnosisConfirmText = '';
+    }
+
+    // Hypnosis on Enter: the first press arms the text, a second press on the same text sends it to the plugin.
+    function submitHypnosis(text) {
+        if (hypnosisState.busy) {
+            showStatus('Hypnosis is still waiting for the server.');
+            return;
+        }
+        if (text.length > HYPNOSIS_MAX) {
+            showStatus('Keep the instruction under ' + HYPNOSIS_MAX + ' characters.');
+            return;
+        }
+        if (hypnosisConfirmText !== text) {
+            hypnosisConfirmText = text;
+            showStatus('Press Enter again to rewrite ' + hypnosisState.listener + "'s personality, speech style and goals from this instruction.");
+            return;
+        }
+        hypnosisConfirmText = '';
+        if (sendCommand({action: 'hypnosis', text: text, token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Hypnosis did not reach the game.');
+            return;
+        }
+        // One instruction, as in the original: the mode goes back to Standard and the box is emptied.
+        input.value = '';
+        editRevision++;
+        setHypnosisArmed(false);
+        showMode();
+    }
+
+    // Shows what the plugin says about Hypnosis for this opening: offered or not, Undo, and the busy state.
+    function showHypnosis(data) {
+        var value = data && typeof data === 'object' ? data : {};
+        hypnosisState = {
+            offered: value.offered === true,
+            reason: typeof value.reason === 'string' ? value.reason : '',
+            listener: typeof value.listener === 'string' ? value.listener : '',
+            undo: value.undo === true,
+            busy: value.busy === true
+        };
+        if (!hypnosisState.offered && hypnosisArmed) {
+            setHypnosisArmed(false);
+            showMode();
+        }
+        hypnosisUndoButton.hidden = !hypnosisState.undo;
+        hypnosisUndoButton.disabled = hypnosisState.busy;
+        hypnosisUndoButton.title = hypnosisState.undo ? 'Put back ' + hypnosisState.listener + "'s personality, speech style and goals from before the Hypnosis" : '';
+    }
+
+    // Smart Wait: the next Enter sends what happens during the wait; the plugin opens the Wait menu and afterwards the
+    // private narrator tells the player what happened. It needs no NPC to answer; the plugin offers it only when the
+    // server takes it and a private narrator is chosen.
+    function chooseSmartWait() {
+        if (!smartWaitOffer.offered) {
+            showStatus(smartWaitOffer.reason || 'Smart Wait is not available right now.');
+            return;
+        }
+        if (directArmed) {
+            setDirectArmed(false);
+        }
+        injectChat = false;
+        smartWait = true;
+        updatePlaceholder();
+        showMode();
+        showStatus('Smart Wait: describe what happens while you wait. Enter opens the Wait menu; the mode then returns to Standard.');
+    }
+
+    // Sends the Smart Wait scene like a line, so the box keeps the text until the plugin accepts it. The mode returns to
+    // Standard once it is sent; a refusal keeps the text and the plugin says why.
+    function submitSmartWait(text) {
+        if (pending) {
+            showStatus('Still waiting for the game to take your last line.');
+            return;
+        }
+        if (text === '') {
+            showStatus('Describe what happens while you wait, then press Enter.');
+            return;
+        }
+        if (new Blob([text]).size > SMART_WAIT_MAX_BYTES) {
+            showStatus('The Smart Wait scene is too long: keep it under ' + SMART_WAIT_MAX_BYTES + ' bytes.');
+            return;
+        }
+        var sent = {kind: 'smartWait', request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
+        pending = sent;
+        var result = sendCommand({action: 'smartWait', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+        if (pending === sent && result !== 'sent') {
+            pending = null;
+            showStatus('Smart Wait did not reach the game. Your scene was kept.');
+            return;
+        }
+        smartWait = false;
+        updatePlaceholder();
         showMode();
     }
 
@@ -1567,6 +1757,9 @@
         updatePlaceholder();
         if (armed) {
             injectChat = false;
+            cheatMode = false;
+            autoChat = false;
+            setHypnosisArmed(false);
         }
         showMode();
         if (armed) {
@@ -2227,6 +2420,11 @@
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
         showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
+        // Smart Wait lasts until it is used or the window closes; the plugin says whether this opening offers it.
+        smartWait = false;
+        smartWaitOffer = data.smartWait && typeof data.smartWait === 'object'
+            ? {offered: data.smartWait.offered === true, reason: typeof data.smartWait.reason === 'string' ? data.smartWait.reason : ''}
+            : {offered: false, reason: 'This CHIM version does not offer Smart Wait.'};
         // Director Mode lasts for this opening only and needs the NPCs as the target.
         setDirectArmed(data.director === true && !directButton.disabled);
         var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
@@ -2236,6 +2434,15 @@
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
         showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
+        // Whether the server takes Cheat Mode lines right now. Cheat Mode stays chosen: the plugin refuses a line the
+        // server cannot take, so a late handshake never needs the window reopened.
+        playerCompliance = data.playerCompliance === true;
+        // Auto Chat is offered only while the server writes the line; a mode chosen earlier is dropped otherwise.
+        autoChatAvailable = data.autoChat === true;
+        if (!autoChatAvailable) {
+            autoChat = false;
+        }
+        showMode();
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -2252,6 +2459,10 @@
         visualContextState = 'unknown';
         visualContextLocation = '';
         showSoulgaze(data.soulgaze);
+        // Hypnosis is chosen for one opening at most; each opening says whether it is offered for its NPC.
+        setHypnosisArmed(false);
+        showHypnosis(data.hypnosis);
+        showMode();
         showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
@@ -2352,6 +2563,12 @@
             if (unedited) {
                 input.value = '';
             }
+        } else if (sent.kind === 'smartWait') {
+            // Armed again, so the kept scene is never sent to the NPCs as a line. The plugin's reason follows.
+            smartWait = smartWaitOffer.offered && draftToken === sent.token;
+            updatePlaceholder();
+            showMode();
+            showStatus(unedited ? 'Your Smart Wait scene was kept. Press Enter to try again.' : 'Your last Smart Wait scene was not sent.');
         } else if (sent.kind === 'direct' && (data.outcome === 'not_ready' || data.outcome === 'not_sent' || data.outcome === 'not_received')) {
             showStatus(unedited ? 'Your instruction was kept. Press Direct to try again.' : 'Your last instruction was not sent.');
         } else if (data.outcome === 'not_ready') {
@@ -2364,8 +2581,15 @@
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
-    // private narrator and >text gives a Director instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // private narrator, >text gives a Director instruction, #text is one Cheat Mode line and **text is an Auto
+    // Chat instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
+        // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
+        // A line with another ** after it (Markdown bold such as "**Hello** there") stays plain text.
+        var auto = /^\*\*\s*(\S[\s\S]*)$/.exec(text);
+        if (auto && auto[1].indexOf('**') < 0) {
+            return {kind: 'autoChat', text: auto[1].trim()};
+        }
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
@@ -2398,6 +2622,9 @@
         }
         if (text.charAt(0) === '>') {
             return {kind: 'direct', text: rest};
+        }
+        if (text.charAt(0) === '#') {
+            return {kind: 'cheat', text: rest};
         }
         return null;
     }
@@ -2450,9 +2677,18 @@
     // that answer stands, even when the call then throws.
     function submitLine(kind) {
         var text = input.value.replace(/[\r\n]+/g, ' ').trim();
+        if (smartWait && (kind === 'send' || kind === 'direct')) {
+            submitSmartWait(text);
+            return;
+        }
         if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {
+                return;
+            }
+            if (!shortcut && hypnosisArmed && kind === 'send' && draftTarget === 'npc' && text !== '') {
+                submitHypnosis(text);
+                input.focus();
                 return;
             }
             if (!shortcut && injectChat && kind === 'send' && draftTarget === 'npc' && text !== '') {
@@ -2465,8 +2701,13 @@
                 if (shortcut.kind === 'direct') {
                     kind = 'direct';
                 }
-                if (shortcut.kind === 'speech' && (kind !== 'send' || draftTarget !== 'npc')) {
-                    // Only a line to the NPCs is whispered or shouted; elsewhere the symbols are kept as typed.
+                if (shortcut.kind === 'autoChat' && (kind !== 'send' || draftTarget !== 'npc' || !autoChatAvailable)) {
+                    // Only a line to the NPCs, on a server that writes it, is Auto Chat; elsewhere ** is kept as typed.
+                    text = input.value.replace(/[\r\n]+/g, ' ').trim();
+                    shortcut = null;
+                }
+                if (shortcut && (shortcut.kind === 'speech' || shortcut.kind === 'cheat') && (kind !== 'send' || draftTarget !== 'npc')) {
+                    // Only a line to the NPCs is whispered, shouted or a Cheat Mode line; elsewhere the symbols are kept as typed.
                     text = input.value.replace(/[\r\n]+/g, ' ').trim();
                     shortcut = null;
                 }
@@ -2488,6 +2729,16 @@
             var command = {action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
             if (shortcut && shortcut.kind === 'speech') {
                 command.speech = shortcut.speech;
+            }
+            // Cheat Mode, chosen or for this "#" line, goes only with an ordinary line to the NPCs.
+            var cheatLine = (shortcut && shortcut.kind === 'cheat') || (cheatMode && (!shortcut || shortcut.kind === 'speech'));
+            if (cheatLine && kind === 'send' && draftTarget === 'npc') {
+                command.compliance = 'obey';
+            }
+            // Auto Chat: a ** line, or any line to the NPCs while the mode is chosen (a % or !! line included).
+            var lineAutoChat = shortcut ? shortcut.kind === 'autoChat' || (autoChat && shortcut.kind === 'speech') : autoChat;
+            if (lineAutoChat && autoChatAvailable && kind === 'send' && draftTarget === 'npc') {
+                command.autoChat = '1';
             }
             var result = sendCommand(command);
             if (pending === sent && result === 'missing') {
@@ -2975,6 +3226,26 @@
     };
 
     // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.
+    window.chim4ChatSetHypnosis = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showHypnosis(data);
+        if (typeof data.message === 'string' && data.message !== '') {
+            showStatus(data.message);
+        }
+    };
+
+    hypnosisUndoButton.addEventListener('click', function () {
+        if (hypnosisState.busy || !hypnosisState.undo) {
+            return;
+        }
+        if (sendCommand({action: 'hypnosisUndo', token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('Undo did not reach the game.');
+        }
+    });
+
     window.chim4ChatSetRechatMode = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {

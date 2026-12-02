@@ -17,6 +17,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ConsumeItem.h"
@@ -333,6 +334,15 @@ namespace chim {
                 ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == CheatConsole::ACTION) {
+            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the command runs once.
+            CheatConsole::get().onAction(argMessageId, *session, argPayload);
+            if (receipt) {
+                // The server does not mark this action; a stray mark is not answered.
+                spdlog::info("cheat_console_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
             }
             return;
         }

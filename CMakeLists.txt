@@ -180,6 +180,7 @@ add_commonlibsse_plugin(
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
+		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
 		src/features/books/BookReads.cpp src/features/books/BookReads.h
@@ -211,6 +212,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
+		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
@@ -248,6 +250,7 @@ add_commonlibsse_plugin(
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
+		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h

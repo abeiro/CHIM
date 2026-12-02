@@ -153,6 +153,26 @@ namespace chim {
         return true;
     }
 
+    void PlayerLineDelivery::setAutoChat(bool argOn) {
+        autoChatNext = argOn;
+    }
+
+    bool PlayerLineDelivery::attachAutoChat(nlohmann::json& argBody, bool argCapable) {
+        // The mark is taken in one step, so one Auto Chat never reaches two lines.
+        if (!autoChatNext.exchange(false)) {
+            return false;
+        }
+        if (!argBody.is_object() || !argBody.contains("dialogue") || !argBody["dialogue"].is_object()) {
+            spdlog::warn("player_line_auto_chat_unattached reason=no_dialogue");
+            return false;
+        }
+        // Never dropped silently: a server that cannot write the line (no capability any more, no listener) refuses
+        // it with 400 or 409 and DialogueRequests::onRefused tells the player, so a typed instruction is never spoken.
+        argBody["dialogue"][AUTO_CHAT_FIELD] = true;
+        spdlog::info("player_line_auto_chat server_capable={}", argCapable);
+        return true;
+    }
+
     bool PlayerLineDelivery::setMood(std::string_view argMood) {
         // Only an exact listed value is kept, so the server never receives one it would refuse.
         const auto index = indexOf(MOODS, argMood);
@@ -208,5 +228,25 @@ namespace chim {
                 used ? SPEECH_MODES[static_cast<std::size_t>(speech)] : SPEECH_MODES[0], current, custom.size());
         }
         return used;
+    }
+
+    void PlayerLineDelivery::setComplianceNext(bool argOn) {
+        complianceNext = argOn;
+    }
+
+    void PlayerLineDelivery::attachCompliance(nlohmann::json& argBody, bool argServer) {
+        // Taken and cleared in one step, so one Cheat Mode line never marks a second.
+        if (!complianceNext.exchange(false)) {
+            return;
+        }
+        if (!argBody.is_object() || !argBody.contains("dialogue") || !argBody["dialogue"].is_object()) {
+            return;
+        }
+        if (!argServer) {
+            spdlog::info("player_line_delivery_dropped field=compliance reason=server_capability");
+            return;
+        }
+        argBody["dialogue"][COMPLIANCE_FIELD] = COMPLIANCE_OBEY;
+        spdlog::info("player_line_delivery compliance={}", COMPLIANCE_OBEY);
     }
 }

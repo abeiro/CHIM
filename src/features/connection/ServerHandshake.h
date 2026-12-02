@@ -97,6 +97,17 @@ namespace chim {
             // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
             // player_mood_custom and a game-sent rechat_mode of "group" or "random".
             bool        chatDeliveryExtras = false;
+            // server.capabilities.player_compliance: dialogue.request accepts dialogue.compliance "obey".
+            bool        playerCompliance = false;
+            // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
+            bool        cheatConsole = false;
+            // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
+            // line the server writes from the typed instruction.
+            bool        autoChat = false;
+            // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
+            bool        npcHypnosis = false;
+            // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
+            bool        smartWait = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -232,6 +243,22 @@ namespace chim {
         // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
         // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
         bool chatDeliveryExtras() const;
+
+        // True only while the current connection explicitly accepts dialogue.compliance "obey" (the chat's Cheat Mode).
+        bool playerCompliance() const;
+
+        // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
+        std::optional<std::uint64_t> cheatConsoleGeneration() const;
+
+        // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
+        // An older server refuses the field with 400.
+        bool autoChat() const;
+
+        // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
+        bool npcHypnosis() const;
+
+        // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
+        std::optional<std::uint64_t> smartWaitGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
