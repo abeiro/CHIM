@@ -3,9 +3,9 @@
     CHIM 4 chat window, laid out like the original CHIM chatbox (CHIM fc56996, chatbox.html).
     While the game has the keyboard only the Recent Context viewer shows, at the bottom left. Opening
     the chat shows the focused window, one modal dialog holding the Targets rail, the chat panel and,
-    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Mode,
-    LLM Model, Position, Continue Speaking, Vanilla Dialogue and Delete Events) are left out rather than shown
-    disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
+    under them, the same Recent Context, moved there by chat.js. Original controls that CHIM 4 does not offer (Vanilla
+    Dialogue, Delete Events, and the Mode options Cheat Mode, Hypnosis, Smart Wait and Auto Chat) are left out rather
+    than shown disabled. Red is kept for Halt AI Actions, the one risky action, which asks for a second press. The private
     narrator editor is a CHIM 4 addition,
     opened from the Current Target tile. The window's title is a button that opens the CHIM menu, also
     a CHIM 4 addition, and so is the group conversation list in the Targets rail. Of the original Soulgaze menu only Describe Scene is offered, by the Soulgaze button
@@ -105,6 +105,27 @@
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="normal" disabled>Standard</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="whisper" disabled>Whisper</button>
                                                 <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="shout" disabled>Shout</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- The original's Mode dropdown. Narrator and Director switch the existing private narrator target and
+                                     Direct button, Event Inject opens the Scene Note, and Inject & Chat posts each line as a scene note
+                                     and then asks the NPC to react (Continue Speaking). (text) does that for one line. -->
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label" id="chat-mode-label">Mode</div>
+                                    <div class="chatbox-control-value">
+                                        <div class="chatbox-tile-selector">
+                                            <button id="chat-mode-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-mode-options" aria-labelledby="chat-mode-label chat-mode-current" title="Switch mode" disabled>
+                                                <span id="chat-mode-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                            </button>
+                                            <div id="chat-mode-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-mode-label">
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="standard" disabled>Standard</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="narrator" title="Talk to your private narrator (@ at the start of a line)" disabled>Narrator</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="director" title="Enter gives the NPCs a Director instruction (&gt; at the start of a line)" disabled>Director</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="event_inject" title="Open a public scene note (((text)) in the message box)" disabled>Event Inject</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-chatmode="inject_chat" title="Post each line as a scene note, then the NPC reacts to it ((text) for one line)" disabled>Inject &amp; Chat</button>
                                             </div>
                                         </div>
                                     </div>
@@ -258,7 +279,7 @@
                                 maxlength="1000"
                                 aria-label="Message"
                                 aria-describedby="chat-director-chip"
-                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note"
+                                title="Shortcuts: @ talks to your narrator, &gt; gives a Director instruction, ((text)) opens a scene note, (text) posts it and lets the NPC react"
                                 spellcheck="true"></textarea>
                             <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
                             <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
@@ -302,6 +323,7 @@
                                     </div>
                                 </div>
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
+                                <button id="chat-continue" class="focus-btn" type="button" title="The NPC keeps talking without you saying anything">Continue Speaking</button>
                                 <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
                                 <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
                                 <!-- The original Soulgaze button without its menu arrow. CHIM 4 offers only its Describe Scene, so the

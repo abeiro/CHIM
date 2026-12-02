@@ -68,8 +68,8 @@ namespace chim {
         // second press and an empty target name means nobody would answer; the commands are unchanged.
         // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
         // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
-        // one-line speech shortcuts.
-        static constexpr auto PAGE_VERSION = "29";
+        // one-line speech shortcuts. Version 30 adds the Mode dropdown and Continue Speaking ({"action":"continue"}).
+        static constexpr auto PAGE_VERSION = "30";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -179,6 +179,9 @@ namespace chim {
         static void switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
+        // reach keeps talking without a new player line. The chat stays open, as after Send, and says why when not sent.
+        static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
         // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.
@@ -203,7 +206,8 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"continue","token","opening"} (Continue
+        // Speaking, see onContinue), {"action":"sceneNote"|"sceneNoteQuery",...}
         // (a public Director scene note, see onSceneNote), or a narrator web command:
         // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
         // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
