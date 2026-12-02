@@ -174,11 +174,15 @@ namespace chim {
             return true;
         }
 
-        // Page tiles are Tamriel's only: the in-game map shows no other worldspace.
-        void deliver(RE::FormID argWorld, const std::vector<BglTerrain::Tile>& argTiles) {
-            if (argWorld == BglTerrain::TAMRIEL && sink && !argTiles.empty()) {
-                sink(argTiles);
+        // Page tiles of any worldspace; a tile only a build wanted reaches the page too, which drops tiles it did not ask for.
+        void deliver(RE::FormID argWorld, std::vector<BglTerrain::Tile> argTiles) {
+            if (!sink || argTiles.empty()) {
+                return;
             }
+            for (auto& tile : argTiles) {
+                tile.world = argWorld;
+            }
+            sink(argTiles);
         }
 
         // Tells the finished handler how one tile ended.
@@ -330,7 +334,7 @@ namespace chim {
             } else {
                 entry = {State::Ready, argSrc, std::move(argName), argSignature, false, false};
             }
-            deliver(argWorld, {{argLevel, argX, argY, std::move(argSrc), false}});
+            deliver(argWorld, {{argWorld, argLevel, argX, argY, std::move(argSrc), false}});
             notify(argWorld, *world, argLevel, argX, argY, entry.state == State::Ready ? BglTerrain::Outcome::Ready : BglTerrain::Outcome::Missing, &entry);
         }
 
@@ -456,7 +460,7 @@ namespace chim {
                     continue;
                 }
                 world->entries[key(read.level, read.x, read.y)] = {};
-                deliver(read.world, {{read.level, read.x, read.y, {}, true}});
+                deliver(read.world, {{read.world, read.level, read.x, read.y, {}, true}});
                 notify(read.world, *world, read.level, read.x, read.y, BglTerrain::Outcome::Dropped, nullptr);
             }
             if (!dropped.empty()) {
@@ -477,7 +481,7 @@ namespace chim {
             Job        job{argRead.world, argRead.level, argRead.x, argRead.y, world->cachePath, world->cacheUrl, {}, {}, forBuild, false};
             if (!readFile(base + ".dds", job.colour)) {
                 entry = {State::Missing, {}, {}, 0, false, false};
-                deliver(argRead.world, {{argRead.level, argRead.x, argRead.y, {}, false}});
+                deliver(argRead.world, {{argRead.world, argRead.level, argRead.x, argRead.y, {}, false}});
                 notify(argRead.world, *world, argRead.level, argRead.x, argRead.y, BglTerrain::Outcome::Missing, nullptr);
                 return 0;
             }
@@ -564,10 +568,34 @@ namespace chim {
         return count <= MAX_REQUEST;
     }
 
-    void BglTerrain::request(int argLevel, int argX0, int argY0, int argX1, int argY1) {
+    bool BglTerrain::validRange(RE::FormID argWorld, int argLevel, int argX0, int argY0, int argX1, int argY1) {
+        if (argWorld == TAMRIEL) {
+            return validRange(argLevel, argX0, argY0, argX1, argY1);
+        }
+        auto* world = worldOf(argWorld);
+        if (!world || !world->lod) {
+            return false;
+        }
+        const auto& lod = *world->lod;
+        if ((argLevel != 4 && argLevel != 8 && argLevel != 16 && argLevel != 32) || argLevel < lod.minLevel || argLevel > lod.maxLevel) {
+            return false;
+        }
+        for (const auto [x, y] : {std::pair{argX0, argY0}, std::pair{argX1, argY1}}) {
+            if ((x - lod.x0) % argLevel != 0 || (y - lod.y0) % argLevel != 0 || !lod.contains(x, y)) {
+                return false;
+            }
+        }
+        if (argX1 < argX0 || argY1 < argY0) {
+            return false;
+        }
+        const auto count = static_cast<std::size_t>((argX1 - argX0) / argLevel + 1) * static_cast<std::size_t>((argY1 - argY0) / argLevel + 1);
+        return count <= MAX_REQUEST;
+    }
+
+    void BglTerrain::request(RE::FormID argWorld, int argLevel, int argX0, int argY0, int argX1, int argY1) {
         // Known tiles are answered at once; the others are read in later game-thread tasks.
-        auto* world = validRange(argLevel, argX0, argY0, argX1, argY1) ? worldOf(TAMRIEL) : nullptr;
-        if (!world || !ensureCache(TAMRIEL, *world)) {
+        auto* world = validRange(argWorld, argLevel, argX0, argY0, argX1, argY1) ? worldOf(argWorld) : nullptr;
+        if (!world || !ensureCache(argWorld, *world)) {
             return;
         }
         std::vector<Tile> known;
@@ -575,24 +603,24 @@ namespace chim {
             for (int y = argY0; y <= argY1; y += argLevel) {
                 auto& entry = world->entries[key(argLevel, x, y)];
                 if (entry.state == State::Ready) {
-                    known.push_back({argLevel, x, y, entry.src, false});
+                    known.push_back({argWorld, argLevel, x, y, entry.src, false});
                 } else if (entry.state == State::Missing) {
-                    known.push_back({argLevel, x, y, {}, false});
+                    known.push_back({argWorld, argLevel, x, y, {}, false});
                 } else if (entry.state == State::Unknown) {
                     entry.state = State::Reading;
                     entry.wantedByPage = true;
-                    pageReads.push_back({TAMRIEL, argLevel, x, y});
+                    pageReads.push_back({argWorld, argLevel, x, y});
                 } else if (entry.state == State::Reading && !entry.wantedByPage) {
                     // Waiting for the build: the page needs it now, so it moves to the page's reads.
                     entry.wantedByPage = true;
-                    std::erase_if(buildReads, [argLevel, x, y](const Read& argRead) {
-                        return argRead.world == TAMRIEL && argRead.level == argLevel && argRead.x == x && argRead.y == y;
+                    std::erase_if(buildReads, [argWorld, argLevel, x, y](const Read& argRead) {
+                        return argRead.world == argWorld && argRead.level == argLevel && argRead.x == x && argRead.y == y;
                     });
-                    pageReads.push_back({TAMRIEL, argLevel, x, y});
+                    pageReads.push_back({argWorld, argLevel, x, y});
                 }
             }
         }
-        deliver(TAMRIEL, known);
+        deliver(argWorld, known);
         scheduleReads();
     }
 

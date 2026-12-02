@@ -433,6 +433,23 @@ button:disabled {
     cursor: default;
 }
 
+/* The map switcher, in the breadcrumb's first place on the world view when there is more than one map. */
+.bgl-map-crumb-maps {
+    padding: 1px 4px;
+    border: 1px solid var(--chim-border, #404040);
+    border-radius: 4px;
+    background: var(--chim-surface, #1a1c20);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.bgl-map-crumb-maps[hidden],
+.bgl-map-crumb-world[hidden] {
+    display: none;
+}
+
 .bgl-map-crumb-note {
     font-size: 12px;
 }

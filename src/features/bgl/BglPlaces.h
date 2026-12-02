@@ -1,9 +1,10 @@
 // Places for the Background Life map, read from the running game: the named map markers and the
 // buildings of each city and town. A building is an exterior load door whose other side is an
-// interior cell with a named location; it is drawn at the door. Only worldspaces that share Skyrim's
-// coordinates are read: Tamriel and the worldspaces inside it that use its map or open onto it at the
-// same position (the walled cities). Worldspaces with their own coordinates, such as Blackreach or
-// Sovngarde, are left out. The persistent references are walked once per process, the first time the
+// interior cell with a named location; it is drawn at the door. Every worldspace is read and grouped
+// under its map root: the worldspace whose coordinates it shares. A child worldspace that uses its
+// parent's map data, or whose door lands in its parent next to itself (a walled city), shares its
+// parent's root; any other worldspace (Tamriel, Solstheim, Blackreach, a mod's land) is a root of its
+// own. The page draws one root at a time, as the map registry lists them. The persistent references are walked once per process, the first time the
 // page opens; doors that are not persistent are added as their cells attach. Each marker says whether
 // the player has discovered it; that is read again for every payload, so a reopened page shows places
 // discovered since.
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -23,17 +25,17 @@ namespace chim {
     class BglPlaces {
     public:
         // Limits of what is kept and sent; a load order beyond them is cut, never refused.
-        static constexpr std::size_t MAX_WORLDS = 64;
-        static constexpr std::size_t MAX_MARKERS = 2000;
-        static constexpr std::size_t MAX_DOORS = 8000;
-        static constexpr std::size_t MAX_TOWNS = 200;
+        static constexpr std::size_t MAX_WORLDS = 256;
+        static constexpr std::size_t MAX_MARKERS = 4000;
+        static constexpr std::size_t MAX_DOORS = 12000;
+        static constexpr std::size_t MAX_TOWNS = 400;
         static constexpr std::size_t MAX_BUILDINGS = 120;
         static constexpr std::size_t MAX_DOORS_PER_BUILDING = 8;
         static constexpr std::size_t MAX_NAME = 96;
         // How far from its marker a town's doors may be, in game units (a cell is 4096).
         static constexpr float TOWN_RADIUS = 4500.0f;
         static constexpr float CAPITAL_RADIUS = 6000.0f;
-        // A child worldspace whose door lands in Tamriel within this distance of itself shares Tamriel's coordinates.
+        // A child worldspace whose door lands in its parent within this distance of itself shares the parent's coordinates.
         static constexpr float GATE_DISTANCE = 8192.0f;
         // Doors of one name closer than this are one building; farther apart, they are two buildings of that name.
         static constexpr float BUILDING_SPREAD = 3072.0f;
@@ -47,6 +49,11 @@ namespace chim {
         static const std::string& payload();
         // True for Tamriel and the worldspaces found to share its coordinates. Walks first when needed. Game thread.
         static bool onSkyrimMap(const RE::TESWorldSpace* argWorld);
+        // The map root of a worldspace: the worldspace whose coordinates it shares, itself when it has its own;
+        // 0 for none or one the walk did not read. Walks first when needed. Game thread.
+        static RE::FormID mapRoot(const RE::TESWorldSpace* argWorld);
+        // A root as the page names maps by: its runtime FormID as eight upper-case hex digits.
+        static std::string rootKey(RE::FormID argRoot);
         // From the cell attach event: a door reference that came into a loaded cell. Any thread; the door
         // is read in a game-thread task, and only after the walk.
         static void onReferenceAttached(RE::TESObjectREFR* argReference);
@@ -77,7 +84,7 @@ namespace chim {
             float       x = 0.0f;
             float       y = 0.0f;
         };
-        // Reads the persistent references of every worldspace below Tamriel.
+        // Reads the persistent references of every worldspace and works out each one's map root.
         static void walk();
         // A door of a cell that attached after the walk. Game thread.
         static void addLoadedDoor(RE::FormID argReference);
@@ -95,7 +102,9 @@ namespace chim {
         static inline std::vector<Door> doors;
         // Doors already kept, by reference, so a door is never counted twice.
         static inline std::unordered_set<RE::FormID> doorRefs;
-        static inline std::unordered_set<RE::FormID> sharedWorlds;
+        // Every walked worldspace's map root.
+        static inline std::unordered_map<RE::FormID, RE::FormID> rootOf;
+        static RE::FormID rootOfId(RE::FormID argWorld);
         // The towns of the last build, for townAt.
         struct TownArea {
             std::string name;
@@ -104,6 +113,7 @@ namespace chim {
             bool        hasBuildings = false;
             RE::FormID  ownWorld = 0;
             RE::FormID  markerWorld = 0;
+            RE::FormID  root = 0;
             float       x = 0.0f;
             float       y = 0.0f;
         };

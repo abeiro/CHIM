@@ -11,23 +11,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <unordered_map>
 
 namespace chim {
     namespace {
-        // Skyrim's own worldspace; the page's map is drawn in its coordinates.
+        // Skyrim's own worldspace.
         constexpr RE::FormID TAMRIEL = 0x3C;
         // Parent levels looked through; guards against a mod that makes worldspaces each other's parent.
         constexpr int MAX_PARENT_DEPTH = 8;
-
-        bool belowTamriel(const RE::TESWorldSpace* argWorld) {
-            for (int depth = 0; argWorld && depth < MAX_PARENT_DEPTH; ++depth, argWorld = argWorld->parentWorld) {
-                if (argWorld->GetFormID() == TAMRIEL) {
-                    return true;
-                }
-            }
-            return false;
-        }
 
         // The capital marker types: the generic city and each hold capital's own icon.
         bool isCapital(std::uint16_t argType) {
@@ -95,13 +87,26 @@ namespace chim {
     }
 
     bool BglPlaces::onSkyrimMap(const RE::TESWorldSpace* argWorld) {
+        return mapRoot(argWorld) == TAMRIEL;
+    }
+
+    RE::FormID BglPlaces::mapRoot(const RE::TESWorldSpace* argWorld) {
         update();
-        return argWorld && sharedWorlds.contains(argWorld->GetFormID());
+        return argWorld ? rootOfId(argWorld->GetFormID()) : 0;
+    }
+
+    RE::FormID BglPlaces::rootOfId(RE::FormID argWorld) {
+        const auto found = rootOf.find(argWorld);
+        return found == rootOf.end() ? 0 : found->second;
+    }
+
+    std::string BglPlaces::rootKey(RE::FormID argRoot) {
+        return std::format("{:08X}", argRoot);
     }
 
     void BglPlaces::walk() {
         // One pass over each persistent cell collects the markers, the doors and whether the worldspace
-        // opens onto Tamriel at its own position; the shared ones are kept afterwards.
+        // opens onto its parent at its own position; the map roots are worked out afterwards.
         walked = true;
         dirty = true;
         const auto started = std::chrono::steady_clock::now();
@@ -112,13 +117,17 @@ namespace chim {
         std::vector<Marker> foundMarkers;
         std::vector<std::pair<Door, RE::FormID>> foundDoors;
         std::size_t worlds = 0, references = 0;
+        // Each walked worldspace's parent when it shares the parent's coordinates, else 0.
+        std::unordered_map<RE::FormID, RE::FormID> sharedParent;
         for (auto* world : dataHandler->GetFormArray<RE::TESWorldSpace>()) {
-            if (!world || !world->persistentCell || !belowTamriel(world) || worlds >= MAX_WORLDS) {
+            if (!world || !world->persistentCell || worlds >= MAX_WORLDS) {
                 continue;
             }
             ++worlds;
-            const auto worldId = world->GetFormID();
-            bool shared = worldId == TAMRIEL || (world->parentWorld && world->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData));
+            const auto  worldId = world->GetFormID();
+            const auto* parent = world->parentWorld;
+            const auto  parentId = parent ? parent->GetFormID() : RE::FormID{0};
+            bool shared = parent && world->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseMapData);
             world->persistentCell->ForEachReference([&](RE::TESObjectREFR* argReference) {
                 ++references;
                 if (!argReference || argReference->IsDeleted()) {
@@ -136,12 +145,12 @@ namespace chim {
                 if (!isLoadDoor(*argReference)) {
                     return RE::BSContainer::ForEachResult::kContinue;
                 }
-                // A door that lands in Tamriel next to itself shows this worldspace sits on Tamriel's map.
+                // A door that lands in the parent next to itself shows this worldspace sits on its parent's map.
                 const auto linked = linkedDoorOf(*argReference);
-                if (!shared && linked) {
+                if (!shared && parent && linked) {
                     const auto* linkedCell = cellOf(*linked);
                     const auto* linkedWorld = linkedCell && !linkedCell->IsInteriorCell() ? linked->GetWorldspace() : nullptr;
-                    if (linkedWorld && linkedWorld->GetFormID() == TAMRIEL &&
+                    if (linkedWorld && linkedWorld->GetFormID() == parentId &&
                         argReference->GetPosition().GetDistance(linked->GetPosition()) < GATE_DISTANCE) {
                         shared = true;
                     }
@@ -152,17 +161,26 @@ namespace chim {
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
-            if (shared) {
-                sharedWorlds.insert(worldId);
+            sharedParent[worldId] = shared ? parentId : RE::FormID{0};
+        }
+        // A root is the first worldspace up the parents that does not share its parent's coordinates. A parent
+        // the walk did not read (no persistent cell) ends the climb at the last one read.
+        for (const auto& [worldId, parentId] : sharedParent) {
+            auto root = worldId;
+            for (int depth = 0; depth < MAX_PARENT_DEPTH; ++depth) {
+                const auto found = sharedParent.find(root);
+                if (found == sharedParent.end() || found->second == 0 || !sharedParent.contains(found->second)) {
+                    break;
+                }
+                root = found->second;
             }
+            rootOf[worldId] = root;
         }
         for (auto& marker : foundMarkers) {
-            if (sharedWorlds.contains(marker.world)) {
-                markers.push_back(std::move(marker));
-            }
+            markers.push_back(std::move(marker));
         }
         for (auto& [door, reference] : foundDoors) {
-            if (sharedWorlds.contains(door.world) && doorRefs.insert(reference).second) {
+            if (doorRefs.insert(reference).second) {
                 doors.push_back(std::move(door));
             }
         }
@@ -183,8 +201,12 @@ namespace chim {
         }
         walkMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         listening.store(true);
-        spdlog::info("bgl_places_walk worlds={} shared_worlds={} references={} markers={} persistent_doors={} loaded_doors={} unresolved_doors={} ms={:.1f}",
-            worlds, sharedWorlds.size(), references, markers.size(), persistentDoors, loadedDoors, unresolvedDoors, walkMs);
+        std::unordered_set<RE::FormID> roots;
+        for (const auto& [worldId, root] : rootOf) {
+            roots.insert(root);
+        }
+        spdlog::info("bgl_places_walk worlds={} roots={} references={} markers={} persistent_doors={} loaded_doors={} unresolved_doors={} ms={:.1f}",
+            worlds, roots.size(), references, markers.size(), persistentDoors, loadedDoors, unresolvedDoors, walkMs);
     }
 
     bool BglPlaces::readDoor(RE::TESObjectREFR& argReference, RE::FormID argWorld, Door& argOut) {
@@ -231,7 +253,7 @@ namespace chim {
         }
         const auto* world = reference->GetWorldspace();
         Door door;
-        if (!world || !sharedWorlds.contains(world->GetFormID()) || !readDoor(*reference, world->GetFormID(), door)) {
+        if (!world || rootOfId(world->GetFormID()) == 0 || !readDoor(*reference, world->GetFormID(), door)) {
             return;
         }
         doorRefs.insert(argReference);
@@ -257,8 +279,8 @@ namespace chim {
     }
 
     void BglPlaces::build() {
-        // Towns are the capital, town and settlement markers. A capital with its own worldspace (a walled
-        // city) takes every door of that worldspace; any other door joins the nearest town within reach.
+        // Towns are the capital, town and settlement markers, per map root. A capital with its own worldspace (a
+        // walled city) takes every door of that worldspace; any other door joins the nearest town of its root.
         dirty = false;
         struct Town {
             const Marker*                            marker = nullptr;
@@ -274,16 +296,19 @@ namespace chim {
             if ((!capital && !isTown(marker.type)) || towns.size() >= MAX_TOWNS) {
                 continue;
             }
-            // The first marker of a name wins, except that a capital replaces a town of the same name.
-            const auto found = byName.find(marker.name);
+            // The first marker of a name on a map wins, except that a capital replaces a town of the same name.
+            const auto root = rootOfId(marker.world);
+            const auto own = marker.world != root ? marker.world : RE::FormID{0};
+            const auto key = rootKey(root) + "/" + marker.name;
+            const auto found = byName.find(key);
             if (found != byName.end()) {
                 if (capital && !towns[found->second].capital) {
-                    towns[found->second] = {&marker, true, marker.world != TAMRIEL ? marker.world : 0, {}};
+                    towns[found->second] = {&marker, true, own, {}};
                 }
                 continue;
             }
-            byName.emplace(marker.name, towns.size());
-            towns.push_back({&marker, capital, capital && marker.world != TAMRIEL ? marker.world : 0, {}});
+            byName.emplace(key, towns.size());
+            towns.push_back({&marker, capital, capital ? own : RE::FormID{0}, {}});
         }
         std::unordered_map<RE::FormID, std::size_t> cityOfWorld;
         for (std::size_t index = 0; index < towns.size(); ++index) {
@@ -296,10 +321,12 @@ namespace chim {
             if (const auto city = cityOfWorld.find(door.world); city != cityOfWorld.end()) {
                 home = &towns[city->second];
             } else {
-                // Tamriel doors go to towns in Tamriel; doors of another shared worldspace may join any town.
-                float best = 0.0f;
+                // A root's own doors go to towns in the root; doors of a worldspace sharing it may join any of its towns.
+                const auto root = rootOfId(door.world);
+                float      best = 0.0f;
                 for (auto& town : towns) {
-                    if (door.world == TAMRIEL && town.marker->world != TAMRIEL) {
+                    const auto townWorld = town.marker->world;
+                    if (rootOfId(townWorld) != root || (door.world == root && townWorld != root)) {
                         continue;
                     }
                     const float distance = std::hypot(door.x - town.marker->x, door.y - town.marker->y);
@@ -330,8 +357,8 @@ namespace chim {
         std::size_t discoveredCount = 0;
         for (const auto& marker : markers) {
             const char* kind = isCapital(marker.type) ? "capital" : (isTown(marker.type) ? "town" : "place");
-            markerList.push_back({{"name", marker.name}, {"kind", kind}, {"x", std::lround(marker.x)}, {"y", std::lround(marker.y)},
-                {"discovered", marker.discovered}});
+            markerList.push_back({{"name", marker.name}, {"kind", kind}, {"map", rootKey(rootOfId(marker.world))}, {"x", std::lround(marker.x)},
+                {"y", std::lround(marker.y)}, {"discovered", marker.discovered}});
             discoveredCount += marker.discovered ? 1 : 0;
         }
         auto townList = nlohmann::json::array();
@@ -353,13 +380,15 @@ namespace chim {
                 buildings.push_back({{"name", name}, {"x", std::lround(sumX / count)}, {"y", std::lround(sumY / count)}, {"doors", std::move(points)}});
             }
             buildingCount += buildings.size();
+            const auto townRoot = rootOfId(town.marker->world);
             townAreas.push_back({town.marker->name, town.capital, town.marker->discovered, !buildings.empty(), town.ownWorld, town.marker->world,
-                town.marker->x, town.marker->y});
-            townList.push_back({{"name", town.marker->name}, {"capital", town.capital}, {"discovered", town.marker->discovered}, {"x", std::lround(town.marker->x)},
+                townRoot, town.marker->x, town.marker->y});
+            townList.push_back({{"name", town.marker->name}, {"capital", town.capital}, {"map", rootKey(townRoot)}, {"discovered", town.marker->discovered},
+                {"x", std::lround(town.marker->x)},
                 {"y", std::lround(town.marker->y)}, {"buildings", std::move(buildings)}});
         }
         const nlohmann::json places{{"markers", std::move(markerList)}, {"towns", std::move(townList)},
-            {"stats", {{"worlds", sharedWorlds.size()}, {"doors", doors.size()}, {"loadedDoors", loadedDoors}, {"buildings", buildingCount},
+            {"stats", {{"worlds", rootOf.size()}, {"doors", doors.size()}, {"loadedDoors", loadedDoors}, {"buildings", buildingCount},
                           {"ms", std::lround(walkMs)}}}};
         text = places.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         spdlog::info("bgl_places_payload towns={} buildings={} markers={} discovered={} bytes={}", towns.size(), buildingCount, markers.size(),
@@ -367,7 +396,8 @@ namespace chim {
     }
 
     std::optional<BglPlaces::TownHere> BglPlaces::townAt(const RE::TESWorldSpace* argWorld, float argX, float argY) {
-        if (!argWorld || !std::isfinite(argX) || !std::isfinite(argY) || !onSkyrimMap(argWorld)) {
+        const auto root = argWorld && std::isfinite(argX) && std::isfinite(argY) ? mapRoot(argWorld) : RE::FormID{0};
+        if (root == 0) {
             return std::nullopt;
         }
         // payload() rebuilds the towns when a door was added or a marker discovered since the last build.
@@ -380,7 +410,7 @@ namespace chim {
                 home = &town;
                 break;
             }
-            if (world == TAMRIEL && town.markerWorld != TAMRIEL) {
+            if (town.root != root || (world == root && town.markerWorld != root)) {
                 continue;
             }
             const float distance = std::hypot(argX - town.x, argY - town.y);

@@ -19,7 +19,7 @@
 */
 (function () {
     'use strict';
-    window.chim4BglVersion = 7;
+    window.chim4BglVersion = 8;
     var STATES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
     var STAY_WORDS = {sleep: 'Sleeping at', eat: 'Eating at', work: 'Working at', socialize: 'With others at', relax: 'Staying at'};
     var MESSAGES = {
@@ -111,11 +111,14 @@
         return clock && clock.date ? clock.date + (clock.time ? ', ' + clock.time : '') : '';
     }
 
+    // A map root as native code names it: the worldspace's runtime FormID in eight hex digits.
+    var worldKey = /^[0-9A-F]{8}$/;
+
     // Checks one row as the native view builds it; a page never shows a row of another shape.
     function validNpc(npc) {
         return npc && typeof npc.id === 'string' && characterId.test(npc.id) && typeof npc.name === 'string'
             && typeof STATES[npc.state] === 'string' && typeof npc.found === 'boolean' && typeof npc.runPending === 'boolean'
-            && npc.pos && ['skyrim', 'other', 'none'].indexOf(npc.pos.map) >= 0 && typeof npc.pos.x === 'number'
+            && npc.pos && (['other', 'none'].indexOf(npc.pos.map) >= 0 || worldKey.test(npc.pos.map)) && typeof npc.pos.x === 'number'
             && typeof npc.pos.y === 'number' && isFinite(npc.pos.x) && isFinite(npc.pos.y) && typeof npc.pos.interior === 'boolean'
             && typeof npc.pos.cell === 'string' && typeof npc.pos.worldspace === 'string' && typeof npc.pos.source === 'string'
             && (npc.place === null || typeof npc.place === 'string')
@@ -492,13 +495,13 @@
     }
 
     function validPlaces(places) {
-        return !!places && Array.isArray(places.markers) && places.markers.length <= 2000 && Array.isArray(places.towns) && places.towns.length <= 200
+        return !!places && Array.isArray(places.markers) && places.markers.length <= 4000 && Array.isArray(places.towns) && places.towns.length <= 400
             && places.markers.every(function (marker) {
                 return marker && validPlaceName(marker.name) && ['capital', 'town', 'place'].indexOf(marker.kind) >= 0 && finiteNumber(marker.x) && finiteNumber(marker.y)
-                    && typeof marker.discovered === 'boolean';
+                    && typeof marker.discovered === 'boolean' && worldKey.test(marker.map);
             })
             && places.towns.every(function (town) {
-                return town && validPlaceName(town.name) && typeof town.capital === 'boolean' && typeof town.discovered === 'boolean'
+                return town && validPlaceName(town.name) && typeof town.capital === 'boolean' && typeof town.discovered === 'boolean' && worldKey.test(town.map)
                     && finiteNumber(town.x) && finiteNumber(town.y)
                     && Array.isArray(town.buildings) && town.buildings.length <= 120 && town.buildings.every(function (building) {
                         return building && validPlaceName(building.name) && finiteNumber(building.x) && finiteNumber(building.y)
@@ -516,12 +519,13 @@
         map.setPlaces(data.places);
     };
 
-    // Terrain tiles as BackgroundLifeView::sendTerrain builds them: ready [level, x, y, src]; missing and retry
-    // (dropped from native code's full queue, to ask for again) [level, x, y].
+    // Terrain tiles as BackgroundLifeView::sendTerrain builds them, all of one worldspace: ready [level, x, y, src];
+    // missing and retry (dropped from native code's full queue, to ask for again) [level, x, y]. A worldspace's
+    // grid may start at any cell, so the cells are only checked to be whole numbers in range.
     function validTile(entry, withSource) {
         if (!Array.isArray(entry) || entry.length !== (withSource ? 4 : 3) || [4, 8, 16, 32].indexOf(entry[0]) < 0) { return false; }
         for (var i = 1; i <= 2; i++) {
-            if (typeof entry[i] !== 'number' || entry[i] % 1 !== 0 || entry[i] % entry[0] !== 0 || entry[i] < -96 || entry[i] > 96 - entry[0]) { return false; }
+            if (typeof entry[i] !== 'number' || entry[i] % 1 !== 0 || entry[i] < -1024 || entry[i] > 1024) { return false; }
         }
         return !withSource || (typeof entry[3] === 'string' && window.ChimBglMap.TERRAIN_SRC.test(entry[3])
             && entry[3].indexOf('/' + entry[0] + '.' + entry[1] + '.' + entry[2] + '.') > 0);
@@ -560,7 +564,30 @@
             || !data.tiles.every(function (entry) { return validTile(entry, true); })
             || !data.missing.every(function (entry) { return validTile(entry, false); })
             || !data.retry.every(function (entry) { return validTile(entry, false); })) { return; }
-        map.setTerrain(data.tiles, data.missing, data.retry);
+        map.setTerrain(data.tiles, data.missing, data.retry, worldKey.test(data.world) ? data.world : null);
+    };
+
+    // The registry's maps as BackgroundLifeView::readMaps sends them, for the map switcher.
+    function validCells(cells) {
+        return !!cells && ['x0', 'y0', 'x1', 'y1'].every(function (key) {
+            return typeof cells[key] === 'number' && cells[key] % 1 === 0 && Math.abs(cells[key]) <= 1024;
+        }) && cells.x0 <= cells.x1 && cells.y0 <= cells.y1;
+    }
+
+    function validMap(entry) {
+        return !!entry && typeof entry.id === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(entry.id) && typeof entry.name === 'string'
+            && entry.name.length > 0 && entry.name.length <= 128 && worldKey.test(entry.world) && validCells(entry.cells)
+            && Array.isArray(entry.levels) && entry.levels.length > 0 && entry.levels.every(function (level) { return [4, 8, 16, 32].indexOf(level) >= 0; })
+            && (!entry.grid || (typeof entry.grid.x0 === 'number' && typeof entry.grid.y0 === 'number' && entry.grid.x0 % 1 === 0 && entry.grid.y0 % 1 === 0));
+    }
+
+    window.chim4BglSetMaps = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || !map || !Array.isArray(data.maps) || data.maps.length > 32) { return; }
+        // A malformed entry is left out rather than losing every map.
+        var maps = data.maps.filter(validMap);
+        if (maps.length > 0) { map.setMaps(maps); }
     };
 
     window.chim4BglSetWrite = function (json) {

@@ -7,9 +7,10 @@
 // action of the Utilities window (BglMapTiles).
 //
 // Levels 4, 8, 16 and 32: a tile covers level x level cells (4096 game units each) and is named after
-// its south-west cell. The in-game map shows Tamriel only: its LOD covers cells -96 to 95 on both axes,
-// and its tiles keep the cache folder and URLs they always had. Any other worldspace is built only
-// inside the area and levels of its LODSettings file (WorldLod), and cached in a folder of its own.
+// its south-west cell. Tamriel's LOD covers cells -96 to 95 on both axes, and its tiles keep the cache
+// folder and URLs they always had. Any other worldspace (the in-game map shows each map of the registry)
+// is read only inside the area and levels of its LODSettings file (WorldLod), and cached in a folder of
+// its own.
 #pragma once
 
 #include <cstddef>
@@ -24,9 +25,9 @@ namespace chim {
     // hashing, the cache and the encoding run on one worker thread of its own.
     class BglTerrain {
     public:
-        // Tamriel in Skyrim.esm, the worldspace the in-game map shows.
+        // Tamriel in Skyrim.esm.
         static constexpr RE::FormID TAMRIEL = 0x0000003C;
-        // The cells the in-game map may ask for (Tamriel).
+        // The cells the in-game map may ask for in Tamriel.
         static constexpr int MIN_CELL = -96;
         static constexpr int MAX_CELL = 96;
         // Most tiles one request may name.
@@ -49,6 +50,7 @@ namespace chim {
         static constexpr auto CACHE_URL = "cache/terrain/";
 
         struct Tile {
+            RE::FormID  world = 0;
             int         level = 0;
             int         x = 0;
             int         y = 0;
@@ -83,16 +85,19 @@ namespace chim {
         };
         using FinishedHandler = std::function<void(const Finished&)>;
 
-        // Receives every Tamriel tile that becomes known: at once for one already built or missing, later
-        // for one that is built now. The Background Life view passes them to the page when it is open.
+        // Receives every tile the page asked for that becomes known, of any worldspace: at once for one already
+        // built or missing, later for one that is built now. The Background Life view passes them to the page.
         static void setSink(Sink argSink);
         // Receives every tile of every worldspace that finishes, and the build's tiles that were already known.
         static void setFinishedHandler(FinishedHandler argHandler);
         // Whether level and the south-west cells form a valid range of at most MAX_REQUEST Tamriel tiles.
         static bool validRange(int argLevel, int argX0, int argY0, int argX1, int argY1);
-        // Asks for the Tamriel tiles of one level from (argX0, argY0) to (argX1, argY1), inclusive, for
+        // The same for any worldspace: Tamriel by the range above, another by its LOD settings (a level they
+        // list, south-west cells on its grid inside its area). False for a worldspace without terrain LOD.
+        static bool validRange(RE::FormID argWorld, int argLevel, int argX0, int argY0, int argX1, int argY1);
+        // Asks for the tiles of argWorld of one level from (argX0, argY0) to (argX1, argY1), inclusive, for
         // the page. Invalid ranges are ignored.
-        static void request(int argLevel, int argX0, int argY0, int argX1, int argY1);
+        static void request(RE::FormID argWorld, int argLevel, int argX0, int argY0, int argX1, int argY1);
         // Stops the page's reads still waiting, for a page that closed. Tiles already handed to the
         // worker finish there and are kept in the cache; the build's reads go on.
         static void cancel();
