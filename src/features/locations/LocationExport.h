@@ -16,7 +16,9 @@
 #include <deque>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace chim {
     // Single shared export. Every public method runs on the game thread; uploads run on the ApiClient
@@ -37,6 +39,9 @@ namespace chim {
         static constexpr std::size_t MAX_NAME_BYTES = 255;
         // Parents looked through for a named one; the server walks at most 16 levels as well.
         static constexpr std::size_t MAX_PARENT_DEPTH = 16;
+        // Outside doors sent per location (enabled ones first), and doors kept per location while indexing.
+        static constexpr std::size_t MAX_DOORS = 4;
+        static constexpr std::size_t MAX_INDEXED_DOORS = 16;
 
         // What the Utilities window shows. Counts cover the current or last export.
         struct Progress {
@@ -110,6 +115,12 @@ namespace chim {
         // An editor ID the server accepts: 1 to 255 printable characters without spaces; else empty.
         static std::string usableEditorId(const char* argEditorId);
 
+        // Indexes the outside doors of locations: every persistent load door in a worldspace whose other side
+        // stands in an interior cell, filed under that cell's location. A house or shop with markers only inside
+        // then gets a position where its door stands (outside_door markers). Game thread; once per export, or
+        // on the first record built before any export.
+        static void buildDoorIndex();
+
         // Game thread: lists the locations and sends the first batch. argAutomatic marks a start from sync-status.
         void begin(bool argAutomatic);
 
@@ -152,5 +163,8 @@ namespace chim {
         bool                          finalSent = false;
         // The last epoch whose sync-status was asked, so each load asks at most once.
         std::uint64_t                 syncCheckedEpoch = 0;
+        // Outside doors by location FormID (buildDoorIndex), and whether the index was built in this process.
+        static inline std::unordered_map<RE::FormID, std::vector<RE::FormID>> doorIndex;
+        static inline bool                                                   doorIndexBuilt = false;
     };
 }
