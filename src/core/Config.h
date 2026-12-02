@@ -76,6 +76,9 @@ namespace chim {
         float rechatMaxTurns = 2.0f;
         // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
         bool rechatOffWhileSneaking = true;
+        // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
+        // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
+        std::string playerMood = "neutral";
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {

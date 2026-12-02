@@ -196,6 +196,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h
 		src/features/dialogue/InventoryDetail.cpp src/features/dialogue/InventoryDetail.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h

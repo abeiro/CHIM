@@ -89,15 +89,86 @@
                                     </div>
                                 </div>
 
+                                <!-- CHIM 4: the original chatbox's dropdowns. A choice asks the plugin; the badge changes only when the
+                                     plugin answers with what is in use. Speech mode is for your next typed or spoken line and returns to
+                                     Standard after it (% or !! at the start of a line whispers or shouts that line alone); Mood
+                                     stays until you change it. LLM Model is the server's setting for every conversation. -->
                                 <div class="chatbox-control-block selector-stack">
-                                    <div class="chatbox-control-label" id="chat-rechat-label">Rechat mode</div>
+                                    <div class="chatbox-control-label" id="chat-speech-label">Speech mode</div>
                                     <div class="chatbox-control-value">
-                                        <!-- CHIM 4: one button per mode. A press asks the plugin for that mode; the pressed
-                                             button moves only when the plugin answers with the mode in use. -->
-                                        <div id="chat-rechat" class="chat-rechat" role="group" aria-labelledby="chat-rechat-label">
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="off" aria-pressed="false" disabled title="Rechat off">Off</button>
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="tight" aria-pressed="false" disabled title="Tight Rechat">Tight</button>
-                                            <button class="focus-btn focus-btn-compact chat-rechat-option" type="button" data-mode="conversational" aria-pressed="false" disabled title="Conversational Rechat">Conversational</button>
+                                        <div class="chatbox-tile-selector">
+                                            <button id="chat-speech-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-speech-options" aria-labelledby="chat-speech-label chat-speech-current" title="Switch speech mode for your next line" disabled>
+                                                <span id="chat-speech-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                            </button>
+                                            <div id="chat-speech-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-speech-label">
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="normal" disabled>Standard</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="whisper" disabled>Whisper</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="shout" disabled>Shout</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label" id="chat-mood-label">Mood</div>
+                                    <div class="chatbox-control-value">
+                                        <div class="chatbox-tile-selector">
+                                            <button id="chat-mood-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-mood-options" aria-labelledby="chat-mood-label chat-mood-current" title="Your mood, sent with your lines until you change it" disabled>
+                                                <span id="chat-mood-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                            </button>
+                                            <div id="chat-mood-options" class="chatbox-tile-options chat-mood-options hidden" role="listbox" aria-labelledby="chat-mood-label">
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="neutral" disabled>Neutral</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="happy" disabled>Happy</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="sad" disabled>Sad</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="angry" disabled>Angry</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="fearful" disabled>Fearful</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="surprised" disabled>Surprised</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="disgusted" disabled>Disgusted</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="calm" disabled>Calm</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="amused" disabled>Amused</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="proud" disabled>Proud</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="grateful" disabled>Grateful</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="hopeful" disabled>Hopeful</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="worried" disabled>Worried</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="ashamed" disabled>Ashamed</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="affectionate" disabled>Affectionate</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mood="curious" disabled>Curious</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="chat-model-control" class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label" id="chat-model-label">LLM Model</div>
+                                    <div class="chatbox-control-value">
+                                        <div class="chatbox-tile-selector">
+                                            <button id="chat-model-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-model-options" aria-labelledby="chat-model-label chat-model-current" title="Switch the LLM model used for conversation (a server-wide setting)" disabled>
+                                                <span id="chat-model-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                            </button>
+                                            <div id="chat-model-options" class="chatbox-tile-options chat-model-options hidden" role="listbox" aria-labelledby="chat-model-label">
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="standard" disabled>Standard</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="fast" disabled>Fast</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="powerful" disabled>Powerful</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="experimental" disabled>Experimental</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="rotate" disabled>Rotate</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="chatbox-control-block selector-stack">
+                                    <div class="chatbox-control-label" id="chat-rechat-label">Rechat Mode</div>
+                                    <div class="chatbox-control-value">
+                                        <div class="chatbox-tile-selector">
+                                            <button id="chat-rechat-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-rechat-options" aria-labelledby="chat-rechat-label chat-rechat-current" title="Switch Rechat mode" disabled>
+                                                <span id="chat-rechat-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                                <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                            </button>
+                                            <div id="chat-rechat-options" class="chatbox-tile-options chat-rechat-options hidden" role="listbox" aria-labelledby="chat-rechat-label">
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="off" disabled>Off</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="tight" disabled>Tight</button>
+                                                <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-mode="conversational" disabled>Conversational</button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -221,6 +292,15 @@
                              the one risky action, is red, set apart at the right and asks for a second press. -->
                         <div class="focus-chatbox-actions">
                             <div class="focus-chatbox-actions-row focus-chatbox-actions-row-primary">
+                                <!-- The original's window position: top, centre or bottom of the screen, kept by this page. -->
+                                <div class="focus-chatbox-position-picker">
+                                    <span class="focus-chatbox-position-label" id="chat-position-label">Position</span>
+                                    <div class="focus-chatbox-position-buttons" role="group" aria-labelledby="chat-position-label">
+                                        <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move chatbox to top">&#8593;</button>
+                                        <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center chatbox">&#8722;</button>
+                                        <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move chatbox to bottom">&#8595;</button>
+                                    </div>
+                                </div>
                                 <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                                 <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
                                 <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>

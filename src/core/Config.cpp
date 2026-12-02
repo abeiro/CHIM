@@ -79,6 +79,8 @@ namespace chim {
                 number(key, value, 0.0f, 1000.0f, config.rechatMaxTurns);
             } else if (section == "dialogue" && key == "rechatoffwhilesneaking") {
                 config.rechatOffWhileSneaking = flag(value);
+            } else if (section == "dialogue" && key == "playermood") {
+                config.playerMood = lower(value);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, 0.0f, 500.0f, config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -229,8 +231,8 @@ namespace chim {
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
         spdlog::info("config_vision background={} use_soulgaze={}", config.visionBackground, config.visionUseSoulGaze);
-        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={}", config.rechatMode,
-            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking);
+        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
+            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
     }

@@ -34,6 +34,11 @@ namespace chim {
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
+        static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
+        static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
+        // The server setting behind the LLM Model control, the same one the CHIM Actions settings menu edits.
+        static constexpr auto MODEL_KEY = "llm.conversation_mode";
+        static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -61,7 +66,10 @@ namespace chim {
         // version 24 page that would hide it is never opened. Version 26 adds the Director opening, Wait
         // Here, Halt AI Actions and the Rechat Mode control. Version 27 is the review layout: Halt asks for a
         // second press and an empty target name means nobody would answer; the commands are unchanged.
-        static constexpr auto PAGE_VERSION = "28";
+        // Version 29 brings back the original chatbox's dropdowns: Speech mode (whisper, normal, shout) and Mood
+        // of the player's next line, LLM Model and Rechat Mode, plus the window position and the % and !!
+        // one-line speech shortcuts.
+        static constexpr auto PAGE_VERSION = "29";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -126,6 +134,9 @@ namespace chim {
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
+        // Shows the speech mode and mood the next ordinary line will carry (PlayerLineDelivery), such as after
+        // a whispered or shouted line returned the speech mode to normal. Kept while the window is hidden.
+        static void showLineDelivery();
         // Any thread: refresh only the current opening's addressed history, never its draft or target.
         static void refreshObjectHistory(std::uint64_t argEpoch, std::string argCheckpoint, std::string argObject);
 
@@ -170,6 +181,14 @@ namespace chim {
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
+        // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.
+        static void onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood);
+        // The LLM Model control (game thread). readModelMode asks the server for the mode in use for this
+        // opening; onModelCommand changes it only while the value read is still stored; showModelMode tells
+        // the page what is in use ("" when unknown) and argProblem when a change did not happen.
+        static void readModelMode();
+        static void onModelCommand(const std::string& argMode);
+        static void showModelMode(const std::string& argProblem);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
@@ -203,7 +222,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.
@@ -260,6 +279,12 @@ namespace chim {
         static inline std::uint64_t       domGeneration = 0;
         static inline std::string         domPageId;
         static inline bool                isOpen = false;
+        // LLM Model state, game thread only: the mode the server last reported, whether it is a stored global
+        // value (not the default), whether it is known at all, and whether a change is waiting for its answer.
+        static inline std::string         modelMode;
+        static inline bool                modelStored = false;
+        static inline bool                modelKnown = false;
+        static inline bool                modelWriting = false;
         static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.

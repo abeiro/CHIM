@@ -43,6 +43,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/orders/CompanionOrders.h"
@@ -1025,6 +1026,12 @@ namespace chim {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
         } else if (scene) {
             body["dialogue"]["observation"] = argText;
+        }
+        // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
+        // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
+        // chat shows Normal again once it is taken.
+        if (directPlayerLine && PlayerLineDelivery::attach(body)) {
+            ChatView::showLineDelivery();
         }
         // The structured inventory belongs only to the check that captured this generation. Any other
         // observe request leaves the argument empty, so it cannot attach the field.

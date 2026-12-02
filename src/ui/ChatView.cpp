@@ -10,11 +10,13 @@
 #include "features/books/BookReads.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/speech/SpeakerManager.h"
+#include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
@@ -30,6 +32,7 @@
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <limits>
@@ -848,6 +851,108 @@ namespace chim {
                                                .dump());
     }
 
+    void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood) {
+        // Like Rechat, the page shows a choice only after this answer, so a refused value never looks chosen.
+        if (!argSpeech.empty() && !PlayerLineDelivery::setSpeechMode(argSpeech)) {
+            spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_speech_mode");
+        }
+        if (!argMood.empty() && !PlayerLineDelivery::setMood(argMood)) {
+            spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_mood");
+        }
+        spdlog::info("player_line_delivery_chosen speech_mode={} player_mood={}", PlayerLineDelivery::speechMode(), PlayerLineDelivery::mood());
+        showLineDelivery();
+    }
+
+    void ChatView::readModelMode() {
+        // Asked once per opening. The answer counts only for the page load it was asked for; the mode is
+        // a server-wide setting, so it is kept even when the window closed meanwhile.
+        const auto page = domGeneration;
+        const bool queued = ApiClient::get().get(std::string("/api/v1/edit/config/") + MODEL_KEY, [page](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, status = argResponse.status, body = argResponse.body]() {
+                if (page != domGeneration || modelWriting) {
+                    return;
+                }
+                const auto item = body.is_object() ? body.value("item", nlohmann::json()) : nlohmann::json();
+                const auto value = item.is_object() ? item.value("value", nlohmann::json()) : nlohmann::json();
+                modelKnown = status == 200 && item.value("key", std::string()) == MODEL_KEY && value.is_string() &&
+                    std::ranges::find(MODEL_MODES, value.get<std::string>()) != MODEL_MODES.end();
+                if (modelKnown) {
+                    modelMode = value.get<std::string>();
+                    modelStored = item.value("source", std::string()) == "global";
+                } else {
+                    spdlog::warn("chat_model_mode_unknown status={}", status);
+                }
+                showModelMode({});
+            });
+        });
+        if (!queued) {
+            modelKnown = false;
+            showModelMode({});
+        }
+    }
+
+    void ChatView::onModelCommand(const std::string& argMode) {
+        // The server changes the mode only while the value this opening read is still stored, as the
+        // CHIM Actions settings menu does, so two editors never overwrite each other unseen.
+        if (std::ranges::find(MODEL_MODES, argMode) == MODEL_MODES.end()) {
+            spdlog::warn("chat_command_ignored action=llmMode reason=unknown_mode");
+            showModelMode({});
+            return;
+        }
+        if (!modelKnown || modelWriting) {
+            showModelMode(modelWriting ? "The last LLM Model change is still waiting for the server." : "The server has not reported the LLM Model yet.");
+            return;
+        }
+        if (argMode == modelMode) {
+            showModelMode({});
+            return;
+        }
+        nlohmann::json body = {{"present", true}, {"value", argMode},
+            {"expected", {{"present", modelStored}, {"value", modelStored ? nlohmann::json(modelMode) : nlohmann::json()}}}};
+        modelWriting = true;
+        const bool queued = ApiClient::get().patch(std::string("/api/v1/edit/config/") + MODEL_KEY, std::move(body),
+            [argMode](const ApiResponse& argResponse) {
+                const auto& answer = argResponse.body;
+                const auto item = answer.is_object() ? answer.value("item", nlohmann::json()) : nlohmann::json();
+                const bool saved = argResponse.status == 200 && item.is_object() && item.value("key", std::string()) == MODEL_KEY &&
+                    item.value("value", nlohmann::json()) == argMode && item.value("source", std::string()) == "global";
+                ViewSupport::onGameThread([argMode, saved, status = argResponse.status]() {
+                    modelWriting = false;
+                    spdlog::info("chat_model_mode_saved mode={} saved={} status={}", argMode, saved, status);
+                    if (saved) {
+                        modelMode = argMode;
+                        modelStored = true;
+                        showModelMode({});
+                        return;
+                    }
+                    // A refused or unclear answer: what the server now holds is read again and shown.
+                    showModelMode("The server did not change the LLM Model.");
+                    readModelMode();
+                });
+            },
+            // A load withdraws the change before it is sent; the answer then reads the mode again.
+            LoadEpoch::current(), []() { return true; });
+        if (!queued) {
+            modelWriting = false;
+            showModelMode("The LLM Model change could not be sent. Try again.");
+        }
+    }
+
+    void ChatView::showModelMode(const std::string& argProblem) {
+        // "" tells the page the mode is unknown, so the control stays disabled rather than guessing.
+        callPage(SET_MODEL_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                         {"mode", modelKnown ? modelMode : std::string()}, {"problem", argProblem}}
+                                         .dump());
+    }
+
+    void ChatView::showLineDelivery() {
+        // Sent even while the window is hidden, so the next opening never shows a whisper already used.
+        callPage(SET_LINE_DELIVERY_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                 {"speech", std::string(PlayerLineDelivery::speechMode())},
+                                                 {"mood", std::string(PlayerLineDelivery::mood())}}
+                                                 .dump());
+    }
+
     void ChatView::open() {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
@@ -902,7 +1007,9 @@ namespace chim {
             // NPC it would go to (empty when nobody would answer). The Rechat mode is shown, not stored.
             {"director", directPending},
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
-            {"rechatMode", std::string(DialogueResults::rechatMode())}};
+            {"rechatMode", std::string(DialogueResults::rechatMode())},
+            // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
+            {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())}};
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
@@ -936,6 +1043,9 @@ namespace chim {
             }
         }
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
+        showModelMode({});
+        readModelMode();
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
@@ -1031,6 +1141,10 @@ namespace chim {
             onOrderCommand(action, token, argOriginEpoch);
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
+        } else if (action == "lineDelivery") {
+            onLineDeliveryCommand(readText("speech"), readText("mood"));
+        } else if (action == "llmMode") {
+            onModelCommand(readText("mode"));
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
@@ -1160,7 +1274,7 @@ namespace chim {
                 return;
             }
             if (action != "query") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct");
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"));
             } else {
                 onQuery(page, request);
             }
@@ -1214,7 +1328,7 @@ namespace chim {
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1237,11 +1351,18 @@ namespace chim {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             if (!text.empty() && session) {
+                // A % or !! shortcut whispers or shouts this one line. It replaces the Speech mode only for the
+                // line, which uses it up; a line that is not sent gives the earlier choice back.
+                const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
+                const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
                 if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
-                } else if (!argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
+                } else if (speechShortcut) {
+                    PlayerLineDelivery::setSpeechMode(previousSpeech);
+                }
+                if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
                     if (operation) {
                         PushToTalk::get().cancel("typed_narrator_line");
