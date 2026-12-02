@@ -72,7 +72,7 @@ types and description added 2026-12-01.
 Not tested in game yet. Server side: `POST /api/v1/locations/place` (`managers/LocationManager/README.md`).
 
 1. The Utilities window has a **Custom location** card: a name (up to 80 characters), a size (512, 1024, 2048 or
-   4096 game units), **Type** chips (Camp, Home, Town, City, Inn, Shop...), an optional description (up to 1000
+   4096 game units), **Type** chips (Home, Camp, Town, City, Inn, Shop, Farm, Landmark), an optional description (up to 1000
    characters) and **Keep for every playthrough**. Unticked, the place belongs to the current playthrough
    (`kind: "player"`); ticked, every playthrough sees it (`kind: "curated"`).
 2. The DLL reads the player's position on the game thread (`ActorPosition::mapPosition`) and sends it with the
