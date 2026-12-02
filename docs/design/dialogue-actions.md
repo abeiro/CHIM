@@ -1017,7 +1017,9 @@ book, potion, ingredient, key, soul gem or scroll with a playable base, enabled,
 for activation. A quest object (a reference filling a quest alias) is offered too, with a warning in
 the log (`take_held_item_quest_object`), because handing it over can stall or break that quest. A held
 object that is not offered logs `take_held_item_declined` with `item_not_takeable` or
-`npc_out_of_range`. The server tells the NPC what the player holds and may answer:
+`npc_out_of_range`. The player line that opens a Rechat keeps both fields, so the NPC who answers it
+first may take the item; Rechat turns after it do not carry them. The server tells the NPC what the
+player holds and may answer:
 
 ```json
 "result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",

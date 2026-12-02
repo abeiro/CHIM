@@ -1490,8 +1490,7 @@ namespace chim {
             body.erase(GiveItemTo::CAPABILITY);
             body.erase(GiveItemTo::RECIPIENTS);
             body.erase(GiveItemTo::STACKS);
-            body.erase(TakeHeldItem::CAPABILITY);
-            body.erase(TakeHeldItem::FIELD);
+            // take_held_item and held_item stay: the player line that opens a Rechat may hand the item over.
             body.erase(FollowActor::CAPABILITY);
             body.erase(FollowActor::TARGETS);
             // cast_spell_offer is attached after this, and only when rechat_mode is absent.
