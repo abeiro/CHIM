@@ -101,6 +101,8 @@ namespace chim {
             bool        playerCompliance = false;
             // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
             bool        cheatConsole = false;
+            // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
+            bool        takeHeldItem = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
@@ -252,6 +254,10 @@ namespace chim {
 
         // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
         std::optional<std::uint64_t> cheatConsoleGeneration() const;
+
+        // Any thread: the current generation while this connection reports take_held_item as JSON true, else nothing.
+        // A direct line asks before it sets take_held_item and again right before the request is written.
+        std::optional<std::uint64_t> takeHeldItemGeneration() const;
 
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.

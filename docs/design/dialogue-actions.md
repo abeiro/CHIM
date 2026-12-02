@@ -1008,6 +1008,39 @@ Not verified in game. The distant walk needs the same compiled `GiveGoldApproach
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.
 
+## Take held item
+
+While the player holds a loose world object with the grab key (Z), a direct line to a managed NPC
+within 2048 units sends `"take_held_item": 1` and `"held_item": {"rid": "FF000ABC", "name": "Iron
+Sword"}`, once health reports `take_held_item`. The object must be a weapon, armor, ammo, misc item,
+book, potion, ingredient, key, soul gem or scroll with a playable base, enabled, loaded, not blocked
+for activation and not a quest alias. The server tells the NPC what the player holds and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",
+           "character_id": 42, "take_held_item": {"item_rid": "FF000ABC"}}
+```
+
+`take_held_item` must be a JSON object whose only field is `item_rid`, the rid that line exposed.
+Anything else, another NPC or character, or a second message for the same offer is refused and
+logged. The server does not mark it for a receipt.
+
+On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
+combat, on the captured load, chain and capability generation. The object must still be the same
+reference and base, in the player's cell and within 512 units of the player: still held, or just
+dropped. `CHIM_Helpers.TakeHeldItemFromPlayer` then runs. Farther than 200 units the NPC walks to
+the player on the shared KeepOffset slot (refused with `movement_held` while another purpose holds
+it), for at most 15 s, stopping at 160. Close enough, it faces the player and plays `IdleTake`
+(Skyrim.esm `000B5E1F`) and reports `arrived` one second later.
+
+After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
+player is still grabbing that reference the grab ends (`PlayerCharacter::EndGrabObject`), then
+`Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
+when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
+
+VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
+Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
+
 ## Use Soul Gaze
 
 `use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action

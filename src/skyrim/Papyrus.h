@@ -56,6 +56,11 @@ namespace chim {
         // Queuing the helper does not move gold or an item.
         static bool giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.TakeHeldItemFromPlayer(npc, player, token). The helper walks
+        // npc toward the player when farther than 200, plays IdleTake and calls notifyTakeHeldItem. Queuing it
+        // does not move the item. Returns false when it could not be queued.
+        static bool takeHeldItemFromPlayer(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);
@@ -146,6 +151,12 @@ namespace chim {
 
         // Lets a suspended give-gold or give-item helper stop when the line or connection changed.
         static bool giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.notifyTakeHeldItem: the take helper finished. TakeHeldItem measures before the item moves.
+        static void notifyTakeHeldItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended take helper stop when the line or connection changed.
+        static bool takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);

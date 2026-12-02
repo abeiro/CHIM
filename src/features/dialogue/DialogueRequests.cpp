@@ -33,6 +33,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
@@ -1281,6 +1282,8 @@ namespace chim {
         // required again immediately before the POST is written.
         const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
         const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
+        // The held item is offered only on the original direct line, while the player grabs it right now.
+        const auto takeHeldItemGeneration = directPlayerLine ? ServerHandshake::get().takeHeldItemGeneration() : std::nullopt;
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
@@ -1362,6 +1365,13 @@ namespace chim {
                 body[GiveItemTo::CAPABILITY] = 1;
                 body[GiveItemTo::RECIPIENTS] = std::move(recipients);
                 body[GiveItemTo::STACKS] = std::move(stacks);
+            }
+        }
+        if (takeHeldItemGeneration && !body.contains("rechat_mode")) {
+            nlohmann::json held;
+            if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
+                body[TakeHeldItem::CAPABILITY] = 1;
+                body[TakeHeldItem::FIELD] = std::move(held);
             }
         }
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
@@ -1480,6 +1490,8 @@ namespace chim {
             body.erase(GiveItemTo::CAPABILITY);
             body.erase(GiveItemTo::RECIPIENTS);
             body.erase(GiveItemTo::STACKS);
+            body.erase(TakeHeldItem::CAPABILITY);
+            body.erase(TakeHeldItem::FIELD);
             body.erase(FollowActor::CAPABILITY);
             body.erase(FollowActor::TARGETS);
             // cast_spell_offer is attached after this, and only when rechat_mode is absent.
@@ -1510,6 +1522,7 @@ namespace chim {
             ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
+            TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
             FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
@@ -1707,7 +1720,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration || cheatConsoleGeneration ||
+            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1717,7 +1730,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1835,6 +1848,13 @@ namespace chim {
                     if (argBody.erase(GiveGoldTo::CAPABILITY) > 0) {
                         argBody.erase(GiveGoldTo::RECIPIENTS);
                         spdlog::info("give_gold_to_dropped reason=server_capability_changed");
+                    }
+                }
+                if (takeHeldItemGeneration && ServerHandshake::get().takeHeldItemGeneration() != takeHeldItemGeneration) {
+                    const bool hadFlag = argBody.erase(TakeHeldItem::CAPABILITY) > 0;
+                    const bool hadItem = argBody.erase(TakeHeldItem::FIELD) > 0;
+                    if (hadFlag || hadItem) {
+                        spdlog::info("take_held_item_dropped reason=server_capability_changed");
                     }
                 }
                 if (giveItemGeneration && ServerHandshake::get().giveItemToGeneration() != giveItemGeneration) {
@@ -1962,6 +1982,7 @@ namespace chim {
                 ArrestPlayer::get().withdrawOffer(chainId);
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
+                TakeHeldItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
                 CastSpellCapture::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
@@ -2008,6 +2029,7 @@ namespace chim {
             ArrestPlayer::get().withdrawOffer(chainId);
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
+            TakeHeldItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
             CastSpellCapture::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
@@ -2347,6 +2369,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
@@ -2389,6 +2412,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();

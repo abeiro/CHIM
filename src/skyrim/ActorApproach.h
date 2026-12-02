@@ -1,4 +1,4 @@
-// One KeepOffsetFromActor slot per actor, shared by Inspect, Come Closer, Give Gold and Give Item.
+// One KeepOffsetFromActor slot per actor, shared by Inspect, Come Closer, Give Gold, Give Item and Take Held Item.
 // The game exposes one offset per actor and no owner when clearing it. This record lets Inspect and
 // Come Closer agree on who can issue or clear that offset. A load invalidates the old record without
 // touching actors in the loaded game. The engine calls stay in Papyrus.
@@ -16,7 +16,7 @@ namespace chim {
     class ActorApproach {
     public:
         // Who may hold the actor's slot. A second purpose is refused while the first still holds it.
-        enum class Purpose : std::uint8_t { Inspect, ComeCloser, GiveGold, GiveItem };
+        enum class Purpose : std::uint8_t { Inspect, ComeCloser, GiveGold, GiveItem, TakeItem };
 
         // grant() result. Inherited means this purpose already had an offset live and the new token
         // now owns that offset, so the new caller must issue again or clear it.
