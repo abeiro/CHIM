@@ -37,6 +37,17 @@ namespace chim {
         constexpr RE::FormID BOSS_TREASURE_REF_TYPE = 0x000130F9;
         constexpr RE::FormID OUTSIDE_ENTRANCE_REF_TYPE = 0x000130FB;
         constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
+
+        RE::TESObjectCELL* cellOf(const RE::TESObjectREFR& argReference) {
+            auto* cell = argReference.GetParentCell();
+            return cell ? cell : argReference.GetSaveParentCell();
+        }
+
+        // The other side of a load door, or null when the door has none or it is not in memory (as BglPlaces reads it).
+        RE::NiPointer<RE::TESObjectREFR> linkedDoorOf(const RE::TESObjectREFR& argReference) {
+            const auto* teleport = argReference.extraList.GetByType<RE::ExtraTeleport>();
+            return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
+        }
     }
 
     LocationExport& LocationExport::get() {
@@ -86,6 +97,8 @@ namespace chim {
 
         ++runId;
         stopRequested = false;
+        // A full export reads the doors again, so doors a mod added since the last export are included.
+        buildDoorIndex();
         queue = std::move(locations);
         exportId = Uuid::random();
         sequence = 0;
@@ -235,6 +248,22 @@ namespace chim {
         if (const auto horse = argLocation->horseLocMarker.get()) {
             add("horse_marker", horse->GetFormID());
         }
+        // The load doors outside that lead into this location, enabled ones first.
+        if (!doorIndexBuilt) {
+            buildDoorIndex();
+        }
+        if (const auto doors = doorIndex.find(argLocation->GetFormID()); doors != doorIndex.end()) {
+            std::size_t sent = 0;
+            for (const bool wantDisabled : {false, true}) {
+                for (const auto doorId : doors->second) {
+                    const auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId);
+                    if (sent < MAX_DOORS && door && door->IsDisabled() == wantDisabled) {
+                        add("outside_door", doorId);
+                        ++sent;
+                    }
+                }
+            }
+        }
         record["markers"] = std::move(markers);
         return record;
     }
@@ -277,6 +306,39 @@ namespace chim {
             worldspace["parent_rid"] = ReferenceResolver::toRid(argWorldspace->parentWorld->GetFormID());
         }
         return worldspace;
+    }
+
+    void LocationExport::buildDoorIndex() {
+        // Only persistent references are walked: load doors are persistent, and the walk stays cheap.
+        doorIndex.clear();
+        doorIndexBuilt = true;
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        if (!dataHandler) {
+            return;
+        }
+        std::size_t doors = 0;
+        for (auto* world : dataHandler->GetFormArray<RE::TESWorldSpace>()) {
+            if (!world || !world->persistentCell) {
+                continue;
+            }
+            world->persistentCell->ForEachReference([&doors](RE::TESObjectREFR* argReference) {
+                if (!argReference || argReference->IsDeleted() || !argReference->extraList.HasType<RE::ExtraTeleport>()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const auto  linked = linkedDoorOf(*argReference);
+                const auto* cell = linked ? cellOf(*linked) : nullptr;
+                const auto* location = cell && cell->IsInteriorCell() ? cell->GetLocation() : nullptr;
+                if (location && !location->IsDynamicForm()) {
+                    auto& list = doorIndex[location->GetFormID()];
+                    if (list.size() < MAX_INDEXED_DOORS) {
+                        list.push_back(argReference->GetFormID());
+                        ++doors;
+                    }
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+        spdlog::info("location_door_index locations={} doors={}", doorIndex.size(), doors);
     }
 
     bool LocationExport::isNamed(const RE::BGSLocation* argLocation) {
