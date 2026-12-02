@@ -52,7 +52,9 @@ namespace chim {
             default:
                 break;
         }
-        return posture == RE::SIT_SLEEP_STATE::kIsSitting || !argNpc.GetOccupiedFurniture().get();
+        // A standing NPC (kNormal) may still have furniture recorded, such as a bench it left, so only an
+        // NPC that is sitting down or getting up is turned away for it.
+        return posture == RE::SIT_SLEEP_STATE::kNormal || posture == RE::SIT_SLEEP_STATE::kIsSitting || !argNpc.GetOccupiedFurniture().get();
     }
 
     void SeatOrder::begin(bool argResumeFollow) {
