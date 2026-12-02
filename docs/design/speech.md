@@ -77,8 +77,10 @@ Rules:
 - **Settings from chim.ini** (below), read once at startup like the rest of Config. The future MCM will
   write the same values.
 
-Out of scope for now: rechat, director scenes, PrismaUI pushes, MusicManager, narrator renaming,
+Out of scope for now: rechat, director scenes, PrismaUI pushes, MusicManager,
 Papyrus `FakeDialogue` (needs our own scripts), BFA (can be added behind LipSync later).
+Narrator naming is not a playback concern: each private narrator is named by its definition's
+`settings.name`, which the HUD cue and Recent Context show (see narrators.md).
 
 ## Settings moved to chim.ini
 

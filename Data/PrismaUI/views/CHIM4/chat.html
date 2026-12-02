@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window (page version 31). While the game has the keyboard only the Recent Context viewer shows, at the
+    CHIM 4 chat window (page version 35). While the game has the keyboard only the Recent Context viewer shows, at the
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
@@ -392,6 +392,7 @@
                                 </div>
 
                                 <div class="profile-menu-section">
+                                    <p id="narrator-automatic" class="narrator-web-note" role="note" hidden></p>
                                     <div class="narrator-actions">
                                         <button type="button" id="narrator-target" class="focus-btn focus-btn-compact">Talk to narrator</button>
                                         <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
@@ -446,12 +447,21 @@
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact">Save definition</button>
                                         <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Select narrator</button>
+                                        <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
                                         <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk to this object</button>
+                                    </div>
+                                    <!-- Retire asks here, never in a browser dialog. Its history stays on the server and older saves keep it. -->
+                                    <div id="narrator-retire-confirm" class="narrator-web-review" role="group" aria-labelledby="narrator-retire-question" hidden>
+                                        <p id="narrator-retire-question" class="narrator-web-note"></p>
+                                        <div class="narrator-actions">
+                                            <button type="button" id="narrator-retire-yes" class="focus-btn focus-btn-compact focus-btn-danger">Retire</button>
+                                            <button type="button" id="narrator-retire-no" class="focus-btn focus-btn-compact">Keep</button>
+                                        </div>
                                     </div>
                                 </form>
 
                                 <div class="profile-menu-section">
-                                    <div class="profile-menu-label">Private transcript</div>
+                                    <div id="narrator-history-label" class="profile-menu-label">Private transcript</div>
                                     <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Private narrator transcript"></div>
                                 </div>
                             </div>

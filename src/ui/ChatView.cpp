@@ -657,6 +657,9 @@ namespace chim {
     }
 
     void ChatView::clearContext() {
+        // A web edit approved in the previous game never reports into this one.
+        applyingWebOperation.clear();
+        webOutcome.clear();
         // Only the public lines and their New context marker go; the private narrator, the status line
         // and a typed draft are left to their own rules. No page id is sent: it is unknown until the page
         // was checked, and lines shown before that must be cleared too.
@@ -1137,6 +1140,8 @@ namespace chim {
         target["smartWait"] = {{"offered", smartWaitProblem.empty()}, {"reason", smartWaitProblem}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            // A target naming an entry that was retired (here or by the web editor's sync) is dropped first.
+            NarratorDialogue::dropMissingTarget(*session);
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
                 // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
@@ -1158,7 +1163,8 @@ namespace chim {
                 }
                 target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
-                    {"definitions", std::move(definitions)}, {"history", narrator->history}};
+                    {"definitions", std::move(definitions)}, {"history", narrator->history},
+                    {"automaticProblem", NarratorDialogue::automaticProblem()}, {"retire", ServerHandshake::get().narratorRetire()}};
                 if (!narrator->addressedId.empty()) {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
@@ -1174,6 +1180,10 @@ namespace chim {
             domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
             soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        // A web edit outcome that arrived while the chat was closed replaces any older status once.
+        if (!webOutcome.empty()) {
+            setStatus(std::exchange(webOutcome, std::string()));
+        }
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
         readModelMode();
@@ -1308,7 +1318,8 @@ namespace chim {
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
-        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary") {
+        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary" ||
+                   action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
                 return;
             }
@@ -1356,6 +1367,18 @@ namespace chim {
             bool queued = false;
             if (action == "narratorSelect") {
                 queued = NarratorDialogue::select(*session, readText("narrator"), readText("checkpoint"));
+            } else if (action == "narratorRetire") {
+                // The page confirmed in place; the default narrator and the capability are checked again here.
+                const auto narrator = readText("narrator");
+                if (narrator == NarratorDialogue::DEFAULT_NARRATOR_ID) {
+                    setStatus("The default narrator cannot be retired.");
+                    return;
+                }
+                if (!ServerHandshake::get().narratorRetire()) {
+                    setStatus("Update the CHIM server to use this narrator feature.");
+                    return;
+                }
+                queued = NarratorDialogue::retire(*session, narrator, readText("checkpoint"));
             } else if (action == "narratorEdit") {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
@@ -1922,10 +1945,12 @@ namespace chim {
                 setStatus("That web edit is no longer the one shown. Review it again before answering.");
             } else if (argAction == "narratorWebConfirm") {
                 if (NarratorWeb::confirm(*session, operation)) {
-                    // As with a saved definition, the chat closes so the next opening shows the new narrator.
-                    // Queued is not applied: the backend still checks the edit is current before it applies it.
-                    setStatus("Approval sent. CHIM applies the web edit only if it is still current.");
-                    close();
+                    // Queued is not applied: the backend still checks the edit is current before it applies it. The
+                    // chat stays open and onNarratorWebSettled replaces this with the outcome.
+                    applyingWebOperation = operation;
+                    webOutcome.clear();
+                    setStatus("Applying the web edit...");
+                    publishNarratorWeb(argOriginEpoch);
                     return;
                 }
                 setStatus("The web edit was not applied: it expired, changed or was already answered.");
@@ -1934,6 +1959,28 @@ namespace chim {
             }
         }
         publishNarratorWeb(argOriginEpoch);
+    }
+
+    void ChatView::onNarratorWebSettled(const std::string& argOperation) {
+        if (argOperation.empty() || argOperation != applyingWebOperation) {
+            return;
+        }
+        const auto state = NarratorWeb::editState(argOperation);
+        if (state == "applying") {
+            return;
+        }
+        applyingWebOperation.clear();
+        std::string message = "The web edit was not applied: it changed, expired or the server refused it.";
+        if (state == "applied") {
+            message = "The web edit was applied. Reopen the chat to see the updated narrator.";
+        }
+        spdlog::info("chat_narrator_web action=approve outcome={}", state);
+        if (!isOpen) {
+            webOutcome = message;
+            return;
+        }
+        setStatus(message);
+        publishNarratorWeb(LoadEpoch::current());
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {
