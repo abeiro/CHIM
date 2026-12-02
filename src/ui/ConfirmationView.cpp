@@ -1,4 +1,4 @@
-// Purchase, payment and arrest confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// Purchase, payment, arrest and rollback confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/ConfirmationView.h"
@@ -51,11 +51,21 @@ namespace chim {
             }
         }
 
+        // Log text of a rollback answer.
+        const char* rollbackAnswerName(ConfirmationView::RollbackAnswer argAnswer) {
+            switch (argAnswer) {
+                case ConfirmationView::RollbackAnswer::KEEP: return "keep";
+                case ConfirmationView::RollbackAnswer::DISCARD: return "delete";
+                default: return "dismiss";
+            }
+        }
+
         // Kind name shared by the page state and the log.
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
+                case ConfirmationView::Kind::ROLLBACK: return "rollback";
                 default: return "purchase";
             }
         }
@@ -164,6 +174,16 @@ namespace chim {
             return false;
         }
         onArrestAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+        RollbackAnswerHandler argOnAnswer) {
+        // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
+        if (!show(Kind::ROLLBACK, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onRollbackAnswered = argOnAnswer;
         return true;
     }
 
@@ -294,6 +314,7 @@ namespace chim {
         openEpoch = 0;
         onAnswered = nullptr;
         onArrestAnswered = nullptr;
+        onRollbackAnswered = nullptr;
     }
 
     void ConfirmationView::onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
@@ -324,13 +345,14 @@ namespace chim {
         switch (openKind) {
             case Kind::ARREST: known = choice == "submit" || choice == "resist" || choice == "dismiss"; break;
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
+            case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
         if (!known) {
             spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
             return;
         }
-        // Buy, Give Gold, Submit and Resist count only from a dialog that was clicked in its own game and still
+        // Buy, Give Gold, Submit, Resist, Keep and Delete count only from a dialog that was clicked in its own game and still
         // owns the screen now, with no game menu opened over it since open(); anything else is a
         // Cancel or a Dismiss. The screen is checked before retire() gives the focus back.
         const bool effective = choice != "cancel" && choice != "dismiss" && argOriginEpoch == openEpoch && ownsScreen();
@@ -339,6 +361,19 @@ namespace chim {
         const auto answeredEpoch = openEpoch;
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
+        const auto rollbackHandler = onRollbackAnswered;
+        if (answeredKind == Kind::ROLLBACK) {
+            auto result = RollbackAnswer::DISMISS;
+            if (effective && choice == "keep") {
+                result = RollbackAnswer::KEEP;
+            } else if (effective && choice == "delete") {
+                result = RollbackAnswer::DISCARD;
+            }
+            spdlog::info("confirmation_answered token={} kind=rollback answer={} result={}", answeredToken, choice, rollbackAnswerName(result));
+            retire();
+            rollbackHandler(answeredToken, answeredEpoch, result);
+            return;
+        }
         if (answeredKind != Kind::ARREST) {
             // A purchase accepts only Buy and a payment only Give Gold; both report to onAnswered.
             const bool accepted = effective && choice == (answeredKind == Kind::PAYMENT ? "give" : "buy");

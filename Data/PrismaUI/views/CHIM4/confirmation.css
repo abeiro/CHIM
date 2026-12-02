@@ -1,9 +1,10 @@
 /*
  * CHIM 4 confirmation: the original CHIM confirmation panel, centred over a dimmed game, asking a
- * purchase (Cancel, Buy), a payment (Cancel, Give Gold) or an arrest (Cancel, Submit, Resist). Cancel
+ * purchase (Cancel, Buy), a payment (Cancel, Give Gold), an arrest (Cancel, Submit, Resist) or an
+ * archived save rollback (Later, Delete, Keep). Cancel
  * is the resting choice and has keyboard focus, but is drawn quiet (no fill, muted text). Buy, Give
- * Gold and Submit are the one solid, accented button. Resist carries the danger red, and red marks
- * nothing else. Focus is always visible, because the keyboard is the main way to answer.
+ * Gold, Submit and Keep are the one solid, accented button. Resist and Delete carry the danger red,
+ * and red marks nothing else. Focus is always visible, because the keyboard is the main way to answer.
  */
 
 * {

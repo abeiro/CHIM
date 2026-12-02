@@ -14,6 +14,7 @@
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/saves/RollbackPrompt.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
@@ -311,10 +312,18 @@ namespace chim {
             body["relationship_retention"] = true;
         }
         const auto sessionId = argSessionId;
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, argGamets](const ApiResponse& argResponse) {
+        // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
+        // only asked in the game it was made in.
+        const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
+                // An archived rollback: the live data is already rewound; the player only decides
+                // later whether the archive is kept. Absent on most answers.
+                if (auto rollback = RollbackPrompt::parse(argResponse.body, promptSession)) {
+                    RollbackPrompt::offer(std::move(*rollback));
+                }
                 // The activating save/created or save/loaded is the one narrator sync waits on. A later
                 // save/created uses epoch 0 and does not open another sync.
                 if (postedSession.localEpoch != 0) {

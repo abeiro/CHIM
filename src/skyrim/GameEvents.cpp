@@ -52,6 +52,7 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
+#include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -174,6 +175,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
+            // An archived save rollback waits here for the clear game world before asking Keep or Delete.
+            RollbackPrompt::poll();
             // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
             NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
