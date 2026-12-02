@@ -859,23 +859,23 @@ namespace chim {
                     }
                 }
                 body["guard_bounty"] = std::move(snapshot);
-                // The flag uses this same read. Rechat already removed the other direct-line actions.
+                // The flag uses this same read.
                 // offer() reads the live faction again and keeps the flag only when it still matches.
                 const auto playerHandle = argPlayer->GetHandle().native_handle();
-                if (knownTotal > 0 && factionId != 0 && argForgive && !body.contains("rechat_mode") &&
+                if (knownTotal > 0 && factionId != 0 && argForgive &&
                     ForgiveCrime::get().offer(*argListener, argSession, argChainId, *argForgive, factionId, factionPlugin, knownTotal, playerHandle)) {
                     body[ForgiveCrime::CAPABILITY] = 1;
                 }
                 const auto observedTotal = bounty->total;
-                if (observedTotal && factionId != 0 && argAdd && !body.contains("rechat_mode") &&
+                if (observedTotal && factionId != 0 && argAdd &&
                     AddBounty::get().offer(*argListener, argSession, argChainId, *argAdd, factionId, factionPlugin, *observedTotal, playerHandle)) {
                     body[AddBounty::CAPABILITY] = 1;
                 }
-                if (knownTotal > 0 && factionId != 0 && argPay && !body.contains("rechat_mode") &&
+                if (knownTotal > 0 && factionId != 0 && argPay &&
                     PayBounty::get().offer(*argListener, argSession, argChainId, *argPay, factionId, factionPlugin, knownTotal, playerHandle)) {
                     body[PayBounty::CAPABILITY] = 1;
                 }
-                if (observedTotal && factionId != 0 && argArrest && !body.contains("rechat_mode") &&
+                if (observedTotal && factionId != 0 && argArrest &&
                     ArrestPlayer::get().offer(*argListener, argSession, argChainId, *argArrest, factionId, factionPlugin, *observedTotal,
                         playerHandle)) {
                     body[ArrestPlayer::CAPABILITY] = 1;
@@ -1333,7 +1333,7 @@ namespace chim {
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
         }
-        if (dialoguePluginActionsGeneration && dialoguePluginActionsGeneration == actionReceiptsGeneration && !body.contains("rechat_mode")) {
+        if (dialoguePluginActionsGeneration && dialoguePluginActionsGeneration == actionReceiptsGeneration) {
             auto pluginActions = PluginDialogue::get().offer(*argListener, argSession, chainId, *dialoguePluginActionsGeneration);
             if (!pluginActions.empty()) {
                 body[DialoguePluginAction::REQUEST_FIELD] = std::move(pluginActions);
@@ -1351,14 +1351,14 @@ namespace chim {
         if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
             body[ComeCloser::CAPABILITY] = 1;
         }
-        if (giveGoldGeneration && !body.contains("rechat_mode")) {
+        if (giveGoldGeneration) {
             nlohmann::json recipients = nlohmann::json::array();
             if (GiveGoldTo::get().offer(*argListener, argSession, chainId, *giveGoldGeneration, body["listener_inventory"], recipients)) {
                 body[GiveGoldTo::CAPABILITY] = 1;
                 body[GiveGoldTo::RECIPIENTS] = std::move(recipients);
             }
         }
-        if (giveItemGeneration && !body.contains("rechat_mode")) {
+        if (giveItemGeneration) {
             nlohmann::json recipients = nlohmann::json::array();
             nlohmann::json stacks = nlohmann::json::array();
             if (GiveItemTo::get().offer(*argListener, argSession, chainId, *giveItemGeneration, body["listener_inventory"], recipients, stacks)) {
@@ -1367,7 +1367,7 @@ namespace chim {
                 body[GiveItemTo::STACKS] = std::move(stacks);
             }
         }
-        if (takeHeldItemGeneration && !body.contains("rechat_mode")) {
+        if (takeHeldItemGeneration) {
             nlohmann::json held;
             if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
                 body[TakeHeldItem::CAPABILITY] = 1;
@@ -1420,7 +1420,7 @@ namespace chim {
                 body[CompanionOrders::SLEEP_CAPABILITY] = 1;
             }
         }
-        if (followActorGeneration && !body.contains("rechat_mode") && body.contains(CompanionOrders::CAPABILITY)) {
+        if (followActorGeneration && body.contains(CompanionOrders::CAPABILITY)) {
             nlohmann::json targets = nlohmann::json::array();
             if (FollowActor::get().offer(*argListener, argSession, chainId, *followActorGeneration, CompanionOrders::get().supportsFollowActor(),
                     targets)) {
@@ -1454,8 +1454,8 @@ namespace chim {
             }
         }
         // A sale is offered only while this NPC may trade now; any other line withdraws a pending one.
-        // take_gold_from_player uses that same offer, only while the server still advertises it and the
-        // line is not rechat. Book, scene and action lines never reach this offer.
+        // take_gold_from_player uses that same offer, only while the server still advertises it.
+        // Book, scene and action lines never reach this offer.
         const auto goldRequestGeneration = directPlayerLine ? ServerHandshake::get().takeGoldFromPlayerGeneration() : std::nullopt;
         if (directPlayerLine && ConfirmedTrading::get().offer(*argListener, argSession, chainId, goldRequestGeneration)) {
             body[ConfirmedTrading::CAPABILITY] = 1;
@@ -1477,38 +1477,9 @@ namespace chim {
         } else {
             DialogueResults::resetRechat();
         }
-        if (body.contains("rechat_mode")) {
-            body.erase(EndConversation::CAPABILITY);
-            body.erase(SheatheWeapon::CAPABILITY);
-            body.erase(DialoguePluginAction::REQUEST_FIELD);
-            body.erase(OpenInventory::OPEN_CAPABILITY);
-            body.erase(OpenInventory::GIFT_CAPABILITY);
-            body.erase(Training::CAPABILITY);
-            body.erase(ComeCloser::CAPABILITY);
-            body.erase(GiveGoldTo::CAPABILITY);
-            body.erase(GiveGoldTo::RECIPIENTS);
-            body.erase(GiveItemTo::CAPABILITY);
-            body.erase(GiveItemTo::RECIPIENTS);
-            body.erase(GiveItemTo::STACKS);
-            // take_held_item and held_item stay: the player line that opens a Rechat may hand the item over.
-            body.erase(FollowActor::CAPABILITY);
-            body.erase(FollowActor::TARGETS);
-            // cast_spell_offer is attached after this, and only when rechat_mode is absent.
-            // A Rechat follow-up is a later slice, as is a Director scene roster.
-            body.erase(ConsumeItem::CAPABILITY);
-            body.erase(Toast::CAPABILITY);
-            body.erase(UseSoulGaze::CAPABILITY);
-            body.erase(ConfirmedTrading::GOLD_CAPABILITY);
-            body.erase(RoomRental::CAPABILITY);
-            body.erase(HireCarriage::CAPABILITY);
-            body.erase(HireCarriage::DESTINATIONS);
-            body.erase(HireCarriage::FERRY_CAPABILITY);
-            body.erase(HireCarriage::FERRY_DESTINATIONS);
-            body.erase(MakeFollower::CAPABILITY);
-            body.erase("return_back_home");
-            body.erase(SEAT_OUTCOME_CAPABILITY);
-            ConfirmedTrading::get().disallowGold(chainId);
-        }
+        // The player line that opens a Rechat (rechat_mode) keeps every action offer: the NPC who answers it first may act.
+        // The server keeps that Rechat closed when the action it publishes ends the talk or opens a menu. Rechat
+        // continuations are separate requests and carry none of these offers.
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
@@ -1527,12 +1498,12 @@ namespace chim {
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
             CheatConsole::get().noteDirectLine(chainId, body.contains(CheatConsole::CAPABILITY) ? cheatConsoleGeneration : std::nullopt);
-            if (useSoulGazeGeneration && !body.contains("rechat_mode") && !body.contains(UseSoulGaze::CAPABILITY) &&
+            if (useSoulGazeGeneration && !body.contains(UseSoulGaze::CAPABILITY) &&
                 UseSoulGaze::get().offer(*argListener, argSession, chainId, *useSoulGazeGeneration)) {
                 body[UseSoulGaze::CAPABILITY] = 1;
             }
             UseSoulGaze::get().noteDirectLine(chainId, body.contains(UseSoulGaze::CAPABILITY) ? useSoulGazeGeneration : std::nullopt);
-            // Rechat has already removed the flag. An empty generation drops that line's room offer.
+            // An empty generation drops that line's room offer.
             RoomRental::get().noteDirectLine(chainId, body.contains(RoomRental::CAPABILITY) ? rentRoomGeneration : std::nullopt);
             const auto rideGeneration = body.contains(HireCarriage::CAPABILITY) ? hireCarriageGeneration
                 : (body.contains(HireCarriage::FERRY_CAPABILITY) ? hireFerryGeneration : std::nullopt);
@@ -1593,7 +1564,7 @@ namespace chim {
                 snapshot["complete"] = reading->complete;
                 body["listener_spells"] = std::move(snapshot);
                 const auto listenerRid = body["routing"]["listener_rid"].get_ref<const std::string&>();
-                if (castSpellGeneration && CastSpellRequest::allowsCapture(true, body.contains("rechat_mode"), false)) {
+                if (castSpellGeneration && CastSpellRequest::allowsCapture(true, false, false)) {
                     const auto spellRows = CastSpellOfferRows::fromReading(*reading);
                     auto offered = CastSpellCapture::get().offer(*argListener, argSession, chainId, *castSpellGeneration, gamets, gametm, spellRows,
                         spellsComplete);

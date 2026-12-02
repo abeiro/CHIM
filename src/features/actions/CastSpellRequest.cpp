@@ -33,7 +33,8 @@ namespace chim {
     }
 
     bool CastSpellRequest::allowsCapture(bool argDirectPlayerLine, bool argRechat, bool argDirectorScene) {
-        // The opening player line of a Rechat exchange already carries rechat_mode, so it is not captured.
+        // The opening player line of a Rechat exchange is a direct player line and is captured; callers pass argRechat
+        // only for a Rechat continuation.
         // DirectorSceneActions::offersFor does not advertise this capability.
         return argDirectPlayerLine && !argRechat && !argDirectorScene;
     }
