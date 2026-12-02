@@ -1051,7 +1051,9 @@
         if (!speaker || !speaker.settings) {
             return;
         }
-        narratorHistoryLabel.textContent = 'Transcript of ' + speaker.settings.name;
+        if (typeof speaker.settings.name === 'string' && speaker.settings.name !== '') {
+            narratorHistoryLabel.textContent = 'Transcript of ' + speaker.settings.name;
+        }
         lines.forEach(function (line) {
             if (line && typeof line.body === 'string') {
                 var row = document.createElement('p');

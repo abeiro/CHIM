@@ -160,6 +160,15 @@ namespace chim {
 
         std::mutex pendingMutex;
         std::optional<PendingReply> pending;
+        // A fetched reply that is not bound to an object, from the moment it is handed to the speaker until its
+        // playback ends: the pending reply is already discarded then, so a change of place finds the line here.
+        // Guarded by pendingMutex.
+        struct PresentingLine {
+            LoadSession session;
+            std::uint64_t generation = 0;
+            std::string id;
+        };
+        std::optional<PresentingLine> presenting;
         std::optional<TriggerReceipt> triggerReceipt;
         // The newest random line tryRandom took, by its load and turn, and what became of it; the paused rechat
         // reads it from any thread through randomSettlement. Guarded by pendingMutex.
@@ -526,7 +535,8 @@ namespace chim {
             std::optional<PendingReply> expired;
             {
                 std::lock_guard lock(pendingMutex);
-                if (pending && pending->trigger != "quest" && resultExpired(*pending)) {
+                // A reply being fetched is left to present(), which owns its expiry.
+                if (pending && pending->trigger != "quest" && !pending->fetching && resultExpired(*pending)) {
                     expired = std::move(pending);
                     pending.reset();
                 }
@@ -548,17 +558,22 @@ namespace chim {
             return std::find(SKIP_REASONS.begin(), SKIP_REASONS.end(), reason) != SKIP_REASONS.end() ? reason : std::string("unknown");
         }
 
-        // API worker: the server skipped argReply's generate (HTTP 200 {"status":"skipped"}). The lane is already
-        // free. Automatic work is quiet; a bored line records the skip so the game thread offers its idle moment to
-        // an NPC, as a miss of the plugin's own roll does. A manual request is told, since the player asked.
-        void noteSkipped(const PendingReply& argReply, const std::string& argReason) {
-            if (argReply.trigger == "bored") {
-                std::lock_guard lock(pendingMutex);
-                if (triggerReceipt && triggerReceipt->id == argReply.id) {
-                    triggerReceipt->delivered = false;
-                    triggerReceipt->skipped = true;
-                }
+        // API worker: the server skipped argReply's generate (HTTP 200 {"status":"skipped"}). markSkipped, called
+        // before the lane is freed, records a bored line's skip so the game thread offers its idle moment to an NPC,
+        // as a miss of the plugin's own roll does. noteSkipped then reports it: automatic work is quiet, and a
+        // manual request is told, since the player asked.
+        void markSkipped(const PendingReply& argReply) {
+            if (argReply.trigger != "bored") {
+                return;
             }
+            std::lock_guard lock(pendingMutex);
+            if (triggerReceipt && triggerReceipt->id == argReply.id) {
+                triggerReceipt->delivered = false;
+                triggerReceipt->skipped = true;
+            }
+        }
+
+        void noteSkipped(const PendingReply& argReply, const std::string& argReason) {
             if (argReply.welcome) {
                 spdlog::info("narrator_welcome_skipped reason={} source=server", argReason);
                 return;
@@ -658,6 +673,14 @@ namespace chim {
             return wav && wav->durationSeconds() <= 30.0 ? wav : nullptr;
         }
 
+        // Drops the presenting marker only while it is still argId's, so a newer line keeps its own.
+        void forgetPresenting(const std::string& argId) {
+            std::lock_guard lock(pendingMutex);
+            if (presenting && presenting->id == argId) {
+                presenting.reset();
+            }
+        }
+
         void present(const PendingReply& argReply, const ApiResponse& argResponse) {
             const auto& operation = argReply.operation;
             if (!ChatView::narratorAdmissionCurrent(argReply.admission)) {
@@ -717,6 +740,7 @@ namespace chim {
             // summary never does.
             // A trigger line that manual work overtook is never applied, so the manual turn keeps its parent.
             line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
+                forgetPresenting(reply.id);
                 if (!triggerCurrent(reply)) {
                     noteTriggerEnded(reply, false);
                     NarratorCheckpoint::finish(reply.operation);
@@ -737,7 +761,12 @@ namespace chim {
                     replyStatus(reply, "The narrator reply could not be played.", "playback");
                 }
             };
+            if (argReply.addressee.object.is_null() && argReply.trigger != "quest") {
+                std::lock_guard lock(pendingMutex);
+                presenting = PresentingLine{operation.session, operation.generation, argReply.id};
+            }
             if (!SpeakerManager::get().say(std::move(line))) {
+                forgetPresenting(argReply.id);
                 NarratorCheckpoint::finish(argReply.operation);
                 replyStatus(argReply, "The narrator reply could not be queued for playback.", "playback_queue");
             } else if (!argReply.trigger.empty()) {
@@ -851,10 +880,15 @@ namespace chim {
                 }
                 return ApiClient::get().post(PATH, std::move(body), [reply](const ApiResponse& argResponse) {
                     if (argResponse.status != 202) {
+                        // A skip answer is honoured whatever the capabilities say. The receipt is marked skipped
+                        // before the lane is freed, so the game thread never settles the line without it.
+                        const bool skipped = argResponse.status == 200 && field(argResponse.body, "status") == "skipped";
+                        if (skipped) {
+                            markSkipped(reply);
+                        }
                         discardReply(reply.operation, reply.id);
                         NarratorCheckpoint::finish(reply.operation);
-                        // A skip answer is honoured whatever the capabilities say: the lane is free at once.
-                        if (argResponse.status == 200 && field(argResponse.body, "status") == "skipped") {
+                        if (skipped) {
                             noteSkipped(reply, skipReason(argResponse.body));
                             return;
                         }
@@ -2184,6 +2218,7 @@ namespace chim {
             return;
         }
         std::optional<PendingReply> dropped;
+        bool stopped = false;
         {
             std::lock_guard lock(pendingMutex);
             if (pending && pending->addressee.object.is_null() && pending->trigger != "quest" &&
@@ -2191,13 +2226,19 @@ namespace chim {
                 dropped = std::move(pending);
                 pending.reset();
             }
+            // A line already fetched and queued or playing is stopped too, while its turn is still the newest; the
+            // server already published it, so there is nothing to cancel there.
+            if (!dropped && presenting) {
+                stopped = NarratorCheckpoint::cancelGeneration(presenting->session, presenting->generation);
+                presenting.reset();
+            }
         }
-        if (!dropped) {
+        if (!dropped && !stopped) {
             return;
         }
         SpeakerManager::get().stopObsoleteNarrator();
         cancelDropped(dropped, "cell_change");
-        spdlog::info("narrator_reply_cancelled reason=cell_change");
+        spdlog::info("narrator_reply_cancelled reason=cell_change presenting={}", stopped);
     }
 
     namespace {

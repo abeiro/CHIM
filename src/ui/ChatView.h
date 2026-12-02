@@ -139,7 +139,8 @@ namespace chim {
         // Shows or hides the passive viewer only; the focused chat always includes its Recent Context.
         static void setContextVisible(bool argVisible);
         // Empties the public Recent Context when a game ends (a load or a new game), after the new local
-        // epoch started. Lines stamped with an earlier epoch are dropped by the page from then on.
+        // epoch started. Lines stamped with an earlier epoch are dropped by the page from then on. Also forgets a
+        // web edit approval still waiting for its outcome, and an outcome not yet shown.
         static void clearContext();
 
         // Game-thread borrow for immediate validation only; null outside this opening's paused focus.
@@ -347,7 +348,7 @@ namespace chim {
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;
         // The web edit whose approval this chat sent and whose outcome it still waits for, and an outcome that
-        // arrived while the chat was closed, shown at the next opening. Game thread only.
+        // arrived while the chat was closed, shown at the next opening. Game thread only; a load clears both.
         static inline std::string         applyingWebOperation;
         static inline std::string         webOutcome;
         static inline std::uint32_t       toggleKey = 0;

@@ -48,6 +48,8 @@ namespace chim {
         constexpr float PI = 3.14159265358979323846f;
         // The longest text one private narrator cue page shows, in bytes.
         constexpr std::size_t NARRATOR_PAGE_BYTES = 160;
+        // The shortest time one page of a reply with audio stays on screen.
+        constexpr double NARRATOR_PAGE_MIN_SECONDS = 1.5;
 
         bool isPageSpace(char argCharacter) {
             return argCharacter == ' ' || argCharacter == '\n' || argCharacter == '\r' || argCharacter == '\t';
@@ -545,7 +547,9 @@ namespace chim {
     // Actorless replies use the guarded HUD cue, with optional audio and cancellable text pages.
     void SpeakerManager::speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration) {
         const auto& narrator = *argLine.narrator;
-        if (!narrator.current || narrator.name.empty() || argLine.text.empty()) {
+        // White space alone has no page to show, so it is skipped like empty text and its audio never plays.
+        const auto pages = narratorPages(argLine.text, NARRATOR_PAGE_BYTES);
+        if (!narrator.current || narrator.name.empty() || pages.empty()) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -595,7 +599,8 @@ namespace chim {
         bool delivered = false;
         bool audioCompleted = false;
         bool presentationFailed = false;
-        const auto pages = narratorPages(argLine.text, NARRATOR_PAGE_BYTES);
+        // The first page the text-only loop shows: 0 to show all of the text when audio is missing or failed.
+        std::size_t textFrom = 0;
         if (narrator.audio) {
             const double audioSeconds = narrator.audio->durationSeconds();
             const double seconds = audioSeconds + 2.0;
@@ -604,10 +609,15 @@ namespace chim {
             for (const auto& page : pages) {
                 textBytes += page.size();
             }
+            // Each page stays at least NARRATOR_PAGE_MIN_SECONDS, so short audio never flips through pages unread.
             std::vector<double> pageStarts;
             std::size_t before = 0;
             for (const auto& page : pages) {
-                pageStarts.push_back(textBytes == 0 ? 0.0 : audioSeconds * static_cast<double>(before) / static_cast<double>(textBytes));
+                double start = textBytes == 0 ? 0.0 : audioSeconds * static_cast<double>(before) / static_cast<double>(textBytes);
+                if (!pageStarts.empty()) {
+                    start = (std::max)(start, pageStarts.back() + NARRATOR_PAGE_MIN_SECONDS);
+                }
+                pageStarts.push_back(start);
                 before += page.size();
             }
             if (pages.empty() || !showPage(pages.front(), seconds)) {
@@ -652,11 +662,15 @@ namespace chim {
                     player.stop();
                 }
                 presentationFailed = ChatView::narratorCueState(cue) != ChatView::CueState::Rendered;
-                delivered = audioCompleted;
+                // Audio that ended before its last pages leaves them to the text loop, timed by their reading time.
+                delivered = audioCompleted && shown + 1 >= pages.size();
+                if (audioCompleted && !delivered) {
+                    textFrom = shown + 1;
+                }
             }
         }
         // Missing, invalid or failed audio falls back to all of the text, never to a false audio receipt.
-        for (std::size_t index = 0; !delivered && !presentationFailed && current() && index < pages.size();) {
+        for (std::size_t index = textFrom; !delivered && !presentationFailed && current() && index < pages.size();) {
             const auto& page = pages[index];
             const double seconds = estimateSeconds(page);
             if (page.empty() || !showPage(page, seconds)) {

@@ -657,6 +657,9 @@ namespace chim {
     }
 
     void ChatView::clearContext() {
+        // A web edit approved in the previous game never reports into this one.
+        applyingWebOperation.clear();
+        webOutcome.clear();
         // Only the public lines and their New context marker go; the private narrator, the status line
         // and a typed draft are left to their own rules. No page id is sent: it is unknown until the page
         // was checked, and lines shown before that must be cleared too.

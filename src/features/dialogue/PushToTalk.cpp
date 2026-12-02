@@ -21,6 +21,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/GameTask.h"
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
@@ -103,12 +104,18 @@ namespace chim {
             heldTake = takeId;
             narratorTakeAdmission = admission;
             pending = Take{takeId, {}, std::move(turn), maxLength};
-            if (!listener.empty()) {
-                notice = "CHIM: Speaking privately to " + listener + ".";
-            }
         }
         wakeUp.notify_all();
         spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
+        // The input poll skips notices while a narrator take is held, so this one goes straight to the game thread,
+        // shown only while that same take is still current.
+        if (const auto* tasks = listener.empty() ? nullptr : SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, [this, takeId, text = "CHIM: Speaking privately to " + listener + "."]() {
+                if (isCurrent(takeId)) {
+                    RE::DebugNotification(text.c_str(), nullptr, false);
+                }
+            });
+        }
         return true;
     }
 
