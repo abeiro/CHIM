@@ -381,6 +381,12 @@ with the verb `sit`. The model never names a seat: on the player update that app
 `SeatFinder` (`src/skyrim/SeatFinder`) looks for one and `SeatOrder`
 (`src/features/orders/SeatOrder`) watches the order from then on.
 
+Sit is offered to a living NPC in the normal posture (`kNormal`) or already sitting. A standing NPC
+may still have furniture recorded by the game, for example a bench it left; that does not withhold
+the offer, and it does not count as seated there. Sit is not offered while the NPC sleeps, or while
+it sits down or gets up with furniture recorded. `seat_offer` logs the posture and the furniture
+when Sit is left out of a line, or offered to an NPC with furniture recorded.
+
 **Finding a seat.** The loaded references within `[Seat] SearchRadius` of the player are visited
 (bounded to 4096 references and 4 ms). A reference is a seat when its base is furniture, it is
 enabled, loaded, in the player's worldspace (or interior cell), not a workbench, without an

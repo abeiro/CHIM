@@ -59,7 +59,7 @@ namespace chim {
         // reserved. 0 when its model is not loaded or has no sitting marker.
         static std::uint32_t freeMarkers(RE::TESObjectREFR& argSeat, RE::Actor& argNpc);
 
-        // Game thread: true while argNpc occupies argSeat.
+        // Game thread: true while argNpc occupies argSeat and is not in the normal (standing) posture.
         static bool isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat);
 
         // Game thread: the seat argNpc is sitting on right now, when it is one a Sit order may keep: loaded
