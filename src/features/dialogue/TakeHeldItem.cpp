@@ -85,11 +85,11 @@ namespace chim {
             }
         }
 
-        // A loose world reference the NPC may take: not an actor, not a quest alias, not blocked.
+        // A loose world reference the NPC may take: not an actor, not blocked. A quest alias is allowed; offer() warns.
         bool takeableRef(RE::TESObjectREFR& argRef) {
             const auto* base = argRef.GetBaseObject();
             return base && takeableBase(*base) && !argRef.As<RE::Actor>() && !argRef.IsDeleted() && !argRef.IsDisabled() &&
-                argRef.Is3DLoaded() && !argRef.IsActivationBlocked() && !argRef.extraList.HasType(RE::ExtraDataType::kAliasInstanceArray);
+                argRef.Is3DLoaded() && !argRef.IsActivationBlocked();
         }
 
         // How many of argBase argActor carries, or nothing when the inventory cannot be read.
@@ -161,12 +161,23 @@ namespace chim {
             return false;
         }
         const auto grabbed = player->GetGrabbedRef();
-        if (!grabbed || !takeableRef(*grabbed) || grabbed->GetParentCell() != player->GetParentCell()) {
+        if (!grabbed) {
+            return false;
+        }
+        if (!takeableRef(*grabbed) || grabbed->GetParentCell() != player->GetParentCell()) {
+            spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=item_not_takeable", argChainId, grabbed->GetFormID());
             return false;
         }
         const float gap = ActorApproach::distance(&argActor, player);
         if (gap < 0.0f || gap > CANDIDATE_RANGE) {
+            spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=npc_out_of_range distance={}", argChainId,
+                grabbed->GetFormID(), gap);
             return false;
+        }
+        if (grabbed->extraList.HasType(RE::ExtraDataType::kAliasInstanceArray)) {
+            // Offered anyway: the NPC may take a quest object, which can stall or break that quest.
+            spdlog::warn("take_held_item_quest_object chain_id={} item={:08X} the held object fills a quest alias", argChainId,
+                grabbed->GetFormID());
         }
         auto name = Text::limit(Text::from(grabbed->GetDisplayFullName()), MAX_NAME_BYTES);
         if (name.empty()) {

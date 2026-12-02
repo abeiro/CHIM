@@ -1014,7 +1014,10 @@ While the player holds a loose world object with the grab key (Z), a direct line
 within 2048 units sends `"take_held_item": 1` and `"held_item": {"rid": "FF000ABC", "name": "Iron
 Sword"}`, once health reports `take_held_item`. The object must be a weapon, armor, ammo, misc item,
 book, potion, ingredient, key, soul gem or scroll with a playable base, enabled, loaded, not blocked
-for activation and not a quest alias. The server tells the NPC what the player holds and may answer:
+for activation. A quest object (a reference filling a quest alias) is offered too, with a warning in
+the log (`take_held_item_quest_object`), because handing it over can stall or break that quest. A held
+object that is not offered logs `take_held_item_declined` with `item_not_takeable` or
+`npc_out_of_range`. The server tells the NPC what the player holds and may answer:
 
 ```json
 "result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",
