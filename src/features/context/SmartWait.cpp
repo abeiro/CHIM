@@ -13,7 +13,9 @@
 
 namespace chim {
     namespace {
-        // The game's own Wait menu, as the Wait key opens it (argSleeping false: waiting, not a bed).
+        // The game's own Wait menu, as the Wait key opens it (argSleeping false: waiting, not a bed). The address IDs
+        // (SE 51618, AE 52490) and signature are mainline: powerof3/CommonLibSSE RE::SleepWaitMenu::ToggleOpenMenu, which
+        // powerof3's Papyrus Extender calls; this repository's CommonLib copy does not have it yet.
         void toggleSleepWaitMenu(bool argSleeping) {
             using Toggle = void(bool);
             static REL::Relocation<Toggle*> toggle{RELOCATION_ID(51618, 52490)};
@@ -21,7 +23,8 @@ namespace chim {
         }
 
         // The game's own check before waiting. On a refusal it shows the matching vanilla message itself
-        // (enemies nearby, in the air, trespassing...).
+        // (enemies nearby, in the air, trespassing...). IDs SE 39371, AE 40443 and the (actor, furniture) -> bool
+        // signature are CommonLibSSE-NG's RE::Actor::CanSleepWait, also used by powerof3's po3 Tweaks (Sit To Wait).
         bool canSleepWait(RE::Actor* argActor) {
             using Check = bool(const RE::Actor*, RE::TESObjectREFR*);
             static REL::Relocation<Check*> check{RELOCATION_ID(39371, 40443)};
@@ -58,16 +61,20 @@ namespace chim {
     std::optional<std::string> SmartWait::normalized(const std::string& argText) {
         // The server's own rule: one line, white space runs as one space, no control characters, at most
         // MAX_TEXT_BYTES. Multi-byte UTF-8 passes through untouched.
-        std::string line;
-        bool        space = false;
+        // The C1 controls U+0080 to U+009F (UTF-8 C2 80 to C2 9F) are refused too, as the server's \p{Cc} does.
+        std::string   line;
+        bool          space = false;
+        unsigned char previous = 0;
         for (const unsigned char c : argText) {
             if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
                 space = !line.empty();
+                previous = c;
                 continue;
             }
-            if (c < 0x20 || c == 0x7F) {
+            if (c < 0x20 || c == 0x7F || (previous == 0xC2 && c >= 0x80 && c <= 0x9F)) {
                 return std::nullopt;
             }
+            previous = c;
             if (space) {
                 line.push_back(' ');
                 space = false;
@@ -102,7 +109,7 @@ namespace chim {
         if (pending.active) {
             spdlog::info("smart_wait_replaced");
         }
-        pending = {true, false, argSession, *text, *generation, std::chrono::steady_clock::now()};
+        pending = {true, false, false, argSession, *text, *generation, std::chrono::steady_clock::now()};
         const auto mine = ++ticket;
         const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
         // The chat's release of the keyboard and of the pause takes effect on a later frame, so the menu is opened
@@ -148,7 +155,7 @@ namespace chim {
         // From here this scene's checks are over, whatever happens.
         ++ticket;
         if (ui->IsMenuOpen(RE::SleepWaitMenu::MENU_NAME)) {
-            pending.armedAt = std::chrono::steady_clock::now();
+            pending.menuSeen = true;
             spdlog::info("smart_wait_menu_already_open");
             return;
         }
@@ -163,13 +170,31 @@ namespace chim {
         spdlog::info("smart_wait_menu_requested");
     }
 
-    void SmartWait::onWaitStarted() {
-        // The scene goes with the first wait of its load that begins in time; a later wait never gets an old scene.
+    void SmartWait::onSleepWaitMenu(bool argOpening) {
+        // The scene belongs to the Wait menu it opened. Once that menu is up the player may take as long as they like
+        // to choose the hours; closing it without waiting drops the scene, so a later wait never takes it.
         if (!pending.active) {
             return;
         }
-        if (!LoadEpoch::matches(pending.session) || std::chrono::steady_clock::now() - pending.armedAt > ARM_TIMEOUT) {
-            cancel("expired", false);
+        if (argOpening) {
+            pending.menuSeen = true;
+        } else if (!pending.waiting) {
+            cancel("menu_closed", true);
+        }
+    }
+
+    void SmartWait::onWaitStarted() {
+        // The scene goes with the wait of its load that begins from its menu; ARM_TIMEOUT only bounds the time until
+        // the menu has opened, so a long choice of hours keeps it.
+        if (!pending.active) {
+            return;
+        }
+        if (!LoadEpoch::matches(pending.session)) {
+            cancel("game_changed", false);
+            return;
+        }
+        if (!pending.menuSeen && std::chrono::steady_clock::now() - pending.armedAt > ARM_TIMEOUT) {
+            cancel("expired", true);
             return;
         }
         pending.waiting = true;

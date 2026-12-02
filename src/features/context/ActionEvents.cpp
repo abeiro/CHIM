@@ -448,6 +448,9 @@ namespace chim {
         // historical behaviour of reporting every named pickup.
         pickupPolicySession = argSession;
         pickupMinimumValue = 0;
+        // A Smart Wait scene armed in an earlier load is never told; it is dropped quietly so no later sleep or wait
+        // reports it.
+        SmartWait::cancel("load", false);
         // The answer comes on the API worker and is carried to the game thread, which owns the cache.
         // It is kept only while its session is still the one asked for and still being played.
         const auto origin = argSession;

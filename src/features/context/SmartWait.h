@@ -3,7 +3,8 @@
 // on the wait's time.skip as smart_wait {"text"}, only for a server that reports smart_wait, where the server keeps
 // it private, and then asks the selected private narrator to tell only the player what happened during that wait
 // (NarratorDialogue::requestSmartWait). No NPC hears or remembers it. A wait that is cut short or too short, a sleep, another
-// load, a lost capability, or no wait begun within ARM_TIMEOUT drops it, and the player is told.
+// load, a lost capability, closing the Wait menu without waiting, or a menu that did not open within ARM_TIMEOUT
+// drops it, and the player is told (a load says nothing).
 
 #pragma once
 
@@ -21,7 +22,7 @@ namespace chim {
     public:
         // The longest description, in UTF-8 bytes, as the server accepts it.
         static constexpr std::size_t MAX_TEXT_BYTES = 500;
-        // How long after the chat closes a wait may begin and still carry the scene.
+        // How long after the chat closes the Wait menu may take to open; once it is open there is no limit.
         static constexpr std::chrono::seconds ARM_TIMEOUT{60};
         // How often, and for how long, the Wait menu waits for the chat to give the game back.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
@@ -39,8 +40,13 @@ namespace chim {
         // opens the Wait menu. Returns false, keeping nothing, when argText or the game state is refused.
         static bool begin(const LoadSession& argSession, const std::string& argText, std::string& argProblem);
 
-        // The player began waiting: a scene still in time is bound to this wait, an expired one is dropped.
+        // The player began waiting: a scene whose menu opened, or still in time, is bound to this wait; an expired one
+        // is dropped and the player is told.
         static void onWaitStarted();
+
+        // The Sleep/Wait menu opened (argOpening) or closed. Closing it before any wait began drops the scene, and
+        // the player is told.
+        static void onSleepWaitMenu(bool argOpening);
 
         // A taken scene and the capability connection that admitted it, checked again right before the send.
         struct Taken {
@@ -60,6 +66,8 @@ namespace chim {
         struct Pending {
             bool                                  active = false;
             bool                                  waiting = false;
+            // The Sleep/Wait menu opened since the scene was armed.
+            bool                                  menuSeen = false;
             LoadSession                           session;
             std::string                           text;
             std::uint64_t                         generation = 0;
