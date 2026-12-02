@@ -2774,6 +2774,12 @@ body {
         box-shadow: 0 16px 50px rgba(0, 0, 0, 0.8);
     }
 
+    /* Over the conversation a drawer is opaque, like the narrator popover, so the lines behind it never show
+       through. The ID and both classes outrank theme/default.css's see-through panel fill. */
+    #focus-chatbox-shell.chat-a2 .chat-drawer {
+        background: var(--chim-surface-popover, rgba(9, 10, 12, 0.99));
+    }
+
     .chat-a2 .chat-drawer-scene {
         left: 0;
     }
