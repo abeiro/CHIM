@@ -101,6 +101,9 @@ namespace chim {
             bool        playerCompliance = false;
             // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
             bool        cheatConsole = false;
+            // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
+            // line the server writes from the typed instruction.
+            bool        autoChat = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -242,6 +245,10 @@ namespace chim {
 
         // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
         std::optional<std::uint64_t> cheatConsoleGeneration() const;
+
+        // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
+        // An older server refuses the field with 400.
+        bool autoChat() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;

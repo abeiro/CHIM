@@ -251,7 +251,7 @@ namespace chim {
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
         // decides it once, remembers the outcome and reports it to the page.
         static void onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance);
+            std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat);
 
         // Handles a query for a send the page is still waiting on. Repeats the remembered outcome; a
         // request never seen is marked not received, so it can never be sent later. Never sends a line.

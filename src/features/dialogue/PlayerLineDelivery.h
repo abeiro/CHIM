@@ -8,6 +8,8 @@
 // player changes it; it starts at [Dialogue] PlayerMood. Nothing is saved with the game.
 // The chat's Cheat Mode marks one typed line with dialogue.compliance "obey": the server then tells the NPC to go
 // along with it using only the actions already offered on that turn. It grants no action of its own.
+// Auto Chat (the chat's Auto Chat mode or ** prefix) is also for one line: it is sent as dialogue.auto_chat true, and
+// the server writes the player's line from the typed instruction; the NPC answers the written line.
 
 #pragma once
 
@@ -30,6 +32,7 @@ namespace chim {
         static constexpr auto COMPLIANCE_FIELD = "compliance";
         // The one compliance value the server accepts.
         static constexpr auto COMPLIANCE_OBEY = "obey";
+        static constexpr auto AUTO_CHAT_FIELD = "auto_chat";
         // Every value the server accepts, in the order the chat shows them. The first of each is the default
         // and is never sent. "close" is the original chatbox's close-range talk that the nearby group hears.
         static constexpr std::array<std::string_view, 4> SPEECH_MODES{"normal", "whisper", "close", "shout"};
@@ -72,6 +75,14 @@ namespace chim {
         // ordinary typed or spoken line, the only lines the server accepts it on.
         static void attachCompliance(nlohmann::json& argBody, bool argServer);
 
+        // Any thread: marks the next ordinary typed line as Auto Chat, or clears the mark (a line that was not sent).
+        static void setAutoChat(bool argOn);
+        // Takes the Auto Chat mark and, when it was set, adds dialogue.auto_chat true. The caller passes only a typed
+        // "standard" line. The field is added even when the server no longer reports auto_chat (a reconnect after the
+        // chat checked it): that server then refuses the line and the player is told, rather than the instruction
+        // being spoken as typed. Returns true when the field was added.
+        static bool attachAutoChat(nlohmann::json& argBody, bool argCapable);
+
     private:
         // Indexes into SPEECH_MODES and MOODS; -1 for the mood means [Dialogue] PlayerMood is in use, and
         // CUSTOM_CHOICE that customText is.
@@ -79,6 +90,7 @@ namespace chim {
         static inline std::atomic<int> speechChoice{0};
         static inline std::atomic<int> moodChoice{-1};
         static inline std::atomic<bool> complianceNext{false};
+        static inline std::atomic<bool> autoChatNext{false};
         // The typed mood. Written with moodChoice under customMutex, so a reader never pairs one with the other's old value.
         static inline std::mutex customMutex;
         static inline std::string customText;

@@ -173,6 +173,9 @@
  * carries "compliance": "obey": the NPC does whatever the line asks, with an offered action or, where the server
  * offers it, a console command the game runs (no protocol change for that: the plugin adds it). "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
  * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
+ * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
+ * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
+ * turns the typed instruction into the player character's line and the NPC answers that line.
  */
 (function () {
     'use strict';
@@ -238,7 +241,7 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat'};
     // True while Inject & Chat is chosen: Enter posts the line as a scene note, then the NPC reacts. Kept for this page.
     var injectChat = false;
     // The scene note request Inject & Chat posted; once that note is posted the NPC is asked to go on.
@@ -247,6 +250,10 @@
     var cheatMode = false;
     // Whether the server took Cheat Mode lines when the window opened. Only a hint: the plugin decides at send time.
     var playerCompliance = false;
+    // True while Auto Chat is chosen: each line to the NPCs is an instruction the server turns into the player's line.
+    var autoChat = false;
+    // Whether the server writes Auto Chat lines, as the plugin last reported; the mode and ** are offered only then.
+    var autoChatAvailable = false;
     // Continue Speaking ignores presses closer together than this, so a double click asks only once.
     var CONTINUE_REPEAT_MS = 1500;
     var lastContinueAt = 0;
@@ -586,8 +593,18 @@
             mode = 'inject_chat';
         } else if (cheatMode) {
             mode = 'cheat';
+        } else if (autoChat) {
+            mode = 'auto_chat';
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
+        modeSelector.tiles.forEach(function (tile) {
+            if (tile.dataset.chatmode === 'auto_chat') {
+                tile.disabled = !autoChatAvailable;
+                tile.title = autoChatAvailable
+                    ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line)'
+                    : 'Auto Chat needs a server that writes the player\'s line. Update the server to use it.';
+            }
+        });
     }
 
     // A Mode choice. Narrator, Director and Event Inject use the controls that already do them; Inject & Chat and
@@ -615,8 +632,13 @@
         if (draftTarget !== 'npc') {
             narratorCommand('narratorTarget', {target: 'npc'});
         }
+        if (mode === 'auto_chat' && !autoChatAvailable) {
+            showStatus('Auto Chat needs a server that writes the player\'s line. Update the server to use it.');
+            return;
+        }
         injectChat = mode === 'inject_chat';
         cheatMode = mode === 'cheat';
+        autoChat = mode === 'auto_chat';
         if (mode === 'director') {
             if (directButton.disabled) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
@@ -635,6 +657,9 @@
                 : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
         }
         updatePlaceholder();
+        if (autoChat) {
+            showStatus('Auto Chat: type what you want to say. Your character says it in their own words and the NPC answers that.');
+        }
         showMode();
     }
 
@@ -1588,6 +1613,7 @@
         if (armed) {
             injectChat = false;
             cheatMode = false;
+            autoChat = false;
         }
         showMode();
         if (armed) {
@@ -2260,6 +2286,12 @@
         // Whether the server takes Cheat Mode lines right now. Cheat Mode stays chosen: the plugin refuses a line the
         // server cannot take, so a late handshake never needs the window reopened.
         playerCompliance = data.playerCompliance === true;
+        // Auto Chat is offered only while the server writes the line; a mode chosen earlier is dropped otherwise.
+        autoChatAvailable = data.autoChat === true;
+        if (!autoChatAvailable) {
+            autoChat = false;
+        }
+        showMode();
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
         sceneNoteButton.disabled = draftTarget !== 'npc';
         if (sceneNoteButton.disabled) {
@@ -2388,9 +2420,15 @@
 
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
-    // private narrator, >text gives a Director instruction and #text is one Cheat Mode line. Any other symbol, and a
-    // prefix with nothing after it, stays plain text.
+    // private narrator, >text gives a Director instruction, #text is one Cheat Mode line and **text is an Auto
+    // Chat instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
+        // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
+        // A line with another ** after it (Markdown bold such as "**Hello** there") stays plain text.
+        var auto = /^\*\*\s*(\S[\s\S]*)$/.exec(text);
+        if (auto && auto[1].indexOf('**') < 0) {
+            return {kind: 'autoChat', text: auto[1].trim()};
+        }
         var note = /^\(\((.*)\)\)$/.exec(text);
         if (note && note[1].trim() !== '') {
             return {kind: 'sceneNote', text: note[1].trim()};
@@ -2493,7 +2531,12 @@
                 if (shortcut.kind === 'direct') {
                     kind = 'direct';
                 }
-                if ((shortcut.kind === 'speech' || shortcut.kind === 'cheat') && (kind !== 'send' || draftTarget !== 'npc')) {
+                if (shortcut.kind === 'autoChat' && (kind !== 'send' || draftTarget !== 'npc' || !autoChatAvailable)) {
+                    // Only a line to the NPCs, on a server that writes it, is Auto Chat; elsewhere ** is kept as typed.
+                    text = input.value.replace(/[\r\n]+/g, ' ').trim();
+                    shortcut = null;
+                }
+                if (shortcut && (shortcut.kind === 'speech' || shortcut.kind === 'cheat') && (kind !== 'send' || draftTarget !== 'npc')) {
                     // Only a line to the NPCs is whispered, shouted or a Cheat Mode line; elsewhere the symbols are kept as typed.
                     text = input.value.replace(/[\r\n]+/g, ' ').trim();
                     shortcut = null;
@@ -2521,6 +2564,11 @@
             var cheatLine = (shortcut && shortcut.kind === 'cheat') || (cheatMode && (!shortcut || shortcut.kind === 'speech'));
             if (cheatLine && kind === 'send' && draftTarget === 'npc') {
                 command.compliance = 'obey';
+            }
+            // Auto Chat: a ** line, or any line to the NPCs while the mode is chosen (a % or !! line included).
+            var lineAutoChat = shortcut ? shortcut.kind === 'autoChat' || (autoChat && shortcut.kind === 'speech') : autoChat;
+            if (lineAutoChat && autoChatAvailable && kind === 'send' && draftTarget === 'npc') {
+                command.autoChat = '1';
             }
             var result = sendCommand(command);
             if (pending === sent && result === 'missing') {

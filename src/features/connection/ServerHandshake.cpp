@@ -126,6 +126,9 @@ namespace chim {
             // The Cheat Mode console command is offered only to a server that says it takes it.
             const auto cheatConsole = capabilities->find("cheat_console");
             result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
+            // Auto Chat goes only to a server that says it writes the player's line.
+            const auto autoChat = capabilities->find("auto_chat");
+            result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -557,6 +560,12 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::autoChat() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat;
     }
 
     std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {

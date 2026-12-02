@@ -115,6 +115,8 @@ namespace chim {
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
+        // A 409 auto_chat_unavailable: the server could not write the Auto Chat line, so nothing was said or recorded.
+        static constexpr auto AUTO_CHAT_UNAVAILABLE_NOTICE = "Auto Chat could not write your line, so nothing was said. Try again, or send it as a normal line.";
         // listener_inventory limits, the same ones the server checks: at most this many items, names of
         // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
         // Most entries in actors.nearby; a town keeps the request small.
