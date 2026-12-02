@@ -17,6 +17,7 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -623,6 +624,7 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                CheatConsole::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
@@ -666,6 +668,7 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
+                CheatConsole::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();

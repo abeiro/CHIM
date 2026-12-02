@@ -43,6 +43,7 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
+#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -1275,6 +1276,7 @@ namespace chim {
         // and only for a loaded managed listener who is not seated. The same generation is
         // required again immediately before the POST is written.
         const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
+        const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
@@ -1360,6 +1362,11 @@ namespace chim {
         }
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
             body[Toast::CAPABILITY] = 1;
+        }
+        // Cheat Mode's console command goes only with a line attachCompliance marked as a Cheat Mode line.
+        if (cheatConsoleGeneration && body["dialogue"].value(PlayerLineDelivery::COMPLIANCE_FIELD, std::string()) == PlayerLineDelivery::COMPLIANCE_OBEY &&
+            CheatConsole::get().offer(*argListener, argSession, chainId, *cheatConsoleGeneration)) {
+            body[CheatConsole::CAPABILITY] = 1;
         }
         // A direct typed or spoken line is the only request that may receive one named gesture.
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
@@ -1495,6 +1502,7 @@ namespace chim {
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
+            CheatConsole::get().noteDirectLine(chainId, body.contains(CheatConsole::CAPABILITY) ? cheatConsoleGeneration : std::nullopt);
             if (useSoulGazeGeneration && !body.contains("rechat_mode") && !body.contains(UseSoulGaze::CAPABILITY) &&
                 UseSoulGaze::get().offer(*argListener, argSession, chainId, *useSoulGazeGeneration)) {
                 body[UseSoulGaze::CAPABILITY] = 1;
@@ -1687,7 +1695,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration ||
+            consumeGeneration || cheatConsoleGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1697,7 +1705,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1788,6 +1796,12 @@ namespace chim {
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
                     if (argBody.erase(Toast::CAPABILITY) > 0) {
                         spdlog::info("toast_dropped reason=server_capability_changed");
+                    }
+                }
+                if (cheatConsoleGeneration && ServerHandshake::get().cheatConsoleGeneration() != cheatConsoleGeneration) {
+                    if (argBody.erase(CheatConsole::CAPABILITY) > 0) {
+                        CheatConsole::get().withdrawOffer(chainId);
+                        spdlog::info("cheat_console_dropped reason=server_capability_changed");
                     }
                 }
                 if (forgiveCrimeGeneration && ServerHandshake::get().forgiveCrimeGeneration() != forgiveCrimeGeneration) {
@@ -1929,6 +1943,7 @@ namespace chim {
                 EquipGear::get().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
+                CheatConsole::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
                 AddBounty::get().withdrawOffer(chainId);
                 PayBounty::get().withdrawOffer(chainId);
@@ -1974,6 +1989,7 @@ namespace chim {
             EquipGear::get().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
+            CheatConsole::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
             AddBounty::get().withdrawOffer(chainId);
             PayBounty::get().withdrawOffer(chainId);
@@ -2306,6 +2322,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
@@ -2347,6 +2364,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt);
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
