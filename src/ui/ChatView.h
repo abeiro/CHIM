@@ -79,9 +79,9 @@ namespace chim {
         // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
         // five, so it is never opened. Version 32 was taken by four separate Mode additions, each alone on its own
         // branch: Cheat Mode ("playerCompliance" in the target, "compliance": "obey" on a send and the cheat console),
-        // Auto Chat ("autoChat" in the target and on a send), Hypnosis and Smart Wait. Version 33 joins Cheat Mode, Auto
-        // Chat and Hypnosis; a version 32 page lacks two of them, so it is never opened.
-        static constexpr auto PAGE_VERSION = "33";
+        // Auto Chat ("autoChat" in the target and on a send), Hypnosis and Smart Wait. Version 34 joins all four; a
+        // version 32 page lacks three of them, so it is never opened.
+        static constexpr auto PAGE_VERSION = "34";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
