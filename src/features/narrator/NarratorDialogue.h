@@ -74,6 +74,14 @@ namespace chim {
         // narrator, a changed checkpoint, or a narrator reply or book item already waiting refuses it with a
         // narrator status and leaves that other work running. Returns false when nothing was armed.
         static bool requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded);
+        // Game thread: true when argSession's applied checkpoint selects an ordinary narrator (not a bound object),
+        // the one a Smart Wait is told by. Only reads.
+        static bool hasSelectedNarrator(const LoadSession& argSession);
+        // Game thread, right after a finished Smart Wait's time.skip was queued with argWaitRequestId: arms the selected
+        // narrator's private account of that wait (narrator/checkpoint generate with smart_wait {request_id}, the same
+        // UUID as operation_id). It starts once every menu has closed, within BOOK_WINDOW. Returns false, telling the
+        // player, when no narrator is selected or other narrator work is already waiting.
+        static bool requestSmartWait(const LoadSession& argSession, const std::string& argWaitRequestId);
         // Any thread: drops an armed book request or continuation, logging argReason. A pending reply or
         // playback is left to the checkpoint's own cancellation.
         static void retireBook(const char* argReason);

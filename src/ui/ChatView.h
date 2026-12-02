@@ -77,8 +77,9 @@ namespace chim {
         // Soulgaze menu with its stored-description dot and the per-save Vanilla Dialogue switch; and Close
         // speech, a typed Custom mood and the Group and Random Rechat modes. Version 31 joins all five in the
         // streamlined layout: the composer with Scene and Advanced drawers. A version 30 page lacks four of the
-        // five, so it is never opened.
-        static constexpr auto PAGE_VERSION = "31";
+        // five, so it is never opened. Version 32 adds Smart Wait to the Mode dropdown: "smartWait" in
+        // chim4ChatSetTarget and the "smartWait" command; a version 31 page would not offer it.
+        static constexpr auto PAGE_VERSION = "32";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -191,6 +192,10 @@ namespace chim {
         // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
         // reach keeps talking without a new player line. The chat stays open, as after Send, and says why when not sent.
         static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // Smart Wait from the page (game thread): keeps the scene for the next wait, closes the chat and opens the
+        // Wait menu. Answered like a sent line; a refusal keeps the chat open, the text and says why.
+        static void onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+            std::uint64_t argOriginEpoch);
         // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
         static void onRechatCommand(const std::string& argMode);
         // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.

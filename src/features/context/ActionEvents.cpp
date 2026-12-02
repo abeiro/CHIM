@@ -10,6 +10,8 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/SmartWait.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/quests/QuestMilestones.h"
 #include "features/references/ReferenceResolver.h"
@@ -138,6 +140,8 @@ namespace chim {
         // Only the player sleeps through this event. Those around see the player go to bed; the time
         // slept reaches every NPC when the player wakes up.
         if (argStarted) {
+            // A Smart Wait scene belongs to a wait, never to a sleep.
+            SmartWait::cancel("sleep", true);
             beginSkip(sleepStart);
             sendAction(RE::PlayerCharacter::GetSingleton(), "sleep_start", "The player goes to sleep.");
         } else {
@@ -154,8 +158,11 @@ namespace chim {
         }
         if (argStarted) {
             beginSkip(waitStart);
+            SmartWait::onWaitStarted();
         } else {
             endSkip(waitStart, "wait", argInterrupted);
+            // A Smart Wait scene the finished wait did not take (cut short, too short or unidentified) is dropped.
+            SmartWait::cancel("wait_not_finished", true);
         }
     }
 
@@ -211,29 +218,48 @@ namespace chim {
             spdlog::info("time_skip_nearby_omitted cause={} reason={} request_id={}", argCause,
                 nearbyGeneration ? "scan_unavailable" : "no_capability", identity->requestId);
         }
+        // A Smart Wait scene goes only with an identified wait, and only while smart_wait is still advertised.
+        std::optional<SmartWait::Taken> scene;
+        if (identity && std::string_view(argCause) == "wait") {
+            scene = SmartWait::takeForWait(start.epoch);
+        }
         ApiClient::PrepareBody prepare;
-        if (identity && diaryNearby && nearbyGeneration) {
+        if (identity && ((diaryNearby && nearbyGeneration) || scene)) {
             const auto session = identity->session;
-            const auto generation = *nearbyGeneration;
-            prepare = [generation, session](nlohmann::json& argBody) {
-                // Asked again on the worker, with no game objects. A stale session or capability drops only the list.
-                if (!argBody.is_object() || !argBody.contains(ContextEvents::DIARY_NEARBY_FIELD)) {
+            const auto generation = nearbyGeneration.value_or(0);
+            const auto sceneGeneration = scene ? std::optional<std::uint64_t>(scene->generation) : std::nullopt;
+            prepare = [generation, sceneGeneration, session](nlohmann::json& argBody) {
+                // Asked again on the worker, with no game objects. A stale session or capability drops only that field.
+                if (!argBody.is_object()) {
                     return;
                 }
                 const bool sessionCurrent = LoadEpoch::matches(session);
-                const bool generationCurrent = ServerHandshake::get().timeSkipNearbyGeneration() == generation;
-                if (sessionCurrent && generationCurrent) {
-                    return;
+                if (argBody.contains(ContextEvents::DIARY_NEARBY_FIELD) &&
+                    (!sessionCurrent || ServerHandshake::get().timeSkipNearbyGeneration() != generation)) {
+                    argBody.erase(ContextEvents::DIARY_NEARBY_FIELD);
+                    spdlog::info("time_skip_nearby_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
+                        Log::correlation(argBody).format());
                 }
-                argBody.erase(ContextEvents::DIARY_NEARBY_FIELD);
-                spdlog::info("time_skip_nearby_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
-                    Log::correlation(argBody).format());
+                // An older server refuses smart_wait with 400, which would lose the whole skip, so it goes only to the
+                // connection that advertised it.
+                if (argBody.contains(ContextEvents::SMART_WAIT_FIELD) &&
+                    (!sessionCurrent || ServerHandshake::get().smartWaitGeneration() != sceneGeneration)) {
+                    argBody.erase(ContextEvents::SMART_WAIT_FIELD);
+                    spdlog::info("smart_wait_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
+                        Log::correlation(argBody).format());
+                }
             };
         }
         auto characters = nlohmann::json::array();
         characters.push_back({{"rid", ReferenceResolver::toRid(player->GetFormID())}, {"role", "actor"}});
         ContextEvents::sendCaptured("time.skip", std::move(characters), ContextEvents::party(), std::move(payload), start.epoch,
-            ContextEvents::currentGametm(), {}, identity, std::move(diaryNearby), std::move(prepare));
+            ContextEvents::currentGametm(), {}, identity, std::move(diaryNearby), std::move(prepare),
+            scene ? std::optional<std::string>(std::move(scene->text)) : std::nullopt);
+        // The scene went with the skip; the selected private narrator now tells only the player of that wait, read
+        // back by the skip's request_id once the Wait menu has closed.
+        if (scene && identity) {
+            NarratorDialogue::requestSmartWait(identity->session, identity->requestId);
+        }
     }
 
     std::optional<nlohmann::json> ActionEvents::scanDiaryNearby(bool argSleep) {

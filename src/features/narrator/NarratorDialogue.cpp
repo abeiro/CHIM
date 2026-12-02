@@ -54,6 +54,10 @@ namespace chim {
         constexpr auto BOOK_RESUME = "resume";
         // Not a reading op: one private summary of the book, sent as the request's top-level book_summary.
         constexpr auto BOOK_SUMMARY = "summary";
+        // Not a book at all: the private account of one finished Smart Wait, whose skip request_id is the item's rid
+        // and also the operation_id, sent as the request's top-level smart_wait. It rides the armed item slot so it
+        // starts, like a summary, only once every menu has closed.
+        constexpr auto SMART_WAIT = "smart_wait";
         // The definition switch that gives the plain chat key in the book menu to the selected narrator. It is
         // never filled with a default: absent reads as false and stays absent, as the server keeps it.
         constexpr auto BOOKS_ONLY_NARRATOR = "books_only_narrator";
@@ -552,7 +556,8 @@ namespace chim {
             // ordinary reply omits book while the server keeps its reading state, so an applied parent with no
             // book only means the reading is unknown here: the child's book, already validated by manifestOf,
             // then stands. A known parent book must still match exactly.
-            if (argReply.book) {
+            // A Smart Wait reply is an ordinary narrator line: it carries no reading, like any other reply.
+            if (argReply.book && argReply.book->op != SMART_WAIT) {
                 const auto& parentBook = operation.applied->book;
                 const bool mismatch = argReply.book->op == BOOK_SUMMARY
                                           ? !parentBook.is_null() && child->book != parentBook
@@ -597,7 +602,7 @@ namespace chim {
                     if (!applied) {
                         NarratorCheckpoint::finish(reply.operation);
                     }
-                    if (applied && reply.book && reply.book->op != BOOK_SUMMARY) {
+                    if (applied && reply.book && reply.book->op != BOOK_SUMMARY && reply.book->op != SMART_WAIT) {
                         continueBook(reply, child);
                     }
                     noteTriggerEnded(reply, applied);
@@ -662,7 +667,12 @@ namespace chim {
             if (!argTrigger.is_null() && ((!welcome && !automatic) || (automatic && !Uuid::isValid(field(argTrigger, "occurrence_id"))))) {
                 return false;
             }
-            const auto id = automatic ? field(argTrigger, "occurrence_id") : Uuid::random();
+            // A Smart Wait's operation is the wait itself, so the server tells of one wait at most once.
+            const bool smartWait = argBook && argBook->op == SMART_WAIT;
+            if (smartWait && !Uuid::isValid(argBook->rid)) {
+                return false;
+            }
+            const auto id = automatic ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (!argTurn.addressee.object.is_null()) {
@@ -677,7 +687,9 @@ namespace chim {
             if (!argTrigger.is_null()) {
                 body["trigger"] = std::move(argTrigger);
             }
-            if (argBook && argBook->op == BOOK_SUMMARY) {
+            if (smartWait) {
+                body["smart_wait"] = {{"request_id", argBook->rid}};
+            } else if (argBook && argBook->op == BOOK_SUMMARY) {
                 body["book_summary"] = {{"rid", argBook->rid}};
             } else if (argBook) {
                 body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
@@ -1379,6 +1391,47 @@ namespace chim {
         return true;
     }
 
+    bool NarratorDialogue::hasSelectedNarrator(const LoadSession& argSession) {
+        // Only an ordinary narrator of the applied checkpoint tells of a wait; a bound object never does.
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!view || view->narratorId.empty() || !Uuid::isValid(view->definitionId)) {
+            return false;
+        }
+        const auto entry = view->narrators.find(view->narratorId);
+        return entry != view->narrators.end() && entry->is_object() && !entry->contains("object");
+    }
+
+    // The wait's time.skip is queued first on the same request queue, so the server has stored it before this
+    // generate arrives. The item freezes the selected narrator and checkpoint now and starts once the Wait menu and
+    // every other menu have closed; other narrator work already waiting keeps its place and the scene is dropped.
+    bool NarratorDialogue::requestSmartWait(const LoadSession& argSession, const std::string& argWaitRequestId) {
+        const auto refuse = [&argSession](const char* argReason) {
+            spdlog::info("narrator_smart_wait_refused reason={}", argReason);
+            noteStatus(argSession, "The narrator could not tell of your Smart Wait.");
+            RE::DebugNotification("CHIM: The narrator could not tell of your Smart Wait.", nullptr, false);
+            return false;
+        };
+        if (!Uuid::isValid(argWaitRequestId)) {
+            return refuse("no_wait_id");
+        }
+        const auto view = NarratorCheckpoint::view(argSession);
+        if (!hasSelectedNarrator(argSession) || !view) {
+            return refuse("no_narrator");
+        }
+        if (hasPendingReply() || bookArmed.load()) {
+            return refuse("busy");
+        }
+        ++manualWork;
+        const auto operation = NarratorCheckpoint::begin(argSession, false, view->token, view->narratorId + "/" + view->definitionId);
+        if (!operation || !operation->applied) {
+            return refuse("not_ready");
+        }
+        SpeakerManager::get().stopObsoleteNarrator();
+        armBook(ArmedBook{*operation, view->narratorId, view->definitionId, BookStep{argWaitRequestId, SMART_WAIT}, 0,
+            std::chrono::steady_clock::now() + BOOK_WINDOW});
+        return true;
+    }
+
     void NarratorDialogue::retireBook(const char* argReason) {
         // Unconditional: the player asked for something else, so no armed item may start afterwards.
         {
@@ -1431,7 +1484,10 @@ namespace chim {
             take("superseded");
             return;
         }
-        if (ChatView::narratorAdmissionWitness() != item->admission) {
+        // A Smart Wait is armed while the Wait menu may still be closing, so it freezes no admission (0): it takes the
+        // first closed-world admission instead. Every other item keeps the exact admission frozen with it.
+        const bool frozen = item->step.op != SMART_WAIT;
+        if (frozen && ChatView::narratorAdmissionWitness() != item->admission) {
             take("blocking_transition");
             return;
         }
@@ -1440,7 +1496,7 @@ namespace chim {
         if (admission == 0 || SpeakerManager::get().busyForCompanionComment() || hasPendingReply()) {
             return;
         }
-        if (admission != item->admission) {
+        if (frozen && admission != item->admission) {
             take("blocking_transition");
             return;
         }

@@ -97,6 +97,8 @@ namespace chim {
             // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
             // player_mood_custom and a game-sent rechat_mode of "group" or "random".
             bool        chatDeliveryExtras = false;
+            // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
+            bool        smartWait = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
             bool        inlineNarrationParts = false;
@@ -232,6 +234,9 @@ namespace chim {
         // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
         // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
         bool chatDeliveryExtras() const;
+
+        // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
+        std::optional<std::uint64_t> smartWaitGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
