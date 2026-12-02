@@ -14,12 +14,13 @@
 
 namespace chim {
     namespace {
-        // Message box buttons, in this order; any other index answers nothing.
-        constexpr auto BUTTON_KEEP = "Keep";
-        constexpr auto BUTTON_DELETE = "Delete";
+        // Message box buttons, in the view's order: Later first, so the box's default answers
+        // nothing. Any other index answers nothing too.
         constexpr auto BUTTON_LATER = "Later";
-        constexpr std::int32_t INDEX_KEEP = 0;
+        constexpr auto BUTTON_DELETE = "Delete";
+        constexpr auto BUTTON_KEEP = "Keep";
         constexpr std::int32_t INDEX_DELETE = 1;
+        constexpr std::int32_t INDEX_KEEP = 2;
 
         // Longest branch_id taken from the server; a real one is a UUID.
         constexpr std::size_t MAX_BRANCH_ID = 64;
@@ -34,8 +35,11 @@ namespace chim {
             return value < 0 ? std::nullopt : std::optional(value);
         }
 
-        // "1 day", "3 days", "2.5 days".
+        // "less than a day", "1 day", "3 days", "2.5 days".
         std::string daysText(double argDays) {
+            if (argDays < 0.95) {
+                return "less than a day";
+            }
             const double rounded = std::round(argDays * 10.0) / 10.0;
             if (rounded == std::floor(rounded)) {
                 const auto whole = static_cast<long long>(rounded);
@@ -138,12 +142,26 @@ namespace chim {
             daysText(argOffer.days), countText(argOffer.events, "event", "events"), countText(argOffer.memories, "memory", "memories"));
     }
 
+    bool RollbackPrompt::playerBusy() {
+        // A missing player counts as busy, so nothing is asked before the world exists.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return true;
+        }
+        const auto* state = player->AsActorState();
+        return player->IsInCombat() || player->IsDead() || (state && state->IsBleedingOut());
+    }
+
     bool RollbackPrompt::worldClear() {
-        // The narrator welcome's closed world, without its voice lane: nothing on screen may own the
-        // keyboard, and the player must be loaded in the world.
+        // The narrator welcome's closed world, without its voice lane, plus a calm player: nothing on
+        // screen may own the keyboard, and a fight, a scene that took the controls or a bleedout is
+        // never interrupted by a question that opens on its own.
         auto* ui = RE::UI::GetSingleton();
-        return ui && !ui->GameIsPaused() && !ViewSupport::isGameMenuBlocking() && PushToTalk::gameInForeground() && !ChatView::isVisible() &&
-            !ConfirmationView::isVisible() && RE::PlayerCharacter::GetSingleton() && RE::PlayerCharacter::GetSingleton()->Is3DLoaded();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* controls = RE::ControlMap::GetSingleton();
+        return ui && player && controls && player->Is3DLoaded() && !playerBusy() && controls->IsMovementControlsEnabled() &&
+            controls->IsActivateControlsEnabled() && !ui->GameIsPaused() && !ViewSupport::isGameMenuBlocking() &&
+            !ConfirmationView::isInterruptingMenuOpen() && PushToTalk::gameInForeground() && !ChatView::isVisible() && !ConfirmationView::isVisible();
     }
 
     void RollbackPrompt::poll() {
@@ -159,14 +177,36 @@ namespace chim {
             pending.reset();
             return;
         }
+        // Checked before an open box is left alone: a box the game dropped never answers, and the
+        // question must still end. A box still on screen then answers nothing (stale token).
+        const auto now = std::chrono::steady_clock::now();
+        if (now - offeredAt >= GIVE_UP_AFTER) {
+            const char* shownIn = "nothing";
+            if (stage == Stage::IN_VIEW) {
+                ConfirmationView::close(token, ConfirmationView::Kind::ROLLBACK);
+                shownIn = "view";
+            } else if (stage == Stage::IN_BOX) {
+                shownIn = "message_box";
+            }
+            spdlog::info("rollback_prompt_dropped branch_id={} reason=expired shown_in={}", Log::shown(pending->branchId), shownIn);
+            pending.reset();
+            return;
+        }
         if (stage == Stage::IN_BOX) {
             return;
         }
         if (stage == Stage::IN_VIEW) {
-            if (ConfirmationView::isAnswerable(token, ConfirmationView::Kind::ROLLBACK)) {
+            // A fight, death or bleedout that starts under the open dialog takes it away at once; the
+            // question waits for the next clear world without counting an answer.
+            if (playerBusy()) {
+                ConfirmationView::close(token, ConfirmationView::Kind::ROLLBACK);
+                // Not an interruption by the player: it does not use up one of the MAX_OPENINGS.
+                --openings;
+                spdlog::info("rollback_prompt_withdrawn branch_id={} reason=player_busy", Log::shown(pending->branchId));
+            } else if (ConfirmationView::isAnswerable(token, ConfirmationView::Kind::ROLLBACK)) {
                 return;
             }
-            // A game menu, pause or reloaded page took the dialog away without an answer.
+            // A game menu, pause, reloaded page or the player's state took the dialog away without an answer.
             stage = Stage::WAITING;
             clearSince.reset();
             if (openings >= MAX_OPENINGS) {
@@ -174,12 +214,6 @@ namespace chim {
                 pending.reset();
                 return;
             }
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (now - offeredAt >= GIVE_UP_AFTER) {
-            spdlog::info("rollback_prompt_dropped branch_id={} reason=expired", Log::shown(pending->branchId));
-            pending.reset();
-            return;
         }
         if (!worldClear()) {
             clearSince.reset();
@@ -222,9 +256,9 @@ namespace chim {
             return;
         }
         box->bodyText = RE::BSString(text.c_str());
-        box->buttonText.push_back(RE::BSString(BUTTON_KEEP));
-        box->buttonText.push_back(RE::BSString(BUTTON_DELETE));
         box->buttonText.push_back(RE::BSString(BUTTON_LATER));
+        box->buttonText.push_back(RE::BSString(BUTTON_DELETE));
+        box->buttonText.push_back(RE::BSString(BUTTON_KEEP));
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new RollbackBoxCallback(token, epoch, &RollbackPrompt::onBoxAnswer));
         box->QueueMessage();
         stage = Stage::IN_BOX;

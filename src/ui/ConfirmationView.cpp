@@ -278,6 +278,16 @@ namespace chim {
         }
     }
 
+    bool ConfirmationView::isInterruptingMenuOpen() {
+        // A missing UI counts as open, so nothing asks before the game can show it.
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui) {
+            return true;
+        }
+        return std::any_of(INTERRUPTING_MENUS.begin(), INTERRUPTING_MENUS.end(),
+            [ui](std::string_view argName) { return ui->IsMenuOpen(RE::BSFixedString(std::string(argName).c_str())); });
+    }
+
     void ConfirmationView::onGameMenuChanged(std::string_view argMenuName, bool argOpening) {
         // The listener may run on a UI thread, so only the event itself and the atomic count are used
         // here. Counting at once is what ends the dialog: ownsScreen() fails from now on, also when

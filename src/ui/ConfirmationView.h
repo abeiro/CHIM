@@ -77,7 +77,8 @@ namespace chim {
 
         // Shows argMessage with Later, Delete and Keep, refusing in exactly the cases open() does; false
         // then means the caller uses the game's message box. Later has the focus. isAnswerable() and
-        // close() take Kind::ROLLBACK. The token shares one space with the other openings.
+        // close() take Kind::ROLLBACK. Each caller numbers its own tokens; isAnswerable() and close()
+        // also compare the kind, so a rollback token never matches another caller's opening.
         static bool openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
 
         // Called after each player update while the question of argToken waits. False when its dialog
@@ -98,6 +99,11 @@ namespace chim {
         // task closes the dialog, and isAnswerable() withdraws its purchase. Closings and every other
         // menu, PrismaUI's own focus menu included, do nothing.
         static void onGameMenuChanged(std::string_view argMenuName, bool argOpening);
+
+        // Game thread. True while any game menu of INTERRUPTING_MENUS is open, the same list whose
+        // opening ends the dialog. For callers that open a question on their own and must not ask
+        // over a map, journal, lockpicking, book or any other such menu.
+        static bool isInterruptingMenuOpen();
 
         // True while the dialog is shown and owns the keyboard, for the guards of other inputs.
         static bool isVisible() { return isOpen; }

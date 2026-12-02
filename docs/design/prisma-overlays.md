@@ -242,11 +242,15 @@ static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t
 ```
 
 - **When.** `RollbackPrompt::poll()` runs after each player update, next to the narrator welcome. It
-  asks once the world has been clear for 3 seconds: player 3D loaded, game not paused, no blocking
-  game menu (loading, main, message box, dialogue, console, item menus), game in the foreground,
-  chat and any other confirmation closed. An offer unanswered for 30 minutes is dropped.
+  asks once the world has been clear for 3 seconds: player 3D loaded, alive, not bleeding out and
+  out of combat, movement and activation controls enabled, game not paused, none of the game menus
+  whose opening interrupts the dialog (`ConfirmationView::isInterruptingMenuOpen()`: map, journal,
+  lockpicking, book, sleep/wait, item menus and the rest of `INTERRUPTING_MENUS`) open, game in the
+  foreground, chat and any other confirmation closed. An offer unanswered for 30 minutes is dropped,
+  also while a message box is (or was) shown for it.
 - **Text.** "You went back 3 days. 41 events and 6 memories happened after this save. Keep them as
-  another timeline, or delete them?" (singular forms and one decimal for partial days).
+  another timeline, or delete them?" (singular forms, one decimal for partial days, "less than a
+  day" below 0.95).
 - **Page.** Title "Another timeline", then Later, Delete and Keep. Keep has the accented look of
   Buy; Delete has the danger tint of Resist. Later is the Cancel button relabelled and has the focus
   at opening; Escape, Later and the close control ("Decide later") send `dismiss`. Keep and Delete
@@ -254,9 +258,11 @@ static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t
   rollback opening; Keep or Delete counts only while the dialog still owns the screen of its own
   game, otherwise it is `DISMISS`.
 - **Fallback.** When `openRollback()` refuses (gamepad, page missing or of another version, focus
-  taken), the game's message box asks the same text with Keep, Delete and Later.
+  taken), the game's message box asks the same text with Later, Delete and Keep, in the view's
+  order, so its default button answers nothing.
 - **Interruption.** A dialog that a game menu, pause or page reload takes away is asked again once
-  the world is clear, at most three openings in all.
+  the world is clear, at most three openings in all. Combat, death or bleedout that starts under the
+  open dialog closes it without an answer and does not use up an opening.
 - **Answer.** Keep or Delete posts `POST /api/v1/save/rollback-decision` with `{type:
   "save.rollback_decision", playthrough_id, branch_id, decision: "keep" | "delete"}` through
   `ApiClient`, tied to the load's epoch so a newer load withdraws it. It is sent once and never

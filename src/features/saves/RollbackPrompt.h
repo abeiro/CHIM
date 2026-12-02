@@ -59,8 +59,12 @@ namespace chim {
     private:
         enum class Stage { WAITING, IN_VIEW, IN_BOX };
 
-        // True when the player can be asked now: loaded, unpaused, in the foreground, with no game
-        // menu, chat or other CHIM dialog on screen.
+        // True while the player fights, is dead or bleeds out; an open question is withdrawn then.
+        static bool playerBusy();
+
+        // True when the player can be asked now: loaded, alive and not bleeding out, out of combat,
+        // with movement and activation enabled, unpaused, in the foreground, and with no game menu
+        // (the whole ConfirmationView::INTERRUPTING_MENUS list), chat or other CHIM dialog on screen.
         static bool worldClear();
 
         // Shows the question in ConfirmationView, else in the game's message box.
@@ -79,6 +83,8 @@ namespace chim {
         // Game thread only.
         static inline std::optional<Offer>                    pending;
         static inline Stage                                   stage = Stage::WAITING;
+        // RollbackPrompt numbers its own openings. The numbers may equal another caller's tokens:
+        // ConfirmationView also compares Kind::ROLLBACK, and the message box answers only here.
         static inline std::uint64_t                           token = 0;
         static inline std::uint64_t                           nextToken = 0;
         static inline int                                     openings = 0;
