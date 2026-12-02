@@ -323,6 +323,13 @@
                 paintTypes();
             }
         } else {
+            // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
+            if (placeFilledFor !== '') {
+                placeName.value = '';
+                placeDescription.value = '';
+                placeTypeBoxes.forEach(function (box) { box.checked = false; });
+                paintTypes();
+            }
             placeFilledFor = '';
             placeHere.textContent = state.outdoors === true ? 'No custom location here.' : 'Not outdoors.';
             placeDetail.textContent = '';

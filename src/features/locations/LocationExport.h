@@ -148,6 +148,8 @@ namespace chim {
         bool                          quietFinish = false;
         // Set when a batch was not stored (non-200), so the export never sends final: true and the server asks again next load.
         bool                          batchFailed = false;
+        // Set once a batch with final: true went out, so the export is not closed twice.
+        bool                          finalSent = false;
         // The last epoch whose sync-status was asked, so each load asks at most once.
         std::uint64_t                 syncCheckedEpoch = 0;
     };

@@ -58,6 +58,10 @@ namespace chim {
     void LocationExport::begin(bool argAutomatic) {
         // Every loaded location with a name is listed once by FormID; the records are built batch by batch.
         if (progress.running) {
+            // Pressing the button during an automatic export makes it the player's own: a load no longer stops it quietly.
+            if (!argAutomatic) {
+                automatic = false;
+            }
             report();
             return;
         }
@@ -73,6 +77,7 @@ namespace chim {
         automatic = argAutomatic;
         quietFinish = false;
         batchFailed = false;
+        finalSent = false;
         if (locations.empty()) {
             progress = {};
             finish("No named locations are loaded.");
@@ -131,7 +136,7 @@ namespace chim {
                 const auto reasonField = answer.find("reason");
                 auto       reason = reasonField != answer.end() && reasonField->is_string() ? reasonField->get<std::string>() : std::string();
                 spdlog::info("location_sync_status needs_sync={} reason={} game_locations={}", needsSync->get<bool>(), reason.empty() ? "none" : reason,
-                    answer.value("game_locations", nlohmann::json()).dump());
+                    answer.contains("game_locations") && answer["game_locations"].is_number_unsigned() ? answer["game_locations"].get<std::uint64_t>() : 0);
                 if (!needsSync->get<bool>()) {
                     return;
                 }
@@ -338,7 +343,11 @@ namespace chim {
                 sentThisSession.insert(location->GetFormID());
             }
         }
-        if (records.empty()) {
+        // When the last locations stopped resolving after a batch already went out without final, an empty batch
+        // still closes the export, so the server records it as complete. Refused records do not hold final back:
+        // they are runtime or unknown-plugin forms that a later export could not store either.
+        const bool closeOnly = records.empty() && !stopRequested && !batchFailed && !finalSent && sequence > 0;
+        if (records.empty() && !closeOnly) {
             finish(stopRequested ? "Stopped." : "Done.");
             return;
         }
@@ -347,7 +356,8 @@ namespace chim {
         ++sequence;
         progress.message = std::format("Sending locations ({} of {})...", progress.sent + count, progress.total);
         report();
-        nlohmann::json body{{"type", "locations.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", queue.empty() && !batchFailed},
+        finalSent = queue.empty() && !batchFailed;
+        nlohmann::json body{{"type", "locations.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", finalSent},
             {"locations", std::move(records)}};
         if (!SaveState::playthroughId().empty()) {
             body["playthrough_id"] = SaveState::playthroughId();

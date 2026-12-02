@@ -113,8 +113,8 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action":"export_voices" | "stop_voices" |
-        // "export_locations" | "stop_locations" | "create_place" (name, radius, shared) |
-        // "rename_place" (location_id, name) | "remove_place" (location_id) | "close" | "menu"}.
+        // "export_locations" | "stop_locations" | "create_place" (name, radius, shared, tags, description) |
+        // "update_place" (location_id, name, tags, description) | "remove_place" (location_id) | "close" | "menu"}.
         // Place commands are checked here for their types; the server checks them again. "menu" is the title: the window
         // closes and the CHIM menu opens. Navigation and close echo the current opening; exports keep
         // their existing payloads. The callback captures the game and page before queueing work.

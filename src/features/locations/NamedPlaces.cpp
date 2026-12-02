@@ -178,7 +178,7 @@ namespace chim {
         if (argShownPlaceId != 0 && (!state.hasPlace || state.placeId != argShownPlaceId)) {
             // The press was for a place this service no longer shows, such as one from before a load
             // or an answer that arrived meanwhile: the server is not asked, and the window is corrected.
-            state.message = "The place shown here changed, so nothing was renamed or removed. Check it and try again.";
+            state.message = "The place shown here changed, so nothing was changed or removed. Check it and try again.";
             report();
             return;
         }
