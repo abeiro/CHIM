@@ -95,8 +95,8 @@ namespace chim {
         // Builds the record the server expects for one location. Game thread: reads engine objects.
         static nlohmann::json recordOf(RE::BGSLocation* argLocation);
 
-        // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel).
-        // Game thread. Also used by NamedPlaces, so a place names its worldspace the way a marker does.
+        // Describes a worldspace and whether it shows its parent's map (the walled cities in Tamriel), with
+        // its terrain LOD area and levels when it has LOD settings. Game thread. Also used by NamedPlaces, so a place names its worldspace the way a marker does.
         static nlohmann::json worldspaceOf(RE::TESWorldSpace* argWorldspace);
 
     private:
