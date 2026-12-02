@@ -1637,19 +1637,6 @@ body {
     border: 1px solid rgba(236, 72, 153, 0.42);
 }
 
-/* Send is the one solid button, drawn like the confirming button of the CHIM dialogs. The fallbacks are the
-   theme's confirmation colours, so it already matches before those tokens exist. */
-#focus-chatbox-shell #chat-send {
-    border-color: var(--chim-frame-bright, #d4d7db);
-    background: var(--chim-confirm-fill, linear-gradient(180deg, #e7e9ec, #b8bcc2));
-    color: var(--chim-confirm-text, #141518);
-    font-weight: 700;
-}
-
-#focus-chatbox-shell #chat-send:hover:enabled {
-    background: var(--chim-confirm-fill-hover, linear-gradient(180deg, #f4f5f7, #cdd0d5));
-}
-
 /* The message box, with the Director chip in its corner while Direct is armed. */
 .chat-input-wrap {
     position: relative;
@@ -2504,6 +2491,7 @@ body {
 
 #focus-chatbox-shell .chat-more-menu .focus-btn {
     width: 100%;
+    justify-content: flex-start;
     text-align: left;
 }
 
@@ -2966,4 +2954,168 @@ body {
 
 .chat-shortcut-hint kbd {
     cursor: help;
+}
+
+/*
+ * Button scale. Every chat button takes one of two heights, the same border, radius, padding and type size:
+ *   control (28px): text buttons, dropdowns, toggles, the position arrows and the toolbar's icon buttons;
+ *   small (24px): the title bar buttons, the drawers' close arrows and Undo Hypnosis.
+ * Primary (Send), secondary, danger (Delete, Halt) and toggle (Vanilla Dialogue) differ only in colour, which
+ * stays with theme/default.css; the badges inside rows (Current, Add, In group) share one 20px pill. These rules
+ * come last in this file so they replace the sizes set above, and set no face, which the theme chooses.
+ */
+#focus-chatbox-shell {
+    --chat-btn-h: 28px;
+    --chat-btn-h-small: 24px;
+    --chat-btn-radius: 3px;
+    --chat-btn-pad: 10px;
+    --chat-btn-text: 13px;
+    --chat-btn-text-small: 12px;
+}
+
+#focus-chatbox-shell .focus-btn,
+#focus-chatbox-shell .chatbox-bgl-add,
+#focus-chatbox-shell .chat-drawer-actions .focus-btn,
+#focus-chatbox-shell .chat-drawer .chatbox-bgl-add {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: auto;
+    min-height: var(--chat-btn-h);
+    padding: 0 var(--chat-btn-pad);
+    border-width: 1px;
+    border-style: solid;
+    border-radius: var(--chat-btn-radius);
+    font-size: var(--chat-btn-text);
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+/* Dropdowns and the profile and narrator selectors keep their layout; only their height and type follow the scale. */
+#focus-chatbox-shell .chatbox-tile-trigger,
+#focus-chatbox-shell .chat-delete-selector .chatbox-tile-trigger,
+#focus-chatbox-shell .chatbox-profile-menu-toggle {
+    box-sizing: border-box;
+    min-height: var(--chat-btn-h);
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: var(--chat-btn-radius);
+    font-size: var(--chat-btn-text);
+}
+
+/* Send: the primary button, in the window's dark frame rather than a light block, and as tall as the message box. */
+#focus-chatbox-shell #chat-send {
+    min-width: 88px;
+    padding: 0 16px;
+    border-color: var(--chim-frame-bright, #d4d7db);
+    background: var(--chim-primary-fill, rgba(206, 210, 216, 0.2));
+    color: var(--chim-text-strong, #f6f2e9);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+#focus-chatbox-shell #chat-send:hover:enabled {
+    border-color: var(--chim-text-strong, #f6f2e9);
+    background: var(--chim-primary-fill-hover, rgba(220, 224, 230, 0.32));
+}
+
+/* Add BGL is a secondary button like Wait Here beside it; Remove BGL keeps its green text. */
+#focus-chatbox-shell .chatbox-bgl-add {
+    border-color: var(--chim-frame, rgba(172, 176, 182, 0.55));
+    background: var(--chim-chat-button-fill, linear-gradient(180deg, rgba(48, 51, 55, 0.9), rgba(20, 21, 24, 0.9)));
+    color: var(--chim-text-strong, #f6f2e9);
+}
+
+#focus-chatbox-shell .chatbox-bgl-add:hover:not(:disabled) {
+    border-color: var(--chim-frame-bright, #d4d7db);
+    background: var(--chim-chat-button-fill-hover, linear-gradient(180deg, rgba(74, 78, 84, 0.92), rgba(34, 36, 40, 0.92)));
+}
+
+#focus-chatbox-shell .chatbox-bgl-add.enrolled {
+    color: var(--chim-good-text, #a6e3b6);
+}
+
+/* Vanilla Dialogue: a toggle of the control height; its ON/OFF chip fits inside it. */
+#focus-chatbox-shell .focus-btn-capture .capture-background-chat-state {
+    min-width: 24px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+}
+
+/* The position arrows: square controls. */
+#focus-chatbox-shell .focus-chatbox-position-btn {
+    box-sizing: border-box;
+    width: var(--chat-btn-h);
+    height: var(--chat-btn-h);
+    border-radius: var(--chat-btn-radius);
+    font-size: 14px;
+    line-height: 1;
+}
+
+/* Toolbar icon buttons and the speech, mode and mood chips: one square size; the chips stay round. */
+#focus-chatbox-shell .chat-toolbar .chat-icon-btn,
+#focus-chatbox-shell .chat-toolbar > .focus-btn {
+    width: var(--chat-btn-h);
+    min-width: var(--chat-btn-h);
+    min-height: var(--chat-btn-h);
+    padding: 0;
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
+    width: var(--chat-btn-h);
+    min-height: var(--chat-btn-h);
+    padding: 0;
+    border-radius: 50%;
+}
+
+/* Small: the title bar's Scene, Advanced and close buttons, the drawers' close arrows and Undo Hypnosis. */
+#focus-chatbox-shell .chat-drawer-toggle,
+#focus-chatbox-shell .chat-hypnosis-undo {
+    box-sizing: border-box;
+    min-height: var(--chat-btn-h-small);
+    padding: 0 9px;
+    border-radius: var(--chat-btn-radius);
+    font-size: var(--chat-btn-text-small);
+    line-height: 1.2;
+}
+
+#focus-chatbox-shell .focus-btn-close {
+    width: var(--chat-btn-h-small);
+    min-width: var(--chat-btn-h-small);
+    height: var(--chat-btn-h-small);
+    min-height: var(--chat-btn-h-small);
+    padding: 0;
+    font-size: 16px;
+}
+
+#focus-chatbox-shell .chat-drawer-close {
+    box-sizing: border-box;
+    width: var(--chat-btn-h-small);
+    height: var(--chat-btn-h-small);
+    padding: 0;
+    font-size: var(--chat-btn-text-small);
+}
+
+/* Row badges: Current, Add and In group share one pill. */
+#focus-chatbox-shell .chatbox-target-distance {
+    box-sizing: border-box;
+    min-height: 20px;
+    padding: 0 8px;
+    font-size: 11px;
+    line-height: 18px;
+}
+
+/* The line prefix hints are equal keys whatever their text. */
+#focus-chatbox-shell .chat-shortcut-hint kbd {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 3px;
+    line-height: 14px;
+    text-align: center;
 }
