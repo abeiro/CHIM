@@ -13,6 +13,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
+#include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/Subtitles.h"
@@ -26,6 +27,7 @@
 #include <future>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -44,6 +46,67 @@ namespace chim {
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
         constexpr float SPEAKING_VOICE_TIMER = 10.0f;
         constexpr float PI = 3.14159265358979323846f;
+        // The longest text one private narrator cue page shows, in bytes.
+        constexpr std::size_t NARRATOR_PAGE_BYTES = 160;
+
+        bool isPageSpace(char argCharacter) {
+            return argCharacter == ' ' || argCharacter == '\n' || argCharacter == '\r' || argCharacter == '\t';
+        }
+
+        // Splits argText into cue pages of at most argLimit bytes. A page ends after the last space that fits, so
+        // a word is never split unless it alone is longer than a page; then it is cut at a UTF-8 character
+        // boundary. Pages carry no leading or trailing white space.
+        std::vector<std::string> narratorPages(const std::string& argText, std::size_t argLimit) {
+            std::vector<std::string> pages;
+            std::size_t offset = 0;
+            while (offset < argText.size()) {
+                while (offset < argText.size() && isPageSpace(argText[offset])) {
+                    ++offset;
+                }
+                if (offset >= argText.size()) {
+                    break;
+                }
+                auto page = Text::limit(argText.substr(offset), argLimit);
+                auto used = page.size();
+                if (used == 0) {
+                    break;
+                }
+                if (offset + used < argText.size() && !isPageSpace(argText[offset + used])) {
+                    std::size_t space = page.size();
+                    while (space > 0 && !isPageSpace(page[space - 1])) {
+                        --space;
+                    }
+                    if (space > 0) {
+                        used = space;
+                        page.resize(space);
+                    }
+                }
+                while (!page.empty() && isPageSpace(page.back())) {
+                    page.pop_back();
+                }
+                if (!page.empty()) {
+                    pages.push_back(std::move(page));
+                }
+                offset += used;
+            }
+            return pages;
+        }
+
+        // Public inline narration is voiced by the selected private narrator, so Recent Context names it with that
+        // narrator's configured name; without one it names the NPC who owns the reply, and never a fixed label.
+        std::string inlineNarrationAuthor(const SpeechLine& argLine) {
+            if (const auto session = LoadEpoch::sessionOf(argLine.originEpoch)) {
+                if (const auto manifest = NarratorCheckpoint::view(*session); manifest && !manifest->name.empty()) {
+                    return manifest->name;
+                }
+            }
+            if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
+                if (auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId)) {
+                    return Text::from(owner->GetDisplayFullName());
+                }
+            }
+            return {};
+        }
 
         // The actor that speaks argSpeakerId: the player stands in for the narrator.
         RE::Actor* speakerActor(RE::FormID argSpeakerId) {
@@ -532,9 +595,22 @@ namespace chim {
         bool delivered = false;
         bool audioCompleted = false;
         bool presentationFailed = false;
+        const auto pages = narratorPages(argLine.text, NARRATOR_PAGE_BYTES);
         if (narrator.audio) {
-            const double seconds = narrator.audio->durationSeconds() + 2.0;
-            if (!showPage(Text::limit(argLine.text, 160), seconds)) {
+            const double audioSeconds = narrator.audio->durationSeconds();
+            const double seconds = audioSeconds + 2.0;
+            // A long reply is paged across the audio: each page starts when the audio reaches its share of the text.
+            std::size_t textBytes = 0;
+            for (const auto& page : pages) {
+                textBytes += page.size();
+            }
+            std::vector<double> pageStarts;
+            std::size_t before = 0;
+            for (const auto& page : pages) {
+                pageStarts.push_back(textBytes == 0 ? 0.0 : audioSeconds * static_cast<double>(before) / static_cast<double>(textBytes));
+                before += page.size();
+            }
+            if (pages.empty() || !showPage(pages.front(), seconds)) {
                 presentationFailed = true;
             } else {
                 std::uint64_t line = 0;
@@ -551,7 +627,9 @@ namespace chim {
                         });
                     }
                 }
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+                const auto started = std::chrono::steady_clock::now();
+                const auto deadline = started + std::chrono::duration<double>(seconds);
+                std::size_t shown = 0;
                 while (line && current() && ChatView::narratorCueState(cue) == ChatView::CueState::Rendered &&
                     std::chrono::steady_clock::now() < deadline) {
                     if (player.outputCompletedId() == line) {
@@ -560,6 +638,13 @@ namespace chim {
                     }
                     if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
                         break;
+                    }
+                    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                    if (shown + 1 < pages.size() && elapsed >= pageStarts[shown + 1]) {
+                        // A page that cannot be shown leaves no rendered cue, which ends playback below.
+                        ++shown;
+                        showPage(pages[shown], (std::max)(seconds - elapsed, 1.0));
+                        continue;
                     }
                     std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
                 }
@@ -571,8 +656,8 @@ namespace chim {
             }
         }
         // Missing, invalid or failed audio falls back to all of the text, never to a false audio receipt.
-        for (std::size_t offset = 0; !delivered && !presentationFailed && current() && offset < argLine.text.size();) {
-            const auto page = Text::limit(argLine.text.substr(offset), 160);
+        for (std::size_t index = 0; !delivered && !presentationFailed && current() && index < pages.size();) {
+            const auto& page = pages[index];
             const double seconds = estimateSeconds(page);
             if (page.empty() || !showPage(page, seconds)) {
                 presentationFailed = true;
@@ -597,8 +682,8 @@ namespace chim {
                 presentationFailed = true;
                 break;
             }
-            offset += page.size();
-            delivered = offset == argLine.text.size();
+            ++index;
+            delivered = index == pages.size();
         }
         {
             std::lock_guard lock(mutex);
@@ -1224,14 +1309,11 @@ namespace chim {
             *argSubtitleDispatched = dispatched;
         }
         if (!argLine.onPresentation) {
-            // Narration stays on the centered voice. The chat line keeps the NPC who owns the reply.
-            std::string author = "Narrator";
+            // Narration stays on the centered voice. Its subtitle above goes through the player actor, but the game's
+            // subtitles show no speaker name, so only the Recent Context line names a speaker.
+            std::string author;
             if (argLine.speakerId == SpeechLine::NARRATOR_ID) {
-                if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
-                    if (auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId)) {
-                        author = Text::from(owner->GetDisplayFullName());
-                    }
-                }
+                author = inlineNarrationAuthor(argLine);
             } else {
                 author = Text::from(actor->GetDisplayFullName());
             }
