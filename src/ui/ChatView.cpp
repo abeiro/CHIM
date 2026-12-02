@@ -1094,7 +1094,7 @@ namespace chim {
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
             {"playerMoodCustom", PlayerLineDelivery::customMood()},
-            // Whether the server takes Cheat Mode lines; the page says so instead of sending one it would drop.
+            // Whether the server takes Cheat Mode lines, a hint for the page; onSend decides against the current connection.
             {"playerCompliance", ServerHandshake::get().playerCompliance()}};
         bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
