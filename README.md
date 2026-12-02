@@ -226,6 +226,7 @@ Voice is optional for NPC replies, Rechat, companion comments, book reading, nar
 and talking objects. Missing or failed audio uses timed text while preserving the same
 input, actor, reading-chain, session and load cancellation checks. The speaker's mouth
 still moves during timed text, with lip sync spread over the text's reading time. Long private replies
-use successive bounded HUD text pages. Text completion is distinct from confirmed audio
+are paged in the HUD cue, at most 160 bytes per page and split at word boundaries; with audio the pages
+follow the audio's progress, and audio longer than 30 seconds is replaced by timed text pages. Text completion is distinct from confirmed audio
 output; it does not create voice-sample or relationship audio evidence. The matching server
 must also support text fallback for companion comments, books and private replies.
