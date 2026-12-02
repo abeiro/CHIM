@@ -222,6 +222,68 @@ function GiveGoldApproach(Actor npc, Actor recipient, String token) global
 	CHIM_Functions.notifyGiveGold(npc, token, "arrived")
 endFunction
 
+function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
+	; Called by chim.dll for a dialogue.action "take_held_item": npc walks to the player when farther
+	; than 200 (bounded to 15 s, stops at 160, the shared approach slot), then plays IdleTake facing the
+	; player. "arrived" only says the animation played: chim.dll measures again before the item moves.
+	if (!npc || !player || !token)
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": start, distance " + npc.GetDistance(player))
+	if (!CHIM_Functions.takeHeldItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+		return
+	endIf
+	npc.SetLookAt(player)
+	if (npc.GetDistance(player) > 200.0)
+		if (!CHIM_Functions.beginApproachIssue(npc, player, token, "take_held_item"))
+			CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+			npc.ClearLookAt()
+			if (npc.IsDead() || npc.IsInCombat())
+				CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+			else
+				CHIM_Functions.notifyTakeHeldItem(npc, token, "movement_held")
+			endIf
+			return
+		endIf
+		npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+		CHIM_Functions.noteApproachIssued(npc, token)
+		float waited = 0.0
+		while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.takeHeldItemCurrent(npc, token))
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+		if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
+			Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": offset no longer ours")
+			npc.ClearLookAt()
+			CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+			return
+		endIf
+	endIf
+	if (!CHIM_Functions.takeHeldItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		npc.ClearLookAt()
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.GetDistance(player) > 300.0)
+		Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": could not reach the player, distance " + npc.GetDistance(player))
+		npc.ClearLookAt()
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "out_of_reach")
+		return
+	endIf
+	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
+	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
+	if (takeIdle)
+		npc.PlayIdle(takeIdle)
+	endIf
+	Utility.Wait(1.0)
+	CHIM_Functions.notifyTakeHeldItem(npc, token, "arrived")
+	Utility.Wait(0.5)
+	npc.ClearLookAt()
+endFunction
+
 function ComeCloser(Actor npc, Actor player, String token) global
 	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
 	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.

@@ -33,7 +33,8 @@ namespace chim {
     }
 
     bool CastSpellRequest::allowsCapture(bool argDirectPlayerLine, bool argRechat, bool argDirectorScene) {
-        // The opening player line of a Rechat exchange already carries rechat_mode, so it is not captured.
+        // The opening player line of a Rechat exchange is a direct player line and is captured; callers pass argRechat
+        // only for a Rechat continuation.
         // DirectorSceneActions::offersFor does not advertise this capability.
         return argDirectPlayerLine && !argRechat && !argDirectorScene;
     }
@@ -70,8 +71,9 @@ namespace chim {
     }
 
     bool CastSpellRequest::markExecutor(nlohmann::json& argBody) {
-        // The server reads only the integer 1, on the line that still has both the offer and receipts.
-        if (!argBody.is_object() || !argBody.contains(OFFER) || !argBody.contains("action_receipts") || argBody.contains("rechat_mode")) {
+        // The server reads only the integer 1, on the line that still has both the offer and receipts. The line that
+        // opens a Rechat is marked too.
+        if (!argBody.is_object() || !argBody.contains(OFFER) || !argBody.contains("action_receipts")) {
             return false;
         }
         argBody[EXECUTOR] = 1;

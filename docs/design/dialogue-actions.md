@@ -7,6 +7,11 @@ reads those messages.
 
 ## Request
 
+The player line that opens a Rechat (`rechat_mode`) carries every action offer a plain direct line
+would: the NPC who answers it first may act. Only Rechat continuations carry none, unless a section
+says so. When the published action ends the talk, opens a menu, moves the player, settles a payment
+or arrest, or waits for its own follow-up, the server opens no Rechat after that reply.
+
 Every typed or spoken player line (`input_mode` `standard` or `voice`) carries
 `"dialogue_actions": 1`. Without it the server keeps the single-call path, where an order or a sale
 rides on the reply's first line. A line that also carries `confirmed_trading` carries
@@ -22,7 +27,7 @@ The same original direct line carries `"use_soulgaze": 1` only when local `chim.
 `[Vision] UseSoulGaze=1`, the health answer has `server.capabilities.use_soulgaze` as the JSON
 boolean `true`, and that answer is still the live generation. The listener must be the managed
 actor for this load, with a live handle, and both that actor's cell and the player's cell must be
-loaded. Rechat removes the flag. It is an integer `1`, not `true`. It is removed before the POST
+loaded. The line that opens a Rechat keeps the flag. It is an integer `1`, not `true`. It is removed before the POST
 if the generation changed (`use_soulgaze_dropped reason=server_capability_changed`). No other
 request carries it. The Soulgaze key and `[Vision] Background` are separate and are not changed by
 this flag.
@@ -43,19 +48,19 @@ independent of the inspect flags.
 The same direct line carries `"sheathe_weapon": 1` only when that health answer has
 `server.capabilities.sheathe_weapon` as the JSON boolean `true`, that answer is still the live
 generation, and the listener is a drawn active follower who is awake, conscious, loaded and managed
-in this session. Rechat removes the flag. It is an integer `1`. It is removed before the POST if
+in this session. The line that opens a Rechat keeps the flag. It is an integer `1`. It is removed before the POST if
 the generation changed (`sheathe_weapon_dropped reason=server_capability_changed`). No other request
 carries it. It is independent of the inspect flags and of `end_conversation`.
 
 The same direct line carries `"open_inventory": 1` only when that health answer has
 `server.capabilities.open_inventory` as the JSON boolean `true`, that answer is still the live
-generation, and the listener is the managed, loaded, living actor within 1000 units. Rechat removes
+generation, and the listener is the managed, loaded, living actor within 1000 units. The line that opens a Rechat keeps
 the flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`open_inventory_dropped reason=server_capability_changed`). No other request carries it.
 
 The same direct line carries `"accept_gift": 1` only when that health answer has
 `server.capabilities.accept_gift` as the JSON boolean `true`, on the same listener and with the
-same lifetime as `open_inventory`. The two health booleans are independent. Rechat removes the
+same lifetime as `open_inventory`. The two health booleans are independent. The line that opens a Rechat keeps the
 flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`accept_gift_dropped reason=server_capability_changed`).
 
@@ -63,14 +68,14 @@ The same direct line carries `"training": 1` only when that health answer has
 `server.capabilities.training` as the JSON boolean `true`, that answer is still the live
 generation, and the listener's class has `maximumTrainingLevel` greater than 0 and a `teaches`
 value that is one of the eighteen class skills. The flag is an integer `1`. It is removed before
-the POST if the generation changed (`training_dropped reason=server_capability_changed`). Rechat
-removes the flag. No other request carries it. Single-step and two-step resolution use this same
+the POST if the generation changed (`training_dropped reason=server_capability_changed`). The line
+that opens a Rechat keeps the flag. No other request carries it. Single-step and two-step resolution use this same
 flag. It does not depend on distance, on the inventory throttle, or on `open_inventory` or
 `accept_gift`.
 
 The same direct line carries `"come_closer": 1` only when that health answer has
 `server.capabilities.come_closer` as the JSON boolean `true`, that answer is still the live
-generation, and the listener is a managed NPC who is awake, loaded and not in combat. Rechat removes
+generation, and the listener is a managed NPC who is awake, loaded and not in combat. The line that opens a Rechat keeps
 the flag. It is an integer `1`. It is removed before the POST if the generation changed
 (`come_closer_dropped reason=server_capability_changed`). No other request carries it.
 The same direct line carries `"equip_gear": 1` only when that health answer has
@@ -85,13 +90,13 @@ The same direct line carries `"consume": 1` only when that health answer has
 `server.capabilities.consume` as the JSON boolean `true`, that answer is still the live
 generation, and the line already carries `listener_inventory`. The listener is the same managed,
 loaded, living answering actor. It is an integer `1`. It is removed before the POST if the
-generation changed (`consume_dropped reason=server_capability_changed`). Director, Rechat, books
-and action results do not carry it. A server that omits the capability, or sends it as anything
+generation changed (`consume_dropped reason=server_capability_changed`). Director, Rechat continuations,
+books and action results do not carry it. A server that omits the capability, or sends it as anything
 other than JSON `true`, leaves the flag off. It is independent of `equip_gear`.
 
 The same direct line carries `"toast": 1` only when that health answer has `server.capabilities.toast`
 as the JSON boolean `true`, that answer is still the live generation, and the listener is a managed
-NPC who is loaded and not seated. Rechat removes the flag. It is an integer `1`. It is removed before
+NPC who is loaded and not seated. The line that opens a Rechat keeps the flag. It is an integer `1`. It is removed before
 the POST if the generation changed (`toast_dropped reason=server_capability_changed`). No other
 request carries it. Single-step and two-step resolution use this same flag. The plugin does not read
 a toast field off the spoken line.
@@ -100,7 +105,7 @@ The same direct line carries `"forgive_crime": 1` only when that health answer h
 `server.capabilities.forgive_crime` as the JSON boolean `true`, that answer is still the live
 generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
 total above zero. The flag is that integer `1`. It is removed before the POST if the generation
-changed (`forgive_crime_dropped reason=server_capability_changed`). Rechat does not carry it. No
+changed (`forgive_crime_dropped reason=server_capability_changed`). A Rechat continuation does not carry it. No
 other request carries it. It is independent of the inspect flags, of `end_conversation`, and of
 `sheathe_weapon`. A zero or unknown bounty sends `guard_bounty` as before and does not send the flag.
 
@@ -108,7 +113,7 @@ The same direct line carries `"add_bounty": 1` only when that health answer has
 `server.capabilities.add_bounty` as the JSON boolean `true`, that answer is still the live
 generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
 total of zero or more. The flag is that integer `1`. It is removed before the POST if the generation
-changed (`add_bounty_dropped reason=server_capability_changed`). Rechat does not carry it. No other
+changed (`add_bounty_dropped reason=server_capability_changed`). A Rechat continuation does not carry it. No other
 request carries it. It is independent of `forgive_crime`: a positive total may send both flags, and
 a known zero sends only `add_bounty`. An unknown bounty sends neither flag.
 
@@ -117,14 +122,14 @@ The same direct line carries `"pay_bounty": 1` only when that health answer has
 generation, the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
 total above zero, and the player's Gold001 count is at least that total. The flag is that integer
 `1`. It is removed before the POST if the generation changed
-(`pay_bounty_dropped reason=server_capability_changed`). Rechat does not carry it. Director does
+(`pay_bounty_dropped reason=server_capability_changed`). A Rechat continuation does not carry it. Director does
 not carry it. No other request carries it. It is independent of `forgive_crime` and `add_bounty`.
 
 The same direct line carries `"arrest_player": 1` only when that health answer has
 `server.capabilities.arrest_player` as the JSON boolean `true`, that answer is still the live
 generation, and the line's own `guard_bounty` read has a faction id, an owning plugin, and a known
 total of zero or more. The flag is that integer `1`. It is removed before the POST if the generation
-changed (`arrest_player_dropped reason=server_capability_changed`). Rechat does not carry it.
+changed (`arrest_player_dropped reason=server_capability_changed`). A Rechat continuation does not carry it.
 Director does not carry it. No other request carries it. It is independent of `forgive_crime`,
 `add_bounty` and `pay_bounty`. A known zero sends the flag. An unknown bounty does not. Single-step
 and two-step resolution use this same flag. The plugin does not read an arrest field off the spoken
@@ -136,7 +141,7 @@ generation, `dialogue_actions` is on the line, and `listener_inventory.gold` is 
 The flag is that integer `1`. The same line then carries `give_gold_recipients`: the player, when
 within 2048 units of the giver, and up to 32 loaded NPCs inside that same range. A name shared by
 two NPCs, or shared with the player, is left out. Each row is `rid`, `name`, `player` and
-`distance`. Rechat removes the flag and the list. It is removed before the POST if the generation
+`distance`. The line that opens a Rechat keeps the flag and the list. It is removed before the POST if the generation
 changed (`give_gold_to_dropped reason=server_capability_changed`). No other request carries it.
 Zero gold and unknown gold send neither the flag nor the list.
 
@@ -146,7 +151,7 @@ generation, `dialogue_actions` is on the line, and the giver has at least one pl
 and at least one exposed recipient. The flag is that integer `1`. The same line then carries
 `give_item_recipients` in the same shape as `give_gold_recipients`: `rid`, `name`, `player` and
 `distance`. It also carries `give_item_stacks`: at most 64 rows, each exactly `base_rid`, `name`
-and `count`, taken from stacks the purchase stack read will give. Gold is not a row. Rechat removes
+and `count`, taken from stacks the purchase stack read will give. Gold is not a row. The line that opens a Rechat keeps
 the flag and both lists. They are removed before the POST if the generation changed
 (`give_item_to_dropped reason=server_capability_changed`). No other request carries them.
 
@@ -154,7 +159,7 @@ The same direct line carries `"follow_actor": 1` only when that health answer ha
 `server.capabilities.follow_actor` as the JSON boolean `true`, that answer is still the live
 generation, and the line already carries `companion_orders`. The flag is that integer `1`. The
 same line then carries `follow_actor_targets`: the player and up to 32 loaded high-process actors in the same attached interior cell or exterior worldspace, within 1024 units of the giver. Each row is
-`rid`, `name`, `player` and `distance`. Rechat removes the flag and the list. They are removed
+`rid`, `name`, `player` and `distance`. The line that opens a Rechat keeps the flag and the list. They are removed
 before the POST if the generation changed (`follow_actor_dropped reason=server_capability_changed`).
 No other request carries them. A plugin without the follow-actor package lists only the player.
 
@@ -403,7 +408,7 @@ action for that turn is refused as `binding_mismatch`.
 After the closing line completes, the named NPC stays out of listener selection for 60 seconds.
 The hold is keyed to the actor, character and load. It clears when the player loads a save.
 Companion orders and Background Life keep ownership of their own packages. The server offers
-this action in either resolution mode on an eligible direct line. Rechat is excluded.
+this action in either resolution mode on an eligible direct line. A Rechat continuation is excluded; the line that opens a Rechat is not.
 
 Not verified in game.
 
@@ -940,7 +945,7 @@ Not verified in game.
 `recipient_rid` is one rid from that line's `give_gold_recipients`. `amount` is a JSON integer
 greater than zero and no greater than that line's `listener_inventory.gold`. A larger amount, a
 zero, a second field, the giver's own rid, or a rid that was not exposed is `binding_mismatch`.
-The plugin does not choose a smaller amount. Rechat does not carry the flag. Single-step and
+The plugin does not choose a smaller amount. A Rechat continuation does not carry the flag. Single-step and
 two-step resolution use the same `dialogue.action`.
 
 On the game thread the giver and the recipient must still be the captured handles, on the captured
@@ -983,7 +988,7 @@ NPC and the player's box do not need that helper.
 from that line's `give_item_stacks`. `amount` is a JSON integer greater than zero and no greater
 than that row's `count`. A larger amount, a zero, an extra field, gold (`0000000F`), the giver's
 own rid, or a rid that was not exposed is `binding_mismatch`. The plugin does not choose a smaller
-amount and does not ask for confirmation. Rechat does not carry the flag. Single-step and two-step
+amount and does not ask for confirmation. A Rechat continuation does not carry the flag. Single-step and two-step
 resolution use the same `dialogue.action`.
 
 On the game thread the giver and the recipient must still be the captured handles, on the captured
@@ -1007,6 +1012,44 @@ change, or a stack that cannot be read, is `unknown` and is not retried or compe
 Not verified in game. The distant walk needs the same compiled `GiveGoldApproach` helper as give
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.
+
+## Take held item
+
+While the player holds a loose world object with the grab key (Z), a direct line to a managed NPC
+within 2048 units sends `"take_held_item": 1` and `"held_item": {"rid": "FF000ABC", "name": "Iron
+Sword"}`, once health reports `take_held_item`. The object must be a weapon, armor, ammo, misc item,
+book, potion, ingredient, key, soul gem or scroll with a playable base, enabled, loaded, not blocked
+for activation. A quest object (a reference filling a quest alias) is offered too, with a warning in
+the log (`take_held_item_quest_object`), because handing it over can stall or break that quest. A held
+object that is not offered logs `take_held_item_declined` with `item_not_takeable` or
+`npc_out_of_range`. The player line that opens a Rechat keeps both fields, so the NPC who answers it
+first may take the item; Rechat turns after it do not carry them. The server tells the NPC what the
+player holds and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",
+           "character_id": 42, "take_held_item": {"item_rid": "FF000ABC"}}
+```
+
+`take_held_item` must be a JSON object whose only field is `item_rid`, the rid that line exposed.
+Anything else, another NPC or character, or a second message for the same offer is refused and
+logged. The server does not mark it for a receipt.
+
+On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
+combat, on the captured load, chain and capability generation. The object must still be the same
+reference and base, in the player's cell and within 512 units of the player: still held, or just
+dropped. `CHIM_Helpers.TakeHeldItemFromPlayer` then runs. Farther than 200 units the NPC walks to
+the player on the shared KeepOffset slot (refused with `movement_held` while another purpose holds
+it), for at most 15 s, stopping at 160. Close enough, it faces the player and plays `IdleTake`
+(Skyrim.esm `000B5E1F`) and reports `arrived` one second later.
+
+After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
+player is still grabbing that reference the grab ends (`PlayerCharacter::DestroyMouseSprings`, as `EndGrabObject` does), then
+`Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
+when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
+
+VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
+Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
 
 ## Use Soul Gaze
 

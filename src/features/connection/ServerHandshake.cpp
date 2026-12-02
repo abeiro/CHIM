@@ -126,6 +126,9 @@ namespace chim {
             // The Cheat Mode console command is offered only to a server that says it takes it.
             const auto cheatConsole = capabilities->find("cheat_console");
             result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
+            // The held item is sent, and take_held_item offered, only to a server that says it takes them.
+            const auto takeHeldItem = capabilities->find("take_held_item");
+            result.takeHeldItem = takeHeldItem != capabilities->end() && takeHeldItem->is_boolean() && takeHeldItem->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
             const auto autoChat = capabilities->find("auto_chat");
             result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
@@ -575,6 +578,15 @@ namespace chim {
         // The same connection rule as toastGeneration(), for the Cheat Mode console command alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.cheatConsole) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::takeHeldItemGeneration() const {
+        // The same connection rule as cheatConsoleGeneration(), for take_held_item alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.takeHeldItem) {
             return std::nullopt;
         }
         return generation;

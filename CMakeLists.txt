@@ -221,6 +221,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
 		src/features/dialogue/GiveGoldTo.cpp src/features/dialogue/GiveGoldTo.h
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
+		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h

@@ -64,6 +64,9 @@ bool function comeCloserCurrent(Actor npc, String token) Global Native
 ; GiveGoldApproach finished. chim.dll measures the distance before it will move gold.
 function notifyGiveGold(Actor npc, String token, String reason) Global Native
 bool function giveGoldCurrent(Actor npc, String token) Global Native
+; TakeHeldItemFromPlayer finished. chim.dll measures again before the item moves.
+function notifyTakeHeldItem(Actor npc, String token, String reason) Global Native
+bool function takeHeldItemCurrent(Actor npc, String token) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM

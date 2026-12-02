@@ -354,6 +354,14 @@ again on the API worker before the POST; a different answer removes the flag, th
 and the stack list. Rechat does not carry them. The gift arrives later as `dialogue.action` and is
 described in [Dialogue actions](dialogue-actions.md#give-item).
 
+`take_held_item` allows a direct line to send `"take_held_item": 1` and `held_item`
+`{"rid", "name"}` while the player holds a loose object with the grab key. It is read by the same
+rule, on its own. `ServerHandshake::takeHeldItemGeneration()` returns the connection number under
+the same conditions. `DialogueRequests` asks before it sets the flag and again on the API worker
+before the POST; a different answer removes the flag and `held_item`. Rechat does not carry them.
+The take arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#take-held-item).
+
 `follow_actor` allows that same direct line to send `"follow_actor": 1` when the line already
 carries `companion_orders`. The line also sends `follow_actor_targets` for the player and the
 loaded actors within 1024 units in the same attached interior cell or exterior worldspace. It is read by the same rule, on its own.

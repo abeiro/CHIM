@@ -18,6 +18,7 @@
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ConsumeItem.h"
@@ -334,6 +335,20 @@ namespace chim {
                 ComeCloser::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == TakeHeldItem::ACTION) {
+            // The captured NPC and reference are checked again on the game thread before anything moves.
+            const auto taken = result.find(TakeHeldItem::RESULT_FIELD);
+            if (taken != result.end() && taken->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                TakeHeldItem::get().onAction(argMessageId, *session, argPayload);
+            } else {
+                spdlog::info("take_held_item_rejected message_id={} reason=binding_mismatch", argMessageId);
+            }
+            if (receipt) {
+                // The server does not mark this action; a stray mark is not answered.
+                spdlog::info("take_held_item_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
             }
             return;
         }
