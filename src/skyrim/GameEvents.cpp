@@ -585,7 +585,8 @@ namespace chim {
                     if (session) {
                         NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
-                    ReferenceResolver::sendPluginManifest();
+                    // Once this load's manifest is accepted, the location catalog is checked against it.
+                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() { LocationExport::get().onManifestAccepted(epoch); });
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -607,6 +608,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();
@@ -648,6 +650,7 @@ namespace chim {
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
+                LocationExport::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CastSpellCapture::get().clear();

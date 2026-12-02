@@ -37,6 +37,27 @@ is built only from this export; nothing is imported from the old table.
 4. The server works out parents, the hold, tags and the map position, and answers with stored and refused counts.
    The window shows them; Stop ends the export after the batch on its way. A notification gives the summary.
 
+## Automatic sync
+
+Status: implemented 2026-12-01. Not tested in game yet. Server side: `GET /api/v1/locations/sync-status` in chevo.
+
+1. Each load or new game sends the plugin manifest from SaveState's ready handler. Once the server accepted that
+   manifest (200), `LocationExport::onManifestAccepted` asks `GET /api/v1/locations/sync-status`, at most once per
+   `LoadEpoch`, tied to that epoch so a newer load withdraws it.
+2. When the answer says `needs_sync: true` (`reason` `empty`, `never_exported` or `load_order_changed`) and no export
+   is running, the same export as the button starts. The Utilities window, when open, shows its progress; it is not
+   opened. The usual summary notification ends it.
+3. Any other answer (not 200, unreachable, malformed) is logged once as `location_sync_status_unknown`; nothing is
+   retried in that load.
+4. A load or new game stops an automatic export after the batch on its way, without a notification, so the server
+   never gets `final: true` for it and the next load asks again. A manual export is not stopped by a load.
+5. `[Utilities] AutoSyncLocations=0` in `chim.ini` turns the check off; **Send locations** works either way.
+
+`final: true` goes only on the batch that empties the queue. Stop clears the queue, so no later batch is sent; a stop
+that arrives while the last batch is already on its way still lets that batch (with `final: true`) complete the export.
+After any batch the server did not store (a non-200 answer), no later batch claims `final`, so an incomplete export is
+never recorded as complete and the next load asks again.
+
 ## First entry
 
 The first time the player enters a named location in a game session (process), `ContextEvents` sends that one location to

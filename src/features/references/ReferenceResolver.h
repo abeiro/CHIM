@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,8 +18,9 @@ namespace chim {
 
         // Reads the loaded plugins and queues POST /api/v1/plugins/manifest. Call on the game's main
         // thread. ApiClient sends requests in order, so the manifest reaches the server before any
-        // request containing a rid that is queued after this call.
-        static void sendPluginManifest();
+        // request containing a rid that is queued after this call. argOnAccepted, when set, runs on the
+        // ApiClient worker once the server answered 200, and never otherwise.
+        static void sendPluginManifest(std::function<void()> argOnAccepted = {});
 
         // Same as sendPluginManifest(), but only after the game data has loaded; before that the
         // plugin list is incomplete and kDataLoaded sends it anyway. Call on the game's main thread.
