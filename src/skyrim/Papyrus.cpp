@@ -21,7 +21,6 @@
 #include "features/trading/CarriageTravel.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
-#include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
 #include "features/speech/MouthBusy.h"
@@ -480,11 +479,6 @@ namespace chim {
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
-        argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
-        argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
-        argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
-        argVm->RegisterFunction("noteToastIdle", SCRIPT_NAME, noteToastIdle, false);
-        argVm->RegisterFunction("notifyToast", SCRIPT_NAME, notifyToast, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
@@ -621,22 +615,6 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ComeCloser", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ComeCloser", HELPERS_SCRIPT);
-            return false;
-        }
-        return true;
-    }
-
-    bool Papyrus::toast(RE::Actor* argNpc, const std::string& argToken) {
-        // The helper requests the idles and calls notifyToast. False means that call will not happen.
-        // A queued call is not evidence that either idle finished.
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || argToken.empty()) {
-            return false;
-        }
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "Toast", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=Toast", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -947,37 +925,6 @@ namespace chim {
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound gift walk without changing the movement slot. An item walk uses the same helper.
         return GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The seated and animation checks need engine access.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            notifyToast(nullptr, actor, token, "not_game_thread");
-            return false;
-        }
-        return Toast::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The speaking window, or the cap, says the release idle may be requested.
-        return Toast::get().mayRelease(actor, token);
-    }
-
-    bool Papyrus::toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // A cancelled toast may still request the release idle on this standing actor.
-        return Toast::get().stopOwned(actor, token);
-    }
-
-    bool Papyrus::noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted) {
-        // idleId is the form the helper just passed to PlayIdle. accepted is that call's return value.
-        return Toast::get().noteIdle(actor, token, static_cast<RE::FormID>(idleId), accepted);
-    }
-
-    void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
-        // Dispatched records the idle requests. It does not record a finished animation.
-        runActorCallback(actor, [token = std::move(token), reason = std::move(reason)](RE::Actor* current, bool changed) {
-            Toast::get().onResult(current, token, changed ? "cancelled" : reason);
-        });
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {
