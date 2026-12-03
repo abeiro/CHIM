@@ -218,7 +218,9 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 
 1. On the game thread `DialogueActions::startInspect()` checks that the NPC is still the managed
    agent with that `character_id` in this session, that NPC and target are loaded and different,
-   and that the NPC is alive and not fighting. It records the action under its message ID (one per
+   and that the NPC is alive and not fighting. A direct inspect whose chain is no longer the latest
+   direct player line, or that arrives after a player cancel or push-to-talk, is refused as
+   `cancelled/superseded`. It records the action under its message ID (one per
    NPC; a newer one replaces it; 90 s at most; cleared on load or new game) and queues
    `CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken)`. `helperToken` is a random id
    for that call. The helper echoes it only if it stops before looking.
@@ -1187,7 +1189,7 @@ The action did not change the game. Codes: `actors_unavailable` (the inspect act
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game). `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game, or before a direct inspect, look-around or inventory read started). A direct inspect already walking when a new direct line, a player cancel or push-to-talk arrives is dropped (`DialogueActions::noteDirectLine`): its walk is released, it posts no follow-up observation, and its unsent receipt is `cancelled` with `superseded`, `player_cancel` or `push_to_talk`. Director scene inspects are not affected. `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 
