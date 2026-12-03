@@ -71,14 +71,14 @@ namespace chim {
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
-        // is level_up, shout_learned, word_learned or bleedout. The newest event is held for up to 90 seconds until
+        // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
         // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one
         // nearby NPC (followers first, then the nearest idle speaker) is asked once as dialogue.event_comment, in the
         // automatic comment's single place, so its playback checks and cancellation are the companion comment's.
         // Nothing is asked when the server does not report event_comments; the server decides whether it speaks.
         // argDetails is the small object sent as details (see the server's event_comment_types contract). Up to three
         // events are held at once, each for 90 seconds; the most important is asked for and the rest are dropped.
-        // A shout and a Word of Power within 5 seconds count once, as the word. When the server picks speakers
+        // A Word of Power is noted as shout_learned, so a word wall's two statistics count once. When the server picks speakers
         // (event_comment_candidates), up to eight idle NPCs are offered and the reply may name any of them.
         static void noteEventComment(const char* argEvent, nlohmann::json argDetails = nlohmann::json::object());
 

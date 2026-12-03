@@ -37,8 +37,6 @@ namespace chim {
         // Most game events held at once, and most NPCs offered to a server that picks the speaker.
         constexpr std::size_t MAX_HELD_EVENTS = 3;
         constexpr std::size_t MAX_EVENT_CANDIDATES = 8;
-        // A shout and a Word of Power learned this close together come from one word wall.
-        constexpr auto WORD_WALL_WINDOW = std::chrono::seconds(5);
         // Two ambient lines this close in time, by two NPCs this close together, can be one conversation.
         constexpr auto OVERHEARD_WINDOW = std::chrono::seconds(20);
         constexpr float OVERHEARD_PAIR_DISTANCE = 600.0f;
@@ -141,7 +139,7 @@ namespace chim {
 
         // Lower is more important; the order the server's catalog uses.
         int eventRank(std::string_view argEvent) {
-            static constexpr std::pair<std::string_view, int> RANKS[] = {{"word_learned", 1}, {"shout_learned", 2}, {"dragon_soul", 3},
+            static constexpr std::pair<std::string_view, int> RANKS[] = {{"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"overheard_conversation", 6}, {"woke_up", 7}, {"fast_travel_arrival", 8},
                 {"carriage_arrival", 8}, {"location_entered", 9}, {"lockpick", 10}};
             for (const auto& [event, rank] : RANKS) {
@@ -464,21 +462,7 @@ namespace chim {
         }
         const std::string event = argEvent;
         const auto now = Clock::now();
-        const auto heldNow = [&](std::string_view argName) {
-            return std::find_if(heldEvents.begin(), heldEvents.end(), [&](const HeldEvent& held) {
-                return held.event == argName && held.epoch == epoch && now - held.noted < WORD_WALL_WINDOW;
-            });
-        };
-        // One word wall raises both statistics: the word stands for both.
-        if (event == "shout_learned" && heldNow("word_learned") != heldEvents.end()) {
-            return;
-        }
-        if (event == "word_learned") {
-            if (const auto shout = heldNow("shout_learned"); shout != heldEvents.end()) {
-                heldEvents.erase(shout);
-            }
-        }
-        // The same event again replaces the one held.
+        // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
         heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
             now + EVENT_HOLD, event == "location_entered" ? locationGeneration : 0});

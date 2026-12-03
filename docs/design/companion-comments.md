@@ -14,7 +14,7 @@ These events can get one remark from a nearby NPC:
 
 | Event | Game source |
 | --- | --- |
-| `level_up`, `shout_learned`, `word_learned`, `dragon_soul`, `lockpick` | Tracked statistics (`TESTrackedStatsEvent`: `Level Increases`, `Shouts Learned`, `Words of Power Learned`, `Dragon Souls Collected`, `Locks Picked`). `lockpick` sends the lockpicking menu's target name and whether it belongs to someone else. |
+| `level_up`, `shout_learned`, `dragon_soul`, `lockpick` | Tracked statistics (`TESTrackedStatsEvent`: `Level Increases`, `Shouts Learned` and `Words of Power Learned` (both `shout_learned`), `Dragon Souls Collected`, `Locks Picked`). `lockpick` sends the lockpicking menu's target name and whether it belongs to someone else. |
 | `bleedout` | The player's `TESEnterBleedoutEvent` |
 | `woke_up` | A sleep that ran to its end (`time.skip` cause `sleep`, not interrupted), with `hours` |
 | `fast_travel_arrival` | `TESFastTravelEndEvent`, with `hours` and the current location's name. Stock carriages travel this way too. |
@@ -27,8 +27,8 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 **Holding events.**
 - Up to three events are held, each for up to 90 seconds. They wait until the player is out of combat, any fight is settled, and no speech, capture, narrator reply or other comment has priority.
 - The same event again replaces the one held.
-- A shout and a Word of Power learned within 5 seconds (one word wall) count once, as the word.
-- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: word, shout, dragon soul, level-up, bleedout, overheard conversation, waking up, arrival, entering a place, lockpick.
+- A Word of Power is noted as `shout_learned`, so one word wall raising both statistics gives one comment.
+- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: shout, dragon soul, level-up, bleedout, overheard conversation, waking up, arrival, entering a place, lockpick.
 - An event is dropped when it expires, crosses a load, or the server does not list it in `event_comment_types`. A server that takes event comments but lists no types gets the first four only.
 - `location_entered` is also dropped when the player changes location again before it is asked for. An unplayed comment about a place is retired on the next location change, and every comment is still retired on a cell change, as before.
 

@@ -157,7 +157,8 @@ namespace chim {
             DialogueRequests::noteEventComment("shout_learned");
         } else if (stat == "Words of Power Learned") {
             sendAction(player, "word_learned", "The player learns a new Word of Power.");
-            DialogueRequests::noteEventComment("word_learned");
+            // A new word and a new shout get the same comment, shout_learned.
+            DialogueRequests::noteEventComment("shout_learned");
         } else if (stat == "Dragon Souls Collected") {
             sendAction(player, "dragon_soul", "The player absorbs a dragon's soul.");
             DialogueRequests::noteEventComment("dragon_soul");
