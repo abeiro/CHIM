@@ -59,6 +59,7 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -860,6 +861,9 @@ namespace chim {
                 VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
             }
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                MenuVoice::get().onTopicEnded();
+            }
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
@@ -941,6 +945,10 @@ namespace chim {
                     HireCarriage::get().cancel("interrupted");
                     MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
+                    MenuVoice::get().onMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
+                    MenuVoice::get().onMenuClosed();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {

@@ -1318,7 +1318,7 @@ namespace chim {
         if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
             return false;
         }
-        const bool dispatched = Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        const bool dispatched = !argLine.hideSubtitle && Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }
