@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <thread>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -173,11 +174,11 @@ namespace chim {
         // Finds the device named by argDeviceId for one take: it must exist, be active and be a recording
         // device. Each refusal is logged with its own step and the requested ID, and argTake.error tells the
         // player what to change. Returns nothing then; another device is never chosen instead.
-        ComPtr<IMMDevice> findConfiguredDevice(IMMDeviceEnumerator* argDevices, const std::string& argDeviceId, MicrophoneTake& argTake) {
-            const auto refuse = [&argTake, &argDeviceId](const char* argStep, HRESULT argResult, const std::string& argDetail) {
+        ComPtr<IMMDevice> findConfiguredDevice(IMMDeviceEnumerator* argDevices, const std::string& argDeviceId, std::string& argError) {
+            const auto refuse = [&argError, &argDeviceId](const char* argStep, HRESULT argResult, const std::string& argDetail) {
                 spdlog::warn("microphone_failed step={} role={} hresult={:08X} detail={} requested_id=\"{}\"", argStep, ROLE_CONFIGURED,
                     static_cast<std::uint32_t>(argResult), argDetail, argDeviceId);
-                argTake.error = argResult == E_ACCESSDENIED ? describe(argResult) : CONFIGURED_DEVICE_PROBLEM;
+                argError = argResult == E_ACCESSDENIED ? describe(argResult) : CONFIGURED_DEVICE_PROBLEM;
                 return ComPtr<IMMDevice>();
             };
 
@@ -190,7 +191,7 @@ namespace chim {
             if (!wideId) {
                 spdlog::warn("microphone_failed step=conversion role={} detail={} requested_bytes={}", ROLE_CONFIGURED, hasNul ? "embedded_nul" : "not_utf8",
                     argDeviceId.size());
-                argTake.error = CONFIGURED_DEVICE_PROBLEM;
+                argError = CONFIGURED_DEVICE_PROBLEM;
                 return {};
             }
             ComPtr<IMMDevice> device;
@@ -215,6 +216,72 @@ namespace chim {
             }
             return device;
         }
+
+        // A started capture stream: the client (kept to stop it) and its capture service.
+        struct OpenedCapture {
+            ComPtr<IAudioClient>        client;
+            ComPtr<IAudioCaptureClient> capture;
+            WAVEFORMATEX                format{};
+        };
+
+        // Opens and starts the device named by argDeviceId, or the current default recording device when it
+        // is empty, in shared mode, converted by Windows to 16 kHz mono 16-bit. On failure returns nothing,
+        // logs the step and sets argError to words the player understands. The caller's ComScope must
+        // outlive the result.
+        std::optional<OpenedCapture> openCapture(const std::string& argDeviceId, std::string& argError) {
+            const auto fail = [&argError](const char* argStep, HRESULT argResult) -> std::optional<OpenedCapture> {
+                spdlog::warn("microphone_failed step={} hresult={:08X}", argStep, static_cast<std::uint32_t>(argResult));
+                argError = describe(argResult);
+                return std::nullopt;
+            };
+            ComPtr<IMMDeviceEnumerator> devices;
+            HRESULT                     result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices));
+            if (FAILED(result)) {
+                return fail("device_enumerator", result);
+            }
+            ComPtr<IMMDevice> device;
+            if (argDeviceId.empty()) {
+                result = devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
+                if (FAILED(result)) {
+                    return fail("default_device", result);
+                }
+            } else {
+                device = findConfiguredDevice(devices.Get(), argDeviceId, argError);
+                if (!device) {
+                    return std::nullopt;
+                }
+            }
+            logDevice(device.Get(), argDeviceId.empty() ? ROLE_DEFAULT : ROLE_CONFIGURED);
+            OpenedCapture opened;
+            result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(opened.client.GetAddressOf()));
+            if (FAILED(result)) {
+                return fail("activate", result);
+            }
+            auto& format = opened.format;
+            format.wFormatTag = WAVE_FORMAT_PCM;
+            format.nChannels = Microphone::CHANNELS;
+            format.nSamplesPerSec = Microphone::SAMPLE_RATE;
+            format.wBitsPerSample = Microphone::BITS_PER_SAMPLE;
+            format.nBlockAlign = static_cast<WORD>(Microphone::CHANNELS * Microphone::BITS_PER_SAMPLE / 8);
+            format.nAvgBytesPerSec = Microphone::SAMPLE_RATE * format.nBlockAlign;
+            // REFERENCE_TIME counts 100-nanosecond units.
+            const auto bufferDuration =
+                static_cast<REFERENCE_TIME>(std::chrono::duration_cast<std::chrono::nanoseconds>(Microphone::DEVICE_BUFFER).count() / 100);
+            result = opened.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                bufferDuration, 0, &format, nullptr);
+            if (FAILED(result)) {
+                return fail("initialize", result);
+            }
+            result = opened.client->GetService(IID_PPV_ARGS(&opened.capture));
+            if (FAILED(result)) {
+                return fail("capture_service", result);
+            }
+            result = opened.client->Start();
+            if (FAILED(result)) {
+                return fail("start", result);
+            }
+            return opened;
+        }
     }
 
     MicrophoneTake Microphone::record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength) {
@@ -235,53 +302,14 @@ namespace chim {
         if (!com.usable()) {
             return fail("com", E_FAIL);
         }
-        ComPtr<IMMDeviceEnumerator> devices;
-        HRESULT                     result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices));
-        if (FAILED(result)) {
-            return fail("device_enumerator", result);
+        auto opened = openCapture(argDeviceId, take.error);
+        if (!opened) {
+            return take;
         }
-        ComPtr<IMMDevice> device;
-        if (argDeviceId.empty()) {
-            result = devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
-            if (FAILED(result)) {
-                return fail("default_device", result);
-            }
-        } else {
-            device = findConfiguredDevice(devices.Get(), argDeviceId, take);
-            if (!device) {
-                return take;
-            }
-        }
-        logDevice(device.Get(), argDeviceId.empty() ? ROLE_DEFAULT : ROLE_CONFIGURED);
-        ComPtr<IAudioClient> client;
-        result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()));
-        if (FAILED(result)) {
-            return fail("activate", result);
-        }
-
-        WAVEFORMATEX format{};
-        format.wFormatTag = WAVE_FORMAT_PCM;
-        format.nChannels = CHANNELS;
-        format.nSamplesPerSec = SAMPLE_RATE;
-        format.wBitsPerSample = BITS_PER_SAMPLE;
-        format.nBlockAlign = static_cast<WORD>(CHANNELS * BITS_PER_SAMPLE / 8);
-        format.nAvgBytesPerSec = SAMPLE_RATE * format.nBlockAlign;
-        // REFERENCE_TIME counts 100-nanosecond units.
-        const auto bufferDuration = static_cast<REFERENCE_TIME>(std::chrono::duration_cast<std::chrono::nanoseconds>(DEVICE_BUFFER).count() / 100);
-        result = client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, bufferDuration, 0,
-            &format, nullptr);
-        if (FAILED(result)) {
-            return fail("initialize", result);
-        }
-        ComPtr<IAudioCaptureClient> capture;
-        result = client->GetService(IID_PPV_ARGS(&capture));
-        if (FAILED(result)) {
-            return fail("capture_service", result);
-        }
-        result = client->Start();
-        if (FAILED(result)) {
-            return fail("start", result);
-        }
+        auto&       client = opened->client;
+        auto&       capture = opened->capture;
+        const auto& format = opened->format;
+        HRESULT     result = S_OK;
         StopOnExit stopOnExit(client.Get());
         // Marks the moment real capture begins (the device was logged above), so a test cue can wait for it.
         spdlog::info("microphone_capture_started");
@@ -349,6 +377,57 @@ namespace chim {
         }
         take.wav = wavFile(samples);
         return take;
+    }
+
+    std::string Microphone::stream(const std::string& argDeviceId, const std::function<void(const std::int16_t*, std::size_t)>& argSink,
+        const std::function<bool()>& argKeepGoing) {
+        // Opens the device once and hands every captured packet to argSink as it arrives, until argKeepGoing
+        // says stop or the device fails. A packet Windows marks silent is passed as zeros, so the sink always
+        // sees continuous time. Nothing is kept here: the sink decides what to store.
+        ComScope com;
+        if (!com.usable()) {
+            spdlog::warn("microphone_failed step=com hresult={:08X}", static_cast<std::uint32_t>(E_FAIL));
+            return describe(E_FAIL);
+        }
+        std::string error;
+        auto        opened = openCapture(argDeviceId, error);
+        if (!opened) {
+            return error;
+        }
+        StopOnExit stopOnExit(opened->client.Get());
+        spdlog::info("microphone_stream_started");
+        std::vector<std::int16_t> silence;
+        HRESULT                   result = S_OK;
+        while (argKeepGoing()) {
+            std::this_thread::sleep_for(POLL_INTERVAL);
+            UINT32 packetFrames = 0;
+            while (SUCCEEDED(result = opened->capture->GetNextPacketSize(&packetFrames)) && packetFrames > 0) {
+                BYTE*  data = nullptr;
+                UINT32 frames = 0;
+                DWORD  flags = 0;
+                result = opened->capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+                if (FAILED(result) || result == AUDCLNT_S_BUFFER_EMPTY) {
+                    break;
+                }
+                if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || !data) {
+                    silence.assign(frames, 0);
+                    argSink(silence.data(), silence.size());
+                } else {
+                    argSink(reinterpret_cast<const std::int16_t*>(data), frames);
+                }
+                result = opened->capture->ReleaseBuffer(frames);
+                if (FAILED(result)) {
+                    break;
+                }
+            }
+            if (FAILED(result)) {
+                spdlog::warn("microphone_failed step=stream_capture hresult={:08X}", static_cast<std::uint32_t>(result));
+                return describe(result);
+            }
+        }
+        result = stopOnExit.stop();
+        spdlog::info("microphone_stream_stopped hresult={:08X}", static_cast<std::uint32_t>(result));
+        return {};
     }
 
     void Microphone::logCaptureDevices(const std::string& argSelectedId) noexcept {
