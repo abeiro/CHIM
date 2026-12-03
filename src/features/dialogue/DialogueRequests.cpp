@@ -45,6 +45,7 @@
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/dialogue/PlayerAttention.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -1669,6 +1670,15 @@ namespace chim {
                 DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
                     Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
+                // The server names the NPC that will answer (after its extensions): it turns to the
+                // player now, before the reply is generated. Older servers send no responder_rid.
+                if (argResponse.body.is_object()) {
+                    if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
+                        if (const auto responder = ReferenceResolver::parseRid(rid->get<std::string>())) {
+                            PlayerAttention::request(*responder, session.localEpoch);
+                        }
+                    }
+                }
                 return;
             }
             onRefused(argResponse, listenerName, session);

@@ -211,6 +211,7 @@ add_commonlibsse_plugin(
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
 		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
+		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h

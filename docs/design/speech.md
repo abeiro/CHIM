@@ -126,6 +126,11 @@ attenuation) and `_bfa_dialogue`.
 3. Every NPC line calls `CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1)` as it starts (mod event
    `CHIM_SpeechStarted`; speaker and listener look at each other) and `CHIM_Helpers.EndDialogue(npc)` as
    it is cleaned up (`CHIM_SpeechStopped`; the speaker's look-at is cleared). No talking animation yet.
+4. The NPC that will answer the player turns to the player before its reply exists (`PlayerAttention`).
+   The `202` answer to `/api/v1/dialogue/request` names it in `responder_rid` (after the server's
+   extensions), and the player's own line names it again as its listener when it begins; both call
+   `CHIM_Helpers.LookAtPlayer(npc)`. The NPC's first line takes over with `FakeDialogueWith`. If no line of
+   it begins within 30 seconds, or the player then speaks to another NPC, its look-at is cleared.
 
 ## Former open questions
 

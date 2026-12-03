@@ -13,6 +13,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
+#include "features/dialogue/PlayerAttention.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
@@ -1345,6 +1346,13 @@ namespace chim {
             // Every NPC line tells other mods it started and turns speaker and listener to each other,
             // as the old version did. Without a listener (0) the NPC faces the player.
             Papyrus::fakeDialogueWith(actor, speakerActor(argLine.listenerId));
+            // That head tracking now owns both actors; a PlayerAttention hold on either is dropped.
+            PlayerAttention::lineBegan(argLine.speakerId);
+            PlayerAttention::lineBegan(argLine.listenerId);
+        } else if (argLine.speakerId == SpeechLine::PLAYER_ID && argLine.listenerId != SpeechLine::PLAYER_ID &&
+                   argLine.listenerId != SpeechLine::NARRATOR_ID) {
+            // The player's own line: the NPC it is said to faces the player while the subtitle shows.
+            PlayerAttention::playerLineBegan(argLine.listenerId, argLine.originEpoch);
         }
 
         const auto expression = EXPRESSIONS.find(argLine.expression);
