@@ -163,6 +163,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
 		src/features/bgl/BglMapTiles.cpp src/features/bgl/BglMapTiles.h
 		src/skyrim/WorldLod.cpp src/skyrim/WorldLod.h
@@ -180,6 +181,7 @@ add_commonlibsse_plugin(
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/orders/SleepOrder.cpp src/features/orders/SleepOrder.h

@@ -259,6 +259,8 @@ namespace chim {
         waitPackage = foundWait;
         sitPackage = foundSit;
         followActorPackage = foundFollowActor;
+        followGeneratedSpeed = foundFollow->packData.maxSpeed.get();
+        followActorGeneratedSpeed = foundFollowActor ? foundFollowActor->packData.maxSpeed.get() : RE::PACKAGE_DATA::PreferredSpeed::kWalk;
         sleepPackage = exactSleep.package;
         sleepFallbackPackage = sleepPackage ? fallbackSleep.package : nullptr;
         actorAlias = foundActorAlias;
@@ -297,8 +299,64 @@ namespace chim {
         return quest->IsEnabled() && quest->IsRunning() && !quest->IsStopped();
     }
 
+    namespace {
+        // Applies argPace to one generated follow package. The generated record has no general flag set (qualify()
+        // requires that), so clearing kPreferredSpeed and restoring the speed qualify() read puts it back exactly.
+        // Nothing else on the package changes.
+        void applyPackagePace(RE::TESPackage* argPackage, OrderQuest::Pace argPace, RE::PACKAGE_DATA::PreferredSpeed argGenerated) {
+            if (!argPackage) {
+                return;
+            }
+            using Flag = RE::PACKAGE_DATA::GeneralFlag;
+            using Speed = RE::PACKAGE_DATA::PreferredSpeed;
+            auto& data = argPackage->packData;
+            if (argPace == OrderQuest::Pace::DEFAULT) {
+                data.packFlags.reset(Flag::kPreferredSpeed);
+                data.maxSpeed = argGenerated;
+                return;
+            }
+            data.packFlags.set(Flag::kPreferredSpeed);
+            switch (argPace) {
+                case OrderQuest::Pace::WALK:
+                    data.maxSpeed = Speed::kWalk;
+                    break;
+                case OrderQuest::Pace::JOG:
+                    data.maxSpeed = Speed::kJog;
+                    break;
+                default:
+                    data.maxSpeed = Speed::kRun;
+                    break;
+            }
+        }
+    }
+
+    bool OrderQuest::setPace(RE::Actor& argActor, Pace argPace) {
+        // Only this slot's own copies. The actor must be the one this slot bound; the caller checks the order.
+        if (!isQualified()) {
+            return false;
+        }
+        applyPackagePace(followPackage, argPace, followGeneratedSpeed);
+        applyPackagePace(followActorPackage, argPace, followActorGeneratedSpeed);
+        currentPace = argPace;
+        reevaluate(argActor);
+        spdlog::info("order_pace_set slot_quest={:08X} npc={:08X} pace={}", quest ? quest->GetFormID() : 0, argActor.GetFormID(),
+            static_cast<int>(argPace));
+        return true;
+    }
+
+    void OrderQuest::resetPace() {
+        if (currentPace == Pace::DEFAULT || !isQualified()) {
+            currentPace = Pace::DEFAULT;
+            return;
+        }
+        applyPackagePace(followPackage, Pace::DEFAULT, followGeneratedSpeed);
+        applyPackagePace(followActorPackage, Pace::DEFAULT, followActorGeneratedSpeed);
+        currentPace = Pace::DEFAULT;
+    }
+
     void OrderQuest::onWorldReplaced() {
         // Handles of the old world may name unrelated objects of the new one, so none is kept.
+        resetPace();
         startRequested = false;
         boundActor = {};
         releasedActor = {};
@@ -371,6 +429,8 @@ namespace chim {
     }
 
     bool OrderQuest::bind(RE::Actor& argActor) {
+        // A new order starts at the generated speed. set_pace changes it only while that order runs.
+        resetPace();
         // Nothing of an earlier order is left to take over, and the mode is off.
         if (!isClean() || mode->value != static_cast<float>(Mode::NONE) || !isEligible(argActor, false)) {
             return false;
@@ -554,6 +614,7 @@ namespace chim {
         if (!isQualified()) {
             return Release::FAILED;
         }
+        resetPace();
         disableMode();
 
         // Alias 1 on a targeted order is a borrowed actor. Clear our fill even after the target's
