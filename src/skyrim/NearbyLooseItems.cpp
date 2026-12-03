@@ -118,6 +118,9 @@ namespace chim {
             return std::nullopt;
         }
         const auto grabbed = player->GetGrabbedRef();
+        // Read the crosshair once, on this thread, so every row is marked against the same frame.
+        const auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto lookedAt = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
         NearbyLooseItemsReading reading{cell->GetFormID()};
         std::array<Candidate, MAX_VISITED> candidates{};
         std::size_t candidateCount = 0;
@@ -167,8 +170,12 @@ namespace chim {
             const char* display = ref->GetDisplayFullName();
             const std::string_view name = display ? display : "";
             if (!name.empty() && name.size() <= MAX_NAME_BYTES) {
+                // IsCrimeToActivate is the engine's own Steal decision for the player: the reference owner, else
+                // the cell owner, with faction ownership allowed only while the player is in that faction at the
+                // required rank. It only reads ownership data, so it is safe on the main thread here.
                 reading.items.push_back({candidate->refId, base->GetFormID(), std::string(name),
-                    std::string(RE::FormTypeToString(base->GetFormType())), std::sqrt(candidate->distanceSquared)});
+                    std::string(RE::FormTypeToString(base->GetFormType())), std::sqrt(candidate->distanceSquared),
+                    ref->IsCrimeToActivate(), lookedAt.get() == ref});
             }
         }
 
