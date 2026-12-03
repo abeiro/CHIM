@@ -162,6 +162,9 @@ namespace chim {
             ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId,
             ApiClient::PrepareBody argPrepareBody = {});
 
+        // Game thread: before an open mic take's line is sent, applies the loudness speech mode open mic chose.
+        static void applyLoudness(const Take& argTake);
+
         // Shows "CHIM: argText" as a game notification, unless argTakeId was replaced or cancelled by then.
         void notify(const Take& argTake, const std::string& argText);
 

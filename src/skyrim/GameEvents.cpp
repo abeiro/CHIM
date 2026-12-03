@@ -322,6 +322,9 @@ namespace chim {
             }
         }
 
+        // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
+        constexpr float OPEN_MIC_CALIBRATE_HOLD_SECONDS = 1.5f;
+
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
@@ -349,11 +352,19 @@ namespace chim {
                         // Let the other sink handle this interrupt before the next poll.
                         deferDelivery = true;
                     }
-                    if (openMicKey != 0 && key == openMicKey && button->IsDown()) {
-                        // Mute and unmute on the game thread, where menus and the chat can be checked.
-                        if (const auto* tasks = SKSE::GetTaskInterface()) {
-                            GameTask::add(tasks, []() {
-                                if (!PushToTalk::inputBlocked()) {
+                    if (openMicKey != 0 && key == openMicKey) {
+                        // Acted on at release: a short press mutes or unmutes, a long hold calibrates. Both run on
+                        // the game thread, where menus and the chat can be checked.
+                        const auto* tasks = button->IsUp() ? SKSE::GetTaskInterface() : nullptr;
+                        if (tasks) {
+                            const bool calibrate = button->HeldDuration() >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
+                            GameTask::add(tasks, [calibrate]() {
+                                if (PushToTalk::inputBlocked()) {
+                                    return;
+                                }
+                                if (calibrate) {
+                                    OpenMic::get().startCalibration();
+                                } else {
                                     OpenMic::get().toggleMute();
                                 }
                             });

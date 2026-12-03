@@ -18,7 +18,11 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <format>
+#include <memory>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -258,6 +262,13 @@ namespace chim {
                     return wantedLocked() && wantedDevice == device;
                 });
             streaming = false;
+            if (ducked) {
+                ducked = false;
+                AudioManager::get().setDuck(1.0f);
+            }
+            if (calibration.exchange(0) != 0) {
+                notice("Microphone calibration stopped: open mic stopped listening.");
+            }
             {
                 std::lock_guard lock(mutex);
                 // An utterance cut off by the stop is never sent.
@@ -277,7 +288,9 @@ namespace chim {
     }
 
     void OpenMic::onSamples(const std::int16_t* argSamples, std::size_t argCount) {
-        bool bargeInAllowed = false;
+        bool                 bargeInAllowed = false;
+        bool                 loudness = false;
+        std::optional<float> speechLevel;
         {
             std::lock_guard lock(mutex);
             if (appliedGeneration != settingsGeneration) {
@@ -285,18 +298,32 @@ namespace chim {
                 appliedGeneration = settingsGeneration;
             }
             bargeInAllowed = settings.bargeIn;
+            loudness = settings.loudnessSpeechMode;
+            speechLevel = settings.segmenter.speechLevelDbfs;
         }
         const auto now = std::chrono::steady_clock::now();
         if (AudioManager::get().playingId() != 0) {
             npcAudioUntil = now + NPC_TAIL;
         }
         const bool npcSpeaking = now < npcAudioUntil;
+        const bool calibrating = calibration.load() != 0;
+        if (calibrating) {
+            calibrate(argSamples, argCount, now);
+        }
         // Plain Win32, safe here: a game in the background never starts an utterance.
         // While an open mic take is still in progress (until its line is delivered) nothing new starts, so a
         // later utterance can never replace a line that was heard but not yet sent.
-        const bool gated = paused.load() || takeBusy.load() || transcribing.load() != 0 || !PushToTalk::gameInForeground() ||
+        const bool gated = calibrating || paused.load() || takeBusy.load() || transcribing.load() != 0 || !PushToTalk::gameInForeground() ||
                            (npcSpeaking && !bargeInAllowed);
         segmenter.push(argSamples, argCount, gated, npcSpeaking && bargeInAllowed);
+        // Barge-in: NPC voices dip while speech over them is not yet confirmed, so a false start only dips them.
+        // The dip stays through the confirmed onset until the take's hold has stopped the NPC, so it never
+        // jumps back to full volume first.
+        const bool duck = bargeInAllowed && npcSpeaking && (segmenter.candidate() || segmenter.active());
+        if (duck != ducked) {
+            ducked = duck;
+            AudioManager::get().setDuck(duck ? DUCK_FACTOR : 1.0f);
+        }
 
         for (auto event = segmenter.takeEvent(); event != SpeechSegmenter::Event::NONE; event = segmenter.takeEvent()) {
             if (event == SpeechSegmenter::Event::ONSET) {
@@ -334,11 +361,21 @@ namespace chim {
             finished.speechDbfs = utterance->speechDbfs;
             finished.peak = utterance->peak;
             finished.reachedLimit = utterance->reachedLimit;
+            // Loudness speech mode needs a calibrated speaking level to compare with.
+            if (loudness && speechLevel) {
+                if (finished.speechDbfs <= *speechLevel - LOUDNESS_STEP_DB) {
+                    finished.speechMode = "whisper";
+                } else if (finished.speechDbfs >= *speechLevel + LOUDNESS_STEP_DB) {
+                    finished.speechMode = "shout";
+                }
+            }
             {
                 std::lock_guard lock(mutex);
                 spdlog::info("open_mic_utterance utterance={} seconds={:.2f} speech_ms={} speech_dbfs={:.1f} peak={} limit={}", onsetId, finished.seconds,
                     finished.speechMs, finished.speechDbfs, finished.peak, finished.reachedLimit);
                 finishedId = onsetId;
+                speechModeId = onsetId;
+                speechModeText = finished.speechMode;
                 finishedAt = now;
                 // A barge-in take is already waiting for it (or was refused); anything else is offered to the game thread.
                 finishedClaimed = onsetClaimed;
@@ -380,6 +417,130 @@ namespace chim {
         } else {
             auto expected = argId;
             transcribing.compare_exchange_strong(expected, 0);
+        }
+    }
+
+    std::string OpenMic::speechModeFor(std::uint64_t argId) {
+        std::lock_guard lock(mutex);
+        if (argId == 0 || speechModeId != argId) {
+            return {};
+        }
+        speechModeId = 0;
+        return std::exchange(speechModeText, {});
+    }
+
+    void OpenMic::startCalibration() {
+        bool        listeningNow = false;
+        std::string offReason;
+        {
+            std::lock_guard lock(mutex);
+            if (!settings.serverReady || !settings.enabled || !settings.sttReady) {
+                offReason = "Turn open mic on in the CHIM server settings before calibrating.";
+            } else if (muted) {
+                offReason = "Unmute open mic before calibrating.";
+            }
+            listeningNow = streaming.load();
+        }
+        if (offReason.empty() && !listeningNow) {
+            offReason = "Open mic is not listening; calibration needs the microphone.";
+        }
+        if (!offReason.empty()) {
+            RE::DebugNotification(("CHIM: " + offReason).c_str(), nullptr, false);
+            return;
+        }
+        // The listener resets its measurements when it sees the request (1).
+        int expected = 0;
+        if (!calibration.compare_exchange_strong(expected, 1)) {
+            return;
+        }
+        PushToTalk::get().cancelOpenMic("calibration");
+        spdlog::info("open_mic_calibration_started");
+        RE::DebugNotification("CHIM: Calibrating the microphone. Stay quiet for 3 seconds.", nullptr, false);
+    }
+
+    void OpenMic::calibrate(const std::int16_t* argSamples, std::size_t argCount, std::chrono::steady_clock::time_point argNow) {
+        // Phase 1 measures the room, phase 2 the player's voice. Levels are taken per 20 ms frame after the
+        // first CALIBRATION_SETTLE of each phase. The noise is the median quiet frame; the voice is the mean
+        // of the loudest 40% of the speaking frames, which skips the pauses between words.
+        // 1 is the game thread's request: the listener starts measuring the quiet part (2), then the voice (3).
+        if (calibration.load() == 1) {
+            quietLevels.clear();
+            speechLevels.clear();
+            calibrationFrame.clear();
+            calibrationPhaseStart = argNow;
+            calibration = 2;
+        }
+        for (std::size_t index = 0; index < argCount; ++index) {
+            calibrationFrame.push_back(argSamples[index]);
+            if (calibrationFrame.size() < SpeechSegmenter::FRAME_SAMPLES) {
+                continue;
+            }
+            const float level = SpeechSegmenter::dbfs(calibrationFrame.data(), calibrationFrame.size());
+            calibrationFrame.clear();
+            if (argNow - calibrationPhaseStart >= CALIBRATION_SETTLE) {
+                (calibration.load() == 2 ? quietLevels : speechLevels).push_back(level);
+            }
+        }
+        const auto phase = calibration.load();
+        if (phase == 2 && argNow - calibrationPhaseStart >= CALIBRATION_QUIET) {
+            calibration = 3;
+            calibrationPhaseStart = argNow;
+            notice("Now speak normally for 4 seconds.");
+            return;
+        }
+        if (phase != 3 || argNow - calibrationPhaseStart < CALIBRATION_SPEECH) {
+            return;
+        }
+        auto quiet = std::move(quietLevels);
+        auto voice = std::move(speechLevels);
+        quietLevels.clear();
+        speechLevels.clear();
+        calibrationFrame.clear();
+        calibrationPhaseStart = {};
+        calibration = 0;
+        if (quiet.empty() || voice.size() < 10) {
+            notice("Microphone calibration failed: the microphone gave no sound.");
+            return;
+        }
+        std::nth_element(quiet.begin(), quiet.begin() + static_cast<std::ptrdiff_t>(quiet.size() / 2), quiet.end());
+        const float noise = quiet[quiet.size() / 2];
+        std::sort(voice.begin(), voice.end(), std::greater<>());
+        const auto loudest = (std::max)(std::size_t{1}, voice.size() * 2 / 5);
+        float      sum = 0;
+        for (std::size_t index = 0; index < loudest; ++index) {
+            sum += voice[index];
+        }
+        const float speech = sum / static_cast<float>(loudest);
+        spdlog::info("open_mic_calibration_measured noise_dbfs={:.1f} speech_dbfs={:.1f}", noise, speech);
+        if (speech - noise < CALIBRATION_MIN_GAP_DB) {
+            notice("Microphone calibration failed: your voice was not clearly louder than the room. Nothing was saved.");
+            return;
+        }
+        // Rounded to tenths of a dB; the server checks the range.
+        const auto rounded = [](float argValue) { return std::round(std::clamp(argValue, -120.0f, 0.0f) * 10.0f) / 10.0f; };
+        const float savedNoise = rounded(noise);
+        const float savedSpeech = rounded(speech);
+        auto saved = std::make_shared<std::atomic<int>>(0);
+        for (const auto& [key, value] : {std::pair{NOISE_FLOOR_KEY, savedNoise}, std::pair{SPEECH_LEVEL_KEY, savedSpeech}}) {
+            const bool queued = ApiClient::get().patch(std::string("/api/v1/edit/config/") + key, nlohmann::json{{"value", value}},
+                [saved, savedNoise, savedSpeech](const ApiResponse& argResponse) {
+                    const bool ok = argResponse.status == 200;
+                    const int  count = ok ? ++*saved : -100;
+                    if (!ok) {
+                        spdlog::warn("open_mic_calibration_save_failed status={}", argResponse.status);
+                        get().notice("Microphone calibration could not be saved on the CHIM server.");
+                        return;
+                    }
+                    if (count == 2) {
+                        get().refreshSettings("calibration");
+                        get().notice(std::format("Microphone calibrated: room {:.0f} dB, voice {:.0f} dB.", savedNoise, savedSpeech));
+                    }
+                },
+                0, {});
+            if (!queued) {
+                notice("Microphone calibration could not be saved on the CHIM server.");
+                return;
+            }
         }
     }
 
