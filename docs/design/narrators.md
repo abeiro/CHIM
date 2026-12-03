@@ -100,6 +100,12 @@ The local web narration editor pairs with one game's socket: the player types th
 
 When the server reports `narrator_retire`, **Retire** appears beside **Select narrator** for the definition chosen in the list, ordinary or bound object, except the shipped default narrator (`6e617272-6174-4f72-8d65-6661756c7401`), which the server refuses to retire. Retire asks in the panel first, never in a browser dialog. Confirming sends an ordinary exclusive mutation, `{"action": "retire", "playthrough_id", "session_id", "parent", "operation_id", "narrator_id"}`, answered like `select` and `edit` with a child manifest that leaves the entry out. Its history stays on the server. Retiring the selected narrator moves the selection to the default narrator, or to none when the default is not in the manifest. Each manifest is a complete snapshot, so one with fewer narrators is accepted as it is. A target that named the retired entry (an addressed object, or the narrator target once nothing is selected) is dropped when the child applies, and again when the chat opens, which also covers an entry retired from the web editor and synced on load. Older saves keep their older manifests, so loading one restores the retired narrator.
 
+## Typed narrator actions
+
+A reply to the player's own line may also offer `narrator_spawn_item`, `narrator_give_gold` and
+`narrator_teleport` to a server that reports them. The player confirms each one. See
+[narrator-actions.md](narrator-actions.md).
+
 ## Cancelling a reply
 
 A pending private reply is cancelled by Cancel Reply, switching the target, a new narrator turn (typed, spoken, commentary, a book press, a summary, Smart Wait, retire), a change of place, its deadline, and a load. A change of place is a player cell event into another interior or another worldspace; crossing exterior cells of one worldspace does not count, so walking never cuts a reply. A change of place also stops a reply already fetched and queued or playing while its turn is still the newest. A reply bound to an object is cancelled by its own object watcher instead. Every reply has a deadline from its `generate`: 60 seconds for automatic and book work and 120 seconds for a typed, spoken or commentary reply, so a lost notice never keeps the lane busy; an expired manual reply shows "<name> did not answer in time.".

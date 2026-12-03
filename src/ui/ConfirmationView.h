@@ -1,7 +1,7 @@
 // The one CHIM confirmation dialog, a PrismaUI web view styled like the original CHIM confirmation
 // (Data/PrismaUI/views/CHIM4/confirmation.html). It asks Buy/Cancel for a confirmed purchase,
-// Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest, or
-// Keep/Delete/Later for an archived save rollback. It only asks: it reads no inventory, crime or jail state and
+// Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest,
+// Keep/Delete/Later for an archived save rollback, or Allow/Cancel for a typed narrator action. It only asks: it reads no inventory, crime or jail state and
 // changes nothing. Each caller decides what the answer means and keeps its own fallback for every case
 // this view refuses. See docs/design/prisma-overlays.md.
 
@@ -24,19 +24,19 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "5";
+        static constexpr auto PAGE_VERSION = "6";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
 
         // Receives the one answer of an opening, after the dialog gave its focus back. Called on the
         // game thread with the token and load epoch given to open() or openPayment(); argAccepted is
-        // true only for Buy or Give Gold.
+        // true only for Buy, Give Gold or Allow.
         using AnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, NARRATOR };
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
@@ -81,6 +81,12 @@ namespace chim {
         // also compare the kind, so a rollback token never matches another caller's opening.
         static bool openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
 
+        // Shows argMessage (it names the narrator and the exact effect) with Allow and Cancel, refusing in exactly
+        // the cases open() does, so false means the caller uses the game's message box. Cancel has the focus;
+        // Cancel, Escape and the close control answer argAccepted false. isAnswerable() and close() take
+        // Kind::NARRATOR, so a narrator token never matches another caller's opening.
+        static bool openNarrator(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
+
         // Called after each player update while the question of argToken waits. False when its dialog
         // is gone or was interrupted by a game menu (also one already closed again), a pause, a lost
         // focus, a reloaded page or a load;
@@ -121,7 +127,7 @@ namespace chim {
 
         // An answer from the page: {"opening", "answer"}, where the answer is "buy" | "cancel" for a
         // purchase, "give" | "cancel" for a payment, "submit" | "resist" | "dismiss" for an arrest and
-        // "keep" | "delete" | "dismiss" for a rollback. argOriginEpoch is
+        // "keep" | "delete" | "dismiss" for a rollback and "allow" | "cancel" for a narrator action. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it.
         static void onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 

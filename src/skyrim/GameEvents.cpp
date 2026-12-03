@@ -21,6 +21,7 @@
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -182,6 +183,8 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
+            // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
+            NarratorActions::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -492,6 +495,7 @@ namespace chim {
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
             NarratorDialogue::onMessageAvailable(argMessage);
+            NarratorActions::onMessageAvailable(argMessage);
             return;
         }
         if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
@@ -676,6 +680,7 @@ namespace chim {
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 CheatConsole::get().clear();
+                NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
@@ -722,6 +727,7 @@ namespace chim {
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 CheatConsole::get().clear();
+                NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();

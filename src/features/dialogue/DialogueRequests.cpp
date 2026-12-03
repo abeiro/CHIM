@@ -45,6 +45,7 @@
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -1499,6 +1500,8 @@ namespace chim {
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
             CheatConsole::get().noteDirectLine(chainId, body.contains(CheatConsole::CAPABILITY) ? cheatConsoleGeneration : std::nullopt);
+            // An NPC line ends any narrator action still waiting for the player.
+            NarratorActions::get().noteDirectLine("new_line");
             if (useSoulGazeGeneration && !body.contains(UseSoulGaze::CAPABILITY) &&
                 UseSoulGaze::get().offer(*argListener, argSession, chainId, *useSoulGazeGeneration)) {
                 body[UseSoulGaze::CAPABILITY] = 1;
@@ -2335,6 +2338,7 @@ namespace chim {
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         CheatConsole::get().noteDirectLine({}, std::nullopt);
+        NarratorActions::get().noteDirectLine("player_cancel");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
@@ -2379,6 +2383,7 @@ namespace chim {
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
         CheatConsole::get().noteDirectLine({}, std::nullopt);
+        NarratorActions::get().noteDirectLine("push_to_talk");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
