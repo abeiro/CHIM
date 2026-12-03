@@ -721,10 +721,11 @@ namespace chim {
                     // "global" means a stored value; otherwise the default applies and nothing is stored.
                     field["present"] = textOf(item, "source") == "global";
                     // The open mic microphone is picked from this PC's devices; the server checks the value again.
-                    if (found->first == OPEN_MIC_DEVICE_KEY && OpenMic::get().installed() && (value.is_string() || value.is_null())) {
+                    // Only a text value (the server always answers one, '' by default) becomes a choice, so the
+                    // value the page sends back as "expected" is exactly what the server holds.
+                    if (found->first == OPEN_MIC_DEVICE_KEY && OpenMic::get().installed() && value.is_string()) {
                         if (auto options = microphoneOptions(value); !options.is_null()) {
                             field["control"] = "select";
-                            field["value"] = value.is_string() ? value : Json("");
                             field["options"] = std::move(options);
                         }
                     }
