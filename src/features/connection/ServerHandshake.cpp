@@ -252,12 +252,15 @@ namespace chim {
             result.distroAssistant = narratorFlag("distro_assistant");
         }
         // server.assistant sits beside the capabilities. Absent on older servers; enabled false switches the
-        // assistant off even when the capability is true, and only a clean name string is kept.
+        // assistant off and in_game false keeps it on the web page only, even when the capability is true. Only a
+        // clean name string is kept.
         const auto assistant = server->find("assistant");
         if (result.distroAssistant && assistant != server->end() && assistant->is_object()) {
-            const auto enabled = assistant->find("enabled");
-            if (enabled != assistant->end() && enabled->is_boolean() && !enabled->get<bool>()) {
-                result.distroAssistant = false;
+            for (const auto* key : {"enabled", "in_game"}) {
+                const auto flag = assistant->find(key);
+                if (flag != assistant->end() && flag->is_boolean() && !flag->get<bool>()) {
+                    result.distroAssistant = false;
+                }
             }
             const auto name = assistant->find("name");
             if (result.distroAssistant && name != assistant->end() && name->is_string()) {

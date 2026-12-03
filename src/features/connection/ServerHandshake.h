@@ -174,7 +174,8 @@ namespace chim {
             bool        narratorBooks = false;
             bool        narratorPromptTexts = false;
             // server.capabilities.distro_assistant, JSON true on its own, and server.assistant: the in-game assistant
-            // is offered only when the capability is true and server.assistant.enabled is not false. assistantName is
+            // is offered only when the capability is true and neither server.assistant.enabled nor
+            // server.assistant.in_game is false. assistantName is
             // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
             bool        distroAssistant = false;
             std::string assistantName;
