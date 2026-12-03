@@ -28,6 +28,8 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
+#include "features/dialogue/PickupItem.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -441,6 +443,25 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient, base and amount are checked again on the game thread.
                 GiveItemTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == PickupItem::ACTION) {
+            const auto pick = result.find(PickupItem::RESULT_FIELD);
+            if (pick != result.end() && pick->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured reference is checked again on the game thread. The NPC does not walk.
+                PickupItem::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION) {
+            // Nothing runs in the game. NpcTasks checks the shape and ignores a message without a receipt.
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                NpcTasks::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

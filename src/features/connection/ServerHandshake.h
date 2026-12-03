@@ -73,6 +73,8 @@ namespace chim {
         // payBounty is server.capabilities.pay_bounty, JSON true on its own.
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
+        // pickupItem is server.capabilities.pickup_item, JSON true on its own.
+        // npcTasks is server.capabilities.npc_tasks, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
         // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
@@ -143,6 +145,8 @@ namespace chim {
             bool        arrestPlayer = false;
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
+            bool        pickupItem = false;
+            bool        npcTasks = false;
             bool        followActor = false;
             bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
@@ -428,6 +432,16 @@ namespace chim {
         // server.capabilities.give_item_to as JSON true, else nothing. A direct line asks before
         // it sets give_item_to and again right before the request is written.
         std::optional<std::uint64_t> giveItemToGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.pickup_item as JSON true, else nothing. A direct line asks before
+        // it sets pickup_item and again right before the request is written.
+        std::optional<std::uint64_t> pickupItemGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.npc_tasks as JSON true, else nothing. A direct line asks before
+        // it sets npc_tasks and again right before the request is written.
+        std::optional<std::uint64_t> npcTasksGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.follow_actor as JSON true, else nothing. A direct line asks before
