@@ -14,6 +14,7 @@
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
+#include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/SmartWait.h"
@@ -1037,7 +1038,9 @@ namespace chim {
             // dead is false at the moment of death and true when the body is processed later.
             if (!argEvent.dead && argEvent.actorDying) {
                 auto* dying = argEvent.actorDying->As<RE::Actor>();
-                ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                auto* killer = argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr;
+                ActionEvents::onDeath(dying, killer);
+                CrimeEvents::get().onKill(killer, dying);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
                     OpenInventory::get().onActorLost(dying->GetFormID());
@@ -1075,9 +1078,37 @@ namespace chim {
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
-        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
+        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
+            const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onTrackedStat(stat);
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [stat]() { CrimeEvents::get().onTrackedStat(stat); });
+            }
+        });
+        // The player's hits, as the possible victim of an assault. Every fighter's hits come through
+        // here, so anything not hit by the player is dropped before any other work.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* target = argEvent.target ? argEvent.target->As<RE::Actor>() : nullptr;
+            if (!player || !target || argEvent.cause.get() != static_cast<RE::TESObjectREFR*>(player)) {
+                return;
+            }
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onHit(player, target);
+                return;
+            }
+            const auto targetHandle = target->GetHandle();
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [targetHandle]() {
+                    if (const auto hitTarget = targetHandle.get()) {
+                        CrimeEvents::get().onHit(RE::PlayerCharacter::GetSingleton(), hitTarget.get());
+                    }
+                });
+            }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
@@ -1121,6 +1152,7 @@ namespace chim {
         });
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+            CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
             CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
@@ -1212,7 +1244,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=20");
+        spdlog::info("script_events_registered count=21");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
