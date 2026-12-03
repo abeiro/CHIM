@@ -120,6 +120,41 @@ Validation gates:
 - More than 24 candidates, a repeated rid, or a rid that does not round-trip through `ReferenceResolver` is not sent. Only the first 24 unique canonical rids remain, each as `{"rid"}`.
 - On the API worker, immediately before the POST, `ApiClient::PrepareBody` removes `diary_nearby` when the captured connection generation is no longer `timeSkipNearbyGeneration()` or the captured session no longer matches. `request_id` and `session_id` stay. The rest of the event is still sent.
 
+## Fight and magic detail
+
+The server words these from the fields; `description` stays a plain sentence for an older server.
+
+**Kills.** `killed` carries `target_name` and, when known:
+
+- `weapon`/`weapon_rid`, `spell`/`spell_rid` or `unarmed`: the killer's newest hit on the victim within 5 seconds
+  (`TESHitEvent`) whose source is a weapon, spell, scroll or shout (`KillDetails`);
+- `finisher`: the killer or victim was in a kill move at the death event;
+- `foe`: `dragon` (keyword `ActorTypeDragon`), or `stronger` for a party kill of a victim at least 10 levels above
+  the player. A fallen follower is never a foe.
+
+The game often credits a follower's blow to the player. When the newest hit on the victim in the last 1.5 seconds was a
+teammate's, the teammate is reported as the killer. The lethal hit can arrive after the death event, so a kill is read
+and sent one game task later.
+
+**Notable kills.** A `foe` kill by the player or a follower also notes the `mighty_kill` game event comment
+(companion-comments.md).
+
+**Spell targets.** `cast_spell` adds `target_name`, and the target as the `target` character when the plugin manages it.
+The target is the casting hand's or voice's `desiredTarget`; for the player otherwise the actor under the crosshair.
+Self and location spells name nobody. The same spell on another target is a new event.
+
+**Reanimation.** A magic effect of the reanimate archetype (`TESMagicEffectApplyEvent`) starts a watch (`Reanimations`),
+polled once a second on the player update:
+
+| Action | When | Characters / payload |
+|---|---|---|
+| `reanimate` | the corpse is up with the effect on it | caster `actor`, raised `target`; `target_name`, `spell`, `duration_game_hours` when the effect ends within a real day |
+| `reanimated` | the same, caster unknown | raised `actor` |
+| `reanimation_end` | the effect is gone, or the body is dead again | raised `actor` |
+
+A corpse not up within 20 seconds is forgotten. After a load, actors already reanimated are watched without being
+reported again. Without the player update hook only the raising is sent.
+
 ## Group 2: easy in the plugin, needs a filter decision
 
 | Action | Old type | Game source | Why it needs care |
