@@ -351,11 +351,12 @@ def copied_effect(stock, family):
             struct.pack_into("<I", data, SECOND_ACTOR_VALUE, NONE)
             struct.pack_into("<f", data, SECOND_WEIGHT, 0.0)
     struct.pack_into("<II", data, CASTING_TYPE, FIRE_AND_FORGET, TARGET_ACTOR)
-    output = (text(b"EDID", f"CHIM_Interact{family.name}Effect") + text(b"FULL", family.title)
-              + field(b"DATA", bytes(data)) + text(b"DNAM", ""))
-    if not value_copy:
-        output += b"".join(field(tag, value) for tag, value in source if tag in KEPT_SOURCE_FIELDS)
-    return output
+    # Skyrim's MGEF order: EDID, FULL, KSIZ, KWDA, DATA, DNAM, then the conditions (CTDA, CIS1, CIS2).
+    kept = [] if value_copy else [(tag, value) for tag, value in source if tag in KEPT_SOURCE_FIELDS]
+    keywords = b"".join(field(tag, value) for tag, value in kept if tag in (b"KSIZ", b"KWDA"))
+    conditions = b"".join(field(tag, value) for tag, value in kept if tag not in (b"KSIZ", b"KWDA"))
+    return (text(b"EDID", f"CHIM_Interact{family.name}Effect") + text(b"FULL", family.title) + keywords
+            + field(b"DATA", bytes(data)) + text(b"DNAM", "") + conditions)
 
 
 def spit(spell_type, delivery):

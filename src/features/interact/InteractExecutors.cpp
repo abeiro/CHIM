@@ -732,8 +732,19 @@ namespace chim {
                 pending.kind = PENDING_DESTROY;
                 return later(std::move(pending), 1000);
             }
-            // Only authored destruction stages can be witnessed. disable is its own step.
-            return finished(refused(InteractRun::REASON_WRONG_TARGET));
+            // No authored destruction data: as old CHIM did, this exact non-actor reference is removed by a native disable,
+            // with no debris or destruction animation. The enable parent and linked references are not touched.
+            if (argTarget->As<RE::Actor>()) {
+                return finished(refused(InteractRun::REASON_WRONG_TARGET));
+            }
+            if (argTarget->IsDisabled()) {
+                return finished(refused(InteractRun::REASON_ALREADY_DONE));
+            }
+            argTarget->Disable();
+            if (argTarget->IsDisabled()) {
+                return finished(applied(stateWitness("disabled", false, true)));
+            }
+            return finished(unwitnessed());
         }
 
         Started resizeEffect(RE::TESObjectREFR* argTarget, const InteractRun::Step& argStep, const std::string& argToken) {
@@ -1155,6 +1166,13 @@ namespace chim {
             if (reanimate && actor->IsCommandedActor()) {
                 return finished(refused(InteractRun::REASON_ALREADY_DONE));
             }
+            // Old CHIM withheld soul trap from essential, commanded or no-soul-trap actors, and absorbs from Dwarven automatons.
+            if (family == "soul_trap" && (actor->IsEssential() || actor->IsCommandedActor() || hasKeyword(actor, "MagicNoSoulTrap"))) {
+                return finished(refused(InteractRun::REASON_PROTECTED));
+            }
+            if (family.starts_with("absorb_") && hasKeyword(actor, "ActorTypeDwarven")) {
+                return finished(refused(InteractRun::REASON_WRONG_TARGET));
+            }
             // A running copy of this family is refreshed, never stacked. Vanilla and other mods' effects stay.
             for (auto* active : effectsOf(actor, spell)) {
                 active->Dispel(true);
@@ -1178,7 +1196,9 @@ namespace chim {
             pending.form = spell->GetFormID();
             pending.flag = reanimate ? actor->IsCommandedActor() : false;
             pending.before = static_cast<double>(argFamily);
-            pending.hostile = !actor->IsPlayerRef() && !actor->IsDead();
+            // Only the harmful families raise the alarm (calm, haste, fortify_*, ethereal and reanimate do not).
+            const auto* row = InteractRun::planEffect(argStep.effect);
+            pending.hostile = row && row->hostile && !actor->IsPlayerRef() && !actor->IsDead();
             caster->CastSpellImmediate(spell, false, actor, 1.0f, false, magnitude, player);
             // The duration is set now when the effect is already on the actor, and again checked in finish().
             if (argStep.duration > 0 && family != "banish") {

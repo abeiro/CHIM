@@ -157,6 +157,14 @@ namespace chim {
         // ACTION_EVENT and has DEADLINE_SECONDS to report one result.
         BeginResult beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
+        // Game thread. Starts one player-only registration as step argStep of the free-text Interact run argRequestId.
+        // The run owns the single slot, so InteractCompositions being busy is expected here. The same owner, target,
+        // item and value checks as beginPlayerAction apply, and the registration must still be at argRevision (else UNKNOWN_ACTION).
+        // The deadline is the earlier of DEADLINE_SECONDS and argCutoff.
+        // The one completion goes to InteractCompositions::onPluginStep on the game thread, never to the chooser.
+        BeginResult beginPlanStep(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue,
+            std::uint64_t argRevision, const std::string& argRequestId, std::int32_t argStep, std::chrono::steady_clock::time_point argCutoff);
+
         // The completion recorded for this load, if the open attempt has already finished.
         std::optional<Completion> playerCompletion() const;
 
@@ -200,6 +208,8 @@ namespace chim {
             std::chrono::steady_clock::time_point deadline;
             bool claimed = false;
             bool dialogue = false;
+            // A step of a free-text Interact plan. Its completion is routed to that run.
+            bool planned = false;
             std::optional<ActionReceipt> receipt;
             RE::ObjectRefHandle actor;
             RE::FormID actorFormId = 0;

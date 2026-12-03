@@ -272,7 +272,9 @@ still offered only for a crosshair reference within activate reach.
 **Request.** `POST /api/v1/interact/plan` runs outside the ordered request queue (the planner may take up to
 60 s) with the intent (1-1000 bytes), the optional item `{base_rid, base_plugin, name, count, stack_count,
 quest, fingerprint}` and magic `{rid, plugin, name, kind}`, the bounded snapshot, `effects_supported` (the
-executors whose CHIM.esp records qualify in this load) and an empty `extensions` list. The step budget is
+executors whose CHIM.esp records qualify in this load) and `extensions`: the player-only plugin actions that
+accept this target and item choice, as `{id, description, targets, item, min, max, whole, rev}` (never for
+the player as target, at most 16; descriptors chevo would drop are not sent). The step budget is
 measured from the admitted plan, not from the request. A refusal (409 codes, 503 `planner_unavailable`)
 drops the run before any effect and the box keeps the draft with a message.
 
@@ -291,7 +293,7 @@ thread's effect wait and are read when it wakes; they are never started twice.
 | banish | its SPEL (duration 0, not overridden) | `state` deleted or disabled |
 | kill, disable, unlock, open, close, stagger | native (`KillImpl`, `Disable`, `REFR_LOCK`, `SetOpenState`, graph event) | `state` |
 | lock | native when lock data exists, else `CHIM_Interact.LockReference` | `state` locked |
-| combat, destroy, resize | Papyrus `StartCombat`, `DamageObject`, `SetScale` | `state` in_combat / destruction_stage / scale |
+| combat, destroy, resize | Papyrus `StartCombat`, `DamageObject`, `SetScale`; destroy on an object without destruction data is a native `Disable` of that reference (no debris) | `state` in_combat / destruction_stage (or disabled) / scale |
 | activate | `ActivateRef` | `state` open, locked or disabled (no change allowed) |
 | extinguish, neutralize_poison, release_paralysis, dispel | `Dispel` of CHIM family effects or the captured spell; extinguish also stops CHIM's burning shader on an object | `state` has_effect → false |
 | disarm, unequip | `ActorEquipManager::UnequipObject` (disarm drops the weapon) | `state` equipped → false |
@@ -303,9 +305,13 @@ thread's effect wait and are read when it wakes; they are never started twice.
 | *_visual, impact_burst | `ApplyEffectShader` with the family shader | `visual` |
 | cast_selected_magic | the known spell, power, unlocked shout rank or scroll, cast once with the instant caster | `active_effect` (a new effect of that spell) |
 | observe | nothing | `none` |
+| `ns:action` (plugin action) | `PluginActions::beginPlanStep`: same owner, target, item and value checks as the chooser, the registration must still be at the step's `plugin_rev`, one `OnCHIMInteractAction` with the run's request id and step index, closed after 15 s (or the run cutoff) | none: `unknown/plugin_succeeded`, `failed/plugin_failed`, `skipped/plugin_skipped`, `unknown/plugin_unknown` (the handler's word), `expired/handler_timeout`, `failed`/`refused` `handler_unavailable`, `refused/registration_changed`; only `plugin_succeeded` satisfies a later `requires` |
 
 A timed step whose duration could not be set is `unknown/duration_unset`, never a silent 30 s. A hostile
-applied result on a living non-player actor raises Skyrim's assault alarm once per run.
+applied result on a living non-player actor raises Skyrim's assault alarm once per run; calm, haste,
+fortify_*, ethereal and reanimate are not hostile. A plan with a second pickup/consume_world, a second
+inventory transfer or a second cast_selected_magic has that later step refused `already_done`. Each recorded
+step shows one notice, `CHIM: <action> <target>: <result>.`, with "(reported by plugin)" for a handler's word.
 
 **Cancel.** Esc while the plan is calculating drops the run and stops the request; after a step started the
 step in flight finishes and the rest are `unknown/interrupted`, then the receipt is posted once. A load, a
@@ -315,8 +321,10 @@ does not cancel it.
 **Delivery.** The receipt answer's `delivery` is shown as a notification only. The narration arrives as a
 `dialogue.result` of kind `interact_narration` with `chain_id` = run id; it is played as the narrator only
 for a run this load receipted. The target's reaction arrives as a `companion_comment` with
-`interact_run_id`; it is played once, only for that run's target and only after this load's narration
-message when `after_message_id` names one.
+`interact_run_id`; it is played once, only for that run's target. It is held until that narration's playback
+has ended (spoken, skipped or failed), or plays at once when `after_message_id` is null; a held reaction is
+dropped after 120 s idle or on a load, disconnect or cell change. When a living NPC target's reaction was
+not queued while `npc_reaction` is on, a notice says the NPC is not active in CHIM.
 
 ## Not checked in game
 

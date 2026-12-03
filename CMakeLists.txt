@@ -340,6 +340,18 @@ target_link_libraries(chim_interact_run_accept PRIVATE nlohmann_json::nlohmann_j
 target_compile_definitions(chim_interact_run_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_interact_run_accept PRIVATE /utf-8 /permissive- /W4)
 
+# Runs server Interact fixtures (a folder given as the first argument or CHIM_INTERACT_FIXTURES) through the client
+# parsers, checks the free-text plan logic, and writes one client receipt per evidence kind. Not deployed.
+add_executable(chim_interact_fixture_accept EXCLUDE_FROM_ALL
+	tools/interact_fixture_accept.cpp
+	src/features/interact/InteractRun.cpp
+	src/features/interact/InteractRun.h)
+target_compile_features(chim_interact_fixture_accept PRIVATE cxx_std_23)
+target_include_directories(chim_interact_fixture_accept PRIVATE src)
+target_link_libraries(chim_interact_fixture_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_interact_fixture_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_interact_fixture_accept PRIVATE /utf-8 /permissive- /W4)
+
 # Checks the known-spell offer object and its request binding without the game or chim.dll. Not deployed.
 add_executable(chim_cast_spell_offer_accept EXCLUDE_FROM_ALL
 	tools/cast_spell_offer_accept.cpp

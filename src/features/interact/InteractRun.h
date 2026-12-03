@@ -79,6 +79,11 @@ namespace chim {
             bool whole = false;
             // A planned step this client will not run. It is recorded refused with this reason, never executed.
             const char* rejected = nullptr;
+            // A planned plugin action (namespace:action) from the extensions this plan request offered. It carries no
+            // evidence; its outcome is the handler's report or the registry's native close, labelled by source.
+            bool extension = false;
+            // The plan step's plugin_rev: the registration revision the server planned against.
+            std::int64_t pluginRev = 0;
         };
 
         // The reading around one applied step. A composition restore fills av, before and after and leaves kind empty,
@@ -108,6 +113,8 @@ namespace chim {
             Outcome outcome = Outcome::Unknown;
             const char* reason = nullptr;
             std::optional<Witness> observed;
+            // A plugin action step: plugin_reported or native. Null for every other step.
+            const char* source = nullptr;
         };
 
         // The identities one run keeps from the moment it is admitted until it settles or is dropped.
@@ -174,6 +181,112 @@ namespace chim {
         static constexpr auto REASON_BLOCKED = "blocked";
         static constexpr auto REASON_DURATION_UNSET = "duration_unset";
         static constexpr auto REASON_NOT_STARTED = "not_started";
+        // Reasons of a plugin action step (namespace:action), the dialogue plugin-action labels chevo checks
+        // (contract chevo deviation 10). A plugin step is never applied and never carries evidence: the handler's
+        // own success is unknown/plugin_succeeded, which alone satisfies a later step's requires.
+        static constexpr auto REASON_PLUGIN_SUCCEEDED = "plugin_succeeded";
+        static constexpr auto REASON_PLUGIN_FAILED = "plugin_failed";
+        static constexpr auto REASON_PLUGIN_SKIPPED = "plugin_skipped";
+        static constexpr auto REASON_PLUGIN_UNKNOWN = "plugin_unknown";
+        static constexpr auto REASON_HANDLER_TIMEOUT = "handler_timeout";
+        static constexpr auto REASON_HANDLER_UNAVAILABLE = "handler_unavailable";
+        static constexpr auto REASON_REGISTRATION_CHANGED = "registration_changed";
+        static constexpr auto SOURCE_PLUGIN_REPORTED = "plugin_reported";
+        static constexpr auto SOURCE_NATIVE = "native";
+
+        // One plugin action this plan request offered the planner as an extension. Captured on the game thread from
+        // PluginActions::eligible(); the step bounds are these, never a bound the answer brings.
+        struct Extension {
+            std::string id;
+            std::string description;
+            // TARGET_LIVING | TARGET_DEAD | TARGET_OBJECT. The player (self) is never a plugin action target.
+            std::uint8_t targets = 0;
+            // optional, required or forbidden.
+            std::string item = "optional";
+            double minValue = 0.0;
+            double maxValue = 0.0;
+            bool whole = false;
+            // The registration revision this load holds for the id. A plan step echoes it as plugin_rev.
+            std::uint64_t revision = 0;
+        };
+        static constexpr std::size_t MAX_EXTENSIONS = 16;
+        static constexpr std::size_t MAX_EXTENSION_DESCRIPTION_BYTES = 240;
+
+        // The plan request's extensions array, chevo's shape: {id,description,targets:[living|dead|object],
+        // item:optional|required|forbidden,min,max,whole,rev}, at most MAX_EXTENSIONS, in the order given. A descriptor
+        // chevo would drop (bad id, reserved namespace, empty description, broken bounds, rev outside 1..2^31-1) is left out.
+        static nlohmann::json extensionsJson(const std::vector<Extension>& argExtensions);
+
+        // True for a namespace:action id: [a-z][a-z0-9_]{0,30} on each side of one colon, namespace not chim or recipe.
+        static bool extensionId(std::string_view argEffect);
+
+        // True for a recorded plugin step whose handler reported success (unknown/plugin_succeeded).
+        static bool pluginSucceeded(const Record& argRecord);
+
+        // How a plugin completion becomes one step record. argOutcome is succeeded, failed, skipped or unknown;
+        // argNative is the registry's own close (timeout, dispatch failure or a handler that went away).
+        struct PluginStepResult {
+            Outcome outcome = Outcome::Unknown;
+            const char* reason = nullptr;
+            const char* source = nullptr;
+        };
+        static PluginStepResult pluginStepResult(std::string_view argOutcome, bool argNative, bool argTimedOut);
+
+        // The player notice for one recorded step, in old CHIM's words with CHIM 4's prefix: "CHIM: <action>: <result>."
+        // argItem names the chosen stack for item effects. A plugin action is named by its id.
+        static std::string stepNotice(const Record& argRecord, double argValue, std::string_view argTarget, std::string_view argItem);
+
+        // One word of a receipt answer's delivery object (narration: narrator|none, reaction: queued|none), or empty.
+        static std::string deliveryWord(const nlohmann::json& argBody, const char* argKey);
+
+        // A queued dialogue.result message that belongs to a free-text run: the narrator's interact_narration, or the
+        // target's companion_comment carrying interact_run_id. bound is true when its run id is a UUID equal to the
+        // message chain_id, a narration has text, and a reaction's after_message_id is absent, null or an integer.
+        struct DeliveryMessage {
+            enum class Kind : std::uint8_t { None, Narration, Reaction };
+            Kind kind = Kind::None;
+            std::string runId;
+            std::string chainId;
+            std::string text;
+            std::string audioFile;
+            std::int64_t afterMessageId = 0;
+            bool bound = false;
+        };
+        static DeliveryMessage deliveryMessage(const nlohmann::json& argPayload);
+
+        // Holds one run's NPC reaction behind that run's narration playback. Pure: the caller keeps the line and
+        // plays or drops it on the action this returns. Idle for IDLE_EXPIRY while holding drops the reaction.
+        class ReactionGate {
+        public:
+            static constexpr std::chrono::seconds IDLE_EXPIRY{120};
+            enum class Action : std::uint8_t { Hold, Play, Drop, None };
+
+            // The receipt answer: whether a narration message and a reaction were queued.
+            void receipted(bool argNarration, bool argReaction, std::chrono::steady_clock::time_point argNow);
+            // The narration message argMessageId was claimed for this run and queued for playback.
+            void narrationClaimed(std::int64_t argMessageId, std::chrono::steady_clock::time_point argNow);
+            // That narration finished playing, was skipped or failed. Play when a reaction was waiting on it.
+            Action narrationEnded(std::int64_t argMessageId, std::chrono::steady_clock::time_point argNow);
+            // The reaction arrived; argAfterMessageId 0 means no narration was delivered first.
+            Action reactionArrived(std::int64_t argAfterMessageId, std::chrono::steady_clock::time_point argNow);
+            // Drop when a reaction has waited idle past IDLE_EXPIRY.
+            Action expire(std::chrono::steady_clock::time_point argNow);
+            // Load, disconnect or cell change. Drop a held reaction; later arrivals are dropped too.
+            Action cancel();
+            // When expire() should next be asked, while a reaction is held.
+            std::optional<std::chrono::steady_clock::time_point> deadline() const;
+            bool holding() const { return held; }
+            bool closed() const { return done; }
+
+        private:
+            bool narrationExpected = false;
+            bool narrationFinished = false;
+            std::int64_t narrationMessage = 0;
+            bool held = false;
+            std::int64_t heldAfter = 0;
+            bool done = false;
+            std::chrono::steady_clock::time_point activity{};
+        };
 
         // Evidence an applied planned step must carry.
         enum class Evidence : std::uint8_t { ActorValue, ActiveEffect, State, Inventory, Position, Visual, None };
@@ -235,8 +348,10 @@ namespace chim {
         // A step with a shape this client cannot read rejects the whole answer. A readable step that breaks a bound,
         // names an effect this build does not run, or targets the wrong kind is kept with a rejected reason, so it is
         // recorded refused and never executed. argTargetBit is the opening's target kind.
+        // A namespace:action step is run only when argExtensions offered that id; its value must sit inside that
+        // descriptor's bounds. A second pickup/consume_world, inventory op or cast_selected_magic is refused.
         static std::optional<PlanAdmission> parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit, bool argHaveItem,
-            bool argHaveMagic);
+            bool argHaveMagic, const std::vector<Extension>& argExtensions = {});
 
         // True when argWitness is evidence of the kind argStep's effect needs, every number is finite, and the
         // direction rules of that kind hold.
@@ -375,8 +490,9 @@ namespace chim {
 
             // Records argSeen when it is still exactly next(argNow). A second record of that step is refused.
             // Applied without an acceptable witness is stored as unknown and is not tried again.
+            // A plugin action step passes argSource; its applied row needs no witness.
             bool settle(std::chrono::steady_clock::time_point argNow, const Next& argSeen, Outcome argOutcome, const char* argReason,
-                std::optional<Witness> argObserved);
+                std::optional<Witness> argObserved, const char* argSource = nullptr);
 
             bool complete() const;
 

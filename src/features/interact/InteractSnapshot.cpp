@@ -552,7 +552,8 @@ namespace chim {
             }
             const auto name = plainText(Text::from(argSpell->GetName()), MAX_NAME_BYTES);
             const bool known = std::any_of(rows.begin(), rows.end(), [argSpell](const MagicRow& argRow) { return argRow.spell == argSpell->GetFormID(); });
-            if (!kind || name.empty() || known || !player->HasSpell(argSpell)) {
+            // As old CHIM: only playable spells, powers and lesser powers the player really has.
+            if (!kind || name.empty() || known || !argSpell->GetPlayable() || !player->HasSpell(argSpell)) {
                 return;
             }
             MagicRow row;

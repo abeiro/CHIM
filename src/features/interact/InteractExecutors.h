@@ -65,6 +65,8 @@ namespace chim {
             std::optional<InteractRun::Witness> observed;
             // The step changed a living non-player actor in a hostile way. The run raises the alarm once.
             bool hostile = false;
+            // A plugin action step only: plugin_reported or native.
+            const char* source = nullptr;
         };
 
         // Readings taken before an effect whose result shows up a moment later. finish() compares against them.

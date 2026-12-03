@@ -14,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -148,6 +149,23 @@ namespace chim {
         bool claimReaction(const std::string& argRunId, const std::string& argSpeakerRid, std::uint64_t argEpoch, const std::string& argSessionId,
             std::int64_t argAfterMessageId);
 
+        // Game thread, from PluginActions. The one completion of plan step argStep of argRequestId: the handler's word
+        // (argNative false) or the registry's own close. Recorded once, only while that step is the one in flight.
+        void onPluginStep(const std::string& argRequestId, std::int32_t argStep, const std::string& argOutcome, bool argNative, bool argTimedOut,
+            const std::string& argDetail);
+
+        // Worker. A claimed reaction for argRunId: argPlay speaks it, argDrop reports it skipped. Plays now when no narration
+        // stands in front of it (argAfterMessageId 0, or that narration already ended); otherwise holds it until the
+        // narration's playback ends, for at most ReactionGate::IDLE_EXPIRY idle. Exactly one of the two is called.
+        void holdReaction(const std::string& argRunId, std::uint64_t argEpoch, const std::string& argSessionId, std::int64_t argAfterMessageId,
+            std::function<void()> argPlay, std::function<void()> argDrop);
+
+        // Any thread. The claimed narration argMessageId of argRunId finished playing, was skipped or failed.
+        void onNarrationEnded(const std::string& argRunId, std::uint64_t argEpoch, const std::string& argSessionId, std::int64_t argMessageId);
+
+        // Any thread. A load, disconnect or cell change: every held reaction is dropped and later ones are refused.
+        void cancelReactions(const char* argReason);
+
         // The latest observation, if a run has been started or dropped since launch.
         std::optional<Observation> observe() const;
 
@@ -202,6 +220,18 @@ namespace chim {
             bool emptyPlan = false;
             // Cancels the plan request still waiting on the server.
             std::shared_ptr<std::stop_source> planStop;
+            // The plugin actions this plan request offered, with the owner and revision they had then.
+            std::vector<InteractRun::Extension> extensions;
+            // Names for the per-step notices.
+            std::string targetName;
+            std::string itemName;
+            // A plugin action step in flight: its decision, when it was decided and the gate then.
+            struct PluginStep {
+                InteractRun::Sequence::Next decision;
+                std::chrono::steady_clock::time_point decidedAt{};
+                std::uint64_t gate = 0;
+            };
+            std::optional<PluginStep> pluginStep;
             // A step whose effect started and whose reading is taken when the effect wait wakes.
             struct PendingStep {
                 InteractExecutors::Request request;
@@ -329,6 +359,11 @@ namespace chim {
         void runPlannedStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
             std::chrono::steady_clock::time_point argNow, InteractExecutors::Request argRequest);
 
+        // Game thread. Dispatches one plugin action step through PluginActions, or records why it was not dispatched.
+        void runPluginStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
+            std::chrono::steady_clock::time_point argNow, const InteractExecutors::Request& argRequest,
+            std::optional<std::chrono::steady_clock::time_point> argCutoff);
+
         // Game thread. The effect wait woke: takes the reading of the pending step and records it.
         void onEffectSettle(const std::string& argRequestId);
 
@@ -372,14 +407,24 @@ namespace chim {
             bool narrationClaimed = false;
             bool reactionClaimed = false;
             std::int64_t narrationMessage = 0;
+            // Holds the reaction behind the narration's playback; the closures belong to a held reaction.
+            InteractRun::ReactionGate gate;
+            std::function<void()> heldPlay;
+            std::function<void()> heldDrop;
         };
         static constexpr std::size_t MAX_DELIVERIES = 4;
         // Taken alone, never while stateMutex is held, except to read the sealed run in the claim fallbacks.
         mutable std::mutex deliveryMutex;
         std::vector<Delivery> deliveries;
-        // Records argDelivery once per run id. The oldest is dropped past MAX_DELIVERIES.
+        // Records argDelivery once per run id. The oldest is dropped past MAX_DELIVERIES (a held reaction there is dropped).
         void rememberDelivery(Delivery argDelivery);
+        // Wakes when the earliest held reaction reaches its idle expiry, and drops it.
+        void runHoldTimer(std::stop_token argStop);
+        std::condition_variable_any holdCv;
+        // Game thread. Shows one notice for the step just recorded.
+        static void noticeStep(const InteractRun::Record& argRecord, double argValue, const std::string& argTarget, const std::string& argItem);
         // Declared last so it is destroyed before the mutex and the condition variable it waits on.
         std::jthread timer;
+        std::jthread holdTimer;
     };
 }
