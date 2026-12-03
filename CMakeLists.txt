@@ -38,6 +38,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# libfvad (BSD-3-Clause), the WebRTC voice activity detector as a small C library, pinned to an
+# immutable commit (master, 2024-02-19). Open mic uses it to tell speech from other sounds.
+FetchContent_Declare(
+	libfvad
+	GIT_REPOSITORY https://github.com/dpirch/libfvad.git
+	GIT_TAG 532ab666c20d3cfda38bca63abbb0f152706c369
+)
+FetchContent_MakeAvailable(libfvad)
+
 # CommonLibSSE-NG, pinned. Its spdlog and rapidcsv dependencies come from
 # the vcpkg manifest in this repository.
 set(BUILD_TESTS OFF)
@@ -71,18 +80,19 @@ target_compile_definitions(
 )
 target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
 
-# Voice playback (XAudio2 and X3DAudio), WAV parsing and microphone capture (WASAPI, through
-# ole32 only). Separate for the same reason as chim_net: XAudio2 needs Windows 10 headers. No
-# CommonLibSSE or game dependency.
+# Voice playback (XAudio2 and X3DAudio), WAV parsing, microphone capture (WASAPI, through ole32
+# only) and open mic speech detection (libfvad). Separate for the same reason as chim_net: XAudio2
+# needs Windows 10 headers. No CommonLibSSE or game dependency.
 add_library(
 	chim_audio STATIC
 	src/audio/AudioManager.cpp src/audio/AudioManager.h
 	src/audio/WavData.cpp src/audio/WavData.h
 	src/audio/Microphone.cpp src/audio/Microphone.h
+	src/audio/SpeechSegmenter.cpp src/audio/SpeechSegmenter.h
 )
 target_compile_features(chim_audio PUBLIC cxx_std_23)
 target_include_directories(chim_audio PUBLIC src)
-target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32)
+target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32 fvad)
 target_compile_definitions(chim_audio PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_audio PRIVATE /utf-8 /permissive- /W4)
 
@@ -243,9 +253,11 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h

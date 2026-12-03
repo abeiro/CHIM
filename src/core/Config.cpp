@@ -123,6 +123,8 @@ namespace chim {
                 config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
+            } else if (section == "soulgaze" && key == "gestures") {
+                config.soulgazeGestures = flag(value);
             } else if (section == "interact" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.interactKey);
             } else if (section == "vision" && key == "background") {
@@ -133,6 +135,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
                 number(key, value, 1.0f, MAX_VOICE_SECONDS, config.voice.maxSeconds);
+            } else if (section == "voice" && key == "openmickey") {
+                number(key, value, 0.0f, 255.0f, config.voice.openMicKey);
             } else if (section == "voice" && key == "microphonedeviceid") {
                 config.voice.microphoneDeviceId = value;
             } else if (section == "seat" && key == "searchradius") {
@@ -224,10 +228,18 @@ namespace chim {
             spdlog::warn("config_ignored key=chat.contextkey value={} reason=key_conflict", contextKey);
             config.chatContextKey = 0.0f;
         }
-        // The Interact key came last of all, so it gives way to every other key.
+        // The open mic key came last of all, so it gives way to every other key.
+        const auto openMicKey = static_cast<std::uint32_t>(config.voice.openMicKey);
+        if (openMicKey != 0 && (takenBefore(openMicKey) || openMicKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
+                                   openMicKey == static_cast<std::uint32_t>(config.chatContextKey))) {
+            spdlog::warn("config_ignored key=voice.openmickey value={} reason=key_conflict", openMicKey);
+            config.voice.openMicKey = 0.0f;
+        }
+        // The Interact key came last of all, after the open mic key, so it gives way to every other key.
         const auto interactKey = static_cast<std::uint32_t>(config.interactKey);
         if (interactKey != 0 && (takenBefore(interactKey) || interactKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
-                                    interactKey == static_cast<std::uint32_t>(config.chatContextKey))) {
+                                    interactKey == static_cast<std::uint32_t>(config.chatContextKey) ||
+                                    interactKey == static_cast<std::uint32_t>(config.voice.openMicKey))) {
             spdlog::warn("config_ignored key=interact.key value={} reason=key_conflict", interactKey);
             config.interactKey = 0.0f;
         }
@@ -241,9 +253,10 @@ namespace chim {
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
             config.audio.vanillaVoiceRestoreSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
-        spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
-            config.voice.microphoneDeviceId.empty() ? "default" : "configured");
-        spdlog::info("config_vision background={} use_soulgaze={}", config.visionBackground, config.visionUseSoulGaze);
+        spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={} open_mic_key={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
+            config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
+        spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
+            config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
             static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);

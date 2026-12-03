@@ -4,7 +4,7 @@
    drops "besideOverlay": the Status card and this HUD are never shown together any more. */
 (function () {
     'use strict';
-    window.chim4StatusHudVersion = 3;
+    window.chim4StatusHudVersion = 4;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
@@ -20,12 +20,23 @@
         none: 'Not registered'
     };
 
+    // Open mic state from native code: null when open mic is not installed.
+    var MIC_TEXT = {
+        off: 'Mic off',
+        muted: 'Mic muted',
+        paused: 'Mic paused',
+        listening: 'Listening',
+        hearing: 'Hearing you',
+        transcribing: 'Transcribing'
+    };
+
     var opening = '';
     var hud = document.getElementById('chim-status-hud');
     var linkStatus = document.getElementById('link-status');
     var voiceStatus = document.getElementById('voice-status');
     var linkBadge = document.getElementById('link-badge');
     var voiceBadge = document.getElementById('voice-badge');
+    var micBadge = document.getElementById('mic-badge');
     var targetRow = document.getElementById('target-row');
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
@@ -52,6 +63,7 @@
             || typeof facts.speaking !== 'boolean') { return false; }
         if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
             || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
+        if (!(facts.mic === undefined || facts.mic === null || Object.prototype.hasOwnProperty.call(MIC_TEXT, facts.mic))) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -63,6 +75,9 @@
         targetStatus.textContent = '';
         linkBadge.textContent = '';
         voiceBadge.textContent = '';
+        micBadge.textContent = '';
+        micBadge.hidden = true;
+        micBadge.className = 'badge mic-badge';
         modeBadge.textContent = '';
         modeBadge.hidden = true;
         targetProfile.textContent = '';
@@ -82,6 +97,12 @@
         voiceStatus.classList.toggle('active', facts.speaking);
         voiceBadge.classList.toggle('on', facts.speaking);
         voiceBadge.textContent = facts.speaking ? 'Speaking' : 'Quiet';
+        if (facts.mic) {
+            micBadge.hidden = false;
+            micBadge.textContent = MIC_TEXT[facts.mic];
+            micBadge.classList.toggle('on', facts.mic === 'listening' || facts.mic === 'hearing' || facts.mic === 'transcribing');
+            micBadge.classList.toggle('hearing', facts.mic === 'hearing');
+        }
         var target = facts.target;
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');

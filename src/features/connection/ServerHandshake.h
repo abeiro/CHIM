@@ -111,6 +111,8 @@ namespace chim {
             // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
             // comment on a player level-up, learned shout or Word of Power, or bleedout.
             bool        eventComments = false;
+            // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
+            bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
@@ -279,6 +281,9 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.event_comment. An older server refuses
         // the type, so no game event comment is asked for without it.
         bool eventComments() const;
+
+        // True only while the current connection reports open_mic, so open mic settings can be read.
+        bool openMic() const;
 
         // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
         std::optional<std::uint64_t> smartWaitGeneration() const;

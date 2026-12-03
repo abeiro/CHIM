@@ -60,6 +60,10 @@ namespace chim {
         // Changes the current line's volume (1 = normal, up to MAX_VOLUME).
         void setVolume(float argVolume);
 
+        // Open mic: scales every line's volume by argFactor (0 to 1, 1 = no duck) from the next tick, while
+        // the player may be starting to speak over an NPC. Any thread.
+        void setDuck(float argFactor);
+
         // Moves the current line's source.
         void setPlacement(const AudioPlacement& argPlacement);
 
@@ -112,5 +116,6 @@ namespace chim {
         std::atomic<std::uint64_t> outputCompleted{0};
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
+        std::atomic<float>         duck{1.0f};
     };
 }
