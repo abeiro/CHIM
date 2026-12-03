@@ -89,6 +89,9 @@ namespace chim {
         // True between ONSET and the end of that utterance.
         bool active() const { return state == State::ACTIVE; }
 
+        // True while speech has started but is not yet confirmed as an onset.
+        bool candidate() const { return state == State::CANDIDATE; }
+
         // Level of the last frame and the tracked noise floor, in dBFS, for calibration and the HUD.
         float levelDbfs() const { return lastLevel; }
         float noiseFloorDbfs() const { return floor; }

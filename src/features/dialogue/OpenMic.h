@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace chim {
     // The utterance a take receives: a complete WAV and what the segmenter measured.
@@ -30,6 +31,8 @@ namespace chim {
         float       speechDbfs = SpeechSegmenter::SILENCE_DBFS;
         int         peak = 0;
         bool        reachedLimit = false;
+        // "whisper" or "shout" when the loudness speech mode chose one for this utterance; empty otherwise.
+        std::string speechMode;
     };
 
     class OpenMic {
@@ -48,6 +51,18 @@ namespace chim {
         static constexpr auto RETRY_DELAY = std::chrono::seconds(5);
         // The same problem notice is shown at most this often.
         static constexpr auto NOTICE_INTERVAL = std::chrono::seconds(30);
+        // Barge-in: NPC voices are lowered to this while speech over them is not yet confirmed.
+        static constexpr float DUCK_FACTOR = 0.35f;
+        // Calibration: the quiet part, the speaking part, and the start of each part that is not measured.
+        static constexpr auto CALIBRATION_QUIET = std::chrono::seconds(3);
+        static constexpr auto CALIBRATION_SPEECH = std::chrono::seconds(4);
+        static constexpr auto CALIBRATION_SETTLE = std::chrono::milliseconds(500);
+        // Calibration needs the voice at least this far above the noise, in dB.
+        static constexpr float CALIBRATION_MIN_GAP_DB = 6.0f;
+        // Loudness speech mode: this far below or above the calibrated speaking level is a whisper or a shout.
+        static constexpr float LOUDNESS_STEP_DB = 8.0f;
+        static constexpr auto  NOISE_FLOOR_KEY = "speech.open_mic.noise_floor_dbfs";
+        static constexpr auto  SPEECH_LEVEL_KEY = "speech.open_mic.speech_level_dbfs";
 
         // What the HUD shows.
         enum class State { OFF, MUTED, PAUSED, LISTENING, HEARING, TRANSCRIBING };
@@ -65,15 +80,24 @@ namespace chim {
         // The connection was lost or the server is not compatible: open mic stops listening.
         void onServerLost();
 
-        // Game thread: [Voice] OpenMicKey went down outside menus and the chat.
+        // Game thread: a short press of [Voice] OpenMicKey outside menus and the chat.
         void toggleMute();
 
         // Any thread, from the menu listener: a menu opened, so listening pauses until the next player update.
         void onGameMenuOpened();
 
+        // Game thread: a long hold of [Voice] OpenMicKey. Measures the room for CALIBRATION_QUIET, then the
+        // player's normal voice for CALIBRATION_SPEECH, and saves both levels to the server. Needs open mic
+        // listening; nothing is detected as speech meanwhile.
+        void startCalibration();
+
         // Game thread, after each player update: works out whether listening is paused, hands a new onset to
         // PushToTalk, and updates the HUD state.
         void onInputPoll();
+
+        // Push-to-talk, game thread: the speech mode loudness chose for utterance argId ("whisper", "shout"), or
+        // empty. Read once.
+        std::string speechModeFor(std::uint64_t argId);
 
         // Push-to-talk worker: waits until utterance argId ends, is discarded, or argStill returns false.
         // Returns the utterance once, or nothing.
@@ -113,6 +137,8 @@ namespace chim {
         void run();
         // Listener thread: one block of samples from the microphone.
         void onSamples(const std::int16_t* argSamples, std::size_t argCount);
+        // Listener thread: one block of samples while calibrating.
+        void calibrate(const std::int16_t* argSamples, std::size_t argCount, std::chrono::steady_clock::time_point argNow);
         // Under mutex: open mic should be listening now.
         bool wantedLocked() const;
         void storeSettings(const ApiResponse& argResponse, const char* argReason);
@@ -133,8 +159,18 @@ namespace chim {
         std::uint64_t           nextUtterance = 0;
         std::string             lastNotice;
         std::chrono::steady_clock::time_point lastNoticeAt;
+        // The loudness speech mode of the last utterance handed to a take, under mutex.
+        std::uint64_t           speechModeId = 0;
+        std::string             speechModeText;
         // Listener thread only.
         SpeechSegmenter         segmenter;
+        bool                    ducked = false;
+        std::vector<std::int16_t> calibrationFrame;
+        std::vector<float>      quietLevels;
+        std::vector<float>      speechLevels;
+        std::chrono::steady_clock::time_point calibrationPhaseStart;
+        // 0 none, 1 requested by the game thread, 2 measuring quiet, 3 measuring speech (listener thread).
+        std::atomic<int>        calibration{0};
         std::uint64_t           appliedGeneration = 0;
         std::chrono::steady_clock::time_point npcAudioUntil;
         std::thread             worker;

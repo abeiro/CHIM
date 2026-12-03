@@ -12,8 +12,9 @@ the player's line, and the same cancellation. Push-to-talk keeps working beside 
 ## Turning it on
 
 1. `chim.ini` `[Voice] OpenMicKey`: a DirectInput code. Without a key open mic is not installed
-   at all. The key mutes and unmutes open mic (a notice says which). It gives way to every other
-   CHIM key.
+   at all. A short press mutes and unmutes open mic (a notice says which); holding it for 1.5 s or
+   more calibrates the microphone (see Calibration). Both act when the key is released. It gives way
+   to every other CHIM key.
 2. On the server, Settings > Models > Speech input: an STT connector (as for push-to-talk) and
    **Open mic** on. The other settings there are described in the server's
    `drivers/stt/PLAN.md` ("Open mic").
@@ -58,8 +59,10 @@ turns open mic off.
 - **`gate` (default).** While an NPC line plays, no utterance can start, and the noise floor is not
   updated. An utterance already started continues (its take holds NPC voices anyway).
 - **`barge_in`.** While an NPC line plays, the strict onset applies: 400 ms of speech, 6 dB more
-  margin and libfvad mode 3. A confirmed onset starts a take, and the take's hold stops the NPC
-  (exactly what a push-to-talk key press does).
+  margin and libfvad mode 3. While speech over the NPC is a candidate but not confirmed, every
+  voice line is lowered to 35% (`AudioManager::setDuck`; no face or mouth change), so a false start
+  only dips the NPC. A confirmed onset starts a take, and the take's hold stops the NPC (exactly
+  what a push-to-talk key press does).
 - The server adds the **echo guard** and **filler filter** (`drivers/stt/PLAN.md`), and caps open
   mic uploads per minute.
 - No utterance starts while the game is paused, a CHIM window or the chat is open (the Prisma text
@@ -89,6 +92,23 @@ most once per 30 s each.
 Cancellation is the push-to-talk cancellation (typed line, Cancel reply, chat opened, menus, focus
 loss, load, new game, disconnect, a push-to-talk key press) plus muting.
 
+## Calibration
+
+Holding `OpenMicKey` for 1.5 s (open mic on and unmuted) starts it: "Stay quiet for 3 seconds",
+then "Now speak normally for 4 seconds". The first 0.5 s of each part is not measured. The room is
+the median 20 ms frame of the quiet part; the voice is the mean of the loudest 40% of the speaking
+frames. Nothing is detected as speech meanwhile. With the voice at least 6 dB above the room, both
+levels are saved to the server (`speech.open_mic.noise_floor_dbfs`, `speech_level_dbfs`, through
+`PATCH /api/v1/edit/config/{key}`) and read back; otherwise nothing is saved. The levels set the
+automatic margin (half the gap, 6–25 dB) and the starting noise floor.
+
+## Whisper and shout from loudness
+
+With `speech.open_mic.loudness_speech_mode` on and a calibrated speaking level, an utterance whose
+speech is 8 dB or more below that level is sent with `speech_mode` `whisper`, and 8 dB or more
+above it with `shout`. A speech mode chosen in the chat window for the next line wins. Nothing
+changes without calibration.
+
 ## HUD
 
 The overlay card and the mini HUD show `Open mic` / a mic badge only when open mic is installed:
@@ -112,7 +132,7 @@ logged.
 
 - Untested in game; needs a microphone, speakers and headset passes, combat noise, and VR.
 - While an open mic line is being transcribed, no new utterance starts (simpler than merging).
-- `barge_in` with speakers relies on the strict onset and the server echo guard; there is no
-  acoustic echo cancellation.
+- `barge_in` with speakers relies on the strict onset, the duck and the server echo guard; there is
+  no acoustic echo cancellation.
 - Narrator conversations use push-to-talk only.
 - VR: nothing VR-specific was added; the key binding needs a keyboard or a key mapper.

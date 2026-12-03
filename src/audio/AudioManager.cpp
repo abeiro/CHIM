@@ -100,6 +100,10 @@ namespace chim {
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
     }
 
+    void AudioManager::setDuck(float argFactor) {
+        duck = std::clamp(argFactor, 0.0f, 1.0f);
+    }
+
     void AudioManager::setPlacement(const AudioPlacement& argPlacement) {
         // Only the latest placement matters, so it replaces any one not applied yet.
         std::lock_guard lock(mutex);
@@ -234,7 +238,8 @@ namespace chim {
 
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
-            const float volume = wanted.volume * fade;
+            // The open mic duck lowers every line without changing its own volume or the output proofs.
+            const float volume = wanted.volume * fade * duck.load();
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (std::abs(volume - appliedVolume) > 0.01f) {
                 const HRESULT volumeResult = voice->SetVolume(volume);

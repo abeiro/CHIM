@@ -10,6 +10,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/dialogue/OpenMic.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/speech/SpeakerManager.h"
@@ -692,6 +693,7 @@ namespace chim {
             return;
         }
         const auto& take = completed->take;
+        applyLoudness(take);
         if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
             RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
@@ -784,8 +786,22 @@ namespace chim {
             return;
         }
         const auto target = DialogueRequests::resolveSpeechTarget(take.target, completed->candidates, completed->selected);
+        if (target) {
+            applyLoudness(take);
+        }
         if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id)) {
             RE::DebugNotification("CHIM: Nobody is close enough to hear you.", nullptr, false);
+        }
+    }
+
+    void PushToTalk::applyLoudness(const Take& argTake) {
+        // Open mic's loudness speech mode sets this one line's speech mode, unless the chat already chose one.
+        if (argTake.openMic == 0) {
+            return;
+        }
+        const auto mode = OpenMic::get().speechModeFor(argTake.openMic);
+        if (!mode.empty() && PlayerLineDelivery::speechMode() == PlayerLineDelivery::SPEECH_MODES[0] && PlayerLineDelivery::setSpeechMode(mode)) {
+            spdlog::info("open_mic_loudness_speech_mode take={} mode={}", argTake.id, mode);
         }
     }
 
