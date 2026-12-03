@@ -128,8 +128,8 @@ namespace chim {
             floor = std::clamp(level, FLOOR_MIN, FLOOR_MAX);
             floorKnown = true;
         }
-        // Gated frames (NPC voices, paused listening) never move the floor.
-        if (!argGated) {
+        // Gated and strict frames (an NPC is speaking, or listening is paused) never move the floor.
+        if (!argGated && !argStrict) {
             levels.push_back(level);
             if (levels.size() > FLOOR_WINDOW_FRAMES) {
                 levels.pop_front();

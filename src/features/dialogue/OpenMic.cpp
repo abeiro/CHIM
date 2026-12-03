@@ -292,7 +292,10 @@ namespace chim {
         }
         const bool npcSpeaking = now < npcAudioUntil;
         // Plain Win32, safe here: a game in the background never starts an utterance.
-        const bool gated = paused.load() || transcribing.load() != 0 || !PushToTalk::gameInForeground() || (npcSpeaking && !bargeInAllowed);
+        // While an open mic take is still in progress (until its line is delivered) nothing new starts, so a
+        // later utterance can never replace a line that was heard but not yet sent.
+        const bool gated = paused.load() || takeBusy.load() || transcribing.load() != 0 || !PushToTalk::gameInForeground() ||
+                           (npcSpeaking && !bargeInAllowed);
         segmenter.push(argSamples, argCount, gated, npcSpeaking && bargeInAllowed);
 
         for (auto event = segmenter.takeEvent(); event != SpeechSegmenter::Event::NONE; event = segmenter.takeEvent()) {
@@ -301,6 +304,9 @@ namespace chim {
                 onsetId = ++nextUtterance;
                 onsetAt = now;
                 onsetClaimed = false;
+                // Only speech over an NPC (barge-in) starts its take at the onset; any other utterance starts its
+                // take when it has ended and passed every check, so a cough never cancels anything.
+                onsetStrict = npcSpeaking && bargeInAllowed;
                 spdlog::info("open_mic_onset utterance={} level_dbfs={:.1f} floor_dbfs={:.1f} margin_db={:.1f} npc_speaking={}", onsetId,
                     segmenter.levelDbfs(), segmenter.noiseFloorDbfs(), segmenter.marginDb(), npcSpeaking);
                 continue;
@@ -333,6 +339,9 @@ namespace chim {
                 spdlog::info("open_mic_utterance utterance={} seconds={:.2f} speech_ms={} speech_dbfs={:.1f} peak={} limit={}", onsetId, finished.seconds,
                     finished.speechMs, finished.speechDbfs, finished.peak, finished.reachedLimit);
                 finishedId = onsetId;
+                finishedAt = now;
+                // A barge-in take is already waiting for it (or was refused); anything else is offered to the game thread.
+                finishedClaimed = onsetClaimed;
                 finishedUtterance = std::move(finished);
                 onsetId = 0;
             }
@@ -410,14 +419,22 @@ namespace chim {
                                PushToTalk::get().keyTakeActive();
         paused = pausedNow;
 
+        takeBusy = PushToTalk::get().openMicTakeActive();
         std::uint64_t claim = 0;
         bool          stale = false;
+        bool          atOnset = false;
         {
             std::lock_guard lock(mutex);
-            if (onsetId != 0 && !onsetClaimed) {
+            const auto now = std::chrono::steady_clock::now();
+            if (onsetId != 0 && !onsetClaimed && onsetStrict) {
                 claim = onsetId;
                 onsetClaimed = true;
-                stale = std::chrono::steady_clock::now() - onsetAt > ONSET_TIMEOUT;
+                atOnset = true;
+                stale = now - onsetAt > ONSET_TIMEOUT;
+            } else if (finishedId != 0 && !finishedClaimed && finishedUtterance) {
+                claim = finishedId;
+                finishedClaimed = true;
+                stale = now - finishedAt > ONSET_TIMEOUT;
             }
         }
         if (claim != 0) {
@@ -430,10 +447,11 @@ namespace chim {
                 refused = "no_take";
             }
             if (refused) {
-                spdlog::info("open_mic_onset_refused utterance={} reason={}", claim, refused);
+                spdlog::info("open_mic_onset_refused utterance={} reason={} at_onset={}", claim, refused, atOnset);
                 std::lock_guard lock(mutex);
-                if (onsetId == claim) {
-                    discardedId = claim;
+                discardedId = claim;
+                if (finishedId == claim) {
+                    finishedUtterance.reset();
                 }
             }
         }
@@ -442,9 +460,9 @@ namespace chim {
         bool  hearing = false;
         {
             std::lock_guard lock(mutex);
-            hearing = onsetId != 0;
+            hearing = onsetId != 0 && discardedId != onsetId;
         }
-        if (transcribing.load() != 0) {
+        if (transcribing.load() != 0 || takeBusy.load()) {
             next = State::TRANSCRIBING;
         } else if (hearing) {
             next = State::HEARING;
