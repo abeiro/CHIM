@@ -11,8 +11,8 @@ text is sent to the NPC as if it had been typed. Off by default (`PushToTalkKey=
 side is described in the chevo server repository's `drivers/stt/PLAN.md`.
 
 Scope: one physical NPC listener, chosen like a typed line. Narrators and other non-NPC characters
-are not supported by push-to-talk. Open mic, voice-activity sensitivity and end-delay controls are
-deferred and are not part of this design. Settings stay in `chim.ini`; there is no MCM page.
+are not supported by push-to-talk. Open mic (hands-free) reuses this take pipeline and is described
+in `open-mic.md`. Settings stay in `chim.ini`; there is no MCM page.
 
 ## Where the code lives
 

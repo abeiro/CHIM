@@ -117,6 +117,8 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
+            // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
+            bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
@@ -290,6 +292,9 @@ namespace chim {
         // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
         // comments on the first four only: level_up, shout_learned, word_learned and bleedout.
         bool eventCommentType(std::string_view argEvent) const;
+
+        // True only while the current connection reports open_mic, so open mic settings can be read.
+        bool openMic() const;
 
         // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
         std::optional<std::uint64_t> smartWaitGeneration() const;

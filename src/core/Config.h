@@ -108,6 +108,10 @@ namespace chim {
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
         float soulgazeKey = 0.0f;
+        // [Soulgaze] Gestures: true reads the key as tap (store the place's look), double-tap (store the
+        // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
+        // describes the scene, as before.
+        bool soulgazeGestures = true;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.
@@ -116,7 +120,8 @@ namespace chim {
         // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
         bool visionUseSoulGaze = false;
 
-        // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
+        // [Voice]: push-to-talk and open mic speech input. Push-to-talk is off unless PushToTalkKey is set;
+        // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.
         struct Voice {
             float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat, Utilities and activate keys
             float maxSeconds = MAX_VOICE_SECONDS;    // MaxSeconds: a recording still held at this length is discarded (1 to 15)
@@ -124,6 +129,8 @@ namespace chim {
             // otherwise kept exactly as written (never parsed or changed). Empty uses the Windows default
             // recording device, looked up again for every take.
             std::string microphoneDeviceId;
+            // OpenMicKey: DirectInput code that mutes and unmutes open mic; 0 = no open mic. Gives way to every other CHIM key.
+            float openMicKey = 0.0f;
         } voice;
 
         // [Seat]: the Sit companion order. Distances are game units (about 70 per metre).

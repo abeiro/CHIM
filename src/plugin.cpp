@@ -28,6 +28,7 @@
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -60,6 +61,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::SaveState::install();
     // The ContainerMenu patches are written while no game thread runs game code yet.
     chim::ItemEvents::get().install();
+    // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
+    chim::MenuVoice::get().install();
     chim::GameEvents::start();
     // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
     chim::NpcRegistration::startPeriodicCheck();

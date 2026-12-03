@@ -13,6 +13,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
 #include "ui/MasterMenuView.h"
@@ -149,6 +150,32 @@ namespace chim {
                 }
             }
             return true;
+        }
+
+        // The open mic microphone setting, shown as a list of this PC's recording devices.
+        constexpr auto OPEN_MIC_DEVICE_KEY = "speech.open_mic.device_id";
+
+        // The choices for the open mic microphone: the fallback (empty), each recording device open mic last
+        // listed, and a saved device that is not connected now, so it is shown rather than replaced. Null when
+        // no list is known yet; the setting then stays read only.
+        Json microphoneOptions(const Json& argValue) {
+            const auto devices = OpenMic::get().devices();
+            if (devices.empty() || devices.size() + 2 > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto options = Json::array();
+            options.push_back({{"value", ""}, {"label", "chim.ini MicrophoneDeviceId, else the Windows default"}});
+            bool listed = !argValue.is_string() || argValue.get_ref<const std::string&>().empty();
+            for (const auto& device : devices) {
+                const auto name = device.name.empty() ? std::string("Unnamed microphone") : device.name;
+                options.push_back({{"value", device.id},
+                    {"label", Text::limit(device.isDefault ? name + " (Windows default)" : name, ConfigManagerView::MAX_LABEL_LENGTH)}});
+                listed = listed || (argValue.is_string() && argValue.get_ref<const std::string&>() == device.id);
+            }
+            if (!listed) {
+                options.push_back({{"value", argValue}, {"label", "Saved microphone (not connected)"}});
+            }
+            return options;
         }
 
         // The connectors the server lists for one global connector setting, as {"value", "label"}.
@@ -519,6 +546,8 @@ namespace chim {
             return;
         }
         session = *current;
+        // Open mic lists the microphones again for the picker; the list is ready by the next opening at the latest.
+        OpenMic::get().requestDeviceList();
         ++opening;
         ++request;
         isOpen = true;
@@ -691,6 +720,15 @@ namespace chim {
                     field["default"] = isScalar(fallback) && field["withheld"] == false ? fallback : Json();
                     // "global" means a stored value; otherwise the default applies and nothing is stored.
                     field["present"] = textOf(item, "source") == "global";
+                    // The open mic microphone is picked from this PC's devices; the server checks the value again.
+                    // Only a text value (the server always answers one, '' by default) becomes a choice, so the
+                    // value the page sends back as "expected" is exactly what the server holds.
+                    if (found->first == OPEN_MIC_DEVICE_KEY && OpenMic::get().installed() && value.is_string()) {
+                        if (auto options = microphoneOptions(value); !options.is_null()) {
+                            field["control"] = "select";
+                            field["options"] = std::move(options);
+                        }
+                    }
                     // A connector setting becomes a choice only when the server lists its connectors
                     // and the value in use is a whole number. An older answer without the list, or a
                     // stored value of another kind, leaves it read only, so nothing wrong is saved.
@@ -1700,10 +1738,15 @@ namespace chim {
         pendingOwner = loaded.owner;
         auto path = intent.path;
         auto body = intent.body;
+        // A saved open mic or speech setting is read again by open mic, so it applies without a restart.
+        const bool speechSetting = intent.kind == "global" && intent.key.starts_with("speech.");
         const bool queued = queueWrite(path, std::move(body),
-            [token, intent = std::move(intent)](const ApiResponse& argResponse) {
+            [token, speechSetting, intent = std::move(intent)](const ApiResponse& argResponse) {
                 const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && isAcknowledged(intent, argResponse.body));
                 const int status = argResponse.status;
+                if (speechSetting && argResponse.status == 200) {
+                    OpenMic::get().refreshSettings("settings_saved");
+                }
                 ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
             },
             session.localEpoch,

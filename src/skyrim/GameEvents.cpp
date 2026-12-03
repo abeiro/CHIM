@@ -38,6 +38,7 @@
 #include "features/dialogue/PluginDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/PluginActions.h"
@@ -59,6 +60,7 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -70,6 +72,7 @@
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
+#include "features/vision/SoulgazeKey.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorApproach.h"
@@ -148,6 +151,8 @@ namespace chim {
                     spdlog::info("push_to_talk_update_actor_thread_ready");
                 }
                 PushToTalk::get().onInputPoll();
+                // After push-to-talk, so a key press in the same update wins over open mic.
+                OpenMic::get().onInputPoll();
             }
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
@@ -318,12 +323,15 @@ namespace chim {
             }
         }
 
+        // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
+        constexpr float OPEN_MIC_CALIBRATE_HOLD_SECONDS = 1.5f;
+
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey) :
-                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey) {}
+            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey, std::uint32_t argOpenMicKey) :
+                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey), openMicKey(argOpenMicKey) {}
 
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
                 auto& ptt = PushToTalk::get();
@@ -344,6 +352,25 @@ namespace chim {
                     if (button->IsDown() && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
                         // Let the other sink handle this interrupt before the next poll.
                         deferDelivery = true;
+                    }
+                    if (openMicKey != 0 && key == openMicKey) {
+                        // Acted on at release: a short press mutes or unmutes, a long hold calibrates. Both run on
+                        // the game thread, where menus and the chat can be checked.
+                        const auto* tasks = button->IsUp() ? SKSE::GetTaskInterface() : nullptr;
+                        if (tasks) {
+                            const bool calibrate = button->HeldDuration() >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
+                            GameTask::add(tasks, [calibrate]() {
+                                if (PushToTalk::inputBlocked()) {
+                                    return;
+                                }
+                                if (calibrate) {
+                                    OpenMic::get().startCalibration();
+                                } else {
+                                    OpenMic::get().toggleMute();
+                                }
+                            });
+                        }
+                        continue;
                     }
                     if (talkKey != 0 && key == talkKey) {
                         const bool down = button->IsDown();
@@ -391,6 +418,7 @@ namespace chim {
             std::uint32_t talkKey;
             std::uint32_t chatKey;
             std::uint32_t visionKey;
+            std::uint32_t openMicKey;
         };
     }
 
@@ -438,6 +466,7 @@ namespace chim {
             MakeFollower::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
             PushToTalk::get().cancel("disconnect");
+            OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
             }
@@ -496,7 +525,8 @@ namespace chim {
                 // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
                 // an unqualified runtime or slot the hook is refused and the reason is logged.
                 {
-                    const bool voice = PushToTalk::get().start();
+                    const bool openMic = OpenMic::get().start();
+                    const bool voice = PushToTalk::get().start(openMic);
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.
@@ -862,6 +892,9 @@ namespace chim {
             const auto topicSpeaker = argEvent.speakerRef.get();
             ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd,
                 topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID);
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                MenuVoice::get().onTopicEnded();
+            }
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
@@ -892,18 +925,18 @@ namespace chim {
         const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
         const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (input) {
-            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey));
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey,
+                OpenMic::get().installed() ? static_cast<std::uint32_t>(Config::get().voice.openMicKey) : 0));
         }
 
         if (visionKey != 0 && input) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == visionKey) {
-                        PushToTalk::get().cancel("soulgaze");
-                        // The key press comes first: a background frame in flight is dropped.
-                        BackgroundVision::get().cancel();
-                        Soulgaze::get().onKeyDown(DialogueRequests::sendScene);
+                    // Press, hold and release go to SoulgazeKey: tap, double-tap and hold, or a plain press with
+                    // [Soulgaze] Gestures=0. Every action stops push-to-talk and a background frame first.
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->GetIDCode() == visionKey) {
+                        SoulgazeKey::get().onButton(button->IsDown(), button->IsUp(), button->HeldDuration());
                     }
                 }
             }));
@@ -916,6 +949,9 @@ namespace chim {
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
+                if (argEvent.opening) {
+                    OpenMic::get().onGameMenuOpened();
+                }
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
@@ -943,6 +979,10 @@ namespace chim {
                     HireCarriage::get().cancel("interrupted");
                     MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
+                    MenuVoice::get().onMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
+                    MenuVoice::get().onMenuClosed();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {

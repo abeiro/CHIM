@@ -4,7 +4,7 @@
    only matches the mini HUD's version: the two pages share one native version check. */
 (function () {
     'use strict';
-    window.chim4OverlayVersion = 3;
+    window.chim4OverlayVersion = 4;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
@@ -20,12 +20,24 @@
         none: 'Not registered with the server'
     };
 
+    // Open mic state from native code: null when open mic is not installed.
+    var MIC_TEXT = {
+        off: 'Off',
+        muted: 'Muted',
+        paused: 'Paused',
+        listening: 'Listening',
+        hearing: 'Hearing you',
+        transcribing: 'Transcribing'
+    };
+
     var opening = '';
     var card = document.getElementById('chim-overlay');
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
     var linkIndicator = document.getElementById('link-indicator');
     var voiceIndicator = document.getElementById('voice-indicator');
+    var micBlock = document.getElementById('mic-block');
+    var micIndicator = document.getElementById('mic-indicator');
     var modeValue = document.getElementById('mode-value');
     var profileValue = document.getElementById('profile-value');
 
@@ -49,6 +61,7 @@
             || typeof facts.speaking !== 'boolean') { return false; }
         if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
             || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
+        if (!(facts.mic === undefined || facts.mic === null || Object.prototype.hasOwnProperty.call(MIC_TEXT, facts.mic))) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -60,6 +73,8 @@
         targetStatus.textContent = '';
         linkIndicator.textContent = '';
         voiceIndicator.textContent = '';
+        micIndicator.textContent = '';
+        micBlock.hidden = true;
         modeValue.textContent = '';
         profileValue.textContent = '';
         card.hidden = !facts;
@@ -72,6 +87,12 @@
         linkIndicator.textContent = facts.connected ? 'Connected' : 'Disconnected';
         voiceIndicator.className = 'toggle-indicator ' + (facts.speaking ? 'on' : 'off');
         voiceIndicator.textContent = facts.speaking ? 'Playing' : 'Quiet';
+        if (facts.mic) {
+            micBlock.hidden = false;
+            var micOn = facts.mic === 'listening' || facts.mic === 'hearing' || facts.mic === 'transcribing';
+            micIndicator.className = 'toggle-indicator ' + (micOn ? 'on' : 'off');
+            micIndicator.textContent = MIC_TEXT[facts.mic];
+        }
         // Not known yet, or no registered NPC targeted: a dash, never an old value.
         modeValue.textContent = facts.mode ? MODE_TEXT[facts.mode] : '–';
         profileValue.textContent = facts.profile ? clip(facts.profile, MAX_PROFILE_LENGTH) : '–';
