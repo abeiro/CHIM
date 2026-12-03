@@ -497,8 +497,10 @@ A teammate without that faction, or a faction member who is not a teammate, gets
 plugin does not call `PlayerFollowers::standingOf`. Gift never selects the container.
 
 `applied` / `menu_opened` is one later open of that menu name. The menu callback may be a UI
-thread, so the target is read on the game thread: `GetTargetRefHandle()` resolves to the captured
-handle and FormID, on the same load. `ContainerMenu` must also be in NPC mode. A second open does
+thread, so the target is read on the game thread: the menu's target handle resolves to the captured
+handle and FormID, on the same load. `GiftMenu` is checked by its receiver, because the CommonLib
+`GetTargetRefHandle()` of that menu is the giver, here the player. `BarterMenu` uses its own address
+ID, because the one in the pinned CommonLib is wrong for AE. `ContainerMenu` must also be in NPC mode. A second open does
 not report again. Closing the menu does not cancel `applied`. Another actor, menu, mode or load
 does not apply. If 15 seconds pass with no matching open, the receipt is `expired` /
 `menu_not_observed`, including when no later menu event arrives. The wait is checked from the menu

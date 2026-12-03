@@ -85,6 +85,20 @@ namespace chim {
             return {};
         }
 
+        // Handle of the NPC receiving the gift in GiftMenu. CommonLib's GiftMenu::GetTargetRefHandle() reads
+        // the giver, which is the player in ShowGiftMenu(true). The receiver is the next handle in memory.
+        RE::RefHandle giftReceiverHandle() {
+            static const REL::Relocation<RE::RefHandle*> handle{RELOCATION_ID(519571, 406112)};
+            return *handle;
+        }
+
+        // Handle of the merchant in BarterMenu. The AE ID in the pinned CommonLib (403520) is not this
+        // variable; later CommonLib versions use 405823. The SE ID is the same in both.
+        RE::RefHandle barterTargetHandle() {
+            static const REL::Relocation<RE::RefHandle*> handle{RELOCATION_ID(519283, 405823)};
+            return *handle;
+        }
+
         // True when argActor's CurrentFollowerFaction rank is at least 0. The donor tests rank greater
         // than -1; GetFactionRank with false uses the same bound as PlayerFollowers.
         bool currentFollower(RE::Actor& argActor) {
@@ -715,11 +729,11 @@ namespace chim {
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_BARTER) {
             auto menu = ui->GetMenu<RE::BarterMenu>();
-            handle = RE::BarterMenu::GetTargetRefHandle();
+            handle = barterTargetHandle();
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_GIFT) {
             auto menu = ui->GetMenu<RE::GiftMenu>();
-            handle = RE::GiftMenu::GetTargetRefHandle();
+            handle = giftReceiverHandle();
             ready = static_cast<bool>(menu);
         }
         if (!ready) {
@@ -748,8 +762,8 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (watch && watch->token == copy.token && watch->issued) {
                 watch->opened = false;
-                spdlog::info("{}_ignored message_id={} reason={}", copy.action ? copy.action : OPEN_ACTION, copy.messageId,
-                    npcMode ? "target_mismatch" : "not_npc_mode");
+                spdlog::info("{}_ignored message_id={} reason={} expected_handle={:08X} menu_handle={:08X}", copy.action ? copy.action : OPEN_ACTION,
+                    copy.messageId, npcMode ? "target_mismatch" : "not_npc_mode", copy.nativeHandle, handle);
             }
             return;
         }
