@@ -896,7 +896,9 @@ namespace chim {
                 const auto speakerRef = argEvent.speakerRef.get();
                 VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
             }
-            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            const auto topicSpeaker = argEvent.speakerRef.get();
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd,
+                topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID);
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 MenuVoice::get().onTopicEnded();
             }

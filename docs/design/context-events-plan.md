@@ -72,7 +72,8 @@ and the player, like the weapon events.
 | `cast_spell` | `npcspellcast` | `TESSpellCastEvent` | caster `actor`; payload `spell`, `spell_rid` | Throttle: combat mages cast every second. |
 | `shout` | `shout` | SKSE `ActionEvent` `kVoiceFire` (already listened) | actor; payload `shout` | One more case in the existing sink. |
 | `use_furniture`, `leave_furniture` | (furniture) | `TESFurnitureEvent` | actor; payload `furniture` name, `kind` (chair, bed, workbench...) | The contract's own example action. |
-| `unlock` | `lockpicked` | `TESLockChangedEvent` | player; payload `target` (door or chest name), `owner` | |
+| `lockpick` | `lockpicked` | `TESTrackedStatsEvent` `Locks Picked` | player; payload `owned`; the comment's details add `target` (the lockpicking menu's target name) | Replaces the planned `unlock` from `TESLockChangedEvent`: the statistic counts only a successful pick, never a key. |
+| `dragon_soul` | `rpg_soul` | `TESTrackedStatsEvent` `Dragon Souls Collected` | player | Also a game event comment (companion-comments.md). |
 | `read_book` | `book` | Book menu opening (`MenuOpenCloseEvent`) | player; payload `title`, `book_rid`, `read_from` (`world` or `inventory`) | Sent as `POST /api/v1/books/read` with the text (features/books/BookReads); the server stores the book and records this event itself. |
 | `mount`, `dismount` | `infoaction` | `TESActivateEvent` | player; payload `mount_name`, `mount_rid` | The player activating a mount: mounting when not on one, dismounting otherwise. Old wording ("The party rides now"). |
 | `pull_lever` | (none) | `TESActivateEvent` | actor (player or tracked NPC); payload `lever_kind` (`lever` or `pull_chain`), `lever_name`, `lever_rid` | An activator whose model path holds `lever` or `pullchain` (same in every game language). Same actor and lever within 3 s count once. Whether the gate opened or closed is not known, so the text only says "pulls the Lever". |
