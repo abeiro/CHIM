@@ -272,23 +272,26 @@ static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t
 
 Not run in PrismaUI or the game yet.
 
-## Item interaction: not available
+## Item interaction: the free-text Interact
 
-No picker or action window is offered, because nothing behind it exists. It needs all of:
+The free-text Interact lives in the Interact chooser (`InteractView`, `interact.html`). Its four parts are:
 
-1. **A trigger.** The original opened it by casting a power from its ESP. CHIM 4 ships no such
-   power or spell and has no key for it.
-2. **A selection snapshot bound to the session.** The player's chosen inventory item or spell
-   with the player's state, captured once on the game thread with its `LoadSession`, so that a
-   later answer can be checked against it.
-3. **A server route.** The original posted the player's intent to `item_interaction.php` and
-   got back a plan. The CHIM 4 server has no item interaction planner route.
-4. **A native executor with a fixed list of allowed steps.** The original ran up to five
-   returned steps (give, consume, injure, unlock, spells). CHIM 4 has no executor for such
-   plans, and none of these steps has been qualified.
+1. **A trigger.** The CHIM.esp lesser power `CHIM_InteractPower` (local 0x87E), the optional
+   `[Interact] Key` in `chim.ini` (0 by default), and the CHIM menu's Interact entry all call the same
+   `InteractView::openFromCurrentCrosshair()`. The power is added to the player while the server's
+   `interact.config` says `enabled`, and removed when it does not or when a compatible server lacks
+   `interact_plan`. Casting it is never reported as an ordinary spell cast.
+2. **A selection snapshot bound to the session.** The target (crosshair, else scenery the camera points at
+   within `interact.max_range`, else the player as "Yourself"), the Item picker row (base form, extra-data
+   fingerprint, amount) and the Magic picker row are captured on the game thread with the run's
+   `LoadSession`. The snapshot is at most 24 KiB.
+3. **A server route.** `POST /api/v1/interact/plan` (chevo) answers with a normal Interact run.
+4. **A native executor per effect.** `InteractExecutors` runs each step once, on the captured reference
+   only, and returns the evidence the receipt carries. See `plugin-actions.md`, "Free-text plans".
 
-The confirmed purchase above is a separate, narrower feature: one unit of one item, from the
-NPC that answered, after an explicit Buy. It is not item interaction and does not grow into it.
+Focus and input suppression are the chooser's existing PrismaUI focus. It is released on close, Esc, a
+load, a page reload, focus refusal and every interrupting game menu, and the chooser never opens over a
+blocking Skyrim menu or with a gamepad active. The confirmed purchase above remains a separate feature.
 
 ## Integration
 

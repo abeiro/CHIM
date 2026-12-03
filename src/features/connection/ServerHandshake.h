@@ -156,6 +156,8 @@ namespace chim {
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
+            // server.capabilities.interact_plan, JSON true on its own.
+            bool        interactPlan = false;
             bool        narratorSyncAuthored = false;
             // server.capabilities.narrator_cancel, narrator_retire, narrator_triggers, narrator_books and
             // narrator_prompt_texts, each JSON true on its own. Cancel and retire are sent only when present; the
@@ -348,6 +350,18 @@ namespace chim {
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.interact_compositions as JSON true, else nothing.
         std::optional<std::uint64_t> interactCompositionsGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.interact_plan as JSON true, else nothing.
+        std::optional<std::uint64_t> interactPlanGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer offers
+        // interact_compositions or interact_plan, else nothing. Interact runs and their receipts are bound to it.
+        std::optional<std::uint64_t> interactRunsGeneration() const;
+
+        // Any thread: true when this connection's health answer is compatible and has no interact_plan,
+        // so the Interact power can be removed. False while the answer is pending or offline.
+        bool interactPlanAbsent() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before

@@ -1,11 +1,17 @@
 // Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM4/interact.html.
-// The page only shows what this view sends and echoes one choice. This view captures the looked-at
-// reference, asks PluginActions which actions fit, adds the server's Interact compositions when the
-// target is a living actor, and starts only an action from that list.
-// The Master Menu opens it. GameEvents handles load, menu and completion notifications.
+// The page only shows what this view sends and echoes one choice. This view captures the target (the
+// crosshair reference, else scenery the camera looks at within interact.max_range, else the player),
+// asks PluginActions which actions fit, adds the server's Interact compositions when the target is a
+// living actor in reach, and starts only an action from that list. When the server offers interact_plan
+// and interact.freetext, a "Describe what you do" box sends a free-text plan with an optional Item and
+// Magic choice; the server plans it, the run executes natively and the server narrates the result.
+// The Master Menu, the Interact power and [Interact] Key open it. GameEvents handles load, menu and
+// completion notifications.
 
 #pragma once
 
+#include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractSnapshot.h"
 #include "features/interact/PluginActions.h"
 
 #include <nlohmann/json.hpp>
@@ -27,10 +33,11 @@ namespace chim {
         // The page calls this listener. Native code calls window.chimInteract.setModel.
         static constexpr auto COMMAND_FUNCTION = "chim4InteractCommand";
         // interact.js sets window.chim4InteractVersion. Only a page with this version is opened.
-        static constexpr auto PAGE_VERSION = "2";
-        // Longest command accepted from the page, and longest model sent to it, in bytes.
-        static constexpr std::size_t MAX_COMMAND_BYTES = 512;
-        static constexpr std::size_t MAX_MODEL_BYTES = 16384;
+        static constexpr auto PAGE_VERSION = "3";
+        // Longest command accepted from the page, and longest model sent to it, in bytes. A describe command
+        // carries up to 1000 bytes of text, escaped; a picker model carries up to 300 rows.
+        static constexpr std::size_t MAX_COMMAND_BYTES = 4096;
+        static constexpr std::size_t MAX_MODEL_BYTES = 65536;
         // This slice has no value picker and no selected inventory item. Every started action uses
         // this value and a null item, and only an offered action whose bounds contain it is listed.
         static constexpr float FIXED_VALUE = 0.0f;
@@ -40,7 +47,8 @@ namespace chim {
 
         // Game thread, because the player asked. Captures the current crosshair reference and opens
         // the chooser for it. Returns false, showing nothing, when the view cannot own that target.
-        static bool openFromCurrentCrosshair();
+        // argQuietWhenBusy: a key press while another screen or text box has input stays silent instead of a notice.
+        static bool openFromCurrentCrosshair(bool argQuietWhenBusy = false);
 
         // Closes the chooser. An action already started is left with the registry.
         static void close();
@@ -66,6 +74,9 @@ namespace chim {
         // True while the chooser is shown and owns the keyboard.
         static bool isVisible() { return isOpen; }
 
+        // Game thread. The player changed cell: a free-text run started from this view is cancelled.
+        static void onPlayerCellChanged();
+
     private:
         // One row the page was allowed to offer. The id is what a later choice must echo. A composition
         // row also keeps the server id and revision listed at open; the page never sends either.
@@ -79,7 +90,7 @@ namespace chim {
 
         enum class Phase : std::uint8_t { Closed, Choosing, Awaiting, Result };
         // Which service owns the attempt this opening started.
-        enum class AttemptKind : std::uint8_t { None, PluginAction, Composition };
+        enum class AttemptKind : std::uint8_t { None, PluginAction, Composition, Plan };
 
         // The page was loaded or reloaded: closes an open chooser and checks the new page's version.
         static void onDomReady(std::uint64_t argGeneration);
@@ -102,6 +113,15 @@ namespace chim {
         // the refusal.
         static void beginComposition(const Offer& argOffer, RE::TESObjectREFR& argReference);
 
+        // Game thread. Checks one describe command and starts the free-text plan on the captured target.
+        static void beginPlan(const nlohmann::json& argCommand);
+
+        // Game thread. Sends the Item or Magic picker rows for this opening.
+        static void sendPicker(const std::string& argPicker);
+
+        // Game thread. Shows a finished or refused free-text run once.
+        static void deliverPlan(const InteractCompositions::Observation& argObservation);
+
         // Gives the keyboard back, hides the view and forgets this opening. argReason is the log word.
         // argTellPage sends state "closed" when the page did not already hide itself.
         static void retire(const char* argReason, bool argTellPage = true);
@@ -109,8 +129,9 @@ namespace chim {
         // Sends one model to the current page. False when the page cannot take it.
         static bool pushModel(const nlohmann::json& argModel);
 
-        // Shows the offered actions for the opening already stored.
-        static bool showChoosing(bool argFilteredEverything);
+        // Shows the offered actions and the Describe box for the opening already stored. argMessage, when set,
+        // replaces the status line, such as a refusal that keeps the draft.
+        static bool showChoosing(bool argFilteredEverything, const char* argMessage = nullptr);
 
         // Shows the waiting line for the action the player chose.
         static void showAwaiting();
@@ -143,6 +164,16 @@ namespace chim {
         static inline RE::ObjectRefHandle targetHandle;
         static inline RE::FormID    targetFormId = 0;
         static inline std::vector<Offer> offers;
+        // The captured target's kind bit and whether the Describe box was offered for this opening.
+        static inline std::uint8_t  targetBit = 0;
+        static inline bool          describeOffered = false;
+        // Execution reach the plan uses, from interact.config at open.
+        static inline int           planRange = 0;
+        // Picker rows sent to the page. A describe command may name only these keys.
+        static inline std::vector<InteractSnapshot::ItemRow> itemRows;
+        static inline std::vector<InteractSnapshot::MagicRow> magicRows;
+        // A free-text run whose view was closed before it settled. Its result is a notification only.
+        static inline std::string   backgroundPlanId;
         static inline std::uint64_t openEpoch = 0;
         static inline std::uint64_t openInterruptions = 0;
         // True after this opening has shown its one outcome, so a second completion does not replace it.

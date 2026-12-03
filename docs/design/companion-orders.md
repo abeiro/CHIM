@@ -42,8 +42,10 @@ its only master; the order records take the next free light IDs, 0x802 to 0x81A.
 Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)). Follow-actor packages
 are 0x86B to 0x86F and the two Sleep packages of each slot are 0x870 to 0x879. The schedule
 quest is the next four IDs, 0x87A to 0x87D (see [npc-schedule.md](npc-schedule.md)), and the
-header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF, so
-0x87E to 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
+header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF.
+`plugin/build_interact_records.py` then adds the Interact records at 0x87E to 0x8B0 (next object
+ID 0x8B1; see [interact-records.md](interact-records.md)), so 0x8B1 to 0xFFF stay free for later
+records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
 must not use 0x802 to 0x87D: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 

@@ -112,6 +112,9 @@ namespace chim {
         // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
         // describes the scene, as before.
         bool soulgazeGestures = true;
+        // [Interact] Key: opens Interact on what the crosshair or camera points at, like the Interact power
+        // (DirectInput code; 0 = no key, the default). It must differ from every other CHIM key.
+        float interactKey = 0.0f;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.

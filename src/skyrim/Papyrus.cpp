@@ -2,6 +2,8 @@
 
 #include "skyrim/Papyrus.h"
 
+#include "features/interact/InteractExecutors.h"
+
 #include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -523,6 +525,8 @@ namespace chim {
         argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
+        // The free-text Interact executors' engine helpers are their own script.
+        InteractExecutors::bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
         return true;
     }

@@ -39,7 +39,8 @@ This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout
 
 ```
 CHIM.esp                    generated with the companion order records from the base CHIM.esp
-                            (Data/, then the root, then plugin/); without Python 3 or Skyrim.esm
+                            (Data/, then the root, then plugin/), then with the Interact power and
+                            effect spells (docs/design/interact-records.md); without Python 3 or Skyrim.esm
                             the base copy, with a warning, and refused over a CHIM.esp that
                             already has the order records (docs/design/companion-orders.md)
 LICENSE                     from the repository root
