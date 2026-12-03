@@ -507,8 +507,9 @@ does not apply. If 15 seconds pass with no matching open, the receipt is `expire
 callback, the existing player update and the next direct line. A death or bleedout before that
 witness is `unknown` / `actor_lost`. A load discards the receipt.
 
-Follower `ContainerMenu` exchanges stay with `ItemEvents`. Barter and gift are not taught to that
-path. Nothing is moved by this action.
+Follower `ContainerMenu` exchanges stay with `ItemEvents`, which also reports what the player gives in
+`GiftMenu`, so the NPC's next reply knows it. Barter is not taught to that path. Nothing is moved by this
+action.
 
 Not verified in game.
 

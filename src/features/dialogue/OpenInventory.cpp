@@ -9,7 +9,7 @@
 // may hold that same open; the hold refuses this request as pending and is ignored when it is free.
 // Applied is one later open of the requested menu, read on the game thread: the menu target handle
 // and FormID match, and ContainerMenu is in NPC mode. A later open is not reported again. Closing the menu does not
-// cancel an applied receipt. ItemEvents still owns follower exchange facts.
+// cancel an applied receipt. ItemEvents still owns follower exchange and gift facts.
 
 #include "features/dialogue/OpenInventory.h"
 #include "skyrim/GameTask.h"
@@ -20,6 +20,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/MenuTargets.h"
 #include "skyrim/Papyrus.h"
 
 #include <spdlog/spdlog.h>
@@ -83,20 +84,6 @@ namespace chim {
                 return std::string(RE::BarterMenu::MENU_NAME);
             }
             return {};
-        }
-
-        // Handle of the NPC receiving the gift in GiftMenu. CommonLib's GiftMenu::GetTargetRefHandle() reads
-        // the giver, which is the player in ShowGiftMenu(true). The receiver is the next handle in memory.
-        RE::RefHandle giftReceiverHandle() {
-            static const REL::Relocation<RE::RefHandle*> handle{RELOCATION_ID(519571, 406112)};
-            return *handle;
-        }
-
-        // Handle of the merchant in BarterMenu. The AE ID in the pinned CommonLib (403520) is not this
-        // variable; later CommonLib versions use 405823. The SE ID is the same in both.
-        RE::RefHandle barterTargetHandle() {
-            static const REL::Relocation<RE::RefHandle*> handle{RELOCATION_ID(519283, 405823)};
-            return *handle;
         }
 
         // True when argActor's CurrentFollowerFaction rank is at least 0. The donor tests rank greater
@@ -729,11 +716,11 @@ namespace chim {
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_BARTER) {
             auto menu = ui->GetMenu<RE::BarterMenu>();
-            handle = barterTargetHandle();
+            handle = MenuTargets::barterTarget();
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_GIFT) {
             auto menu = ui->GetMenu<RE::GiftMenu>();
-            handle = giftReceiverHandle();
+            handle = MenuTargets::giftReceiver();
             ready = static_cast<bool>(menu);
         }
         if (!ready) {

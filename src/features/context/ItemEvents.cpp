@@ -1,9 +1,11 @@
-// Follower exchange facts. See ItemEvents.h.
+// Follower exchange, player equipment and gift facts. See ItemEvents.h.
 
 #include "features/context/ItemEvents.h"
 
 #include "core/LoadEpoch.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/GameTask.h"
+#include "skyrim/MenuTargets.h"
 #include "core/Text.h"
 #include "features/context/ContainerMenuPatch.h"
 #include "features/context/ContextEvents.h"
@@ -40,7 +42,8 @@ namespace chim {
     }
 
     void ItemEvents::install() {
-        // Without every patch no window can ever be bound, so the menu and item events are ignored.
+        // Without every patch no exchange window can ever be bound, so its menu and item events are
+        // ignored. The GiftMenu window needs no patch and stays on.
         enabled = ContainerMenuPatch::install(&ItemEvents::onTransferCall);
         if (!enabled) {
             spdlog::warn("item_events_disabled reason=container_menu_patch_unavailable");
@@ -51,6 +54,18 @@ namespace chim {
         // ContainerMenu and InventoryMenu open on a UI thread and close on the engine thread. A close
         // anywhere else cannot read the closing state, so its window is dropped. A loading screen ends
         // every window and waiting receipt of the game before it.
+        if (argMenuName == RE::GiftMenu::MENU_NAME) {
+            if (argOpening) {
+                openGiftWindow();
+            } else {
+                closeGiftWindow();
+            }
+            return;
+        }
+        if (argMenuName == RE::LoadingMenu::MENU_NAME && argOpening) {
+            std::lock_guard lock(stateMutex);
+            gift = GiftWindow();
+        }
         if (!enabled) {
             return;
         }
@@ -90,13 +105,24 @@ namespace chim {
     void ItemEvents::onContainerChanged(const RE::TESContainerChangedEvent& argEvent) {
         // Only a move between the player and the window's partner, inside the engine's own transfer
         // call of that window on the same thread, is counted. A move of the partner outside such a call
-        // is unexplained and ends the window; moves with any other container are not part of it.
-        if (!enabled || (argEvent.oldContainer != PLAYER_FORM_ID && argEvent.newContainer != PLAYER_FORM_ID) || argEvent.itemCount <= 0) {
+        // is unexplained and ends the window; moves with any other container are not part of it. While a
+        // GiftMenu is open, every move from the player to a container is kept until the receiver is known.
+        if ((argEvent.oldContainer != PLAYER_FORM_ID && argEvent.newContainer != PLAYER_FORM_ID) || argEvent.itemCount <= 0) {
             return;
         }
         const bool      give = argEvent.oldContainer == PLAYER_FORM_ID;
         const auto      other = give ? argEvent.newContainer : argEvent.oldContainer;
         std::lock_guard lock(stateMutex);
+        if (gift.open && give && other != 0) {
+            if (gift.moves.size() < MAX_GIFT_MOVES) {
+                gift.moves.push_back({other, argEvent.baseObj, argEvent.itemCount});
+            } else {
+                gift.truncated = true;
+            }
+        }
+        if (!enabled) {
+            return;
+        }
         if (window.state == WindowState::None || window.state == WindowState::Rejected || other != window.partnerFormId) {
             return;
         }
@@ -110,7 +136,7 @@ namespace chim {
             return;
         }
         // Inside a bound window's call means the engine thread, which beginTransferCall checked.
-        addTransferLocked(give, argEvent.baseObj, itemName(argEvent.baseObj), argEvent.itemCount);
+        addTransfer(window, give, argEvent.baseObj, itemName(argEvent.baseObj), argEvent.itemCount);
     }
 
     void ItemEvents::onEquip(const RE::TESEquipEvent& argEvent) {
@@ -415,6 +441,72 @@ namespace chim {
         spdlog::info("item_equipment_closed token={} facts={} changes={} unnamed_items={}", closed.token, sent, changes.size(), unnamed);
     }
 
+    void ItemEvents::openGiftWindow() {
+        // The engine sets the receiver before it opens the menu. Only the handle value is copied here.
+        const auto      receiver = MenuTargets::giftReceiver();
+        const auto      epoch = LoadEpoch::current();
+        std::lock_guard lock(stateMutex);
+        gift = GiftWindow();
+        gift.open = true;
+        gift.token = ++nextToken;
+        gift.epoch = epoch;
+        gift.receiverHandle = receiver;
+    }
+
+    void ItemEvents::closeGiftWindow() {
+        // The window is taken under the lock, so a later move never joins it. On the engine thread it is
+        // sent at once, ahead of any later dialogue request; anywhere else the next game task sends it.
+        GiftWindow closed;
+        {
+            std::lock_guard lock(stateMutex);
+            closed = std::move(gift);
+            gift = GiftWindow();
+        }
+        if (!closed.open) {
+            return;
+        }
+        if (isEngineThread()) {
+            sendGift(closed);
+            return;
+        }
+        GameTask::add(SKSE::GetTaskInterface(), [closed = std::move(closed)]() { sendGift(closed); });
+    }
+
+    void ItemEvents::sendGift(const GiftWindow& argGift) {
+        // Sent only in the load the menu opened in and while the receiver is still a loaded, living NPC.
+        // A move to anyone else is not part of the gift.
+        if (argGift.moves.empty()) {
+            spdlog::info("item_gift_closed token={} facts=0", argGift.token);
+            return;
+        }
+        RE::NiPointer<RE::TESObjectREFR> receiverRef;
+        const bool                       stale = argGift.epoch != LoadEpoch::current() || !LoadEpoch::isReady(argGift.epoch);
+        const char*                      checked = stale ? "stale_window" : verifyNpc(argGift.receiverHandle, receiverRef);
+        if (std::string_view(checked) != "verified") {
+            spdlog::warn("item_gift_dropped token={} reason={}", argGift.token, checked);
+            return;
+        }
+        Window given;
+        given.token = argGift.token;
+        given.partnerFormId = receiverRef->GetFormID();
+        given.readyEpoch = argGift.epoch;
+        for (const auto& move : argGift.moves) {
+            if (move.receiver == given.partnerFormId) {
+                addTransfer(given, true, move.base, itemName(move.base), move.count);
+            }
+        }
+        std::size_t sent = 0;
+        std::size_t dropped = 0;
+        if (!given.batches.empty()) {
+            // Registering first queues a new NPC's npc.add ahead of the facts, as for an exchange.
+            NpcRegistration::registerActor(receiverRef->As<RE::Actor>());
+            given.party = ContextEvents::party();
+            queueTransfers(given, ContextEvents::currentGametm(), sent, dropped);
+        }
+        spdlog::info("item_gift_closed token={} receiver={:08X} facts={} moves={} unnamed_items={} truncated={}", given.token, given.partnerFormId, sent,
+            argGift.moves.size(), given.unnamedItems, argGift.truncated || given.truncated || dropped > 0);
+    }
+
     void ItemEvents::rejectLocked(const char* argReason) {
         // The first reason is kept; the window then ignores everything until it closes.
         if (window.state == WindowState::None || window.state == WindowState::Rejected) {
@@ -427,22 +519,22 @@ namespace chim {
         window.reason = argReason;
     }
 
-    void ItemEvents::addTransferLocked(bool argGive, RE::FormID argBase, const std::string& argName, std::int32_t argCount) {
+    void ItemEvents::addTransfer(Window& argWindow, bool argGive, RE::FormID argBase, const std::string& argName, std::int32_t argCount) {
         // Order and direction are kept: a change of direction starts a new batch, and an equal item
         // given again in the same batch is added up, never compared or dropped. A count that would pass
         // the server's maximum continues in a new item, and a full batch continues in a new one of the
         // same direction. Past MAX_FACTS_PER_EXCHANGE batches the rest is dropped with one warning, and
         // so is every later transfer: one joining the last batch would put it before a dropped one.
-        if (window.truncated) {
+        if (argWindow.truncated) {
             return;
         }
         if (argName.empty()) {
-            ++window.unnamedItems;
+            ++argWindow.unnamedItems;
             return;
         }
         auto remaining = argCount;
         while (remaining > 0) {
-            auto* batch = window.batches.empty() ? nullptr : &window.batches.back();
+            auto* batch = argWindow.batches.empty() ? nullptr : &argWindow.batches.back();
             if (batch && batch->give == argGive) {
                 const auto same = std::find_if(batch->items.begin(), batch->items.end(),
                     [argBase](const TransferItem& argItem) { return argItem.base == argBase && argItem.count < MAX_ITEM_COUNT; });
@@ -459,14 +551,14 @@ namespace chim {
                     continue;
                 }
             }
-            if (window.batches.size() >= MAX_FACTS_PER_EXCHANGE) {
-                if (!window.truncated) {
-                    spdlog::warn("item_exchange_truncated token={} limit_facts={}", window.token, MAX_FACTS_PER_EXCHANGE);
+            if (argWindow.batches.size() >= MAX_FACTS_PER_EXCHANGE) {
+                if (!argWindow.truncated) {
+                    spdlog::warn("item_exchange_truncated token={} limit_facts={}", argWindow.token, MAX_FACTS_PER_EXCHANGE);
                 }
-                window.truncated = true;
+                argWindow.truncated = true;
                 return;
             }
-            window.batches.push_back({argGive, {}});
+            argWindow.batches.push_back({argGive, {}});
         }
     }
 
@@ -486,22 +578,7 @@ namespace chim {
         std::size_t sent = 0;
         std::size_t dropped = 0;
 
-        for (const auto& batch : argWindow.batches) {
-            auto items = nlohmann::json::array();
-            for (const auto& item : batch.items) {
-                items.push_back({{"name", item.name}, {"count", item.count}, {"form_id", ReferenceResolver::toRid(item.base)}});
-            }
-            if (items.empty()) {
-                continue;
-            }
-            if (sent >= MAX_FACTS_PER_EXCHANGE) {
-                ++dropped;
-                continue;
-            }
-            ContextEvents::sendCaptured("npc.action", nlohmann::json::array({withRole(player, "actor"), withRole(partner, "target")}), argWindow.party,
-                {{"action", "items_transferred"}, {"direction", batch.give ? "give" : "take"}, {"items", std::move(items)}}, argWindow.readyEpoch, gametm);
-            ++sent;
-        }
+        queueTransfers(argWindow, gametm, sent, dropped);
 
         // True when the actor's reconciled change was built and passed to ContextEvents::sendCaptured whole:
         // at least one fact and none dropped at the limit. sendCaptured returns nothing, so whether the API
@@ -528,12 +605,34 @@ namespace chim {
             BackgroundVision::get().onPartnerEquipmentChanged(argWindow.partnerFormId, argWindow.readyEpoch, gametm);
         }
 
-        // addTransferLocked already warned once when the transfers alone passed the limit.
+        // addTransfer already warned once when the transfers alone passed the limit.
         if (dropped && !argWindow.truncated) {
             spdlog::warn("item_exchange_truncated token={} limit_facts={} dropped_facts={}", argWindow.token, MAX_FACTS_PER_EXCHANGE, dropped);
         }
         spdlog::info("item_exchange_closed token={} partner={:08X} facts={} transfer_batches={} unnamed_items={} truncated={}", argWindow.token,
             argWindow.partnerFormId, sent, argWindow.batches.size(), argWindow.unnamedItems, argWindow.truncated || dropped > 0);
+    }
+
+    void ItemEvents::queueTransfers(const Window& argWindow, std::int64_t argGametm, std::size_t& argSent, std::size_t& argDropped) {
+        // One fact per batch. The player is always the actor; the direction says who ended up with the items.
+        const auto characters = nlohmann::json::array({{{"rid", ReferenceResolver::toRid(PLAYER_FORM_ID)}, {"role", "actor"}},
+            {{"rid", ReferenceResolver::toRid(argWindow.partnerFormId)}, {"role", "target"}}});
+        for (const auto& batch : argWindow.batches) {
+            auto items = nlohmann::json::array();
+            for (const auto& item : batch.items) {
+                items.push_back({{"name", item.name}, {"count", item.count}, {"form_id", ReferenceResolver::toRid(item.base)}});
+            }
+            if (items.empty()) {
+                continue;
+            }
+            if (argSent >= MAX_FACTS_PER_EXCHANGE) {
+                ++argDropped;
+                continue;
+            }
+            ContextEvents::sendCaptured("npc.action", characters, argWindow.party,
+                {{"action", "items_transferred"}, {"direction", batch.give ? "give" : "take"}, {"items", std::move(items)}}, argWindow.readyEpoch, argGametm);
+            ++argSent;
+        }
     }
 
     void ItemEvents::recordEquip(EquipTrail& argTrail, RE::FormID argBase, bool argEquipped, bool argInstance) {
@@ -637,16 +736,30 @@ namespace chim {
     }
 
     const char* ItemEvents::verifyPartner(std::uint32_t argHandle, RE::FormID argFormId, RE::NiPointer<RE::TESObjectREFR>& argOut) {
-        // A local copy of the handle is resolved, so the stored value is never changed. The reference
-        // must still be the receipt's target before anything of the actor is read.
+        // The reference must still be the receipt's target and a follower, besides the checks of any NPC.
+        argOut.reset();
+        RE::NiPointer<RE::TESObjectREFR> ref;
+        const char*                      checked = verifyNpc(argHandle, ref);
+        if (ref && ref->GetFormID() != argFormId) {
+            return "partner_changed";
+        }
+        if (std::string_view(checked) != "verified") {
+            return checked;
+        }
+        if (!ref->As<RE::Actor>()->IsPlayerTeammate()) {
+            return "not_follower";
+        }
+        argOut = std::move(ref);
+        return "verified";
+    }
+
+    const char* ItemEvents::verifyNpc(std::uint32_t argHandle, RE::NiPointer<RE::TESObjectREFR>& argOut) {
+        // A local copy of the handle is resolved, so the stored value is never changed.
         argOut.reset();
         RE::RefHandle                    handle = argHandle;
         RE::NiPointer<RE::TESObjectREFR> ref;
         if (!RE::LookupReferenceByHandle(handle, ref) || !ref) {
             return "partner_unresolved";
-        }
-        if (ref->GetFormID() != argFormId) {
-            return "partner_changed";
         }
         if (!ref->Is3DLoaded()) {
             return "partner_not_loaded";
@@ -654,9 +767,6 @@ namespace chim {
         auto* actor = ref->As<RE::Actor>();
         if (!actor || actor->IsPlayerRef()) {
             return "not_npc";
-        }
-        if (!actor->IsPlayerTeammate()) {
-            return "not_follower";
         }
         if (actor->IsDead()) {
             return "partner_dead";
