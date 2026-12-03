@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
