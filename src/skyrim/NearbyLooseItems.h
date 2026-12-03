@@ -14,6 +14,10 @@ namespace chim {
         std::string name;
         std::string type;
         float distance;
+        // The player would commit theft by taking it, as the game's own Steal prompt decides.
+        bool stealing = false;
+        // It is the player's crosshair target at the time of the scan.
+        bool lookingAt = false;
     };
 
     struct NearbyLooseItemsReading {
