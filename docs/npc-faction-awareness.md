@@ -1,5 +1,19 @@
 # NPC faction awareness
 
+## Registration
+
+Every `npc.add` carries `npc.factions`, the actor's current memberships read on the game thread:
+
+```json
+{"rid": "00072834", "plugin": "Skyrim.esm", "name": "Blades", "rank": 0, "vendor": true, "crime": true}
+```
+
+`name` is the faction's display name and is empty when the record has none. `vendor` marks a faction that sells goods or services and `crime` the faction the NPC reports crimes to; both are only written when true. Base record factions and the changes of the save are merged, a negative rank is not a membership, and run-time (FF) factions are left out. At most 128 memberships are sent; above that, nameless factions that neither trade nor take crime reports are dropped first. The list is always sent, also when empty, and the server replaces what it stored for the NPC. It decides which factions any prompt may show.
+
+Memberships are read when the NPC is registered, so a change during a session reaches the server with the next load or manual activation.
+
+## The answering NPC's guild ranks
+
 The answering NPC can use its own current ranks in the College of Winterhold, Thieves Guild, Dark Brotherhood sanctuary faction, and Companions. The game supplies the effective rank as a number. It does not supply an official title. This listener snapshot does not identify other actors' memberships or grant access to information or actions. Nearby actors are a separate field, described below.
 
 The client captures one short-lived snapshot on the engine main thread as it prepares a direct typed or push-to-talk turn. Chevo requests it only after admitting the same listener and checking the inherited context.include.listener_factions setting. A disabled setting keeps any request-time capture local to the client. The RPC can take the snapshot once, while its original turn, load, registration and connection are current. Unavailable snapshots add no faction context and dialogue can continue.
