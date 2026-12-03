@@ -195,6 +195,7 @@ add_commonlibsse_plugin(
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
 		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
+		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
 		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
