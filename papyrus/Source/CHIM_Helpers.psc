@@ -58,6 +58,16 @@ function ClearLookAt(Actor npc) global
 	npc.ClearLookAt()
 endFunction
 
+function LookAtPlayer(Actor npc) global
+	; Called by chim.dll as soon as the server names the NPC that will answer the player, and again
+	; when the player's line begins, so it faces the player while the reply is generated. Its own
+	; line takes over (FakeDialogueWith / EndDialogue); otherwise chim.dll calls ClearLookAt later.
+	Actor player = Game.GetPlayer()
+	if (npc && npc != player && !npc.IsDead())
+		npc.SetLookAt(player)
+	endIf
+endFunction
+
 bool function EquipOwnedItem(Actor npc, Form item, String token) global
 	; Equips item on npc only after chim.dll accepts this one-shot token.
 	; EquipItem is the next call: prevent removal true, silent true.
