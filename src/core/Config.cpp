@@ -259,9 +259,9 @@ namespace chim {
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
             config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
-        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} cancel_on_player_combat={} player_mood={}", config.rechatMode,
-            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking,
-            config.cancelOnPlayerCombat, config.playerMood);
+        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} cancel_on_player_combat={} player_mood={}",
+            config.rechatMode, static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.cancelOnPlayerCombat,
+            config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
     }
