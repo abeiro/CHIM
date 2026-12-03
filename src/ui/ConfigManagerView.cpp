@@ -152,6 +152,32 @@ namespace chim {
             return true;
         }
 
+        // The open mic microphone setting, shown as a list of this PC's recording devices.
+        constexpr auto OPEN_MIC_DEVICE_KEY = "speech.open_mic.device_id";
+
+        // The choices for the open mic microphone: the fallback (empty), each recording device open mic last
+        // listed, and a saved device that is not connected now, so it is shown rather than replaced. Null when
+        // no list is known yet; the setting then stays read only.
+        Json microphoneOptions(const Json& argValue) {
+            const auto devices = OpenMic::get().devices();
+            if (devices.empty() || devices.size() + 2 > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto options = Json::array();
+            options.push_back({{"value", ""}, {"label", "chim.ini MicrophoneDeviceId, else the Windows default"}});
+            bool listed = !argValue.is_string() || argValue.get_ref<const std::string&>().empty();
+            for (const auto& device : devices) {
+                const auto name = device.name.empty() ? std::string("Unnamed microphone") : device.name;
+                options.push_back({{"value", device.id},
+                    {"label", Text::limit(device.isDefault ? name + " (Windows default)" : name, ConfigManagerView::MAX_LABEL_LENGTH)}});
+                listed = listed || (argValue.is_string() && argValue.get_ref<const std::string&>() == device.id);
+            }
+            if (!listed) {
+                options.push_back({{"value", argValue}, {"label", "Saved microphone (not connected)"}});
+            }
+            return options;
+        }
+
         // The connectors the server lists for one global connector setting, as {"value", "label"}.
         // Null when the list is missing (an older server) or malformed; the setting then stays read
         // only. Only the ID and the name are read: the server sends no keys there.
@@ -520,6 +546,8 @@ namespace chim {
             return;
         }
         session = *current;
+        // Open mic lists the microphones again for the picker; the list is ready by the next opening at the latest.
+        OpenMic::get().requestDeviceList();
         ++opening;
         ++request;
         isOpen = true;
@@ -692,6 +720,14 @@ namespace chim {
                     field["default"] = isScalar(fallback) && field["withheld"] == false ? fallback : Json();
                     // "global" means a stored value; otherwise the default applies and nothing is stored.
                     field["present"] = textOf(item, "source") == "global";
+                    // The open mic microphone is picked from this PC's devices; the server checks the value again.
+                    if (found->first == OPEN_MIC_DEVICE_KEY && OpenMic::get().installed() && (value.is_string() || value.is_null())) {
+                        if (auto options = microphoneOptions(value); !options.is_null()) {
+                            field["control"] = "select";
+                            field["value"] = value.is_string() ? value : Json("");
+                            field["options"] = std::move(options);
+                        }
+                    }
                     // A connector setting becomes a choice only when the server lists its connectors
                     // and the value in use is a whole number. An older answer without the list, or a
                     // stored value of another kind, leaves it read only, so nothing wrong is saved.
