@@ -171,7 +171,13 @@ namespace chim {
             if (!owner && cell) {
                 owner = cell->GetOwner();
             }
-            const bool owned = owner && owner != player->GetActorBase();
+            // Owned by someone else: another NPC, or a faction the player does not belong to (not the player's house).
+            bool owned = false;
+            if (const auto* faction = owner ? owner->As<RE::TESFaction>() : nullptr) {
+                owned = !player->IsInFaction(faction);
+            } else if (owner) {
+                owned = owner != player->GetActorBase();
+            }
             nlohmann::json details = {{"owned", owned}};
             if (!name.empty()) {
                 details["target"] = Text::limit(name, 80);
@@ -242,7 +248,7 @@ namespace chim {
             return;
         }
         // A full night's sleep may get a remark from a companion once the player is up.
-        if (std::string_view(argCause) == "sleep") {
+        if (std::string_view(argCause) == "sleep" && rounded >= 4.0) {
             DialogueRequests::noteEventComment("woke_up", {{"hours", rounded}});
         }
         // A wait or a sleep that ran to its end gets one request_id, made here and never again, with the
@@ -452,14 +458,9 @@ namespace chim {
         // The location event that follows tells where the player arrived.
         const auto hours = std::round(argHours * 10.0f) / 10.0f;
         sendAction(RE::PlayerCharacter::GetSingleton(), "fast_travel", std::format("The player travels for {} hours.", hours), {{"hours", hours}});
-        // The arrival may get a companion's remark; the place is the one the player stands in now, when it has a name.
-        nlohmann::json details = {{"hours", hours}};
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto* location = player ? player->GetCurrentLocation() : nullptr;
-        if (const auto name = location ? Text::from(location->GetFullName()) : std::string(); !name.empty()) {
-            details["location"] = Text::limit(name, 80);
-        }
-        DialogueRequests::noteEventComment("fast_travel_arrival", std::move(details));
+        // The arrival may get a companion's remark (vanilla and hired carriages travel this way too); the place is named
+        // when the comment is asked for, once the destination has loaded.
+        DialogueRequests::noteEventComment("fast_travel_arrival", {{"hours", hours}});
     }
 
     void ActionEvents::onRaceSwitched(RE::Actor* argActor) {

@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
@@ -140,8 +141,8 @@ namespace chim {
         // Lower is more important; the order the server's catalog uses.
         int eventRank(std::string_view argEvent) {
             static constexpr std::pair<std::string_view, int> RANKS[] = {{"shout_learned", 2}, {"dragon_soul", 3},
-                {"level_up", 4}, {"bleedout", 5}, {"overheard_conversation", 6}, {"woke_up", 7}, {"fast_travel_arrival", 8},
-                {"carriage_arrival", 8}, {"location_entered", 9}, {"lockpick", 10}};
+                {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
+                {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
             for (const auto& [event, rank] : RANKS) {
                 if (event == argEvent) {
                     return rank;
@@ -362,17 +363,17 @@ namespace chim {
                 return rankA != rankB ? rankA < rankB : a.noted > b.noted;
             });
             const HeldEvent held = *best;
+            const auto bestIndex = static_cast<std::size_t>(best - heldEvents.begin());
             const bool overheard = held.event == "overheard_conversation";
             const bool offer = handshake.eventCommentCandidates();
+            // An overheard conversation that cannot be offered drops alone; the events it outranked wait for the next poll.
+            const auto dropOverheard = [&](const char* argReason) {
+                spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+                heldEvents.erase(heldEvents.begin() + static_cast<std::ptrdiff_t>(bestIndex));
+            };
             if (overheard && !offer) {
-                return dropAll("not_supported");
+                return dropOverheard("not_supported");
             }
-            for (const auto& other : heldEvents) {
-                if (&other != &*best) {
-                    spdlog::info("event_comment_skipped event={} reason=outranked", other.event);
-                }
-            }
-            heldEvents.clear();
 
             // An overheard conversation is offered only to followers who can hear both of its speakers.
             std::vector<RE::NiPointer<RE::Actor>> speakers;
@@ -386,8 +387,7 @@ namespace chim {
                     }
                 }
                 if (speakers.size() != 2) {
-                    spdlog::info("event_comment_skipped event={} reason=speakers_gone", held.event);
-                    return;
+                    return dropOverheard("speakers_gone");
                 }
             }
             const float hearing = Config::get().listenDistance;
@@ -416,14 +416,29 @@ namespace chim {
                 return a.first.distance != b.first.distance ? a.first.distance < b.first.distance : a.first.formId < b.first.formId;
             });
             if (found.empty()) {
-                spdlog::info("event_comment_skipped event={} reason=no_speaker", held.event);
-                return;
+                if (overheard) {
+                    return dropOverheard("no_speaker");
+                }
+                return dropAll("no_speaker");
             }
+            for (std::size_t index = 0; index < heldEvents.size(); ++index) {
+                if (index != bestIndex) {
+                    spdlog::info("event_comment_skipped event={} reason=outranked", heldEvents[index].event);
+                }
+            }
+            heldEvents.clear();
 
             const auto comment = std::make_shared<Comment>();
             comment->idle = true;
             comment->event = held.event;
             comment->details = held.details;
+            // The arrival names the place the player stands in now; during the fast travel event it may still be loading.
+            if (held.event == "fast_travel_arrival") {
+                const auto* location = argPlayer.GetCurrentLocation();
+                if (const auto name = location ? Text::from(location->GetFullName()) : std::string(); !name.empty()) {
+                    comment->details["location"] = Text::limit(name, 80);
+                }
+            }
             comment->session = *session;
             if (offer) {
                 // The server picks the speaker from these; each stays pinned by the idle speaker rules it was found by.
@@ -496,6 +511,17 @@ namespace chim {
         }
         const auto now = Clock::now();
         const auto input = inputGeneration.load();
+        // While the player talks through the dialogue menu nothing pairs, and the lines before it no longer count.
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)) {
+            ambientLines.clear();
+            return std::nullopt;
+        }
+        // A scene the player takes part in (a briefing) is spoken to the player, not overheard.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* playerScene = player ? player->GetCurrentScene() : nullptr;
+        if (argScene != 0 && playerScene && playerScene->GetFormID() == argScene) {
+            return std::nullopt;
+        }
         std::erase_if(ambientLines, [&](const AmbientLine& line) {
             return line.epoch != epoch || line.input != input || now - line.at > OVERHEARD_WINDOW;
         });

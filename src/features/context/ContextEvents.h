@@ -161,8 +161,10 @@ namespace chim {
 
         // The topic each speaker began most recently, by speaker form ID: its subtype, its quest and the
         // speaker's scene then. Only the game thread uses it; it is cleared with the subtitles on a new load.
+        static constexpr std::uint16_t NO_TOPIC = 0xFFFF;
         struct SpokenTopic {
-            std::uint16_t subtype = 0;
+            // NO_TOPIC until a topic is seen: 0 would read as kCustom, which can pair as a conversation.
+            std::uint16_t subtype = NO_TOPIC;
             RE::FormID    quest = 0;
             RE::FormID    scene = 0;
         };

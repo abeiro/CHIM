@@ -16,9 +16,8 @@ These events can get one remark from a nearby NPC:
 | --- | --- |
 | `level_up`, `shout_learned`, `dragon_soul`, `lockpick` | Tracked statistics (`TESTrackedStatsEvent`: `Level Increases`, `Shouts Learned` and `Words of Power Learned` (both `shout_learned`), `Dragon Souls Collected`, `Locks Picked`). `lockpick` sends the lockpicking menu's target name and whether it belongs to someone else. |
 | `bleedout` | The player's `TESEnterBleedoutEvent` |
-| `woke_up` | A sleep that ran to its end (`time.skip` cause `sleep`, not interrupted), with `hours` |
-| `fast_travel_arrival` | `TESFastTravelEndEvent`, with `hours` and the current location's name. Stock carriages travel this way too. |
-| `carriage_arrival` | A carriage or ferry hired through CHIM whose arrival was proved, with its destination |
+| `woke_up` | A sleep of at least 4 hours that ran to its end (`time.skip` cause `sleep`, not interrupted), with `hours` |
+| `fast_travel_arrival` | `TESFastTravelEndEvent`, with `hours`. Vanilla carriages and carriages hired through CHIM travel this way too. The location's name is read when the comment is asked for, after the destination has loaded. |
 | `location_entered` | A settled change to a named location, other than the first location of a load |
 | `overheard_conversation` | Two NPCs talking near the player (see below), offered to followers only |
 
@@ -28,7 +27,7 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 - Up to three events are held, each for up to 90 seconds. They wait until the player is out of combat, any fight is settled, and no speech, capture, narrator reply or other comment has priority.
 - The same event again replaces the one held.
 - A Word of Power is noted as `shout_learned`, so one word wall raising both statistics gives one comment.
-- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: shout, dragon soul, level-up, bleedout, overheard conversation, waking up, arrival, entering a place, lockpick.
+- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: shout, dragon soul, level-up, bleedout, waking up, arrival, entering a place, lockpick, overheard conversation. An overheard conversation that cannot be offered (no follower heard both speakers, or the speakers left) is dropped on its own, and the other held events keep waiting.
 - An event is dropped when it expires, crosses a load, or the server does not list it in `event_comment_types`. A server that takes event comments but lists no types gets the first four only.
 - `location_entered` is also dropped when the player changes location again before it is asked for. An unplayed comment about a place is retired on the next location change, and every comment is still retired on a cell change, as before.
 
@@ -44,7 +43,8 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
   - `scene_rid` and `quest_rid`;
   - `listener_rid`, when the line answers another NPC.
 - A line answers another when both are scene lines of the same scene, or custom topics (dialogue packages) said by two NPCs within 600 units of each other, within 20 seconds of each other, with no player input between.
-- Greetings, combat, detection and idle mutters never pair. Followers' own lines are not paired.
+- Greetings, combat, detection, idle mutters and lines whose topic was not seen never pair. Followers' own lines are not paired.
+- Nothing pairs while the player is in the dialogue menu, and the lines before it are forgotten. A scene the player is part of (a briefing) is never an overheard conversation.
 - A pair, or a scene, gets at most one `overheard_conversation` every 120 seconds.
 - It is offered only to followers who are within `[Context] ListenDistance` of both speakers and are neither of them. It needs a server that picks speakers.
 
