@@ -6,6 +6,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/PerceptionScan.h"
+#include "features/vision/PerceptionView.h"
 
 #include <cmath>
 
@@ -41,12 +42,16 @@ namespace chim {
         spdlog::debug("npc_perception_scan rid={} tags={} visited={} sight_checks={} partial={}", ReferenceResolver::toRid(argNpc->GetFormID()),
             reading->tags.size(), reading->visited, reading->sightChecks, reading->partial);
         auto scan = reading->toJson();
-        std::lock_guard lock(mutex);
-        // Only the NPCs who spoke in the last few seconds matter; old entries are dropped as the table grows.
-        if (recent.size() > 64) {
-            std::erase_if(recent, [now](const auto& argEntry) { return now - argEntry.second.at >= REUSE_SECONDS; });
+        {
+            std::lock_guard lock(mutex);
+            // Only the NPCs who spoke in the last few seconds matter; old entries are dropped as the table grows.
+            if (recent.size() > 64) {
+                std::erase_if(recent, [now](const auto& argEntry) { return now - argEntry.second.at >= REUSE_SECONDS; });
+            }
+            recent[argNpc->GetFormID()] = {cellId, position, now, scan};
         }
-        recent[argNpc->GetFormID()] = {cellId, position, now, scan};
+        // A fresh scan may also bring a described picture of the NPC's view, when the server's policy allows one.
+        PerceptionView::get().afterScan(argNpc, *reading);
         return scan;
     }
 }

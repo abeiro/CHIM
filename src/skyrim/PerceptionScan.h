@@ -20,6 +20,13 @@ namespace chim {
         std::string   height;    // level, above, below
         std::vector<std::string> flags;
         std::string   leadsTo;   // a door's destination, or empty
+        // The base form's plugin and local FormID ("00012EB7"), for the server's note on what it is for; empty for people.
+        std::string   basePlugin;
+        std::string   baseLocal;
+        // Where the scan aimed at it, in world space, so a picture can name it at its place on screen.
+        float pointX = 0.0f;
+        float pointY = 0.0f;
+        float pointZ = 0.0f;
     };
 
     struct PerceptionReading {

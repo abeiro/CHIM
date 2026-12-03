@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -198,6 +199,9 @@ namespace chim {
             if (!tag.leadsTo.empty()) {
                 row["leads_to"] = tag.leadsTo;
             }
+            if (!tag.basePlugin.empty() && !tag.baseLocal.empty()) {
+                row["base"] = {{"plugin", tag.basePlugin}, {"baseid", tag.baseLocal}};
+            }
             tagsJson.push_back(std::move(row));
         }
         nlohmann::json out{{"owner_rid", ReferenceResolver::toRid(ownerId)}, {"tags", std::move(tagsJson)}};
@@ -346,6 +350,20 @@ namespace chim {
             tag.distance = static_cast<std::uint32_t>(std::clamp(candidate.distance, 0.0f, 8192.0f));
             tag.bearing = bearingOf(candidate.yaw);
             tag.height = candidate.dz > 150.0f ? "above" : (candidate.dz < -220.0f ? "below" : "level");
+            const auto point = aimPoint(*ref, actor != nullptr);
+            tag.pointX = point.x;
+            tag.pointY = point.y;
+            tag.pointZ = point.z;
+            // The base form of an object (not a person), for the server's note on what it is for.
+            if (const auto* base = ref->GetBaseObject(); base && !actor) {
+                const auto plugin = ReferenceResolver::owningPlugin(base->GetFormID());
+                if (!plugin.empty()) {
+                    char local[9];
+                    std::snprintf(local, sizeof(local), "%08X", static_cast<unsigned>(ReferenceResolver::localFormId(base->GetFormID())));
+                    tag.basePlugin = plugin;
+                    tag.baseLocal = local;
+                }
+            }
             if (actor) {
                 if (actor->IsDead()) {
                     tag.flags.emplace_back("dead");

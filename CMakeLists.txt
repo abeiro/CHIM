@@ -257,6 +257,7 @@ add_commonlibsse_plugin(
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
 		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
+		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
