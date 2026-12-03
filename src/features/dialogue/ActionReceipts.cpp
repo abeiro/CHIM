@@ -162,6 +162,10 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Cheat Mode console command (confirm first) and the inspect target checks.
+                "command_run",
+                "command_refused",
+                "confirm_unavailable",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

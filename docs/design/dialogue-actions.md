@@ -220,7 +220,13 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
    agent with that `character_id` in this session, that NPC and target are loaded and different,
    and that the NPC is alive and not fighting. A direct inspect whose chain is no longer the latest
    direct player line, or that arrives after a player cancel or push-to-talk, is refused as
-   `cancelled/superseded`. It records the action under its message ID (one per
+   `cancelled/superseded`. A direct inspect may name only an actor its own line sent (the player and the
+   `rid`s of `actors.present`, `actors.companions` and `actors.nearby`, frozen by
+   `DialogueActions::freezeInspectCandidates()` when the line is noted); any other target is
+   `refused/target_unavailable`. The target must also share the NPC's cell or worldspace, be at most
+   8192 units from the NPC (`MAX_INSPECT_DISTANCE`) and, unless it is the player, within the larger of
+   `[Context]` listen and nearby distance plus 512 of the player; otherwise `refused/out_of_reach`.
+   A Director scene inspect keeps its own frozen-actor check. It records the action under its message ID (one per
    NPC; a newer one replaces it; 90 s at most; cleared on load or new game) and queues
    `CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken)`. `helperToken` is a random id
    for that call. The helper echoes it only if it stops before looking.
@@ -1108,6 +1114,32 @@ Choosing the player uses the existing Follow Player package and keeps the Target
 An older plugin with no follow-actor package refuses another actor (`follow_actor_unsupported`)
 and can still follow the player. `order_bound` means the slot took the order.
 `already_following` means the NPC was already following that actor. A load or disconnect drops a report that has not been sent.
+
+## Cheat Mode console command
+
+```json
+"result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "0001A694", "character_id": 42,
+           "console_command": "player.additem f 100"}
+```
+
+`CheatConsole` accepts the action once, only for the Cheat Mode line, NPC, load and connection that carried
+`cheat_console: 1`, and only for a command of one printable line of at most 200 characters whose verb is not one
+of the 12 blocked verbs (quit, batch files, save and load, the menu and collision toggles). Nothing runs on
+arrival. The command waits (at most 60 s) for the chat to close and for no menu, pause or other CHIM window;
+while the chat is open the player is told once to close it. Then the exact command is shown in the CHIM
+confirmation dialog (Cancel, Run), or in the game's message box (Cancel, Run) when the dialog cannot own the
+screen. Only Run hands the command to the console compiler. A marked action reports:
+
+- `applied/command_run`: the player chose Run and the command was compiled and run. The console reports no
+  result, so this does not prove what the command did.
+- `cancelled/player_cancel` (Cancel, Escape, the close control), `cancelled/new_line`, `cancelled/push_to_talk`,
+  `cancelled/player_cancel` from a cancelled reply, `cancelled/interrupted` (a menu, pause or page reload took
+  the dialog), `cancelled/expired` (not shown or not answered within 60 s each), `cancelled/replaced` (a newer
+  command for the same line).
+- `refused/binding_mismatch`, `refused/superseded` (not the open offer), `refused/command_refused` (empty, too
+  long, not one line or a blocked verb), `refused/confirm_unavailable` (neither dialog could be shown).
+
+A load drops a waiting command without a report. No cancelled or refused outcome asks for a reply.
 
 ## Action receipts
 

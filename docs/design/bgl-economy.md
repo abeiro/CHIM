@@ -64,12 +64,18 @@ Accepted shapes (anything else is `bad_params`):
 | Sale to the market | null | give | > 0, added to the NPC; the item is removed from the game |
 | Sale to a merchant | set | give | > 0, from the merchant's container |
 | Purchase | set | take | < 0, the NPC pays the merchant's container |
-| Production | null | neither; `produce` set | 0 to 100000, added to the NPC (0: no pay) |
+| Production | null | neither; `produce` set | 0 to 10000, added to the NPC (0: no pay) |
 
 A services shift is a plain wage. A miner's or farmer's shift is a production (see below).
 
-An item is `{plugin, baseid}` or `{rid}`, never gold or a leveled list; count is 1 to 100 and gold at
-most 100000 either way.
+An item is `{plugin, baseid}` or `{rid}`, never gold or a leveled list; count is 1 to 50 and gold at
+most 10000 either way.
+
+Every call also names `playthrough_id` and `session_id`, the load it was decided for (lowercase UUIDs). A
+missing one is `scope_required`, a malformed one `bad_params` and another load `session_mismatch`; nothing
+moves and repeats are answered only within the named load. Each load also has a rolling budget: at most 30
+new transfers moving or making at most 30000 gold in all within 60 s. A call past it answers `busy` and
+changes nothing, so the server asks again later. Repeats of a remembered id are not counted.
 
 Steps:
 
@@ -108,12 +114,12 @@ and `merchant_item_count`. Log lines: `bgl_merchant_read`, `bgl_transfer_started
 
 A work shift's output: `count` units of the item are made from nothing in the NPC's inventory
 (`AddObjectToContainer`), then the pay, when `gold` is above 0, made from nothing too. `merchant`, `give`
-and `take` must be null or absent and `gold` 0 to 100000 (absent counts as 0), else `bad_params`.
+and `take` must be null or absent and `gold` 0 to 10000 (absent counts as 0), else `bad_params`.
 
 The item must be producible: a misc object (ore, ingots, pelts...), an ingredient or a food, playable,
 named, not gold, not deleted and not a leveled list. Weapons, armor, books, keys, potions and scrolls are
 left out. Refusals before anything moves: `bad_item` (the reference names no producible item), `bad_count`
-(not 1 to 100), `item_not_plain` (the NPC's stack of that item holds quest, worn or enchanted units or
+(not 1 to 50), `item_not_plain` (the NPC's stack of that item holds quest, worn or enchanted units or
 other extra data, or would pass 1000000), `gold_not_plain`, `busy`, `gold_unavailable`.
 
 The id, the repeat rule and the before/after checks are the ones above: the item total must grow by
