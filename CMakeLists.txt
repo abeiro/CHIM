@@ -250,6 +250,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h

@@ -131,6 +131,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "maxseconds") {
                 number(key, value, 1.0f, MAX_VOICE_SECONDS, config.voice.maxSeconds);
+            } else if (section == "voice" && key == "openmickey") {
+                number(key, value, 0.0f, 255.0f, config.voice.openMicKey);
             } else if (section == "voice" && key == "microphonedeviceid") {
                 config.voice.microphoneDeviceId = value;
             } else if (section == "seat" && key == "searchradius") {
@@ -222,6 +224,13 @@ namespace chim {
             spdlog::warn("config_ignored key=chat.contextkey value={} reason=key_conflict", contextKey);
             config.chatContextKey = 0.0f;
         }
+        // The open mic key came last of all, so it gives way to every other key.
+        const auto openMicKey = static_cast<std::uint32_t>(config.voice.openMicKey);
+        if (openMicKey != 0 && (takenBefore(openMicKey) || openMicKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
+                                   openMicKey == static_cast<std::uint32_t>(config.chatContextKey))) {
+            spdlog::warn("config_ignored key=voice.openmickey value={} reason=key_conflict", openMicKey);
+            config.voice.openMicKey = 0.0f;
+        }
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",
             argPath.string(), Log::transport(config.apiUrl), Log::transport(config.socketUrl), fmt::join(config.npcKeywords, ","),
@@ -232,8 +241,8 @@ namespace chim {
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
             config.audio.vanillaVoiceRestoreSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
-        spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
-            config.voice.microphoneDeviceId.empty() ? "default" : "configured");
+        spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={} open_mic_key={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
+            config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={}", config.visionBackground, config.visionUseSoulGaze);
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
             static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);

@@ -13,6 +13,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
 #include "ui/MasterMenuView.h"
@@ -1700,10 +1701,15 @@ namespace chim {
         pendingOwner = loaded.owner;
         auto path = intent.path;
         auto body = intent.body;
+        // A saved open mic or speech setting is read again by open mic, so it applies without a restart.
+        const bool speechSetting = intent.kind == "global" && intent.key.starts_with("speech.");
         const bool queued = queueWrite(path, std::move(body),
-            [token, intent = std::move(intent)](const ApiResponse& argResponse) {
+            [token, speechSetting, intent = std::move(intent)](const ApiResponse& argResponse) {
                 const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && isAcknowledged(intent, argResponse.body));
                 const int status = argResponse.status;
+                if (speechSetting && argResponse.status == 200) {
+                    OpenMic::get().refreshSettings("settings_saved");
+                }
                 ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
             },
             session.localEpoch,
