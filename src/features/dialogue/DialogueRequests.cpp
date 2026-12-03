@@ -1160,14 +1160,14 @@ namespace chim {
                 }
             }
         }
+        // Every dialogue.request asks the listener for a reply, so it carries what the listener can see from its own eyes.
+        if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+            if (auto perception = NpcPerception::get().forReply(argListener)) {
+                body["npc_perception"] = std::move(*perception);
+            }
+        }
         if (directPlayerLine) {
             body["player_presentation_receipt"] = 1;
-            // What the listener can see from its own eyes, when the server reads it and the NPC's view may have changed.
-            if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
-                if (auto perception = NpcPerception::get().forDialogue(argListener)) {
-                    body["npc_perception"] = std::move(*perception);
-                }
-            }
             if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
                 const auto rid = ReferenceResolver::toRid(listenerRef);
                 const auto agent = AgentRegistry::get().find(rid);

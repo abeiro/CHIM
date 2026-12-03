@@ -71,7 +71,6 @@
 #include "features/trading/HireCarriage.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
-#include "features/vision/NpcPerception.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/SoulgazeKey.h"
 #include "features/vision/UseSoulGaze.h"
@@ -298,8 +297,6 @@ namespace chim {
             auto* ui = RE::UI::GetSingleton();
             if (actor) {
                 NpcRegistration::activateManually(actor);
-                // A manual activation also tells the server what the NPC can see from where it stands.
-                NpcPerception::get().onActivated(actor);
             } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
                 RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
             }
