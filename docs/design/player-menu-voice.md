@@ -40,8 +40,10 @@ its own runtime check before the wrap is allowed there.
    words from the server (a reworded line moves the mouth for its own words) and no subtitle
    (`SpeechLine::hideSubtitle`; the choice is already on screen). `onPresentation` keeps it out of the
    chat history; the vanilla dialogue capture still records the menu text.
-5. The click is released when the line ends (`finish`), 250 ms before the clip's end (`overlap`, from
-   the server's `duration_ms`), or at once (`none`). A click is never held longer than 15 seconds.
+5. The click is released when the line ends (`finish`), 250 ms before the clip's end (`overlap`: the
+   server's `duration_ms`, counted from when SpeakerManager reports the player speaking), or at once
+   (`none`). A click is never held longer than 15 seconds. Releasing the click never stops the
+   player's line; only dropping it (step 6, or another click) does.
 6. Closing the menu, or a new menu instance, drops a held click, stops the player's line (its
    `playbackCurrent` turns false) and sends `menu-cancel`.
 

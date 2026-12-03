@@ -254,7 +254,6 @@ namespace chim {
             if (chainId.empty() || joined == lastPrefetch) {
                 return;
             }
-            lastPrefetch = joined;
             chain = chainId;
             epoch = menuEpoch;
             generation = menuGeneration;
@@ -264,8 +263,9 @@ namespace chim {
             return;
         }
         nlohmann::json body = {{"type", "player_voice.menu_prefetch"}, {"session_id", session->sessionId}, {"chain_id", chain}, {"lines", lines}};
-        ApiClient::get().post(PREFETCH_PATH, std::move(body), [this, generation](const ApiResponse& argResponse) {
-            // The answer carries the settings; it is kept only for the menu that asked.
+        ApiClient::get().post(PREFETCH_PATH, std::move(body), [this, generation, joined](const ApiResponse& argResponse) {
+            // The answer carries the settings; it is kept only for the menu that asked. Only an answered
+            // list counts as sent, so a list the server missed is sent again after the next NPC line.
             if (argResponse.status != 202 || !argResponse.body.is_object()) {
                 spdlog::info("menu_voice_prefetch_refused status={} error={}", argResponse.status, argResponse.error);
                 return;
@@ -278,6 +278,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (generation == menuGeneration) {
                 settings = received;
+                lastPrefetch = joined;
             }
             spdlog::debug("menu_voice_prefetch_answered enabled={} wait={} cold_wait_ms={}", received.enabled, received.wait, received.coldWaitMs);
         }, epoch);
@@ -314,7 +315,8 @@ namespace chim {
         // UI thread. A click is held only when the server said the feature is on for this menu, the
         // clicked choice can be read and nothing else is speaking.
         std::lock_guard lock(mutex);
-        if (heldClick && !heldClick->released) {
+        // A released click stays here until its UI task handed it to the game, so a click in between waits too.
+        if (heldClick) {
             spdlog::debug("menu_voice_click_ignored reason=choice_held");
             return true;
         }
@@ -326,6 +328,10 @@ namespace chim {
             if (!argArgs[index].IsNumber() && !argArgs[index].IsUndefined()) {
                 return false;
             }
+        }
+        const auto& responseId = ArgsPeek::responseId(argArgs);
+        if (!responseId.IsNumber() && !responseId.IsUndefined() && !responseId.IsNull()) {
+            return false;
         }
         const auto* topics = RE::MenuTopicManager::GetSingleton();
         if (!topics || !topics->dialogueList) {
@@ -357,7 +363,7 @@ namespace chim {
         }
 
         auto click = std::make_shared<HeldClick>();
-        click->responseId = ArgsPeek::responseId(argArgs);
+        click->responseId = responseId;
         click->handler = argArgs.GetHandler();
         click->movie = argArgs.GetMovie();
         for (std::uint32_t index = 0; index < argArgs.GetArgCount(); ++index) {
@@ -384,6 +390,10 @@ namespace chim {
         const auto answerDeadline = std::max(coldDeadline, argClick->heldAt + FIRST_ANSWER_WAIT);
         const auto hardDeadline = argClick->heldAt + MAX_HOLD;
         const auto current = [this, argClick]() { return clickGeneration.load() == argClick->generation && !argClick->released; };
+        // The line itself stops only when the click is dropped (menu closed, another click), never when
+        // the click goes back to the game: the NPC may start while the player is still talking.
+        const auto generation = argClick->generation;
+        const auto lineCurrent = [this, generation]() { return clickGeneration.load() == generation; };
 
         std::optional<nlohmann::json> ready;
         while (current()) {
@@ -432,26 +442,27 @@ namespace chim {
         line.hideSubtitle = true;
         line.originEpoch = argClick->epoch;
         line.utteranceId = std::format("menu-voice-{}", argClick->generation);
-        line.playbackCurrent = current;
+        line.playbackCurrent = lineCurrent;
         line.onPresentation = [ended](const char*, bool) { ended->store(true); };
         if (line.audioPath.empty() || !SpeakerManager::get().say(std::move(line))) {
             release(argClick, "not_queued");
             return;
         }
-        const auto saidAt = std::chrono::steady_clock::now();
         const auto duration = std::chrono::milliseconds(std::max(0, ready->value("duration_ms", 0)));
         const auto& wait = argClick->settings.wait;
         if (wait == "none") {
             release(argClick, "no_wait");
             return;
         }
-        // Overlap releases a little before the clip's end, counted from when the line was queued.
+        // Overlap releases a little before the clip's end, counted from when the player starts speaking
+        // (SpeakerManager reports the player as its speaker once the audio was fetched and begun).
+        const bool overlap = wait == "overlap" && duration > OVERLAP;
         std::optional<std::chrono::steady_clock::time_point> earlyRelease;
-        if (wait == "overlap" && duration > OVERLAP) {
-            earlyRelease = saidAt + duration - OVERLAP;
-        }
         while (current() && !ended->load()) {
             const auto now = std::chrono::steady_clock::now();
+            if (overlap && !earlyRelease && SpeakerManager::get().activeSpeaker() == SpeechLine::PLAYER_ID) {
+                earlyRelease = now + duration - OVERLAP;
+            }
             if ((earlyRelease && now >= *earlyRelease) || now >= hardDeadline) {
                 break;
             }
@@ -472,6 +483,10 @@ namespace chim {
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::warn("menu_voice_release_failed reason=no_task_interface");
+            std::lock_guard lock(mutex);
+            if (heldClick == argClick) {
+                heldClick.reset();
+            }
             return;
         }
         tasks->AddUITask([this, argClick]() {
