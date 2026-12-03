@@ -124,7 +124,13 @@ under `gate`), *Listening*, *Hearing you*, *Transcribing*. Page version 4.
 ## Microphone
 
 The microphone is the server's `speech.open_mic.device_id` when set, else `[Voice]
-MicrophoneDeviceId`, else the Windows default. A configured device that cannot be used is never
+MicrophoneDeviceId`, else the Windows default. In the in-game Settings window (Global Settings,
+group `speech`) that setting is a list of this PC's active recording devices by name, the Windows
+default first and marked, plus "chim.ini MicrophoneDeviceId, else the Windows default" (empty). A
+saved device that is not connected now is listed as "Saved microphone (not connected)". The list is
+read on open mic's listener thread at start and again each time the window opens (never on the game
+thread). Saving it reloads the open mic settings, and the stream reopens on the new device at once,
+without restarting the game. Push-to-talk keeps using `[Voice] MicrophoneDeviceId`. A configured device that cannot be used is never
 replaced by another. A device that fails while streaming stops open mic with one notice; it is
 opened again after 5 s. Muting closes the microphone.
 

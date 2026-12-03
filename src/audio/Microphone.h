@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // One finished recording. wav is empty when nothing was kept (discarded, failed or at the limit).
@@ -24,6 +25,15 @@ namespace chim {
         bool        discarded = false;
         // Reason the microphone could not record, in words the player understands; empty on success.
         std::string error;
+    };
+
+    // One active recording device, for the in-game microphone picker.
+    struct MicrophoneDevice {
+        // Endpoint ID exactly as Windows reports it, in UTF-8.
+        std::string id;
+        // Friendly name, such as "Microphone (USB Audio)"; empty when Windows does not report it.
+        std::string name;
+        bool        isDefault = false;
     };
 
     // Stateless recorder. Each call opens the microphone, records, and closes it again, so nothing is
@@ -55,6 +65,10 @@ namespace chim {
         // reads the device list; nothing is opened or recorded. Blocks briefly, so call it from a
         // worker, never the game thread. Every failure is logged here and never reaches the caller.
         static void logCaptureDevices(const std::string& argSelectedId) noexcept;
+
+        // Lists the active recording devices, the Windows default first. Only reads the device list.
+        // Blocks briefly, so call it from a worker. Empty when the list cannot be read (logged here).
+        static std::vector<MicrophoneDevice> listCaptureDevices() noexcept;
 
         // Open mic: opens the device once (same choice and refusal rules as record()) and calls argSink with
         // every block of new samples (16 kHz mono 16-bit) about every POLL_INTERVAL, until argKeepGoing

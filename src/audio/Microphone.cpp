@@ -531,6 +531,60 @@ namespace chim {
         }
     }
 
+    std::vector<MicrophoneDevice> Microphone::listCaptureDevices() noexcept {
+        std::vector<MicrophoneDevice> list;
+        try {
+            ComScope com;
+            if (!com.usable()) {
+                spdlog::warn("microphone_list_failed step=com");
+                return list;
+            }
+            ComPtr<IMMDeviceEnumerator> devices;
+            HRESULT                     result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices));
+            if (FAILED(result)) {
+                spdlog::warn("microphone_list_failed step=device_enumerator hresult={:08X}", static_cast<std::uint32_t>(result));
+                return list;
+            }
+            std::wstring      defaultId;
+            ComPtr<IMMDevice> defaultDevice;
+            if (SUCCEEDED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &defaultDevice))) {
+                HRESULT idResult = S_OK;
+                defaultId = wideDeviceId(defaultDevice.Get(), idResult);
+            }
+            ComPtr<IMMDeviceCollection> collection;
+            UINT                        total = 0;
+            result = devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &collection);
+            if (SUCCEEDED(result)) {
+                result = collection->GetCount(&total);
+            }
+            if (FAILED(result)) {
+                spdlog::warn("microphone_list_failed step=enumerate hresult={:08X}", static_cast<std::uint32_t>(result));
+                return list;
+            }
+            for (UINT index = 0; index < total; ++index) {
+                ComPtr<IMMDevice> device;
+                if (FAILED(collection->Item(index, &device))) {
+                    continue;
+                }
+                HRESULT    idResult = S_OK;
+                const auto wideId = wideDeviceId(device.Get(), idResult);
+                auto       id = toUtf8(wideId.c_str());
+                if (FAILED(idResult) || id.empty()) {
+                    continue;
+                }
+                list.push_back({std::move(id), friendlyName(device.Get()), !defaultId.empty() && wideId == defaultId});
+            }
+            std::stable_partition(list.begin(), list.end(), [](const MicrophoneDevice& argDevice) { return argDevice.isDefault; });
+        } catch (...) {
+            list.clear();
+            try {
+                spdlog::warn("microphone_list_failed step=exception");
+            } catch (...) {
+            }
+        }
+        return list;
+    }
+
     std::string Microphone::wavFile(const std::string& argSamples) {
         // The canonical 44-byte layout (RIFF, a 16-byte PCM fmt chunk, one data chunk), which is
         // exactly what the server's speech route accepts. All fields are little-endian.

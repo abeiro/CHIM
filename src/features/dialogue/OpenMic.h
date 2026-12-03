@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "audio/Microphone.h"
 #include "audio/SpeechSegmenter.h"
 #include "net/ApiClient.h"
 
@@ -112,6 +113,11 @@ namespace chim {
         // Any thread: true while open mic is listening or has an utterance in progress.
         bool listening() const;
 
+        // Any thread: the recording devices last listed, the Windows default first; empty before the first list.
+        std::vector<MicrophoneDevice> devices() const;
+        // Any thread: asks the listener thread to list the devices again (the Settings window is opening).
+        void requestDeviceList();
+
         // Any thread: the server's NPC voice policy is barge_in.
         bool bargeIn() const;
 
@@ -139,6 +145,8 @@ namespace chim {
         void onSamples(const std::int16_t* argSamples, std::size_t argCount);
         // Listener thread: one block of samples while calibrating.
         void calibrate(const std::int16_t* argSamples, std::size_t argCount, std::chrono::steady_clock::time_point argNow);
+        // Listener thread: lists the devices when asked; takes the lock itself.
+        void listDevicesIfWanted();
         // Under mutex: open mic should be listening now.
         bool wantedLocked() const;
         void storeSettings(const ApiResponse& argResponse, const char* argReason);
@@ -163,6 +171,8 @@ namespace chim {
         std::uint64_t           discardedId = 0;
         std::uint64_t           nextUtterance = 0;
         std::string             lastNotice;
+        std::vector<MicrophoneDevice> deviceList;
+        bool                    deviceListWanted = true;
         std::chrono::steady_clock::time_point lastNoticeAt;
         // The loudness speech mode of the last utterance handed to a take, under mutex.
         std::uint64_t           speechModeId = 0;

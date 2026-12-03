@@ -243,9 +243,13 @@ namespace chim {
         // device changes, or the device fails (then wait RETRY_DELAY and try again).
         while (true) {
             std::string device;
+            listDevicesIfWanted();
             {
                 std::unique_lock lock(mutex);
-                wakeUp.wait(lock, [this]() { return wantedLocked(); });
+                wakeUp.wait(lock, [this]() { return wantedLocked() || deviceListWanted; });
+                if (!wantedLocked()) {
+                    continue;
+                }
                 device = settings.deviceId.empty() ? Config::get().voice.microphoneDeviceId : settings.deviceId;
                 segmenter.configure(settings.segmenter);
                 appliedGeneration = settingsGeneration;
@@ -257,6 +261,7 @@ namespace chim {
             const auto error = Microphone::stream(
                 device, [this](const std::int16_t* argSamples, std::size_t argCount) { onSamples(argSamples, argCount); },
                 [this, &device]() {
+                    listDevicesIfWanted();
                     std::lock_guard lock(mutex);
                     const auto& wantedDevice = settings.deviceId.empty() ? Config::get().voice.microphoneDeviceId : settings.deviceId;
                     return wantedLocked() && wantedDevice == device;
@@ -542,6 +547,33 @@ namespace chim {
                 return;
             }
         }
+    }
+
+    std::vector<MicrophoneDevice> OpenMic::devices() const {
+        std::lock_guard lock(mutex);
+        return deviceList;
+    }
+
+    void OpenMic::requestDeviceList() {
+        {
+            std::lock_guard lock(mutex);
+            deviceListWanted = true;
+        }
+        wakeUp.notify_all();
+    }
+
+    void OpenMic::listDevicesIfWanted() {
+        {
+            std::lock_guard lock(mutex);
+            if (!deviceListWanted) {
+                return;
+            }
+            deviceListWanted = false;
+        }
+        auto listed = Microphone::listCaptureDevices();
+        spdlog::info("open_mic_devices count={}", listed.size());
+        std::lock_guard lock(mutex);
+        deviceList = std::move(listed);
     }
 
     void OpenMic::onGameMenuOpened() {
