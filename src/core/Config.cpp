@@ -125,6 +125,14 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
             } else if (section == "soulgaze" && key == "gestures") {
                 config.soulgazeGestures = flag(value);
+            } else if (section == "perception" && key == "enabled") {
+                config.perceptionEnabled = flag(value);
+            } else if (section == "perception" && key == "fovdegrees") {
+                number(key, value, 30.0f, 170.0f, config.perceptionFovDegrees);
+            } else if (section == "perception" && key == "interiorrange") {
+                number(key, value, 256.0f, 8192.0f, config.perceptionInteriorRange);
+            } else if (section == "perception" && key == "exteriorrange") {
+                number(key, value, 256.0f, 8192.0f, config.perceptionExteriorRange);
             } else if (section == "vision" && key == "background") {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {

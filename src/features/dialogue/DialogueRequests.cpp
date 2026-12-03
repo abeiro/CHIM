@@ -41,6 +41,7 @@
 #include "features/dialogue/DialoguePluginAction.h"
 #include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
+#include "features/vision/NpcPerception.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
@@ -1161,6 +1162,12 @@ namespace chim {
         }
         if (directPlayerLine) {
             body["player_presentation_receipt"] = 1;
+            // What the listener can see from its own eyes, when the server reads it and the NPC's view may have changed.
+            if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+                if (auto perception = NpcPerception::get().forDialogue(argListener)) {
+                    body["npc_perception"] = std::move(*perception);
+                }
+            }
             if (ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
                 const auto rid = ReferenceResolver::toRid(listenerRef);
                 const auto agent = AgentRegistry::get().find(rid);

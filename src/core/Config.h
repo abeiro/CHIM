@@ -112,6 +112,13 @@ namespace chim {
         // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
         // describes the scene, as before.
         bool soulgazeGestures = true;
+        // [Perception] Enabled: when the player talks to or activates an NPC, scan what is in front of its eyes
+        // (people and objects it has a line of sight to) and send it to the server for that NPC's replies.
+        bool perceptionEnabled = true;
+        // [Perception] FovDegrees, InteriorRange, ExteriorRange: the cone width and how far the scan reaches (game units).
+        float perceptionFovDegrees = 110.0f;
+        float perceptionInteriorRange = 2048.0f;
+        float perceptionExteriorRange = 4096.0f;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.
