@@ -9,6 +9,7 @@
 
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/trading/CarriageDestinations.h"
 #include "features/trading/TradeTransfer.h"
 #include "skyrim/ActorCondition.h"
@@ -728,6 +729,7 @@ namespace chim {
             }
         }
         spdlog::info("hire_carriage_arrived token={} marker={:08X} travel_hours={:.3f}", copy.token, copy.markerId, *copy.travelHours);
+        DialogueRequests::noteEventComment("carriage_arrival", {{"destination", copy.destination.substr(0, 80)}});
         finish(copy.token, !cancelled && sameConnection(copy.kind, copy.connection) ? pay(copy) : Result::UNPAID);
     }
 
@@ -774,6 +776,7 @@ namespace chim {
             }
         }
         spdlog::info("hire_carriage_arrived token={} marker={:08X} travel_hours={:.3f}", copy.token, copy.markerId, *copy.travelHours);
+        DialogueRequests::noteEventComment("carriage_arrival", {{"destination", copy.destination.substr(0, 80)}});
         finish(copy.token, !cancelled && sameConnection(copy.kind, copy.connection) ? pay(copy) : Result::UNPAID);
     }
 

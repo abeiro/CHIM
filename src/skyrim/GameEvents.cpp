@@ -859,7 +859,9 @@ namespace chim {
                 const auto speakerRef = argEvent.speakerRef.get();
                 VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
             }
-            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            const auto topicSpeaker = argEvent.speakerRef.get();
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd,
+                topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {

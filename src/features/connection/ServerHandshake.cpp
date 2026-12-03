@@ -138,6 +138,19 @@ namespace chim {
             // Game event comments go only to a server that says it takes dialogue.event_comment.
             const auto eventComments = capabilities->find("event_comments");
             result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            const auto candidates = capabilities->find("event_comment_candidates");
+            result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
+                candidates->get<bool>();
+            // Only short event names are kept, at most 32; anything else in the list is ignored.
+            const auto types = capabilities->find("event_comment_types");
+            if (result.eventComments && types != capabilities->end() && types->is_array()) {
+                for (const auto& type : *types) {
+                    if (type.is_string() && !type.get_ref<const std::string&>().empty() && type.get_ref<const std::string&>().size() <= 48 &&
+                        result.eventCommentTypes.size() < 32) {
+                        result.eventCommentTypes.push_back(type.get<std::string>());
+                    }
+                }
+            }
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
             const auto smartWait = capabilities->find("smart_wait");
             result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
@@ -632,6 +645,23 @@ namespace chim {
         // Same connection rule as Auto Chat.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
+    }
+
+    bool ServerHandshake::eventCommentCandidates() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.eventCommentCandidates;
+    }
+
+    bool ServerHandshake::eventCommentType(std::string_view argEvent) const {
+        static constexpr std::string_view FIRST_FOUR[] = {"level_up", "shout_learned", "word_learned", "bleedout"};
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.eventComments) {
+            return false;
+        }
+        if (current.eventCommentTypes.empty()) {
+            return std::find(std::begin(FIRST_FOUR), std::end(FIRST_FOUR), argEvent) != std::end(FIRST_FOUR);
+        }
+        return std::find(current.eventCommentTypes.begin(), current.eventCommentTypes.end(), argEvent) != current.eventCommentTypes.end();
     }
 
     std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {

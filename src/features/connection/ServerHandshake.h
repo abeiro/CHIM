@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace chim {
     // Shared handshake state for the current socket connection. Safe from any thread.
@@ -111,6 +113,10 @@ namespace chim {
             // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
             // comment on a player level-up, learned shout or Word of Power, or bleedout.
             bool        eventComments = false;
+            // server.capabilities.event_comment_candidates: dialogue.event_comment takes up to 8 candidates and details,
+            // and the server picks the speaker. event_comment_types lists the events it comments on.
+            bool        eventCommentCandidates = false;
+            std::vector<std::string> eventCommentTypes;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
@@ -277,6 +283,13 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.event_comment. An older server refuses
         // the type, so no game event comment is asked for without it.
         bool eventComments() const;
+
+        // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
+        bool eventCommentCandidates() const;
+
+        // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
+        // comments on the first four only: level_up, shout_learned, word_learned and bleedout.
+        bool eventCommentType(std::string_view argEvent) const;
 
         // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
         std::optional<std::uint64_t> smartWaitGeneration() const;
