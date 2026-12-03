@@ -21,6 +21,7 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/dialogue/ActionReceipts.h"
@@ -2026,6 +2027,40 @@ namespace chim {
                 return;
             }
         }
+        // A free-text Interact narration is the narrator's line for one run this load receipted. It has no speaker rid.
+        if (const auto early = payload->value("result", nlohmann::json::object()); text(early, "kind") == "interact_narration") {
+            SpeechLine narration;
+            narration.speakerId = SpeechLine::NARRATOR_ID;
+            narration.listenerId = SpeechLine::PLAYER_ID;
+            narration.text = text(early.value("speech", nlohmann::json::object()), "text");
+            narration.audioPath = audioFile(early);
+            narration.requestId = text(*payload, "origin_request_id");
+            narration.chainId = text(*payload, "chain_id");
+            narration.messageId = argMessageId;
+            narration.microphoneEpoch = argMicrophoneEpoch;
+            narration.originEpoch = argOriginEpoch;
+            narration.utteranceId = "message-" + std::to_string(argMessageId);
+            narration.onEnded = [argMessageId, requestId = narration.requestId, chainId = narration.chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+            };
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const bool claimed = message.bound && InteractCompositions::get().claimNarration(runId, argOriginEpoch, sessionId, argMessageId);
+            spdlog::info("interact_narration_received message_id={} run_id={} claimed={} audio={}", argMessageId, Log::shown(runId), claimed,
+                !narration.audioPath.empty());
+            if (claimed) {
+                // The run's reaction waits for this playback to end, however it ends (spoken, skipped, interrupted or failed).
+                narration.onEnded = [report = narration.onEnded, runId, argOriginEpoch, sessionId, argMessageId](SpeechOutcome argOutcome) {
+                    report(argOutcome);
+                    InteractCompositions::get().onNarrationEnded(runId, argOriginEpoch, sessionId, argMessageId);
+                };
+            }
+            const auto finish = narration.onEnded;
+            if (!claimed || !SpeakerManager::get().say(std::move(narration))) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         auto line = toSpeechLine(*payload);
         if (!line) {
             spdlog::warn("dialogue_message_ignored message_id={} reason=no_speaker_or_text", argMessageId);
@@ -2103,6 +2138,41 @@ namespace chim {
             if (line->onEnded) {
                 line->onEnded(SpeechOutcome::SKIPPED);
             }
+            return;
+        }
+        if (kind == "companion_comment" && result.contains("interact_run_id")) {
+            // The target's reaction to a free-text Interact run. The game did not ask for it as a companion comment, so it is
+            // bound to the run instead: its own target, once, played only after that run's narration playback has ended.
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const auto afterMessage = message.afterMessageId;
+            const bool claimed = message.bound && runId == line->chainId &&
+                InteractCompositions::get().claimReaction(runId, ReferenceResolver::toRid(line->speakerId), argOriginEpoch, sessionId, afterMessage);
+            spdlog::info("interact_reaction_received message_id={} run_id={} claimed={}", argMessageId, Log::shown(runId), claimed);
+            if (!claimed) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            line->playbackCurrent = [argOriginEpoch, sessionId]() { return LoadEpoch::matches(argOriginEpoch, sessionId); };
+            // Held until that run's narration playback has ended (or there is none), at most 120 s idle; a load,
+            // disconnect or cell change drops it. Exactly one of the two closures runs.
+            const auto finish = line->onEnded;
+            auto held = std::make_shared<SpeechLine>(std::move(*line));
+            auto play = [held, finish]() {
+                if (!SpeakerManager::get().say(std::move(*held)) && finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            auto drop = [finish]() {
+                if (finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            InteractCompositions::get().holdReaction(runId, argOriginEpoch, sessionId, afterMessage, std::move(play), std::move(drop));
             return;
         }
         if (kind == "companion_comment") {

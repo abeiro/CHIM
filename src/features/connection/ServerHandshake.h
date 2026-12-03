@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace chim {
     // Shared handshake state for the current socket connection. Safe from any thread.
@@ -113,6 +115,10 @@ namespace chim {
             // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
             // comment on a player level-up, learned shout or Word of Power, or bleedout.
             bool        eventComments = false;
+            // server.capabilities.event_comment_candidates: dialogue.event_comment takes up to 8 candidates and details,
+            // and the server picks the speaker. event_comment_types lists the events it comments on.
+            bool        eventCommentCandidates = false;
+            std::vector<std::string> eventCommentTypes;
             // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
             bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
@@ -158,6 +164,8 @@ namespace chim {
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
+            // server.capabilities.interact_plan, JSON true on its own.
+            bool        interactPlan = false;
             bool        narratorSyncAuthored = false;
             // server.capabilities.narrator_cancel, narrator_retire, narrator_triggers, narrator_books and
             // narrator_prompt_texts, each JSON true on its own. Cancel and retire are sent only when present; the
@@ -286,6 +294,13 @@ namespace chim {
         // the type, so no game event comment is asked for without it.
         bool eventComments() const;
 
+        // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
+        bool eventCommentCandidates() const;
+
+        // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
+        // comments on the first four only: level_up, shout_learned, word_learned and bleedout.
+        bool eventCommentType(std::string_view argEvent) const;
+
         // True only while the current connection reports open_mic, so open mic settings can be read.
         bool openMic() const;
 
@@ -354,6 +369,18 @@ namespace chim {
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.interact_compositions as JSON true, else nothing.
         std::optional<std::uint64_t> interactCompositionsGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.interact_plan as JSON true, else nothing.
+        std::optional<std::uint64_t> interactPlanGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer offers
+        // interact_compositions or interact_plan, else nothing. Interact runs and their receipts are bound to it.
+        std::optional<std::uint64_t> interactRunsGeneration() const;
+
+        // Any thread: true when this connection's health answer is compatible and has no interact_plan,
+        // so the Interact power can be removed. False while the answer is pending or offline.
+        bool interactPlanAbsent() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before

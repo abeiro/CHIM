@@ -133,6 +133,8 @@ namespace chim {
                 number(key, value, 256.0f, 8192.0f, config.perceptionInteriorRange);
             } else if (section == "perception" && key == "exteriorrange") {
                 number(key, value, 256.0f, 8192.0f, config.perceptionExteriorRange);
+            } else if (section == "interact" && key == "key") {
+                number(key, value, 0.0f, 255.0f, config.interactKey);
             } else if (section == "vision" && key == "background") {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {
@@ -240,6 +242,14 @@ namespace chim {
                                    openMicKey == static_cast<std::uint32_t>(config.chatContextKey))) {
             spdlog::warn("config_ignored key=voice.openmickey value={} reason=key_conflict", openMicKey);
             config.voice.openMicKey = 0.0f;
+        }
+        // The Interact key came last of all, after the open mic key, so it gives way to every other key.
+        const auto interactKey = static_cast<std::uint32_t>(config.interactKey);
+        if (interactKey != 0 && (takenBefore(interactKey) || interactKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
+                                    interactKey == static_cast<std::uint32_t>(config.chatContextKey) ||
+                                    interactKey == static_cast<std::uint32_t>(config.voice.openMicKey))) {
+            spdlog::warn("config_ignored key=interact.key value={} reason=key_conflict", interactKey);
+            config.interactKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",

@@ -143,6 +143,12 @@ namespace chim {
         ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
 
+        // Sends one free-text Interact plan request (POST /api/v1/interact/plan) outside the ordered queue, because
+        // the server waits for its planner model. Blocks up to INTERACT_PLAN_TIMEOUT_SECONDS; call it from a worker
+        // thread. argStop cancels it as for postWav().
+        ApiResponse postInteractPlan(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int INTERACT_PLAN_TIMEOUT_SECONDS = 60;
+
     private:
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,

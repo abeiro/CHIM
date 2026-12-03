@@ -23,6 +23,21 @@ dialogue request's `actors.nearby` adds, with player input only, the other loade
 listening range) with `dead`, `hostile`, `in_combat` and `far` (beyond `ListenDistance`, out of earshot),
 so a line can name them.
 
+**Witnessed crimes (2026-12-02, `features/context/CrimeEvents`):** the game's tracked statistics `Murders`,
+`Assaults`, `Items Stolen` and `Pockets Picked` each become one `player.action` with payload
+`{"action": "crime", "kind": "murder"|"assault"|"theft"|"pickpocket", "bounty_delta", "crime_faction"}` (plus
+`crime_faction_rid`, `victim_witnessed` and `description`). Witnesses are read when the statistic goes up:
+managed-kind NPCs alive, loaded and within `ListenDistance` whose `RequestDetectionLevel` of the player is
+above zero, listed with role `witness`. A crime nobody detected is not sent. The event waits 1.5 seconds so
+the reported bounty is in: the victim is the actor the player last killed (murder) or hit (assault), the
+actor whose pocket was opened (pickpocket), or the nearest loaded owner of what the player last activated
+(theft; NPC owner by base, faction owner by membership, the cell's owner when the object has none). The
+victim is listed once as `target`; `victim_witnessed` says whether it detected the player too, and a crime
+only the victim saw is still sent. `bounty_delta` is the rise of the crime faction's bounty since the last
+activation, the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
+game does not keep it. Repeated thefts or pickpockets from the same victim within 30 seconds are one event.
+Murders are still also sent as `killed`. Not yet tested in game.
+
 ## Already sent
 
 | Event | Game source |
@@ -72,7 +87,8 @@ and the player, like the weapon events.
 | `cast_spell` | `npcspellcast` | `TESSpellCastEvent` | caster `actor`; payload `spell`, `spell_rid` | Throttle: combat mages cast every second. |
 | `shout` | `shout` | SKSE `ActionEvent` `kVoiceFire` (already listened) | actor; payload `shout` | One more case in the existing sink. |
 | `use_furniture`, `leave_furniture` | (furniture) | `TESFurnitureEvent` | actor; payload `furniture` name, `kind` (chair, bed, workbench...) | The contract's own example action. |
-| `unlock` | `lockpicked` | `TESLockChangedEvent` | player; payload `target` (door or chest name), `owner` | |
+| `lockpick` | `lockpicked` | `TESTrackedStatsEvent` `Locks Picked` | player; payload `owned`; the comment's details add `target` (the lockpicking menu's target name) | Replaces the planned `unlock` from `TESLockChangedEvent`: the statistic counts only a successful pick, never a key. |
+| `dragon_soul` | `rpg_soul` | `TESTrackedStatsEvent` `Dragon Souls Collected` | player | Also a game event comment (companion-comments.md). |
 | `read_book` | `book` | Book menu opening (`MenuOpenCloseEvent`) | player; payload `title`, `book_rid`, `read_from` (`world` or `inventory`) | Sent as `POST /api/v1/books/read` with the text (features/books/BookReads); the server stores the book and records this event itself. |
 | `mount`, `dismount` | `infoaction` | `TESActivateEvent` | player; payload `mount_name`, `mount_rid` | The player activating a mount: mounting when not on one, dismounting otherwise. Old wording ("The party rides now"). |
 | `pull_lever` | (none) | `TESActivateEvent` | actor (player or tracked NPC); payload `lever_kind` (`lever` or `pull_chain`), `lever_name`, `lever_rid` | An activator whose model path holds `lever` or `pullchain` (same in every game language). Same actor and lever within 3 s count once. Whether the gate opened or closed is not known, so the text only says "pulls the Lever". |

@@ -155,6 +155,13 @@ namespace chim {
                 "wrong_delivery",
                 "combat",
                 "bleedout",
+                // Reasons the plugin already reports (Give Gold timeout, load, order queue, Follow Actor).
+                "expired",
+                "load",
+                "order_pending",
+                "follow_actor_unsupported",
+                "target_unavailable",
+                "self_target",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

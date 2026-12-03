@@ -14,6 +14,7 @@
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
+#include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/SmartWait.h"
@@ -41,6 +42,7 @@
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractPower.h"
 #include "features/interact/PluginActions.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/locations/LocationExport.h"
@@ -647,6 +649,8 @@ namespace chim {
                     }
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
+                    // The Interact power follows the server's interact.config for this load.
+                    InteractPower::get().onLoadReady();
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -837,6 +841,10 @@ namespace chim {
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
+                    // A free-text Interact run belongs to the place it was asked in.
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, []() { InteractView::onPlayerCellChanged(); });
+                    }
                     VanillaQuestDialogue::get().invalidate("cell_change");
                     // A pending private narrator reply belongs to the place it was asked in; the scene is read on
                     // the game thread, since this event may arrive off it.
@@ -889,7 +897,9 @@ namespace chim {
                 const auto speakerRef = argEvent.speakerRef.get();
                 VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
             }
-            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            const auto topicSpeaker = argEvent.speakerRef.get();
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd,
+                topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID);
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 MenuVoice::get().onTopicEnded();
             }
@@ -917,6 +927,21 @@ namespace chim {
             addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
         }
         spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
+
+        // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
+        // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
+        const auto interactKey = static_cast<std::uint32_t>(Config::get().interactKey);
+        if (interactKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([interactKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == interactKey) {
+                        InteractPower::get().onKey();
+                    }
+                }
+            }));
+        }
+        spdlog::info("interact_key_registered key={} input={}", interactKey, input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
@@ -1007,7 +1032,9 @@ namespace chim {
             // dead is false at the moment of death and true when the body is processed later.
             if (!argEvent.dead && argEvent.actorDying) {
                 auto* dying = argEvent.actorDying->As<RE::Actor>();
-                ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                auto* killer = argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr;
+                ActionEvents::onDeath(dying, killer);
+                CrimeEvents::get().onKill(killer, dying);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
                     OpenInventory::get().onActorLost(dying->GetFormID());
@@ -1045,9 +1072,37 @@ namespace chim {
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
-        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
+        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
+            const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onTrackedStat(stat);
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [stat]() { CrimeEvents::get().onTrackedStat(stat); });
+            }
+        });
+        // The player's hits, as the possible victim of an assault. Every fighter's hits come through
+        // here, so anything not hit by the player is dropped before any other work.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* target = argEvent.target ? argEvent.target->As<RE::Actor>() : nullptr;
+            if (!player || !target || argEvent.cause.get() != static_cast<RE::TESObjectREFR*>(player)) {
+                return;
+            }
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onHit(player, target);
+                return;
+            }
+            const auto targetHandle = target->GetHandle();
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [targetHandle]() {
+                    if (const auto hitTarget = targetHandle.get()) {
+                        CrimeEvents::get().onHit(RE::PlayerCharacter::GetSingleton(), hitTarget.get());
+                    }
+                });
+            }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
@@ -1075,6 +1130,13 @@ namespace chim {
         });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
             auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            // The Interact power opens the view and is never reported as an ordinary spell cast.
+            if (InteractPower::isPower(argEvent.spell)) {
+                if (caster && caster->IsPlayerRef()) {
+                    InteractPower::get().onPowerCast();
+                }
+                return;
+            }
             CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
             ActionEvents::onSpellCast(caster, argEvent.spell);
         });
@@ -1084,6 +1146,7 @@ namespace chim {
         });
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+            CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
             CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
@@ -1175,7 +1238,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=20");
+        spdlog::info("script_events_registered count=21");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first

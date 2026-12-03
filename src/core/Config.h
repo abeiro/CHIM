@@ -119,6 +119,9 @@ namespace chim {
         float perceptionFovDegrees = 110.0f;
         float perceptionInteriorRange = 2048.0f;
         float perceptionExteriorRange = 4096.0f;
+        // [Interact] Key: opens Interact on what the crosshair or camera points at, like the Interact power
+        // (DirectInput code; 0 = no key, the default). It must differ from every other CHIM key.
+        float interactKey = 0.0f;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.

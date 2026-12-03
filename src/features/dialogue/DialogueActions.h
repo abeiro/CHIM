@@ -114,6 +114,12 @@ namespace chim {
         // Any thread: a load or a new game drops every started action.
         void clear();
 
+        // Any thread: a new direct player line (argChainId) or a cancel or push-to-talk (empty argChainId).
+        // A direct inspect of another chain ends: its walk is released, its follow-up comment is not
+        // requested, and an unsent receipt reports cancelled with argReason. Later direct inspect, look
+        // around and inventory messages of another chain are refused. Director scene actions are left alone.
+        void noteDirectLine(const std::string& argChainId, const char* argReason);
+
         // Game thread. Rechecks the named NPC and the frozen target, then starts inspect for a scene line.
         // argReceipt is the report on that fetched action, when the server asked for one. True once this call owns that report.
         bool runSceneInspect(const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId, std::uint32_t argLineIndex,
@@ -184,8 +190,15 @@ namespace chim {
         // Drops an unused reservation immediately and dispatches a live offset's clear.
         static void releaseInspectApproach(RE::FormID argNpcId, const std::string& argToken);
 
+        // True while no direct line has been noted since the last load, or argChainId is the noted one.
+        // On false, reports argReceipt cancelled (superseded) and logs the refusal.
+        bool directChainCurrent(std::int64_t argMessageId, const char* argAction, const std::string& argChainId,
+            std::optional<ActionReceipt>& argReceipt);
+
         std::mutex mutex;
         std::unordered_map<std::string, Pending> pending;
+        // The chain of the latest direct player line; empty after a cancel. Unset until a line is noted.
+        std::optional<std::string> activeChain;
         std::condition_variable_any wake;
         std::jthread expiryWorker;
     };

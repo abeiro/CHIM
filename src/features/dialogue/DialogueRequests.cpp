@@ -1489,6 +1489,7 @@ namespace chim {
         // continuations are separate requests and carry none of these offers.
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
+            DialogueActions::get().noteDirectLine(chainId, "superseded");
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
             PluginDialogue::get().noteDirectLine(chainId,
                 body.contains(DialoguePluginAction::REQUEST_FIELD) ? dialoguePluginActionsGeneration : std::nullopt, "superseded");
@@ -2329,6 +2330,7 @@ namespace chim {
     void DialogueRequests::cancelReplies() {
         VanillaQuestDialogue::get().invalidate("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
+        DialogueActions::get().noteDirectLine({}, "player_cancel");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         PluginDialogue::get().noteDirectLine({}, std::nullopt, "player_cancel");
         UseSoulGaze::get().cancel("player_cancel");
@@ -2372,6 +2374,7 @@ namespace chim {
 
     void DialogueRequests::cancelRepliesForMicrophone() {
         EndConversation::get().trackTurn({}, std::nullopt);
+        DialogueActions::get().noteDirectLine({}, "push_to_talk");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
         PluginDialogue::get().noteDirectLine({}, std::nullopt, "push_to_talk");
         UseSoulGaze::get().cancel("push_to_talk");

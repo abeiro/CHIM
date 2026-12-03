@@ -598,6 +598,9 @@ namespace chim {
             }
             return;
         }
+        if (!argScene && !directChainCurrent(argMessageId, "inspect", argChainId, argReceipt)) {
+            return;
+        }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
         const auto targetId = ReferenceResolver::parseRid(argTargetRid);
         auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
@@ -785,6 +788,9 @@ namespace chim {
             }
             return;
         }
+        if (!argScene && !directChainCurrent(argMessageId, SURROUNDINGS_ACTION, argChainId, argReceipt)) {
+            return;
+        }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
         auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
         const auto agent = AgentRegistry::get().find(argOwnerRid);
@@ -862,6 +868,9 @@ namespace chim {
             if (argReceipt) {
                 ActionReceipts::get().discard(*argReceipt);
             }
+            return;
+        }
+        if (!argScene && !directChainCurrent(argMessageId, CHECK_INVENTORY_ACTION, argChainId, argReceipt)) {
             return;
         }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
@@ -1208,6 +1217,59 @@ namespace chim {
         }
     }
 
+    void DialogueActions::noteDirectLine(const std::string& argChainId, const char* argReason) {
+        // Same rule as the other direct-line actions: a new line or a cancel ends what an older line started.
+        struct Ended {
+            RE::FormID npcId = 0;
+            std::string helperToken;
+            std::optional<ActionReceipt> receipt;
+            bool current = false;
+        };
+        std::vector<Ended> ended;
+        {
+            std::lock_guard lock(mutex);
+            activeChain = argChainId;
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.scene || entry->second.chainId == argChainId) {
+                    ++entry;
+                    continue;
+                }
+                ended.push_back(Ended{entry->second.npcId, entry->second.helperToken, takeReceipt(entry->second),
+                    LoadEpoch::matches(entry->second.session)});
+                spdlog::info("dialogue_action_cancelled message_id={} action=inspect chain_id={} reason={}", entry->second.messageId,
+                    entry->second.chainId, argReason);
+                entry = pending.erase(entry);
+            }
+        }
+        for (auto& action : ended) {
+            releaseInspectApproach(action.npcId, action.helperToken);
+            if (!action.receipt) {
+                continue;
+            }
+            if (action.current) {
+                ActionReceipts::get().report(*action.receipt, ActionReceipts::Outcome::CANCELLED, argReason);
+            } else {
+                ActionReceipts::get().discard(*action.receipt);
+            }
+        }
+    }
+
+    bool DialogueActions::directChainCurrent(std::int64_t argMessageId, const char* argAction, const std::string& argChainId,
+        std::optional<ActionReceipt>& argReceipt) {
+        {
+            std::lock_guard lock(mutex);
+            if (!activeChain || *activeChain == argChainId) {
+                return true;
+            }
+        }
+        spdlog::info("dialogue_action_rejected message_id={} action={} reason=superseded chain_id={}", argMessageId, argAction, argChainId);
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
+            argReceipt.reset();
+        }
+        return false;
+    }
+
     void DialogueActions::clear() {
         // A load drops every inspect locally and forgets approach slots without clearing the new game.
         ActionReceipts::get().invalidate();
@@ -1215,6 +1277,7 @@ namespace chim {
         std::vector<ActionReceipt> dropped;
         {
             std::lock_guard lock(mutex);
+            activeChain.reset();
             for (auto& entry : pending) {
                 if (auto receipt = takeReceipt(entry.second)) {
                     dropped.push_back(std::move(*receipt));

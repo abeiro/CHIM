@@ -157,7 +157,34 @@ namespace chim {
             DialogueRequests::noteEventComment("shout_learned");
         } else if (stat == "Words of Power Learned") {
             sendAction(player, "word_learned", "The player learns a new Word of Power.");
-            DialogueRequests::noteEventComment("word_learned");
+            // A new word and a new shout get the same comment, shout_learned.
+            DialogueRequests::noteEventComment("shout_learned");
+        } else if (stat == "Dragon Souls Collected") {
+            sendAction(player, "dragon_soul", "The player absorbs a dragon's soul.");
+            DialogueRequests::noteEventComment("dragon_soul");
+        } else if (stat == "Locks Picked") {
+            // The lock is the lockpicking menu's target, still set when the statistic counts the pick.
+            auto* target = RE::LockpickingMenu::GetTargetReference();
+            const auto name = target ? Text::from(target->GetDisplayFullName()) : std::string();
+            const auto* owner = target ? target->GetOwner() : nullptr;
+            auto* cell = target ? target->GetParentCell() : nullptr;
+            if (!owner && cell) {
+                owner = cell->GetOwner();
+            }
+            // Owned by someone else: another NPC, or a faction the player does not belong to (not the player's house).
+            bool owned = false;
+            if (const auto* faction = owner ? owner->As<RE::TESFaction>() : nullptr) {
+                owned = !player->IsInFaction(faction);
+            } else if (owner) {
+                owned = owner != player->GetActorBase();
+            }
+            nlohmann::json details = {{"owned", owned}};
+            if (!name.empty()) {
+                details["target"] = Text::limit(name, 80);
+            }
+            sendAction(player, "lockpick", name.empty() ? std::string("The player picks a lock.") : std::format("The player picks the lock of {}.", name),
+                {{"owned", owned}});
+            DialogueRequests::noteEventComment("lockpick", std::move(details));
         }
     }
 
@@ -219,6 +246,10 @@ namespace chim {
         if (argInterrupted) {
             ContextEvents::send("time.skip", {{player, "actor"}}, std::move(payload));
             return;
+        }
+        // A full night's sleep may get a remark from a companion once the player is up.
+        if (std::string_view(argCause) == "sleep" && rounded >= 4.0) {
+            DialogueRequests::noteEventComment("woke_up", {{"hours", rounded}});
         }
         // A wait or a sleep that ran to its end gets one request_id, made here and never again, with the
         // session it began in, so the server can tell this skip from a repeat of it (a full night's sleep
@@ -427,6 +458,9 @@ namespace chim {
         // The location event that follows tells where the player arrived.
         const auto hours = std::round(argHours * 10.0f) / 10.0f;
         sendAction(RE::PlayerCharacter::GetSingleton(), "fast_travel", std::format("The player travels for {} hours.", hours), {{"hours", hours}});
+        // The arrival may get a companion's remark (vanilla and hired carriages travel this way too); the place is named
+        // when the comment is asked for, once the destination has loaded.
+        DialogueRequests::noteEventComment("fast_travel_arrival", {{"hours", hours}});
     }
 
     void ActionEvents::onRaceSwitched(RE::Actor* argActor) {

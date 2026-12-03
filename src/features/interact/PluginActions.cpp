@@ -270,6 +270,23 @@ namespace chim {
             settlement.reason = argDialogueWords->reason;
             return settlement;
         }
+        if (argPending.planned) {
+            // A plan step never touches the chooser's completion. The run records it on the game thread.
+            spdlog::info("plugin_action_completed request_id={} step={} action={} handler={:08X} outcome={} source={} valid={} raw={} epoch={} planned=true",
+                argPending.requestId, argPending.step, argPending.descriptor.id, argPending.descriptor.owner, argOutcome, sourceName(argSource), argValid,
+                diagnostic, argPending.epoch);
+            const bool native = argSource == ReportSource::NATIVE;
+            const bool timedOut = native && argRawStatus == "unknown";
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [requestId = argPending.requestId, step = argPending.step, outcome = argOutcome, native, timedOut,
+                                         detail = argDetail, epoch = argPending.epoch]() {
+                    if (LoadEpoch::isReady(epoch)) {
+                        InteractCompositions::get().onPluginStep(requestId, step, outcome, native, timedOut, detail);
+                    }
+                });
+            }
+            return std::nullopt;
+        }
         Completion done;
         done.requestId = argPending.requestId;
         done.step = argPending.step;
@@ -557,6 +574,95 @@ namespace chim {
         BeginResult result;
         result.code = BeginResult::Code::STARTED;
         result.requestId = requestId;
+        return result;
+    }
+
+    PluginActions::BeginResult PluginActions::beginPlanStep(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase,
+        float argValue, std::uint64_t argRevision, const std::string& argRequestId, std::int32_t argStep, std::chrono::steady_clock::time_point argCutoff) {
+        // The plan run already holds the Interact slot. Every other check is the chooser's. A refusal here opens nothing.
+        auto refuse = [](BeginResult::Code argCode, const char* argReason) {
+            spdlog::info("plugin_action_refused reason={} planned=true", argReason);
+            BeginResult result;
+            result.code = argCode;
+            return result;
+        };
+        if (!onGameThread()) {
+            return refuse(BeginResult::Code::NOT_ON_GAME_THREAD, "not_game_thread");
+        }
+        if (LoadEpoch::ready() == 0 || !Uuid::isValid(argRequestId)) {
+            return refuse(BeginResult::Code::NOT_READY, "not_ready");
+        }
+        const auto id = canonicalActionId(argActionId);
+        Descriptor descriptor;
+        {
+            std::lock_guard lock(stateMutex);
+            purgeLocked();
+            if (pending) {
+                return refuse(BeginResult::Code::BUSY, "busy");
+            }
+            const auto found = id.empty() ? registry.end() : registry.find(id);
+            if (found == registry.end() || !LoadEpoch::isReady(found->second.generation)) {
+                return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
+            }
+            descriptor = found->second.descriptor;
+        }
+        if (descriptor.dialogue) {
+            return refuse(BeginResult::Code::UNKNOWN_ACTION, "player_only");
+        }
+        if (descriptor.revision != argRevision) {
+            return refuse(BeginResult::Code::UNKNOWN_ACTION, "registration_changed");
+        }
+        if (!valueAllowed(descriptor, argValue)) {
+            return refuse(BeginResult::Code::VALUE_REJECTED, "value_rejected");
+        }
+        const bool hasItem = argItemBase != nullptr;
+        if ((descriptor.item == ITEM_REQUIRED && !hasItem) || (descriptor.item == ITEM_FORBIDDEN && hasItem)) {
+            return refuse(BeginResult::Code::ITEM_MISMATCH, "item_mismatch");
+        }
+        if (!argTarget || argTarget->IsPlayerRef() || !targetEligible(descriptor, argTarget)) {
+            return refuse(BeginResult::Code::TARGET_INELIGIBLE, "target_ineligible");
+        }
+        if (!usableHandler(RE::TESForm::LookupByID(descriptor.owner))) {
+            return refuse(BeginResult::Code::HANDLER_UNAVAILABLE, "handler_unavailable");
+        }
+        const RE::ObjectRefHandle targetHandle(argTarget);
+        if (!targetHandle.get() || targetHandle.get()->GetFormID() != argTarget->GetFormID()) {
+            return refuse(BeginResult::Code::TARGET_INELIGIBLE, "target_handle");
+        }
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(DEADLINE_SECONDS);
+        if (argCutoff < deadline) {
+            deadline = argCutoff;
+        }
+        {
+            std::lock_guard lock(stateMutex);
+            if (pending) {
+                return refuse(BeginResult::Code::BUSY, "busy");
+            }
+            if (!ownsLocked(descriptor.id, descriptor.owner)) {
+                return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
+            }
+            Pending next;
+            next.requestId = argRequestId;
+            next.step = argStep;
+            next.epoch = LoadEpoch::ready();
+            next.descriptor = descriptor;
+            next.target = targetHandle;
+            next.targetFormId = argTarget->GetFormID();
+            next.deadline = deadline;
+            next.planned = true;
+            pending = std::move(next);
+            timerCv.notify_all();
+        }
+        if (!dispatch(argRequestId, argStep, descriptor.id, descriptor.owner, argTarget, argItemBase, argValue)) {
+            failAttempt(argRequestId, "failed", "The plugin handler could not be reached; nothing was dispatched.");
+            BeginResult result;
+            result.code = BeginResult::Code::DISPATCH_FAILED;
+            result.requestId = argRequestId;
+            return result;
+        }
+        BeginResult result;
+        result.code = BeginResult::Code::STARTED;
+        result.requestId = argRequestId;
         return result;
     }
 
