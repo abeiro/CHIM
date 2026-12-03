@@ -123,6 +123,8 @@ namespace chim {
                 config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
+            } else if (section == "soulgaze" && key == "gestures") {
+                config.soulgazeGestures = flag(value);
             } else if (section == "vision" && key == "background") {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {
@@ -234,7 +236,8 @@ namespace chim {
             config.audio.vanillaVoiceRestoreSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured");
-        spdlog::info("config_vision background={} use_soulgaze={}", config.visionBackground, config.visionUseSoulGaze);
+        spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
+            config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
         spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
             static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
