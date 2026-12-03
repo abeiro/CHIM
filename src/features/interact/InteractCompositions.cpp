@@ -14,8 +14,12 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <charconv>
 #include <functional>
+#include <memory>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace chim {
@@ -55,6 +59,39 @@ namespace chim {
                 return now;
             }
             return *argDeadline;
+        }
+
+        // One word of the receipt answer's delivery object, or empty. Only the contract's words are kept.
+        std::string deliveryWord(const nlohmann::json& argBody, const char* argKey) {
+            if (!argBody.is_object() || !argBody.contains("delivery") || !argBody["delivery"].is_object()) {
+                return {};
+            }
+            const auto& delivery = argBody["delivery"];
+            if (!delivery.contains(argKey) || !delivery[argKey].is_string()) {
+                return {};
+            }
+            const auto word = delivery[argKey].get<std::string>();
+            if (word == "narrator" || word == "none" || word == "queued") {
+                return word;
+            }
+            return {};
+        }
+
+        // The error code of a refused plan request, such as rate_limited, or a status word.
+        std::string planRefusal(const ApiResponse& argResponse) {
+            if (argResponse.withdrawn) {
+                return "withdrawn";
+            }
+            if (argResponse.body.is_object() && argResponse.body.contains("error") && argResponse.body["error"].is_string()) {
+                auto code = argResponse.body["error"].get<std::string>();
+                if (code.size() <= 48) {
+                    return code;
+                }
+            }
+            if (argResponse.status == 0) {
+                return "unreachable";
+            }
+            return "status_" + std::to_string(argResponse.status);
         }
 
         bool receiptStatusOk(const nlohmann::json& argBody) {
@@ -152,6 +189,9 @@ namespace chim {
         }
         clearWatchLocked();
         rememberLocked();
+        if (run->planStop) {
+            run->planStop->request_stop();
+        }
         active = false;
         latest.phase = "dropped";
         latest.receiptAccepted = false;
@@ -180,7 +220,7 @@ namespace chim {
         if (!run || run->gate != runGate.load()) {
             return false;
         }
-        const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+        const auto connection = ServerHandshake::get().interactRunsGeneration();
         if (!connection || *connection != run->binding.connection) {
             return false;
         }
@@ -252,6 +292,7 @@ namespace chim {
             ticket.loadEpoch = run->session.localEpoch;
             ticket.playthroughId = run->session.playthroughId;
             ticket.sessionId = run->session.sessionId;
+            ticket.allowEmpty = run->planned && run->emptyPlan;
             InteractRun::RecoveryNow now;
             now.loadEpoch = live ? live->localEpoch : 0;
             now.playthroughId = live ? live->playthroughId : std::string();
@@ -432,6 +473,11 @@ namespace chim {
 
     void InteractCompositions::onWatch(WatchKind argKind, std::uint64_t argGate, const std::string& argRequestId) {
         // The slot is released once. A step already recorded is left as it was, and nothing is restored here.
+        // The effect wait only takes the reading of a pending planned step; it applies nothing.
+        if (argKind == WatchKind::Effect) {
+            onEffectSettle(argRequestId);
+            return;
+        }
         std::lock_guard lock(stateMutex);
         if (!run || run->binding.requestId != argRequestId || viewNotified) {
             return;
@@ -452,7 +498,7 @@ namespace chim {
             dropLocked("deadline");
             return;
         }
-        if (!run->receiptSealed || !run->sequence) {
+        if (!run->receiptSealed || (!run->sequence && !run->emptyPlan)) {
             return;
         }
         if (!loadStillLocked()) {
@@ -478,7 +524,7 @@ namespace chim {
     void InteractCompositions::finishSealed() {
         // The second call is the one retry when the first post never entered the queue.
         // A failure that arrived before this seal is applied after those reviews, so a queued send stays first.
-        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        const auto live = ServerHandshake::get().interactRunsGeneration();
         const auto generation = live.value_or(0);
         reviewReceipt(live.has_value(), generation);
         reviewReceipt(live.has_value(), generation);
@@ -535,11 +581,23 @@ namespace chim {
 
     void InteractCompositions::onHandshake(std::uint64_t argGeneration, bool argForce) {
         // One list request for this connection. A sealed receipt is posted again before the list is considered.
-        const auto live = ServerHandshake::get().interactCompositionsGeneration();
+        const auto live = ServerHandshake::get().interactRunsGeneration();
         if (!live || *live != argGeneration) {
             return;
         }
         finishSealed();
+        // A server that offers interact_plan without interact_compositions has no list. The old rows are forgotten.
+        if (ServerHandshake::get().interactCompositionsGeneration() != argGeneration) {
+            std::lock_guard lock(stateMutex);
+            catalogReady = false;
+            catalog.clear();
+            catalogRevSet.clear();
+            catalogGeneration = 0;
+            catalogFetch.store(0);
+            catalogOutstanding = false;
+            catalogSerial.store(catalogSerial.load() + 1);
+            return;
+        }
         queueCatalog(argGeneration, argForce, true);
     }
 
@@ -871,7 +929,7 @@ namespace chim {
                 if (InteractCompositions::get().runGate.load() != gate) {
                     return false;
                 }
-                if (ServerHandshake::get().interactCompositionsGeneration() != connection) {
+                if (ServerHandshake::get().interactRunsGeneration() != connection) {
                     return false;
                 }
                 if (!LoadEpoch::matches(session)) {
@@ -902,7 +960,7 @@ namespace chim {
         }
         if (argResponse.withdrawn || argResponse.status != 200) {
             // The attempt is still the one that was posted, and no effect has been admitted from it.
-            const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+            const auto connection = ServerHandshake::get().interactRunsGeneration();
             bool ownsLoad = false;
             bool ownsConnection = false;
             {
@@ -1085,6 +1143,8 @@ namespace chim {
         std::optional<std::chrono::steady_clock::time_point> executionCutoff;
         const auto now = std::chrono::steady_clock::now();
         bool review = false;
+        bool planned = false;
+        InteractExecutors::Request plannedRequest;
         {
             std::lock_guard lock(stateMutex);
             if (!run || !active || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
@@ -1116,6 +1176,14 @@ namespace chim {
                     formId = run->binding.targetFormId;
                     executionCutoff = run->executionCutoff;
                     after = After::Restore;
+                    planned = run->planned;
+                    if (planned) {
+                        plannedRequest.target = run->reference;
+                        plannedRequest.formId = run->binding.targetFormId;
+                        plannedRequest.targetBit = run->targetBit;
+                        plannedRequest.step = step;
+                        plannedRequest.token = argRequestId + ":" + std::to_string(decision.index);
+                    }
                 } else if (decision.action == InteractRun::Sequence::Next::Action::Expire) {
                     run->claimed = decision.index;
                     // The cutoff has passed. Seal this deadline row and every later skip before posting.
@@ -1167,6 +1235,10 @@ namespace chim {
                 }
                 return;
             }
+            if (planned) {
+                runPlannedStep(argGate, argRequestId, decision, now, std::move(plannedRequest));
+                return;
+            }
             InteractEffects::Request request;
             request.actor = actor;
             request.formId = formId;
@@ -1192,7 +1264,7 @@ namespace chim {
                     return;
                 }
                 rememberLocked();
-                const auto connection = ServerHandshake::get().interactCompositionsGeneration();
+                const auto connection = ServerHandshake::get().interactRunsGeneration();
                 const bool interrupted = run->sealAfterRestore || runGate.load() != argGate || !connection || *connection != run->binding.connection;
                 if (interrupted) {
                     if ((!run->sequence->complete() && !run->sequence->interrupt(now)) || !sealLocked()) {
@@ -1253,7 +1325,7 @@ namespace chim {
                 if (InteractCompositions::get().runGate.load() != argGate) {
                     return false;
                 }
-                if (ServerHandshake::get().interactCompositionsGeneration() != argConnection) {
+                if (ServerHandshake::get().interactRunsGeneration() != argConnection) {
                     return false;
                 }
                 if (!LoadEpoch::matches(argSession)) {
@@ -1285,13 +1357,16 @@ namespace chim {
         std::uint64_t replayGeneration = 0;
         std::uint64_t recoveredGeneration = 0;
         std::string narration;
+        std::string deliveryNarration;
+        std::string deliveryReaction;
+        std::optional<Delivery> delivery;
         {
             std::lock_guard lock(stateMutex);
             if (!run || run->binding.requestId != argRequestId || !run->receiptSealed) {
                 return;
             }
             const bool sameLoad = loadStillLocked();
-            const auto live = ServerHandshake::get().interactCompositionsGeneration();
+            const auto live = ServerHandshake::get().interactRunsGeneration();
             const bool sameLink = runGate.load() == argGate && live && *live == argConnection && sameLoad;
             const bool currentSend = run->receiptSendId == argSendId;
             replay = sameLink;
@@ -1317,6 +1392,19 @@ namespace chim {
             if (disposition == InteractRun::ReceiptDisposition::Accept || disposition == InteractRun::ReceiptDisposition::Terminal) {
                 accepted = disposition == InteractRun::ReceiptDisposition::Accept;
                 narration = accepted ? narrationText(argResponse.body) : std::string();
+                if (accepted) {
+                    deliveryNarration = deliveryWord(argResponse.body, "narration");
+                    deliveryReaction = deliveryWord(argResponse.body, "reaction");
+                    if (run->planned) {
+                        Delivery entry;
+                        entry.runId = run->runId;
+                        entry.epoch = run->session.localEpoch;
+                        entry.sessionId = run->session.sessionId;
+                        entry.targetRid = run->binding.targetRid;
+                        entry.reactionQueued = deliveryReaction == "queued";
+                        delivery = std::move(entry);
+                    }
+                }
                 settle = true;
                 if (argResponse.status == 409) {
                     spdlog::info("interact_receipt_rejected request_id={} status=409", Log::shown(argRequestId));
@@ -1355,9 +1443,13 @@ namespace chim {
                 }
             }
         }
+        if (delivery) {
+            rememberDelivery(std::move(*delivery));
+        }
         if (settle) {
-            if (!onGameThread([this, argSendId, argRequestId, accepted, narration = std::move(narration)]() {
-                    noteSettlement(argSendId, argRequestId, accepted, narration);
+            if (!onGameThread([this, argSendId, argRequestId, accepted, narration = std::move(narration), deliveryNarration = std::move(deliveryNarration),
+                                  deliveryReaction = std::move(deliveryReaction)]() {
+                    noteSettlement(argSendId, argRequestId, accepted, narration, deliveryNarration, deliveryReaction);
                 })) {
                 spdlog::warn("interact_receipt_not_reported request_id={}", Log::shown(argRequestId));
             }
@@ -1380,7 +1472,8 @@ namespace chim {
         reviewReceipt(replay, replay ? replayGeneration : 0);
     }
 
-    void InteractCompositions::noteSettlement(std::uint64_t argSendId, const std::string& argRequestId, bool argAccepted, std::string argNarration) {
+    void InteractCompositions::noteSettlement(std::uint64_t argSendId, const std::string& argRequestId, bool argAccepted, std::string argNarration,
+        std::string argDeliveryNarration, std::string argDeliveryReaction) {
         // The steps stay visible. One answer tells the chooser, including when a duplicate replay returns the narration.
         std::lock_guard lock(stateMutex);
         if (!run || run->binding.requestId != argRequestId || viewNotified) {
@@ -1403,6 +1496,8 @@ namespace chim {
         latest.phase = "settled";
         latest.narration = argAccepted ? std::move(argNarration) : std::string();
         latest.receiptAccepted = argAccepted;
+        latest.deliveryNarration = argAccepted ? std::move(argDeliveryNarration) : std::string();
+        latest.deliveryReaction = argAccepted ? std::move(argDeliveryReaction) : std::string();
         haveObservation = true;
         const auto requestId = latest.requestId;
         run.reset();
@@ -1425,5 +1520,520 @@ namespace chim {
         // The plugin registry calls this outside its own lock.
         std::lock_guard lock(stateMutex);
         return active;
+    }
+
+    // ---- Free-text plans ----
+
+    InteractCompositions::BeginResult InteractCompositions::beginPlan(PlanStart argStart) {
+        // The same slot, binding and gate as a composition. The plan request waits on the server outside the
+        // ordered queue, so its admission deadline covers the planner timeout.
+        auto refuse = [](BeginResult::Code argCode, const char* argDetail) {
+            spdlog::info("interact_plan_refused detail={}", argDetail);
+            BeginResult result;
+            result.code = argCode;
+            result.detail = argDetail;
+            return result;
+        };
+        if (!ActorCondition::onMainThread()) {
+            return refuse(BeginResult::Code::NotOnGameThread, "not_game_thread");
+        }
+        if (!timer.joinable()) {
+            return refuse(BeginResult::Code::Unavailable, "timer");
+        }
+        if (PluginActions::get().attemptOpen() || busy()) {
+            return refuse(BeginResult::Code::Busy, "busy");
+        }
+        const auto connection = ServerHandshake::get().interactPlanGeneration();
+        if (!connection) {
+            return refuse(BeginResult::Code::Unavailable, "no_capability");
+        }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !Uuid::isValid(session->playthroughId) || !Uuid::isValid(session->sessionId) || !LoadEpoch::matches(*session)) {
+            return refuse(BeginResult::Code::Unavailable, "no_session");
+        }
+        const char* kind = InteractRun::targetKindWire(argStart.targetBit);
+        auto* reference = InteractExecutors::resolve(argStart.target, argStart.formId, argStart.targetBit);
+        if (!kind || !reference) {
+            return refuse(BeginResult::Code::Rejected, "target_changed");
+        }
+        const auto nativeHandle = reference->GetHandle().native_handle();
+        if (nativeHandle == 0) {
+            return refuse(BeginResult::Code::Rejected, "target_changed");
+        }
+        if (argStart.intent.empty() || argStart.intent.size() > InteractRun::MAX_INTENT_BYTES) {
+            return refuse(BeginResult::Code::Rejected, "intent");
+        }
+        const auto requestId = Uuid::random();
+        if (!Uuid::isValid(requestId)) {
+            return refuse(BeginResult::Code::Unavailable, "request_id");
+        }
+        State next;
+        next.gate = runGate.load();
+        next.session = *session;
+        next.binding.connection = *connection;
+        next.binding.loadEpoch = session->localEpoch;
+        next.binding.playthroughId = session->playthroughId;
+        next.binding.sessionId = session->sessionId;
+        next.binding.requestId = requestId;
+        next.binding.targetRid = ReferenceResolver::toRid(argStart.formId);
+        next.binding.targetFormId = argStart.formId;
+        next.binding.targetHandle = nativeHandle;
+        next.binding.compositionId = InteractRun::PLAN_COMPOSITION_ID;
+        next.binding.compositionRev = InteractRun::PLAN_REVISION;
+        next.planned = true;
+        next.reference = argStart.target;
+        next.targetBit = argStart.targetBit;
+        next.context = std::move(argStart.context);
+        next.planStop = std::make_shared<std::stop_source>();
+        if (!InteractRun::sameBinding(next.binding, next.binding)) {
+            return refuse(BeginResult::Code::Rejected, "binding");
+        }
+        nlohmann::json body = {{"request_id", requestId}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
+            {"target_rid", next.binding.targetRid}, {"target_kind", kind}, {"intent", argStart.intent}, {"item", std::move(argStart.item)},
+            {"magic", std::move(argStart.magic)}, {"snapshot", std::move(argStart.snapshot)},
+            {"effects_supported", InteractExecutors::supportedEffects()}, {"extensions", nlohmann::json::array()}};
+        if (body["item"].is_null() || !body["item"].is_object()) {
+            body["item"] = nullptr;
+        }
+        if (body["magic"].is_null() || !body["magic"].is_object()) {
+            body["magic"] = nullptr;
+        }
+        const auto gate = next.gate;
+        const auto admissionDeadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(ApiClient::INTERACT_PLAN_TIMEOUT_SECONDS + InteractRun::DEADLINE_SECONDS);
+        next.admissionDeadline = admissionDeadline;
+        const auto stop = next.planStop;
+        const auto targetRid = next.binding.targetRid;
+        {
+            std::lock_guard lock(stateMutex);
+            if (active || runGate.load() != gate) {
+                return refuse(BeginResult::Code::Busy, "busy");
+            }
+            run = std::move(next);
+            // The step budget is measured from the admitted plan, not from this request: the planner's time is not the effects'.
+            run->requestStarted.reset();
+            armWatchLocked(WatchKind::Admission, gate, requestId, admissionDeadline);
+            active = true;
+            haveObservation = true;
+            viewNotified = false;
+            latest = Observation{};
+            latest.requestId = requestId;
+            latest.compositionId = InteractRun::PLAN_COMPOSITION_ID;
+            latest.revision = InteractRun::PLAN_REVISION;
+            latest.phase = "running";
+            latest.planned = true;
+            latest.stage = "calculating";
+        }
+        // Raw UTF-8 keeps the body small; text that is not UTF-8 is replaced rather than refused.
+        auto text = body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        try {
+            std::thread([this, text = std::move(text), stop, gate, requestId, session = *session, connection = *connection]() {
+                ApiResponse response;
+                // The run, its load and its connection are checked before the request leaves.
+                const bool current = runGate.load() == gate && ServerHandshake::get().interactPlanGeneration() == connection &&
+                    LoadEpoch::matches(session) && !stop->stop_requested();
+                if (current) {
+                    try {
+                        response = ApiClient::get().postInteractPlan(text, stop->get_token());
+                    } catch (const std::exception& argError) {
+                        spdlog::warn("interact_plan_failed reason=exception what={}", argError.what());
+                    }
+                } else {
+                    response.withdrawn = true;
+                }
+                if (stop->stop_requested()) {
+                    response.withdrawn = true;
+                }
+                onPlanAnswer(gate, requestId, response);
+            }).detach();
+        } catch (const std::system_error& argError) {
+            spdlog::warn("interact_plan_not_queued code={}", argError.code().value());
+            std::lock_guard lock(stateMutex);
+            if (run && run->binding.requestId == requestId) {
+                dropLocked("not_queued");
+            }
+            return refuse(BeginResult::Code::Unavailable, "not_queued");
+        }
+        BeginResult result;
+        result.code = BeginResult::Code::Started;
+        result.detail = "started";
+        result.requestId = requestId;
+        spdlog::info("interact_plan_started request_id={} target={} kind={} intent_bytes={}", Log::shown(requestId), targetRid, kind,
+            argStart.intent.size());
+        return result;
+    }
+
+    void InteractCompositions::onPlanAnswer(std::uint64_t argGate, const std::string& argRequestId, const ApiResponse& argResponse) {
+        // Parsing stays off the game thread. A refusal drops the run with its code; nothing was applied.
+        if (runGate.load() != argGate) {
+            return;
+        }
+        std::uint8_t targetBit = 0;
+        bool haveItem = false;
+        bool haveMagic = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || run->binding.requestId != argRequestId || run->sequence || run->receiptSealed) {
+                return;
+            }
+            targetBit = run->targetBit;
+            haveItem = run->context.item.has_value();
+            haveMagic = run->context.magic.has_value();
+        }
+        std::optional<InteractRun::PlanAdmission> admission;
+        if (!argResponse.withdrawn && argResponse.status == 200) {
+            admission = InteractRun::parsePlanAdmission(argResponse.body, targetBit, haveItem, haveMagic);
+        }
+        if (!admission) {
+            std::string code = argResponse.status == 200 ? std::string("rejected") : planRefusal(argResponse);
+            spdlog::info("interact_plan_answer request_id={} status={} refusal={}", Log::shown(argRequestId), argResponse.status, code);
+            if (!onGameThread([this, argGate, argRequestId, code = std::move(code)]() {
+                    std::lock_guard lock(stateMutex);
+                    if (!run || run->gate != argGate || run->binding.requestId != argRequestId || run->receiptSealed || run->sequence) {
+                        return;
+                    }
+                    latest.refusal = code;
+                    dropLocked("plan_refused");
+                })) {
+                spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+            }
+            return;
+        }
+        if (!onGameThread([this, argGate, argRequestId, admission = std::move(*admission)]() mutable {
+                admitPlan(argGate, argRequestId, std::move(admission));
+            })) {
+            spdlog::warn("interact_run_dropped request_id={} reason=no_task", Log::shown(argRequestId));
+        }
+    }
+
+    void InteractCompositions::admitPlan(std::uint64_t argGate, const std::string& argRequestId, InteractRun::PlanAdmission argAdmission) {
+        // The plan is the server's validated run. An empty plan still posts one receipt so the failure line is narrated.
+        bool review = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || !run->planned || run->gate != argGate || run->binding.requestId != argRequestId || run->sequence) {
+                return;
+            }
+            if (!InteractRun::admissionCurrent(run->admissionDeadline, std::chrono::steady_clock::now())) {
+                dropLocked("deadline");
+                return;
+            }
+            if (!boundLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (watchKind == WatchKind::Admission && watchRequestId == argRequestId) {
+                clearWatchLocked();
+            }
+            const auto expires = InteractRun::expiresAt(argAdmission.expiresAt);
+            const auto wall = std::chrono::system_clock::now();
+            const auto steady = std::chrono::steady_clock::now();
+            const int stepCount = std::max(1, static_cast<int>(argAdmission.steps.size()));
+            const auto receiptAt = expires ? InteractRun::receiptDeadline(*expires, wall, steady, stepCount, std::nullopt) : std::nullopt;
+            const auto cutoff = expires ? InteractRun::executionCutoff(*expires, wall, steady, stepCount, std::nullopt) : std::nullopt;
+            if (!receiptAt || !cutoff) {
+                dropLocked("deadline");
+                return;
+            }
+            run->runId = argAdmission.runId;
+            run->expiresAt = argAdmission.expiresAt;
+            run->receiptDeadline = *receiptAt;
+            run->executionCutoff = *cutoff;
+            latest.runId = run->runId;
+            latest.stage = "running";
+            latest.failureNarration = argAdmission.failureNarration;
+            spdlog::info("interact_plan_admitted request_id={} run_id={} status={} steps={}", Log::shown(argRequestId), Log::shown(run->runId),
+                argAdmission.status, argAdmission.steps.size());
+            if (argAdmission.steps.empty()) {
+                auto receipt = InteractRun::emptyPlanReceipt(run->binding, run->runId);
+                if (!receipt) {
+                    dropLocked("receipt");
+                    return;
+                }
+                run->emptyPlan = true;
+                run->receiptBody = std::move(*receipt);
+                run->receiptSealed = true;
+                run->restoreInFlight = false;
+                run->reference = {};
+                armWatchLocked(WatchKind::Receipt, run->gate, run->binding.requestId, receiptWake(run->receiptDeadline));
+                latest.phase = "running";
+                latest.receiptAccepted = false;
+                review = true;
+            } else {
+                run->sequence = InteractRun::Sequence(std::move(argAdmission.steps));
+                if (run->sequence->steps().empty() || !run->sequence->cap(*cutoff)) {
+                    dropLocked("plan");
+                    return;
+                }
+            }
+        }
+        if (review) {
+            finishSealed();
+            return;
+        }
+        scheduleNext(argGate, argRequestId);
+    }
+
+    void InteractCompositions::runPlannedStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
+        std::chrono::steady_clock::time_point argNow, InteractExecutors::Request argRequest) {
+        // The context is copied for this call. The executor resolves the captured handle again and never substitutes.
+        InteractPlanContext context;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
+                return;
+            }
+            context = run->context;
+        }
+        argRequest.context = &context;
+        const auto started = InteractExecutors::start(argRequest);
+        spdlog::info("interact_step_started request_id={} index={} effect={} pending={}", Log::shown(argRequestId), argDecision.index,
+            argRequest.step.effect, !started.done.has_value());
+        if (started.done) {
+            recordStep(argGate, argRequestId, argDecision, argNow, *started.done);
+            return;
+        }
+        std::lock_guard lock(stateMutex);
+        if (!run || !active || run->binding.requestId != argRequestId || !run->sequence || run->receiptSealed) {
+            return;
+        }
+        State::PendingStep pendingStep;
+        pendingStep.request = std::move(argRequest);
+        pendingStep.request.context = nullptr;
+        pendingStep.pending = started.pending;
+        pendingStep.decision = argDecision;
+        pendingStep.decidedAt = argNow;
+        pendingStep.readAt = std::chrono::steady_clock::now() + started.wait;
+        pendingStep.gate = argGate;
+        run->pendingStep = std::move(pendingStep);
+        armWatchLocked(WatchKind::Effect, run->gate, argRequestId, run->pendingStep->readAt);
+    }
+
+    void InteractCompositions::onEffectSettle(const std::string& argRequestId) {
+        // The reading only. The effect started once already and is not started again.
+        std::optional<State::PendingStep> pending;
+        InteractPlanContext context;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || run->binding.requestId != argRequestId || !run->pendingStep) {
+                return;
+            }
+            pending = std::move(run->pendingStep);
+            run->pendingStep.reset();
+            context = run->context;
+        }
+        pending->request.context = &context;
+        const auto result = InteractExecutors::finish(pending->request, pending->pending);
+        recordStep(pending->gate, argRequestId, pending->decision, pending->decidedAt, result);
+    }
+
+    void InteractCompositions::recordStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
+        std::chrono::steady_clock::time_point argNow, const InteractExecutors::Result& argResult) {
+        // The same settle, interrupt and seal rules as a composition restore, plus one assault alarm per run.
+        bool reviewAfter = false;
+        bool post = false;
+        bool schedule = false;
+        bool alarm = false;
+        RE::ObjectRefHandle reference;
+        RE::FormID formId = 0;
+        std::uint8_t targetBit = 0;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || run->binding.requestId != argRequestId || !run->sequence) {
+                return;
+            }
+            run->restoreInFlight = false;
+            if (run->receiptSealed) {
+                return;
+            }
+            if (!loadStillLocked()) {
+                dropLocked("invalidated");
+                return;
+            }
+            if (!run->sequence->settle(argNow, argDecision, argResult.outcome, argResult.reason, argResult.observed)) {
+                dropLocked("sequence");
+                return;
+            }
+            rememberLocked();
+            const auto& records = run->sequence->records();
+            const bool appliedNow = !records.empty() && records.back().outcome == InteractRun::Outcome::Applied;
+            if (appliedNow && argResult.hostile && !run->alarmSent) {
+                run->alarmSent = true;
+                alarm = true;
+                reference = run->reference;
+                formId = run->binding.targetFormId;
+                targetBit = run->targetBit;
+            }
+            const auto connection = ServerHandshake::get().interactRunsGeneration();
+            const bool interrupted = run->sealAfterRestore || runGate.load() != argGate || !connection || *connection != run->binding.connection;
+            if (interrupted) {
+                if ((!run->sequence->complete() && !run->sequence->interrupt(argNow)) || !sealLocked()) {
+                    dropLocked("interrupt");
+                    return;
+                }
+                spdlog::info("interact_receipt_held request_id={} reason=interrupted", Log::shown(argRequestId));
+                reviewAfter = true;
+            } else if (run->sequence->complete()) {
+                post = true;
+            } else {
+                schedule = true;
+            }
+        }
+        spdlog::info("interact_step_recorded request_id={} index={} outcome={} reason={}", Log::shown(argRequestId), argDecision.index,
+            InteractRun::outcomeWire(argResult.outcome), argResult.reason ? argResult.reason : "");
+        if (alarm) {
+            auto* target = InteractExecutors::resolve(reference, formId, targetBit);
+            auto* victim = target ? target->As<RE::Actor>() : nullptr;
+            const bool raised = InteractExecutors::raiseAlarm(victim, argRequestId + ":alarm");
+            spdlog::info("interact_assault_alarm request_id={} raised={}", Log::shown(argRequestId), raised);
+        }
+        if (reviewAfter) {
+            finishSealed();
+            return;
+        }
+        if (post) {
+            postReceipt(argGate, argRequestId);
+        } else if (schedule) {
+            scheduleNext(argGate, argRequestId);
+        }
+    }
+
+    void InteractCompositions::cancel(const std::string& argRequestId, const char* argReason) {
+        // Only a free-text run is cancelled here. A composition keeps running after its chooser closes.
+        bool review = false;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !active || !run->planned || run->binding.requestId != argRequestId || run->receiptSealed) {
+                return;
+            }
+            if (!run->sequence || (run->sequence->records().empty() && !run->restoreInFlight)) {
+                // Nothing ran. The server's run expires on its own.
+                dropLocked(argReason);
+                return;
+            }
+            if (run->restoreInFlight) {
+                // The step in flight is recorded first, then the rest are closed as interrupted.
+                run->sealAfterRestore = true;
+                spdlog::info("interact_plan_cancelled request_id={} reason={} after=in_flight", Log::shown(argRequestId), argReason);
+                return;
+            }
+            if (!closePartialLocked(std::chrono::steady_clock::now())) {
+                dropLocked("interrupt");
+                return;
+            }
+            spdlog::info("interact_plan_cancelled request_id={} reason={}", Log::shown(argRequestId), argReason);
+            review = true;
+        }
+        if (review) {
+            finishSealed();
+        }
+    }
+
+    void InteractCompositions::onPlayerCellChanged() {
+        // A plan was made for the place it was asked in. A sealed receipt is still posted.
+        std::string requestId;
+        {
+            std::lock_guard lock(stateMutex);
+            if (!run || !run->planned || run->receiptSealed) {
+                return;
+            }
+            requestId = run->binding.requestId;
+        }
+        cancel(requestId, "cell_change");
+    }
+
+    bool InteractCompositions::effectTokenLive(const std::string& argToken) const {
+        // requestId:index for a step in flight, requestId:alarm for the open run of this load.
+        const auto colon = argToken.rfind(':');
+        if (colon == std::string::npos || colon == 0) {
+            return false;
+        }
+        const auto requestId = argToken.substr(0, colon);
+        const auto part = std::string_view(argToken).substr(colon + 1);
+        std::lock_guard lock(stateMutex);
+        if (!run || !run->planned || run->binding.requestId != requestId || !loadStillLocked()) {
+            return false;
+        }
+        if (part == "alarm") {
+            return true;
+        }
+        int index = -1;
+        const auto parsed = std::from_chars(part.data(), part.data() + part.size(), index);
+        if (parsed.ec != std::errc() || parsed.ptr != part.data() + part.size()) {
+            return false;
+        }
+        return run->restoreInFlight && !run->receiptSealed && run->claimed == index;
+    }
+
+    void InteractCompositions::rememberDelivery(Delivery argDelivery) {
+        // A duplicate receipt answer for the same run keeps the first record and its claims.
+        std::lock_guard lock(deliveryMutex);
+        for (const auto& known : deliveries) {
+            if (known.runId == argDelivery.runId) {
+                return;
+            }
+        }
+        if (deliveries.size() >= MAX_DELIVERIES) {
+            deliveries.erase(deliveries.begin());
+        }
+        deliveries.push_back(std::move(argDelivery));
+    }
+
+    bool InteractCompositions::claimNarration(const std::string& argRunId, std::uint64_t argEpoch, const std::string& argSessionId,
+        std::int64_t argMessageId) {
+        // The message can arrive before the receipt answer is read, so a sealed run of this load counts as well.
+        if (argRunId.empty() || !Uuid::isValid(argRunId)) {
+            return false;
+        }
+        std::optional<Delivery> sealed;
+        {
+            std::lock_guard lock(stateMutex);
+            if (run && run->planned && run->receiptSealed && run->runId == argRunId && run->session.localEpoch == argEpoch &&
+                run->session.sessionId == argSessionId) {
+                Delivery entry;
+                entry.runId = run->runId;
+                entry.epoch = run->session.localEpoch;
+                entry.sessionId = run->session.sessionId;
+                entry.targetRid = run->binding.targetRid;
+                entry.reactionQueued = true;
+                sealed = std::move(entry);
+            }
+        }
+        if (sealed) {
+            rememberDelivery(std::move(*sealed));
+        }
+        std::lock_guard lock(deliveryMutex);
+        for (auto& known : deliveries) {
+            if (known.runId != argRunId || known.epoch != argEpoch || known.sessionId != argSessionId || known.narrationClaimed) {
+                continue;
+            }
+            known.narrationClaimed = true;
+            known.narrationMessage = argMessageId;
+            return true;
+        }
+        return false;
+    }
+
+    bool InteractCompositions::claimReaction(const std::string& argRunId, const std::string& argSpeakerRid, std::uint64_t argEpoch,
+        const std::string& argSessionId, std::int64_t argAfterMessageId) {
+        // Only the run's own target, once, after this load's narration of the same run when one was delivered.
+        if (argRunId.empty() || !Uuid::isValid(argRunId)) {
+            return false;
+        }
+        std::lock_guard lock(deliveryMutex);
+        for (auto& known : deliveries) {
+            if (known.runId != argRunId || known.epoch != argEpoch || known.sessionId != argSessionId) {
+                continue;
+            }
+            if (known.reactionClaimed || !known.reactionQueued || known.targetRid != argSpeakerRid) {
+                return false;
+            }
+            if (argAfterMessageId != 0 && (!known.narrationClaimed || known.narrationMessage != argAfterMessageId)) {
+                return false;
+            }
+            known.reactionClaimed = true;
+            return true;
+        }
+        return false;
     }
 }

@@ -252,7 +252,74 @@ completion. While the run is open, a player or dialogue plugin action is refused
 plugin attempt that is already open refuses the composition. The plugin completion path itself is
 unchanged.
 
+## Free-text plans
+
+A server with `capabilities.interact_plan` (JSON `true`) and `interact.config` `enabled` and `freetext`
+adds a **Describe what you do** box to the chooser, above the listed actions. The plan is a third offer
+source next to plugin actions and compositions; it uses the same run, binding, gate, deadline and receipt
+machinery as a composition (`InteractCompositions`), with `composition_id` `chim:freetext`, revision 1.
+
+**Config and power.** After each compatible health answer that offers `interact_plan`, and on every ready
+load, the plugin reads `GET /api/v1/interact/config`. `enabled` adds the CHIM.esp power `CHIM_InteractPower`
+to the player and `false` removes it; a compatible server without `interact_plan` also removes it. A pending
+or offline connection leaves the power as it is. `freetext` shows the box; `max_range` is the scenery and
+execution reach (0 is the activate reach).
+
+**Targets.** Crosshair reference, else the first camera-ray hit on a loaded non-actor reference within
+`max_range`, else the player (`target_kind` `self`, rid `00000014`). Plugin actions and compositions are
+still offered only for a crosshair reference within activate reach.
+
+**Request.** `POST /api/v1/interact/plan` runs outside the ordered request queue (the planner may take up to
+60 s) with the intent (1-1000 bytes), the optional item `{base_rid, base_plugin, name, count, stack_count,
+quest, fingerprint}` and magic `{rid, plugin, name, kind}`, the bounded snapshot, `effects_supported` (the
+executors whose CHIM.esp records qualify in this load) and an empty `extensions` list. The step budget is
+measured from the admitted plan, not from the request. A refusal (409 codes, 503 `planner_unavailable`)
+drops the run before any effect and the box keeps the draft with a message.
+
+**Steps.** Each step carries the server's `min`, `max`, `whole`, `duration`, `direction` and `axis`; the
+client keeps no bounds table. A readable step that breaks its bound, names an effect this build does not
+run, targets the wrong kind or lacks its item or magic is recorded `refused` without running. Every other
+step runs once through `InteractExecutors`, which resolves the captured handle and form id again and never
+substitutes. Effects that show a moment later (timed spells, Papyrus helpers, doors) arm the one timer
+thread's effect wait and are read when it wakes; they are never started twice.
+
+| Family | Executed by | Evidence |
+|---|---|---|
+| heal, restore_* | `RestoreActorValue` | `actor_value` (increase ≤ value + 0.05) |
+| injure | damage modifier, stagger request, alarm | `actor_value` health down |
+| 23 timed families (poison … turn_undead, reanimate) | CHIM.esp SPEL via the player's instant caster with a magnitude override; the ActiveEffect duration is then set to `duration` | `active_effect` {effect, duration}; reanimate `state` commanded |
+| banish | its SPEL (duration 0, not overridden) | `state` deleted or disabled |
+| kill, disable, unlock, open, close, stagger | native (`KillImpl`, `Disable`, `REFR_LOCK`, `SetOpenState`, graph event) | `state` |
+| lock | native when lock data exists, else `CHIM_Interact.LockReference` | `state` locked |
+| combat, destroy, resize | Papyrus `StartCombat`, `DamageObject`, `SetScale` | `state` in_combat / destruction_stage / scale |
+| activate | `ActivateRef` | `state` open, locked or disabled (no change allowed) |
+| extinguish, neutralize_poison, release_paralysis, dispel | `Dispel` of CHIM family effects or the captured spell; extinguish also stops CHIM's burning shader on an object | `state` has_effect → false |
+| disarm, unequip | `ActorEquipManager::UnequipObject` (disarm drops the weapon) | `state` equipped → false |
+| give, store, consume, equip, drop, place | `RemoveItem` of the exact captured stack, `DrinkPotion`, `EquipObject` | `inventory` counts |
+| magic | one carried scroll from the Magic picker, cast with the instant caster | `inventory` player down |
+| pickup, consume_world | `CHIM_Interact.TakeReference` (steal alarm when off limits) | `inventory` player up / world down |
+| push, directional_throw | Papyrus `PushActorAway` / `ApplyHavokImpulse` | `position` distance |
+| move, rotate | checked `SetPosition`; Papyrus `SetAngle` | `position` distance / angle |
+| *_visual, impact_burst | `ApplyEffectShader` with the family shader | `visual` |
+| cast_selected_magic | the known spell, power, unlocked shout rank or scroll, cast once with the instant caster | `active_effect` (a new effect of that spell) |
+| observe | nothing | `none` |
+
+A timed step whose duration could not be set is `unknown/duration_unset`, never a silent 30 s. A hostile
+applied result on a living non-player actor raises Skyrim's assault alarm once per run.
+
+**Cancel.** Esc while the plan is calculating drops the run and stops the request; after a step started the
+step in flight finishes and the rest are `unknown/interrupted`, then the receipt is posted once. A load, a
+disconnect, a cell change and a newer run cancel the same way. Closing the view for a composition still
+does not cancel it.
+
+**Delivery.** The receipt answer's `delivery` is shown as a notification only. The narration arrives as a
+`dialogue.result` of kind `interact_narration` with `chain_id` = run id; it is played as the narrator only
+for a run this load receipted. The target's reaction arrives as a `companion_comment` with
+`interact_run_id`; it is played once, only for that run's target and only after this load's narration
+message when `after_message_id` names one.
+
 ## Not checked in game
 
 A compile of this plugin does not show that the ready event, the handler event or the completion
-occur in Skyrim. Those paths have not been run in the game.
+occur in Skyrim. Those paths have not been run in the game. Neither have the Interact power, the
+free-text executors, the cast-time duration override, the Papyrus helpers or the narration playback.

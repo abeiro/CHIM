@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/LoadEpoch.h"
+#include "features/interact/InteractExecutors.h"
 #include "features/interact/InteractRun.h"
 #include "net/ApiClient.h"
 
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stop_token>
@@ -28,6 +30,19 @@ namespace chim {
         static constexpr auto LIST_PATH = "/api/v1/interact/compositions";
         static constexpr auto RUN_PATH = "/api/v1/interact/runs";
         static constexpr auto RECEIPT_PATH = "/api/v1/interact/receipt";
+        static constexpr auto PLAN_PATH = "/api/v1/interact/plan";
+
+        // What InteractView captured for one free-text plan. Every field is read on the game thread.
+        struct PlanStart {
+            RE::ObjectRefHandle target;
+            RE::FormID formId = 0;
+            std::uint8_t targetBit = 0;
+            std::string intent;
+            nlohmann::json item;
+            nlohmann::json magic;
+            nlohmann::json snapshot;
+            InteractPlanContext context;
+        };
 
         struct BeginResult {
             enum class Code : std::uint8_t { Started, Busy, Unavailable, Stale, Rejected, NotOnGameThread };
@@ -55,6 +70,16 @@ namespace chim {
             std::vector<StepView> steps;
             std::string narration;
             bool receiptAccepted = false;
+            // A free-text plan run. stage is calculating until the plan answer is admitted, then running.
+            bool planned = false;
+            std::string stage;
+            // The plan's failure line, kept for the view. The server speaks it, not the client.
+            std::string failureNarration;
+            // The receipt answer's delivery object: narrator or none, queued or none.
+            std::string deliveryNarration;
+            std::string deliveryReaction;
+            // A refused plan request: the error code the server sent, or a local reason.
+            std::string refusal;
         };
 
         static InteractCompositions& get();
@@ -95,6 +120,33 @@ namespace chim {
         // Game thread. Captures argActor and the chosen list's effect pairs, then posts one run for argId at argRevision.
         // Refuses when the deadline thread is not running, so a run cannot hold the slot with nobody to release it.
         BeginResult begin(std::string_view argId, std::uint64_t argRevision, RE::Actor* argActor);
+
+        // Game thread. Captures argStart and posts one interact/plan request outside the ordered queue. The answer is a
+        // normal run with the same binding, fencing, deadlines and receipt as a composition. Refused while any
+        // plugin action or run is open, without the interact_plan capability, or when the target does not resolve.
+        BeginResult beginPlan(PlanStart argStart);
+
+        // Game thread. The player or the game cancels the free-text run argRequestId. Before its plan is admitted, or
+        // before any step started, the run is dropped and nothing is posted. After that, the step in flight finishes and
+        // later steps are recorded unknown/interrupted, then the receipt is posted once. A composition is not cancelled.
+        void cancel(const std::string& argRequestId, const char* argReason);
+
+        // Game thread. The player changed cell: an open free-text run is cancelled.
+        void onPlayerCellChanged();
+
+        // Any thread. True while argToken (requestId:index) names the step whose effect is in flight, or
+        // (requestId:alarm) the open run of this load. Papyrus helpers act only while this is true.
+        bool effectTokenLive(const std::string& argToken) const;
+
+        // Worker. The server's narration for argRunId arrived as dialogue.result kind interact_narration. True once, and
+        // only for a free-text run this load receipted (or is receipting) in argSessionId, so it is played as the narrator.
+        bool claimNarration(const std::string& argRunId, std::uint64_t argEpoch, const std::string& argSessionId, std::int64_t argMessageId);
+
+        // Worker. The target's reaction for argRunId arrived as a companion_comment with interact_run_id. True once, and
+        // only when argSpeakerRid is that run's target, the receipt answered reaction queued (or is still being answered),
+        // and argAfterMessageId is null (0) or the narration message this load claimed.
+        bool claimReaction(const std::string& argRunId, const std::string& argSpeakerRid, std::uint64_t argEpoch, const std::string& argSessionId,
+            std::int64_t argAfterMessageId);
 
         // The latest observation, if a run has been started or dropped since launch.
         std::optional<Observation> observe() const;
@@ -139,9 +191,31 @@ namespace chim {
             std::uint64_t healthProbeGeneration = 0;
             nlohmann::json receiptBody;
             std::chrono::steady_clock::time_point admissionDeadline{};
+            // A free-text plan run. Its target may be an object or the player, so it keeps a reference handle.
+            bool planned = false;
+            RE::ObjectRefHandle reference;
+            std::uint8_t targetBit = 0;
+            InteractPlanContext context;
+            // Skyrim's assault alarm was requested for this run. It is raised once.
+            bool alarmSent = false;
+            // The plan had no steps. Its receipt is steps:[].
+            bool emptyPlan = false;
+            // Cancels the plan request still waiting on the server.
+            std::shared_ptr<std::stop_source> planStop;
+            // A step whose effect started and whose reading is taken when the effect wait wakes.
+            struct PendingStep {
+                InteractExecutors::Request request;
+                InteractExecutors::Pending pending;
+                InteractRun::Sequence::Next decision;
+                std::chrono::steady_clock::time_point decidedAt{};
+                std::chrono::steady_clock::time_point readAt{};
+                // The run gate when the step was decided. A moved gate seals the rest after this reading.
+                std::uint64_t gate = 0;
+            };
+            std::optional<PendingStep> pendingStep;
         };
 
-        enum class WatchKind : std::uint8_t { None, Admission, Receipt };
+        enum class WatchKind : std::uint8_t { None, Admission, Receipt, Effect };
 
         // Starts the one deadline thread. The instance lives until process teardown joins that thread.
         InteractCompositions();
@@ -241,7 +315,27 @@ namespace chim {
 
         // Game thread. Marks the observation settled and releases the handle when this run is still current.
         // A refusal is reported only for argSendId. A proven acceptance does not require that send.
-        void noteSettlement(std::uint64_t argSendId, const std::string& argRequestId, bool argAccepted, std::string argNarration);
+        void noteSettlement(std::uint64_t argSendId, const std::string& argRequestId, bool argAccepted, std::string argNarration,
+            std::string argDeliveryNarration, std::string argDeliveryReaction);
+
+        // Worker. Reads a plan answer and continues on the game thread.
+        void onPlanAnswer(std::uint64_t argGate, const std::string& argRequestId, const ApiResponse& argResponse);
+
+        // Game thread. Installs a parsed plan, then dispatches its first step, or seals steps:[] for an empty plan.
+        void admitPlan(std::uint64_t argGate, const std::string& argRequestId, InteractRun::PlanAdmission argAdmission);
+
+        // Game thread. Runs one planned step: refused without execution when the plan marked it, otherwise the
+        // executor once. A pending effect arms the effect wait instead of settling now.
+        void runPlannedStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
+            std::chrono::steady_clock::time_point argNow, InteractExecutors::Request argRequest);
+
+        // Game thread. The effect wait woke: takes the reading of the pending step and records it.
+        void onEffectSettle(const std::string& argRequestId);
+
+        // Game thread. Records one executed step, raises the alarm once for a hostile result, then schedules the next
+        // step, posts, or seals what remains when the run was interrupted while the effect ran.
+        void recordStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
+            std::chrono::steady_clock::time_point argNow, const InteractExecutors::Result& argResult);
 
         mutable std::mutex stateMutex;
         std::condition_variable_any timerCv;
@@ -268,6 +362,23 @@ namespace chim {
         bool viewNotified = false;
         Observation latest;
         std::optional<State> run;
+        // Free-text runs whose receipt the server accepted, kept for their narration and reaction messages.
+        struct Delivery {
+            std::string runId;
+            std::uint64_t epoch = 0;
+            std::string sessionId;
+            std::string targetRid;
+            bool reactionQueued = false;
+            bool narrationClaimed = false;
+            bool reactionClaimed = false;
+            std::int64_t narrationMessage = 0;
+        };
+        static constexpr std::size_t MAX_DELIVERIES = 4;
+        // Taken alone, never while stateMutex is held, except to read the sealed run in the claim fallbacks.
+        mutable std::mutex deliveryMutex;
+        std::vector<Delivery> deliveries;
+        // Records argDelivery once per run id. The oldest is dropped past MAX_DELIVERIES.
+        void rememberDelivery(Delivery argDelivery);
         // Declared last so it is destroyed before the mutex and the condition variable it waits on.
         std::jthread timer;
     };

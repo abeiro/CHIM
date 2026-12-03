@@ -154,6 +154,56 @@ namespace chim {
             return true;
         }
 
+        // A finite number as a JSON integer when it is whole, so a repeated receipt compares equal on the server.
+        nlohmann::json wireNumber(double argValue) {
+            if (std::isfinite(argValue) && std::floor(argValue) == argValue && std::abs(argValue) <= 1000000.0) {
+                return static_cast<std::int64_t>(argValue);
+            }
+            return argValue;
+        }
+
+        // The observed object for one planned evidence kind (contract section 2). Fields outside that kind are not written.
+        nlohmann::json evidenceObject(const InteractRun::Witness& argWitness) {
+            nlohmann::json observed = {{"kind", argWitness.kind}};
+            if (argWitness.kind == "actor_value") {
+                observed["av"] = argWitness.av;
+                observed["before"] = wireNumber(argWitness.before);
+                observed["after"] = wireNumber(argWitness.after);
+            } else if (argWitness.kind == "active_effect") {
+                observed["effect"] = argWitness.field;
+                observed["present"] = true;
+                observed["duration"] = wireNumber(argWitness.duration);
+            } else if (argWitness.kind == "state") {
+                observed["field"] = argWitness.field;
+                if (argWitness.boolean) {
+                    observed["before"] = argWitness.before != 0.0;
+                    observed["after"] = argWitness.after != 0.0;
+                } else {
+                    observed["before"] = wireNumber(argWitness.before);
+                    observed["after"] = wireNumber(argWitness.after);
+                }
+            } else if (argWitness.kind == "inventory") {
+                observed["base_rid"] = argWitness.field;
+                observed["owner"] = argWitness.owner;
+                observed["before"] = wireNumber(argWitness.before);
+                observed["after"] = wireNumber(argWitness.after);
+            } else if (argWitness.kind == "position") {
+                observed["distance"] = wireNumber(argWitness.distance);
+                observed["angle"] = wireNumber(argWitness.angle);
+            } else if (argWitness.kind == "visual") {
+                observed["shader"] = true;
+            }
+            return observed;
+        }
+
+        // A refusal reason a planned step may carry. The composition reasons are accepted as well.
+        bool planRefusal(const char* argReason) {
+            return reasonIs(argReason,
+                {InteractRun::REASON_UNSUPPORTED, InteractRun::REASON_OUT_OF_BOUNDS, InteractRun::REASON_WRONG_TARGET, InteractRun::REASON_NO_ITEM,
+                    InteractRun::REASON_NO_MAGIC, InteractRun::REASON_RECORDS_MISSING, InteractRun::REASON_PROTECTED, InteractRun::REASON_ALREADY_DONE,
+                    InteractRun::REASON_UNBOUNDED, InteractRun::REASON_NO_CHANGE});
+        }
+
         // True when the recorded rows are exactly the plan, in order, with reasons this client sends.
         bool recordsMatchPlan(const std::vector<InteractRun::Step>& argPlan, const std::vector<InteractRun::Record>& argRecords) {
             if (argPlan.empty() || argPlan.size() != argRecords.size() || argPlan.size() > InteractRun::MAX_STEPS) {
@@ -176,11 +226,13 @@ namespace chim {
                 } else if (record.outcome == InteractRun::Outcome::Refused) {
                     if (record.observed || !reasonIs(record.reason,
                                               {InteractRun::REASON_ALREADY_FULL, InteractRun::REASON_TARGET_CHANGED, InteractRun::REASON_TARGET_DEAD,
-                                                  InteractRun::REASON_OUT_OF_REACH, InteractRun::REASON_TARGET_UNAVAILABLE})) {
+                                                  InteractRun::REASON_OUT_OF_REACH, InteractRun::REASON_TARGET_UNAVAILABLE}) &&
+                                              !(step.planned && planRefusal(record.reason))) {
                         return false;
                     }
                 } else if (record.outcome == InteractRun::Outcome::Failed) {
-                    if (record.observed || !reasonIs(record.reason, {InteractRun::REASON_NO_CHANGE})) {
+                    if (record.observed || (!reasonIs(record.reason, {InteractRun::REASON_NO_CHANGE}) &&
+                                               !(step.planned && reasonIs(record.reason, {InteractRun::REASON_BLOCKED, InteractRun::REASON_NOT_STARTED})))) {
                         return false;
                     }
                 } else if (record.outcome == InteractRun::Outcome::Expired) {
@@ -189,7 +241,8 @@ namespace chim {
                     }
                     uncertain = true;
                 } else if (record.outcome == InteractRun::Outcome::Unknown) {
-                    if (record.observed || !reasonIs(record.reason, {InteractRun::REASON_UNWITNESSED, InteractRun::REASON_UNBOUNDED, InteractRun::REASON_INTERRUPTED})) {
+                    if (record.observed || (!reasonIs(record.reason, {InteractRun::REASON_UNWITNESSED, InteractRun::REASON_UNBOUNDED, InteractRun::REASON_INTERRUPTED}) &&
+                                               !(step.planned && reasonIs(record.reason, {InteractRun::REASON_DURATION_UNSET})))) {
                         return false;
                     }
                     uncertain = true;
@@ -245,6 +298,10 @@ namespace chim {
     }
 
     bool InteractRun::witnessAccepts(const Step& argStep, const Witness& argWitness) {
+        // A planned step carries one of the plan evidence kinds. A composition restore keeps the legacy rule below.
+        if (argStep.planned) {
+            return evidenceAccepts(argStep, argWitness);
+        }
         // The increase has to be the literal actor value, finite, and no larger than the step asked for.
         const char* actorValue = actorValueName(argStep.effect);
         if (!actorValue || argWitness.av != actorValue || !std::isfinite(argWitness.before) || !std::isfinite(argWitness.after)) {
@@ -265,7 +322,21 @@ namespace chim {
         steps.reserve(argSteps.size());
         for (std::size_t index = 0; index < argSteps.size(); ++index) {
             const auto& row = argSteps[index];
-            if (!exactKeys(row, {"index", "effect", "value", "requires", "alive"})) {
+            // The run answer also echoes the plan step fields. Those are allowed and not used for a composition;
+            // any other key rejects the plan.
+            if (!row.is_object() || !row.contains("index") || !row.contains("effect") || !row.contains("value") || !row.contains("requires") ||
+                !row.contains("alive")) {
+                return std::nullopt;
+            }
+            static constexpr std::string_view KEYS[] = {"index", "effect", "value", "requires", "alive", "duration", "direction", "axis", "min", "max",
+                "whole"};
+            bool knownKeys = true;
+            for (const auto& item : row.items()) {
+                if (std::find(std::begin(KEYS), std::end(KEYS), std::string_view(item.key())) == std::end(KEYS)) {
+                    knownKeys = false;
+                }
+            }
+            if (!knownKeys) {
                 return std::nullopt;
             }
             const auto stepIndex = rangedInt(row["index"], 0, MAX_STEPS - 1);
@@ -848,7 +919,7 @@ namespace chim {
         const auto session = argTicket.body.find("session_id");
         const auto steps = argTicket.body.find("steps");
         if (playthrough == argTicket.body.end() || session == argTicket.body.end() || steps == argTicket.body.end() || !playthrough->is_string() ||
-            !session->is_string() || !steps->is_array() || steps->empty()) {
+            !session->is_string() || !steps->is_array() || (steps->empty() && !argTicket.allowEmpty)) {
             return RecoveryDecision::Clear;
         }
         if (playthrough->get<std::string>() != argTicket.playthroughId || session->get<std::string>() != argTicket.sessionId) {
@@ -878,7 +949,9 @@ namespace chim {
                 return std::nullopt;
             }
             nlohmann::json row = {{"index", record.index}, {"effect", record.effect}, {"outcome", outcome}};
-            if (record.outcome == Outcome::Applied) {
+            if (record.outcome == Outcome::Applied && !record.observed->kind.empty()) {
+                row["observed"] = evidenceObject(*record.observed);
+            } else if (record.outcome == Outcome::Applied) {
                 row["observed"] = {{"av", record.observed->av}, {"before", record.observed->before}, {"after", record.observed->after}};
             } else {
                 row["reason"] = record.reason;
@@ -887,5 +960,518 @@ namespace chim {
         }
         return nlohmann::json{{"run_id", argRunId}, {"request_id", argBinding.requestId}, {"session_id", argBinding.sessionId},
             {"playthrough_id", argBinding.playthroughId}, {"target_rid", argBinding.targetRid}, {"steps", std::move(steps)}};
+    }
+
+    // ---- Free-text plan ----
+
+    namespace {
+        constexpr const char* FAMILIES[InteractRun::FAMILY_COUNT] = {"poison", "burning", "paralysis", "calm", "fear", "frenzy", "frost", "shock",
+            "drain_stamina", "drain_magicka", "slow", "haste", "weaken_armor", "fortify_armor", "weaken_weapon", "fortify_weapon", "absorb_health",
+            "absorb_stamina", "absorb_magicka", "ethereal", "soul_trap", "reanimate", "turn_undead", "banish"};
+
+        constexpr std::uint8_t LIVING = InteractRun::TARGET_LIVING;
+        constexpr std::uint8_t DEAD = InteractRun::TARGET_DEAD;
+        constexpr std::uint8_t OBJECT = InteractRun::TARGET_OBJECT;
+        constexpr std::uint8_t SELF = InteractRun::TARGET_SELF;
+        constexpr std::uint8_t ANY = LIVING | DEAD | OBJECT | SELF;
+
+        using E = InteractRun::Evidence;
+        using N = InteractRun::Needs;
+
+        // The family index of argName, or -1.
+        int familyIndex(std::string_view argName) {
+            for (int index = 0; index < InteractRun::FAMILY_COUNT; ++index) {
+                if (argName == FAMILIES[index]) {
+                    return index;
+                }
+            }
+            return -1;
+        }
+
+        // Every effect this build can execute and witness. Bounds are not here: they come with each step.
+        std::vector<InteractRun::PlanEffect> buildPlanEffects() {
+            std::vector<InteractRun::PlanEffect> rows = {
+                {"heal", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"restore_stamina", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"restore_magicka", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"injure", E::ActorValue, N::None, LIVING, false, true, -1},
+                {"kill", E::State, N::None, LIVING, false, true, -1},
+                {"disable", E::State, N::None, LIVING | DEAD | OBJECT, false, false, -1},
+                {"lock", E::State, N::None, OBJECT, false, false, -1},
+                {"unlock", E::State, N::None, OBJECT, false, false, -1},
+                {"open", E::State, N::None, OBJECT, false, false, -1},
+                {"close", E::State, N::None, OBJECT, false, false, -1},
+                {"activate", E::State, N::None, OBJECT, false, false, -1},
+                {"observe", E::None, N::None, ANY, false, false, -1},
+                {"combat", E::State, N::None, LIVING, false, true, -1},
+                {"stagger", E::State, N::None, LIVING, false, true, -1},
+                {"destroy", E::State, N::None, OBJECT, false, false, -1},
+                {"resize", E::State, N::None, LIVING | DEAD | OBJECT | SELF, false, false, -1},
+                {"extinguish", E::State, N::None, LIVING | SELF | OBJECT, false, false, -1},
+                {"neutralize_poison", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"release_paralysis", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"dispel", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"disarm", E::State, N::None, LIVING, false, true, -1},
+                {"unequip", E::State, N::None, LIVING | DEAD, false, false, -1},
+                {"give", E::Inventory, N::Item, LIVING | DEAD, false, false, -1},
+                {"store", E::Inventory, N::Item, OBJECT, false, false, -1},
+                {"consume", E::Inventory, N::Item, LIVING | SELF, false, false, -1},
+                {"equip", E::Inventory, N::Item, LIVING | SELF, false, false, -1},
+                {"magic", E::Inventory, N::Magic, ANY, false, false, -1},
+                {"drop", E::Inventory, N::Item, ANY, false, false, -1},
+                {"place", E::Inventory, N::Item, LIVING | DEAD | OBJECT, false, false, -1},
+                {"pickup", E::Inventory, N::None, OBJECT, false, false, -1},
+                {"consume_world", E::Inventory, N::None, OBJECT, false, false, -1},
+                {"push", E::Position, N::None, LIVING | DEAD | OBJECT, false, true, -1},
+                {"directional_throw", E::Position, N::None, DEAD | OBJECT, false, false, -1},
+                {"move", E::Position, N::None, OBJECT, false, false, -1},
+                {"rotate", E::Position, N::None, OBJECT, false, false, -1},
+                {"burning_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"frost_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"shock_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"impact_burst", E::Visual, N::None, ANY, false, false, -1},
+                {"cast_selected_magic", E::ActiveEffect, N::Magic, ANY, false, false, -1},
+            };
+            // The timed families. Beneficial ones may target the player; the harmful ones raise the alarm on a living actor.
+            for (int index = 0; index < InteractRun::FAMILY_COUNT; ++index) {
+                const std::string_view name = FAMILIES[index];
+                InteractRun::PlanEffect row{FAMILIES[index], E::ActiveEffect, N::None, LIVING | SELF, true, true, index};
+                if (name == "calm" || name == "haste" || name == "fortify_armor" || name == "fortify_weapon" || name == "ethereal") {
+                    row.hostile = false;
+                }
+                if (name == "absorb_health" || name == "absorb_stamina" || name == "absorb_magicka" || name == "soul_trap" || name == "turn_undead") {
+                    row.targets = LIVING;
+                }
+                if (name == "reanimate") {
+                    row.evidence = E::State;
+                    row.targets = DEAD;
+                    row.hostile = false;
+                }
+                if (name == "banish") {
+                    row.evidence = E::State;
+                    row.targets = LIVING;
+                    row.timed = false;
+                }
+                rows.push_back(row);
+            }
+            return rows;
+        }
+
+        // The state fields argEffect may report, in order of preference.
+        std::vector<std::string_view> stateFields(std::string_view argEffect) {
+            if (argEffect == "kill") {
+                return {"dead"};
+            }
+            if (argEffect == "disable") {
+                return {"disabled"};
+            }
+            if (argEffect == "lock" || argEffect == "unlock") {
+                return {"locked"};
+            }
+            if (argEffect == "open" || argEffect == "close") {
+                return {"open"};
+            }
+            if (argEffect == "activate") {
+                return {"open", "locked", "disabled", "has_effect"};
+            }
+            if (argEffect == "combat") {
+                return {"in_combat"};
+            }
+            if (argEffect == "stagger") {
+                return {"staggered"};
+            }
+            if (argEffect == "destroy") {
+                return {"destruction_stage"};
+            }
+            if (argEffect == "resize") {
+                return {"scale"};
+            }
+            if (argEffect == "extinguish") {
+                return {"has_effect", "disabled"};
+            }
+            if (argEffect == "neutralize_poison" || argEffect == "release_paralysis" || argEffect == "dispel") {
+                return {"has_effect"};
+            }
+            if (argEffect == "disarm" || argEffect == "unequip") {
+                return {"equipped"};
+            }
+            if (argEffect == "reanimate") {
+                return {"commanded", "dead"};
+            }
+            if (argEffect == "banish") {
+                return {"deleted", "disabled"};
+            }
+            return {};
+        }
+
+        // True when a boolean state field went the way argEffect asks.
+        bool stateDirection(std::string_view argEffect, std::string_view argField, double argBefore, double argAfter) {
+            const bool before = argBefore != 0.0;
+            const bool after = argAfter != 0.0;
+            // Activating may leave the reference as it was; the field only has to be readable.
+            if (argEffect == "activate") {
+                return true;
+            }
+            if (argEffect == "reanimate" && argField == "dead") {
+                return before && !after;
+            }
+            if (argField == "has_effect" || argField == "equipped") {
+                return before && !after;
+            }
+            if (argField == "locked") {
+                if (argEffect == "unlock") {
+                    return before && !after;
+                }
+                if (argEffect == "lock") {
+                    return !before && after;
+                }
+                return before != after;
+            }
+            if (argField == "open") {
+                if (argEffect == "close") {
+                    return before && !after;
+                }
+                if (argEffect == "open") {
+                    return !before && after;
+                }
+                return before != after;
+            }
+            return !before && after;
+        }
+
+        // Eight uppercase hexadecimal digits.
+        bool ridText(std::string_view argText) {
+            return hexRid(argText);
+        }
+
+        // A JSON number that is a finite double, or nothing.
+        std::optional<double> finiteNumber(const nlohmann::json& argValue) {
+            if (!argValue.is_number()) {
+                return std::nullopt;
+            }
+            const double value = argValue.get<double>();
+            if (!std::isfinite(value)) {
+                return std::nullopt;
+            }
+            return value;
+        }
+
+        bool oneOf(std::string_view argText, std::initializer_list<std::string_view> argAllowed) {
+            return std::find(argAllowed.begin(), argAllowed.end(), argText) != argAllowed.end();
+        }
+    }
+
+    const char* InteractRun::familyName(int argFamily) {
+        if (argFamily < 0 || argFamily >= FAMILY_COUNT) {
+            return nullptr;
+        }
+        return FAMILIES[argFamily];
+    }
+
+    const std::vector<InteractRun::PlanEffect>& InteractRun::planEffects() {
+        // Built once. The rows never change while the process runs.
+        static const std::vector<PlanEffect> rows = buildPlanEffects();
+        return rows;
+    }
+
+    const InteractRun::PlanEffect* InteractRun::planEffect(std::string_view argEffect) {
+        for (const auto& row : planEffects()) {
+            if (argEffect == row.name) {
+                return &row;
+            }
+        }
+        return nullptr;
+    }
+
+    const char* InteractRun::evidenceWire(Evidence argEvidence) {
+        switch (argEvidence) {
+            case Evidence::ActorValue:
+                return "actor_value";
+            case Evidence::ActiveEffect:
+                return "active_effect";
+            case Evidence::State:
+                return "state";
+            case Evidence::Inventory:
+                return "inventory";
+            case Evidence::Position:
+                return "position";
+            case Evidence::Visual:
+                return "visual";
+            case Evidence::None:
+                return "none";
+        }
+        return nullptr;
+    }
+
+    const char* InteractRun::targetKindWire(std::uint8_t argTargetBit) {
+        switch (argTargetBit) {
+            case TARGET_LIVING:
+                return "living";
+            case TARGET_DEAD:
+                return "dead";
+            case TARGET_OBJECT:
+                return "object";
+            case TARGET_SELF:
+                return "self";
+            default:
+                return nullptr;
+        }
+    }
+
+    bool InteractRun::planCapabilityOn(const nlohmann::json& argCapabilities) {
+        // The same literal-true rule as interact_compositions.
+        if (!argCapabilities.is_object()) {
+            return false;
+        }
+        const auto found = argCapabilities.find(PLAN_CAPABILITY);
+        return found != argCapabilities.end() && found->is_boolean() && found->get<bool>();
+    }
+
+    std::optional<InteractRun::PlanConfig> InteractRun::parseConfig(const nlohmann::json& argBody) {
+        // Every field is required. The type word is checked when present; a range outside the contract refuses the answer.
+        if (!argBody.is_object()) {
+            return std::nullopt;
+        }
+        if (argBody.contains("type") && (!argBody["type"].is_string() || argBody["type"].get<std::string>() != "interact.config")) {
+            return std::nullopt;
+        }
+        for (const char* key : {"enabled", "freetext", "npc_reaction"}) {
+            if (!argBody.contains(key) || !argBody[key].is_boolean()) {
+                return std::nullopt;
+            }
+        }
+        const auto maxRange = argBody.contains("max_range") ? rangedInt(argBody["max_range"], 0, 8192) : std::nullopt;
+        const auto maxSteps = argBody.contains("max_steps") ? rangedInt(argBody["max_steps"], 1, MAX_STEPS) : std::nullopt;
+        if (!maxRange || !maxSteps) {
+            return std::nullopt;
+        }
+        PlanConfig config;
+        config.enabled = argBody["enabled"].get<bool>();
+        config.freetext = argBody["freetext"].get<bool>();
+        config.npcReaction = argBody["npc_reaction"].get<bool>();
+        config.maxRange = static_cast<int>(*maxRange);
+        config.maxSteps = static_cast<int>(*maxSteps);
+        return config;
+    }
+
+    std::optional<InteractRun::PlanAdmission> InteractRun::parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit,
+        bool argHaveItem, bool argHaveMagic) {
+        // The envelope and each step's shape are strict. A step this client will not run keeps its row with a reason.
+        if (!argBody.is_object() || !argBody.contains("run_id") || !argBody.contains("steps") || !argBody.contains("deadline_s") ||
+            !argBody.contains("expires_at") || !argBody["run_id"].is_string() || !argBody["expires_at"].is_string() || !argBody["steps"].is_array()) {
+            return std::nullopt;
+        }
+        if (argBody.contains("type") && (!argBody["type"].is_string() || argBody["type"].get<std::string>() != "interact.plan_run")) {
+            return std::nullopt;
+        }
+        PlanAdmission admission;
+        if (argBody.contains("status")) {
+            if (!argBody["status"].is_string()) {
+                return std::nullopt;
+            }
+            admission.status = argBody["status"].get<std::string>();
+            if (admission.status != "created" && admission.status != "duplicate") {
+                return std::nullopt;
+            }
+        }
+        admission.runId = argBody["run_id"].get<std::string>();
+        admission.expiresAt = argBody["expires_at"].get<std::string>();
+        if (!Uuid::isValid(admission.runId) || !rangedInt(argBody["deadline_s"], DEADLINE_SECONDS, DEADLINE_SECONDS) ||
+            !expiresAt(admission.expiresAt)) {
+            return std::nullopt;
+        }
+        if (argBody.contains("failure_narration") && argBody["failure_narration"].is_string()) {
+            admission.failureNarration = argBody["failure_narration"].get<std::string>();
+            if (admission.failureNarration.size() > MAX_FAILURE_NARRATION_BYTES) {
+                admission.failureNarration.resize(MAX_FAILURE_NARRATION_BYTES);
+            }
+        }
+        const auto& rows = argBody["steps"];
+        if (rows.size() > static_cast<std::size_t>(MAX_STEPS)) {
+            return std::nullopt;
+        }
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const auto& row = rows[index];
+            if (!row.is_object() || !row.contains("index") || !row.contains("effect") || !row.contains("value") || !row.contains("requires") ||
+                !row.contains("alive") || !row["effect"].is_string() || !row["alive"].is_boolean() || !row["requires"].is_array()) {
+                return std::nullopt;
+            }
+            const auto stepIndex = rangedInt(row["index"], 0, MAX_STEPS - 1);
+            const auto value = finiteNumber(row["value"]);
+            if (!stepIndex || *stepIndex != static_cast<std::int64_t>(index) || !value) {
+                return std::nullopt;
+            }
+            Step step;
+            step.planned = true;
+            step.index = static_cast<int>(index);
+            step.effect = row["effect"].get<std::string>();
+            step.value = *value;
+            step.alive = row["alive"].get<bool>();
+            for (const auto& dependency : row["requires"]) {
+                const auto earlier = rangedInt(dependency, 0, static_cast<std::int64_t>(index) - 1);
+                if (!earlier || std::find(step.dependencies.begin(), step.dependencies.end(), static_cast<int>(*earlier)) != step.dependencies.end()) {
+                    return std::nullopt;
+                }
+                step.dependencies.push_back(static_cast<int>(*earlier));
+            }
+            // Optional fields. A wrong type is a broken row, not a bound the server chose.
+            if (row.contains("duration")) {
+                const auto duration = rangedInt(row["duration"], 0, MAX_PLAN_DURATION);
+                if (!duration) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                } else {
+                    step.duration = static_cast<int>(*duration);
+                }
+            }
+            if (row.contains("direction")) {
+                if (!row["direction"].is_string()) {
+                    return std::nullopt;
+                }
+                step.direction = row["direction"].get<std::string>();
+                if (!oneOf(step.direction, {"", "toward", "away", "up", "left", "right", "forward", "back", "down"})) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+            }
+            if (row.contains("axis")) {
+                if (!row["axis"].is_string()) {
+                    return std::nullopt;
+                }
+                step.axis = row["axis"].get<std::string>();
+                if (!oneOf(step.axis, {"", "x", "y", "z"})) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+            }
+            const auto minValue = row.contains("min") ? finiteNumber(row["min"]) : std::nullopt;
+            const auto maxValue = row.contains("max") ? finiteNumber(row["max"]) : std::nullopt;
+            if (row.contains("whole") && !row["whole"].is_boolean()) {
+                return std::nullopt;
+            }
+            step.whole = row.contains("whole") && row["whole"].get<bool>();
+            const auto* effect = planEffect(step.effect);
+            if (!effect) {
+                step.rejected = REASON_UNSUPPORTED;
+            } else if (!minValue || !maxValue || *minValue > *maxValue) {
+                // The client keeps no bounds of its own, so a step without the server's bounds is not run.
+                step.rejected = REASON_UNBOUNDED;
+            } else {
+                step.minValue = *minValue;
+                step.maxValue = *maxValue;
+                if (!step.rejected && (step.value < step.minValue || step.value > step.maxValue || (step.whole && std::floor(step.value) != step.value))) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+                if (!step.rejected && (effect->targets & argTargetBit) == 0) {
+                    step.rejected = REASON_WRONG_TARGET;
+                }
+                if (!step.rejected && effect->needs == Needs::Item && !argHaveItem) {
+                    step.rejected = REASON_NO_ITEM;
+                }
+                if (!step.rejected && effect->needs == Needs::Magic && !argHaveMagic) {
+                    step.rejected = REASON_NO_MAGIC;
+                }
+                if (!step.rejected && step.effect == "rotate" && step.axis.empty()) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+                if (!step.rejected && (step.effect == "move" || step.effect == "directional_throw") && step.direction.empty()) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+            }
+            admission.steps.push_back(std::move(step));
+        }
+        return admission;
+    }
+
+    bool InteractRun::evidenceAccepts(const Step& argStep, const Witness& argWitness) {
+        // The kind is the effect's kind. Every number is finite, and the change goes the way the effect asks.
+        const auto* effect = planEffect(argStep.effect);
+        if (!effect || argStep.rejected) {
+            return false;
+        }
+        const char* kind = evidenceWire(effect->evidence);
+        if (!kind || argWitness.kind != kind || !std::isfinite(argWitness.before) || !std::isfinite(argWitness.after) ||
+            !std::isfinite(argWitness.duration) || !std::isfinite(argWitness.distance) || !std::isfinite(argWitness.angle)) {
+            return false;
+        }
+        switch (effect->evidence) {
+            case Evidence::ActorValue: {
+                if (argStep.effect == "injure") {
+                    return argWitness.av == "health" && argWitness.after < argWitness.before;
+                }
+                const char* actorValue = actorValueName(argStep.effect);
+                return actorValue && argWitness.av == actorValue && argWitness.after > argWitness.before &&
+                    argWitness.after - argWitness.before <= argStep.value + WITNESS_SLACK;
+            }
+            case Evidence::ActiveEffect: {
+                // The family is the effect name, for cast_selected_magic as well.
+                if (argWitness.field != argStep.effect || argWitness.duration < 0.0) {
+                    return false;
+                }
+                // A timed family whose duration was set reports that exact duration. Half a second covers float storage.
+                return argStep.duration <= 0 || std::abs(argWitness.duration - static_cast<double>(argStep.duration)) <= 0.5;
+            }
+            case Evidence::State: {
+                const auto fields = stateFields(argStep.effect);
+                if (std::find(fields.begin(), fields.end(), std::string_view(argWitness.field)) == fields.end()) {
+                    return false;
+                }
+                if (argWitness.field == "destruction_stage") {
+                    return argWitness.after > argWitness.before;
+                }
+                if (argWitness.field == "scale") {
+                    return argWitness.after != argWitness.before && std::abs(argWitness.after - argStep.value) <= 0.02;
+                }
+                return argWitness.boolean && stateDirection(argStep.effect, argWitness.field, argWitness.before, argWitness.after);
+            }
+            case Evidence::Inventory: {
+                if (!ridText(argWitness.field) || argWitness.before < 0.0 || argWitness.after < 0.0 || std::floor(argWitness.before) != argWitness.before ||
+                    std::floor(argWitness.after) != argWitness.after) {
+                    return false;
+                }
+                const double gained = argWitness.after - argWitness.before;
+                const double count = std::floor(argStep.value);
+                if (argStep.effect == "give" || argStep.effect == "store") {
+                    return argWitness.owner == "target" && count >= 1.0 && gained == count;
+                }
+                if (argStep.effect == "equip") {
+                    return (argWitness.owner == "target" || argWitness.owner == "player") && std::abs(gained) <= 1.0;
+                }
+                if (argStep.effect == "consume") {
+                    return (argWitness.owner == "target" || argWitness.owner == "player") && gained == -1.0;
+                }
+                if (argStep.effect == "magic") {
+                    return argWitness.owner == "player" && gained == -1.0;
+                }
+                if (argStep.effect == "drop" || argStep.effect == "place") {
+                    return argWitness.owner == "world" && count >= 1.0 && gained == count;
+                }
+                if (argStep.effect == "pickup") {
+                    return argWitness.owner == "player" && gained == 1.0;
+                }
+                if (argStep.effect == "consume_world") {
+                    return argWitness.owner == "world" && argWitness.before == 1.0 && argWitness.after == 0.0;
+                }
+                return false;
+            }
+            case Evidence::Position:
+                if (argWitness.distance < 0.0) {
+                    return false;
+                }
+                if (argStep.effect == "rotate") {
+                    return std::abs(argWitness.angle) > 0.5;
+                }
+                return argWitness.distance > 1.0;
+            case Evidence::Visual:
+            case Evidence::None:
+                return true;
+        }
+        return false;
+    }
+
+    std::optional<nlohmann::json> InteractRun::emptyPlanReceipt(const Binding& argBinding, std::string_view argRunId) {
+        // Only a free-text run may post no rows. The binding is checked as for any receipt.
+        if (!Uuid::isValid(argRunId) || !sameBinding(argBinding, argBinding) || argBinding.compositionId != PLAN_COMPOSITION_ID) {
+            return std::nullopt;
+        }
+        return nlohmann::json{{"run_id", argRunId}, {"request_id", argBinding.requestId}, {"session_id", argBinding.sessionId},
+            {"playthrough_id", argBinding.playthroughId}, {"target_rid", argBinding.targetRid}, {"steps", nlohmann::json::array()}};
     }
 }

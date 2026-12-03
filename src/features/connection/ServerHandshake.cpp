@@ -8,6 +8,7 @@
 #include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
 #include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractPower.h"
 #include "features/interact/InteractRun.h"
 
 #include <spdlog/spdlog.h>
@@ -218,6 +219,7 @@ namespace chim {
             result.timeSkipNearby = timeSkipNearby != capabilities->end() && timeSkipNearby->is_boolean() && timeSkipNearby->get<bool>();
             result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
             result.interactCompositions = InteractRun::capabilityOn(*capabilities);
+            result.interactPlan = InteractRun::planCapabilityOn(*capabilities);
             const auto authored = capabilities->find("narrator_sync_authored");
             result.narratorSyncAuthored = authored != capabilities->end() &&
                 authored->is_boolean() && authored->get<bool>();
@@ -483,7 +485,7 @@ namespace chim {
             }
             current = result;
             logChangeLocked(current);
-            offerCompositions = current.state == State::Compatible && current.interactCompositions;
+            offerCompositions = current.state == State::Compatible && (current.interactCompositions || current.interactPlan);
             toldGeneration = generation;
         }
         if (offerCompositions) {
@@ -491,6 +493,12 @@ namespace chim {
         } else {
             InteractCompositions::get().clearOffers();
         }
+        // The Interact power follows interact_plan and the server's interact.config on every answer.
+        std::optional<std::uint64_t> planGeneration;
+        if (result.state == State::Compatible && result.interactPlan) {
+            planGeneration = toldGeneration;
+        }
+        InteractPower::get().onHandshake(planGeneration, result.state == State::Compatible);
         // A compatible server is asked for its vanilla quest switches again; anything else keeps them as read.
         if (result.state == State::Compatible) {
             VanillaQuestDialogue::get().refreshSettings("connect");
@@ -757,6 +765,30 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::interactPlanGeneration() const {
+        // JSON true on this connection only. A number or a missing field leaves the free-text plan off.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.interactPlan) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::interactRunsGeneration() const {
+        // Either Interact capability posts runs and receipts. A server with neither has no receipt route for them.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || (!current.interactCompositions && !current.interactPlan)) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::interactPlanAbsent() const {
+        // Only a kept compatible answer can say the capability is missing. Pending and offline say nothing.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && !current.interactPlan;
     }
 
     std::optional<std::uint64_t> ServerHandshake::openInventoryGeneration() const {
@@ -1057,6 +1089,7 @@ namespace chim {
             && logged.timeSkipNearby == argResult.timeSkipNearby
             && logged.dialoguePluginActions == argResult.dialoguePluginActions
             && logged.interactCompositions == argResult.interactCompositions
+            && logged.interactPlan == argResult.interactPlan
             && logged.narratorSyncAuthored == argResult.narratorSyncAuthored
             && logged.narratorCancel == argResult.narratorCancel
             && logged.narratorRetire == argResult.narratorRetire
@@ -1072,7 +1105,7 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
                              "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
@@ -1082,7 +1115,7 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored,
+                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
                     argResult.narratorPromptTexts);
                 break;

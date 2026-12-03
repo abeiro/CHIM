@@ -6,8 +6,11 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractEffects.h"
+#include "features/interact/InteractExecutors.h"
+#include "features/interact/InteractPower.h"
 #include "skyrim/ActorCondition.h"
 #include "ui/ViewSupport.h"
 
@@ -300,6 +303,64 @@ namespace chim {
             return summary;
         }
 
+        // A fixed sentence for a plan the server or this client refused before any effect ran.
+        const char* planRefusalMessage(std::string_view argCode) {
+            if (argCode == "rate_limited") {
+                return "You are doing that too often. Wait a moment and try again.";
+            }
+            if (argCode == "interact_disabled") {
+                return "Interact is turned off on the server.";
+            }
+            if (argCode == "planner_unavailable") {
+                return "The planner is not available right now. Try again in a moment.";
+            }
+            if (argCode == "inactive_playthrough" || argCode == "interact_session_mismatch" || argCode == "interact_run_mismatch") {
+                return "The server is not following this game session yet. Try again in a moment.";
+            }
+            if (argCode == "withdrawn" || argCode == "unreachable") {
+                return "The server could not be reached.";
+            }
+            return "That could not be planned. Try describing it differently.";
+        }
+
+        // True for 1 to 1000 bytes of valid UTF-8 with no control byte other than a line break.
+        bool intentOk(std::string_view argText) {
+            if (argText.empty() || argText.size() > InteractRun::MAX_INTENT_BYTES) {
+                return false;
+            }
+            for (std::size_t index = 0; index < argText.size();) {
+                const auto lead = static_cast<unsigned char>(argText[index]);
+                if (lead == 0x0A) {
+                    ++index;
+                    continue;
+                }
+                if (lead < 0x20 || lead == 0x7F) {
+                    return false;
+                }
+                std::size_t length = 0;
+                if (lead < 0x80) {
+                    length = 1;
+                } else if (lead >= 0xC2 && lead <= 0xDF) {
+                    length = 2;
+                } else if (lead >= 0xE0 && lead <= 0xEF) {
+                    length = 3;
+                } else if (lead >= 0xF0 && lead <= 0xF4) {
+                    length = 4;
+                }
+                if (length == 0 || index + length > argText.size()) {
+                    return false;
+                }
+                for (std::size_t extra = 1; extra < length; ++extra) {
+                    if ((static_cast<unsigned char>(argText[index + extra]) & 0xC0) != 0x80) {
+                        return false;
+                    }
+                }
+                index += length;
+            }
+            constexpr std::string_view BLANK = " \t\n";
+            return argText.find_first_not_of(BLANK) != std::string_view::npos;
+        }
+
         // The result for one finished composition: the page's status word and message, the log word, and the step counts.
         struct CompositionOutcome {
             const char* status = "failed";
@@ -486,17 +547,29 @@ namespace chim {
             return false;
         }
 
-        // The crosshair handle is copied now. Later frames may aim elsewhere; this opening keeps this one.
-        const auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto lookedAt = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
-        auto* reference = lookedAt.get();
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!reference || reference->GetFormID() == 0 || reference == player) {
+        // The Describe box needs interact_plan, interact.enabled and interact.freetext on this connection.
+        // Without it the chooser keeps the crosshair-only rule.
+        const auto planConfig = InteractPower::get().config();
+        const bool describe = planConfig && planConfig->enabled && planConfig->freetext && ServerHandshake::get().interactPlanGeneration().has_value();
+        const int range = describe ? planConfig->maxRange : 0;
+
+        // The handle is copied now. Later frames may aim elsewhere; this opening keeps this one.
+        // Crosshair first, then scenery within the range, then the player.
+        const auto chosen = InteractSnapshot::choose(range);
+        const bool fromCrosshair = chosen && std::string_view(chosen->source) == "crosshair";
+        if (!chosen || (!describe && !fromCrosshair)) {
             spdlog::info("interact_not_opened reason=no_target");
             RE::DebugNotification("Look at something to interact with.", nullptr, false);
             return false;
         }
-        if (!withinPlayerReach(*reference)) {
+        auto* reference = InteractExecutors::resolve(chosen->handle, chosen->formId, chosen->bit);
+        if (!reference) {
+            spdlog::info("interact_not_opened reason=no_target");
+            RE::DebugNotification("Look at something to interact with.", nullptr, false);
+            return false;
+        }
+        const bool inReach = fromCrosshair && withinPlayerReach(*reference);
+        if (!describe && !inReach) {
             spdlog::info("interact_not_opened reason=out_of_reach form={:08X}", reference->GetFormID());
             RE::DebugNotification("That is out of reach.", nullptr, false);
             return false;
@@ -505,7 +578,11 @@ namespace chim {
         // eligible decides the kind and the item rule. This slice then keeps only actions that accept
         // the fixed value, and shows at most the page's own limit. The description is shown once, as
         // the row's text, so a shortened copy of it is never repeated above the full one.
-        const auto registered = PluginActions::get().eligible(reference, false);
+        // Plugin actions and compositions stay activate-reach offers on the crosshair reference.
+        std::vector<PluginActions::Descriptor> registered;
+        if (inReach) {
+            registered = PluginActions::get().eligible(reference, false);
+        }
         bool omittedForValue = false;
         std::vector<Offer> nextOffers;
         for (const auto& descriptor : registered) {
@@ -525,7 +602,9 @@ namespace chim {
                 break;
             }
         }
-        addCompositionOffers(*reference, nextOffers);
+        if (inReach) {
+            addCompositionOffers(*reference, nextOffers);
+        }
 
         const auto requestId = Uuid::random();
         if (!isToken(requestId)) {
@@ -536,9 +615,14 @@ namespace chim {
         attemptId.clear();
         attemptKind = AttemptKind::None;
         selectedActionId.clear();
-        targetLabel = pageText(Text::from(reference->GetDisplayFullName()), MAX_TARGET_BYTES);
-        targetHandle = pick->target;
-        targetFormId = reference->GetFormID();
+        targetLabel = pageText(chosen->label, MAX_TARGET_BYTES);
+        targetHandle = chosen->handle;
+        targetFormId = chosen->formId;
+        targetBit = chosen->bit;
+        describeOffered = describe;
+        planRange = range;
+        itemRows.clear();
+        magicRows.clear();
         offers = std::move(nextOffers);
         openEpoch = LoadEpoch::ready();
         openInterruptions = interruptionsBefore;
@@ -558,7 +642,8 @@ namespace chim {
             spdlog::warn("interact_not_opened reason=focus_refused");
             return false;
         }
-        spdlog::info("interact_opened form={:08X} actions={} request={}", targetFormId, offers.size(), viewRequestId);
+        spdlog::info("interact_opened form={:08X} source={} kind={} actions={} describe={} request={}", targetFormId, chosen->source,
+            InteractRun::targetKindWire(targetBit), offers.size(), describeOffered, viewRequestId);
         return true;
     }
 
@@ -605,7 +690,7 @@ namespace chim {
         }
     }
 
-    bool InteractView::showChoosing(bool argFilteredEverything) {
+    bool InteractView::showChoosing(bool argFilteredEverything, const char* argMessage) {
         // The page rejects the whole model when one row is wrong, so only rows already checked are added.
         nlohmann::json actions = nlohmann::json::array();
         for (const auto& offer : offers) {
@@ -615,11 +700,15 @@ namespace chim {
             }
             actions.push_back(std::move(entry));
         }
-        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "choosing"}, {"actions", std::move(actions)}};
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "choosing"}, {"actions", std::move(actions)},
+            {"targetKind", InteractRun::targetKindWire(targetBit) ? InteractRun::targetKindWire(targetBit) : "object"},
+            {"describe", {{"enabled", describeOffered}, {"maxBytes", InteractRun::MAX_INTENT_BYTES}}}};
         if (!targetLabel.empty()) {
             model["targetLabel"] = targetLabel;
         }
-        if (argFilteredEverything) {
+        if (argMessage) {
+            model["message"] = argMessage;
+        } else if (argFilteredEverything) {
             model["message"] = "This target has actions, but none can be used from Interact.";
         }
         return pushModel(model);
@@ -713,9 +802,22 @@ namespace chim {
         const auto kind = readString(command, "kind");
         const bool cancel = kind == "cancel";
         const bool select = kind == "select";
-        const std::size_t expectedFields = select ? 4 : 3;
-        if ((!cancel && !select) || command.size() != expectedFields || !command.contains("v") || !command.contains("requestId") || !command.contains("kind") ||
-            (select && !command.contains("actionId"))) {
+        const bool describeCommand = kind == "describe";
+        const bool picker = kind == "picker";
+        bool shapeOk = command.contains("v") && command.contains("requestId") && command.contains("kind");
+        if (cancel) {
+            shapeOk = shapeOk && command.size() == 3;
+        } else if (select) {
+            shapeOk = shapeOk && command.size() == 4 && command.contains("actionId");
+        } else if (picker) {
+            shapeOk = shapeOk && command.size() == 4 && command.contains("picker");
+        } else if (describeCommand) {
+            // intent, plus item and magic, each present or null.
+            shapeOk = shapeOk && command.size() == 6 && command.contains("intent") && command.contains("item") && command.contains("magic");
+        } else {
+            shapeOk = false;
+        }
+        if (!shapeOk) {
             spdlog::warn("interact_command_ignored reason=shape");
             return;
         }
@@ -725,8 +827,22 @@ namespace chim {
             return;
         }
         if (cancel) {
-            // The page already hid itself. Closing here does not cancel an attempt the registry accepted.
+            // The page already hid itself. A plugin action or composition the registry accepted keeps running.
+            // A free-text run is cancelled: before its first step nothing is posted, after it later steps are interrupted.
+            if (attemptKind == AttemptKind::Plan && !attemptId.empty() && phase == Phase::Awaiting) {
+                const auto planId = attemptId;
+                attemptId.clear();
+                InteractCompositions::get().cancel(planId, "player");
+            }
             retire("player", false);
+            return;
+        }
+        if (picker) {
+            sendPicker(readString(command, "picker"));
+            return;
+        }
+        if (describeCommand) {
+            beginPlan(command);
             return;
         }
         if (phase != Phase::Choosing || completionDelivered) {
@@ -836,6 +952,25 @@ namespace chim {
     }
 
     void InteractView::deliverComposition(const std::string& argRequestId) {
+        // A free-text run whose view already closed gets one notification. Nothing is spoken here: the server narrates.
+        if (!backgroundPlanId.empty() && argRequestId == backgroundPlanId && (!isOpen || attemptId != argRequestId)) {
+            backgroundPlanId.clear();
+            const auto observed = InteractCompositions::get().observe();
+            if (observed && observed->requestId == argRequestId && observed->planned && LoadEpoch::isReady(LoadEpoch::ready())) {
+                const auto outcome = compositionOutcome(*observed);
+                const auto notice = "Interact: " + (outcome.applied > 0 ? appliedText(outcome.applied, outcome.possible) : std::string("Nothing happened."));
+                RE::DebugNotification(notice.c_str(), nullptr, false);
+            }
+            return;
+        }
+        if (isOpen && attemptKind == AttemptKind::Plan && argRequestId == attemptId && phase == Phase::Awaiting && !completionDelivered &&
+            LoadEpoch::ready() == openEpoch && LoadEpoch::isReady(openEpoch) && domGeneration == latestDomGeneration.load()) {
+            const auto observed = InteractCompositions::get().observe();
+            if (observed && observed->requestId == attemptId && (observed->phase == "settled" || observed->phase == "dropped")) {
+                deliverPlan(*observed);
+            }
+            return;
+        }
         // A notice for another run, an older load or a chooser that has moved on does nothing. A run still
         // marked running is not final, so the view waits for the service's next notice instead of asking again.
         if (!isOpen || completionDelivered || phase != Phase::Awaiting || attemptKind != AttemptKind::Composition || argRequestId != attemptId ||
@@ -851,6 +986,185 @@ namespace chim {
             attemptId, observed->compositionId, observed->revision, outcome.word, observed->phase, observed->steps.size(), outcome.applied,
             outcome.possible, outcome.expired, outcome.notStarted);
         showOutcome(outcome.status, outcome.message);
+    }
+
+    void InteractView::sendPicker(const std::string& argPicker) {
+        // Rows are read now, on the game thread, and kept so a describe command can only name one of them.
+        if (!isOpen || phase != Phase::Choosing || !describeOffered || (argPicker != "item" && argPicker != "magic")) {
+            spdlog::info("interact_command_ignored reason=picker");
+            return;
+        }
+        nlohmann::json rows = nlohmann::json::array();
+        if (argPicker == "item") {
+            itemRows = InteractSnapshot::inventory();
+            for (const auto& row : itemRows) {
+                nlohmann::json entry = {{"key", row.key}, {"name", row.name}, {"count", row.count}};
+                if (!row.detail.empty()) {
+                    entry["detail"] = row.detail;
+                }
+                if (row.quest) {
+                    entry["quest"] = true;
+                }
+                rows.push_back(std::move(entry));
+            }
+        } else {
+            magicRows = InteractSnapshot::magic();
+            for (const auto& row : magicRows) {
+                rows.push_back({{"key", row.key}, {"name", row.name}, {"kind", row.kind}, {"detail", row.detail}});
+            }
+        }
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"picker", argPicker}, {"rows", std::move(rows)}};
+        const auto payload = model.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+        if (!prisma || !view || !pageCompatible || domGeneration != latestDomGeneration.load() || payload.size() > MAX_MODEL_BYTES) {
+            spdlog::warn("interact_picker_not_sent picker={} bytes={}", argPicker, payload.size());
+            return;
+        }
+        const auto script = "(() => { try { window.chimInteract.setPicker(" + payload + "); } catch (_) {} return ''; })()";
+        api(prisma)->Invoke(view, script.c_str(), nullptr);
+    }
+
+    void InteractView::beginPlan(const nlohmann::json& argCommand) {
+        // The text, the item key and amount, and the magic key are checked against what this opening offered.
+        // A refusal before the run starts keeps the page in the describe state with a message, so the draft stays.
+        if (phase != Phase::Choosing || completionDelivered || !describeOffered) {
+            spdlog::info("interact_command_ignored reason=not_describing");
+            return;
+        }
+        const auto refuse = [](const char* argLog, const char* argMessage) {
+            spdlog::info("interact_plan_not_started reason={}", argLog);
+            showChoosing(false, argMessage);
+        };
+        const auto intent = readString(argCommand, "intent");
+        if (!intentOk(intent)) {
+            refuse("intent", "Describe what you do in 1 to 1000 characters.");
+            return;
+        }
+        const InteractSnapshot::ItemRow* item = nullptr;
+        int itemCount = 0;
+        const auto& itemField = argCommand["item"];
+        if (!itemField.is_null()) {
+            if (!itemField.is_object() || itemField.size() != 2 || !itemField.contains("key") || !itemField.contains("count") ||
+                !itemField["key"].is_string() || !itemField["count"].is_number_integer()) {
+                refuse("item_shape", "That item choice is not valid.");
+                return;
+            }
+            const auto key = itemField["key"].get<std::string>();
+            for (const auto& row : itemRows) {
+                if (row.key == key) {
+                    item = &row;
+                }
+            }
+            itemCount = static_cast<int>(itemField["count"].get<std::int64_t>());
+            if (!item || itemCount < 1 || itemCount > (std::min)(100, item->count)) {
+                refuse("item", "That item choice is no longer available.");
+                return;
+            }
+        }
+        const InteractSnapshot::MagicRow* magic = nullptr;
+        const auto& magicField = argCommand["magic"];
+        if (!magicField.is_null()) {
+            if (!magicField.is_object() || magicField.size() != 1 || !magicField.contains("key") || !magicField["key"].is_string()) {
+                refuse("magic_shape", "That magic choice is not valid.");
+                return;
+            }
+            const auto key = magicField["key"].get<std::string>();
+            for (const auto& row : magicRows) {
+                if (row.key == key) {
+                    magic = &row;
+                }
+            }
+            if (!magic) {
+                refuse("magic", "That magic choice is no longer available.");
+                return;
+            }
+        }
+        // The same ownership rule as a listed choice: this game, this page, the keyboard, no blocking menu.
+        const bool owned = LoadEpoch::isReady(openEpoch) && LoadEpoch::ready() == openEpoch && menuInterruptions.load() == openInterruptions &&
+            api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+        auto* reference = InteractExecutors::resolve(targetHandle, targetFormId, targetBit);
+        if (!owned) {
+            refuse("not_owned", "The chooser lost the keyboard.");
+            return;
+        }
+        if (!reference) {
+            refuse("target", "That target is no longer there.");
+            return;
+        }
+        if (targetBit != InteractRun::TARGET_SELF) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const float distance = player ? player->GetPosition().GetDistance(reference->GetPosition()) : -1.0f;
+            if (!std::isfinite(distance) || distance < 0.0f || distance > InteractExecutors::reach(planRange)) {
+                refuse("out_of_reach", "That target is no longer in reach.");
+                return;
+            }
+        }
+        InteractCompositions::PlanStart start;
+        start.target = targetHandle;
+        start.formId = targetFormId;
+        start.targetBit = targetBit;
+        start.intent = intent;
+        start.context.maxRange = planRange;
+        if (item) {
+            start.item = InteractSnapshot::itemJson(*item, itemCount);
+            start.context.item = InteractPlanContext::Item{item->base, item->fingerprint, itemCount};
+        }
+        if (magic) {
+            start.magic = InteractSnapshot::magicJson(*magic);
+            start.context.magic = InteractPlanContext::Magic{magic->spell, magic->shout, magic->rank, magic->kind};
+        }
+        start.snapshot = InteractSnapshot::build(*reference, targetBit, item, magic, start.context);
+        const auto begun = InteractCompositions::get().beginPlan(std::move(start));
+        if (begun.code != InteractCompositions::BeginResult::Code::Started || begun.requestId.empty()) {
+            refuse(begun.detail ? begun.detail : "refused", compositionRefusalMessage(begun.code));
+            return;
+        }
+        attemptId = begun.requestId;
+        attemptKind = AttemptKind::Plan;
+        selectedActionId.clear();
+        phase = Phase::Awaiting;
+        spdlog::info("interact_plan_requested request={} view={}", attemptId, viewRequestId);
+        nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Calculating…"}};
+        if (!targetLabel.empty()) {
+            model["targetLabel"] = targetLabel;
+        }
+        pushModel(model);
+    }
+
+    void InteractView::deliverPlan(const InteractCompositions::Observation& argObservation) {
+        // A refusal before any step returns to the describe state, so the draft stays. Anything that ran shows a result.
+        const auto outcome = compositionOutcome(argObservation);
+        const bool nothingRan = argObservation.steps.empty() && argObservation.runId.empty();
+        if (argObservation.phase == "dropped" && nothingRan) {
+            std::string message = argObservation.refusal.empty() ? std::string("The request ended before it was planned.")
+                                                                   : std::string(planRefusalMessage(argObservation.refusal));
+            spdlog::info("interact_plan_completed request={} result=refused refusal={}", attemptId, argObservation.refusal);
+            attemptId.clear();
+            attemptKind = AttemptKind::None;
+            phase = Phase::Choosing;
+            showChoosing(false, message.c_str());
+            return;
+        }
+        std::string message = outcome.message;
+        const char* status = outcome.status;
+        if (argObservation.phase == "settled" && argObservation.receiptAccepted && argObservation.steps.empty()) {
+            status = "skipped";
+            message = argObservation.failureNarration.empty() ? std::string("Nothing could be done.") : argObservation.failureNarration;
+        }
+        if (argObservation.deliveryNarration == "narrator") {
+            message += " The narrator describes what happened.";
+        }
+        if (argObservation.deliveryReaction == "queued") {
+            message += " " + (targetLabel.empty() ? std::string("They") : targetLabel) + " will react.";
+        }
+        spdlog::info("interact_plan_completed request={} result={} phase={} steps={} applied={} possible={} narration={} reaction={}", attemptId,
+            outcome.word, argObservation.phase, argObservation.steps.size(), outcome.applied, outcome.possible, argObservation.deliveryNarration,
+            argObservation.deliveryReaction);
+        showOutcome(status, message);
+    }
+
+    void InteractView::onPlayerCellChanged() {
+        // The run is cancelled by the service; this view hears about it through the usual settled notice.
+        InteractCompositions::get().onPlayerCellChanged();
     }
 
     void InteractView::close() {
@@ -874,6 +1188,7 @@ namespace chim {
         // The old request id is dropped here. Nothing is started again for it. As in close(), the
         // queued task does the work directly and never queues itself again.
         const auto work = []() {
+            backgroundPlanId.clear();
             if (phase != Phase::Closed || !attemptId.empty()) {
                 retire("game_ending");
             }
@@ -917,6 +1232,10 @@ namespace chim {
         if (phase != Phase::Closed) {
             spdlog::info("interact_closed reason={} request={} attempt={}", argReason, viewRequestId, attemptId);
         }
+        // A free-text run that keeps going after the view closes still gets one notification when it settles.
+        if (attemptKind == AttemptKind::Plan && phase == Phase::Awaiting && !attemptId.empty() && std::string_view(argReason) != "game_ending") {
+            backgroundPlanId = attemptId;
+        }
         isOpen = false;
         phase = Phase::Closed;
         viewRequestId.clear();
@@ -926,6 +1245,11 @@ namespace chim {
         targetLabel.clear();
         targetHandle.reset();
         targetFormId = 0;
+        targetBit = 0;
+        describeOffered = false;
+        planRange = 0;
+        itemRows.clear();
+        magicRows.clear();
         offers.clear();
         openEpoch = 0;
         openInterruptions = 0;

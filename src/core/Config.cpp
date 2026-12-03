@@ -123,6 +123,8 @@ namespace chim {
                 config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
+            } else if (section == "interact" && key == "key") {
+                number(key, value, 0.0f, 255.0f, config.interactKey);
             } else if (section == "vision" && key == "background") {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {
@@ -221,6 +223,13 @@ namespace chim {
         if (contextKey != 0 && (takenBefore(contextKey) || contextKey == static_cast<std::uint32_t>(config.menuToggleKey))) {
             spdlog::warn("config_ignored key=chat.contextkey value={} reason=key_conflict", contextKey);
             config.chatContextKey = 0.0f;
+        }
+        // The Interact key came last of all, so it gives way to every other key.
+        const auto interactKey = static_cast<std::uint32_t>(config.interactKey);
+        if (interactKey != 0 && (takenBefore(interactKey) || interactKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
+                                    interactKey == static_cast<std::uint32_t>(config.chatContextKey))) {
+            spdlog::warn("config_ignored key=interact.key value={} reason=key_conflict", interactKey);
+            config.interactKey = 0.0f;
         }
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",

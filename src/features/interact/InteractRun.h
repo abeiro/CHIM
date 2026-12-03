@@ -59,19 +59,47 @@ namespace chim {
         enum class Outcome : std::uint8_t { Applied, Refused, Failed, Expired, Skipped, Unknown };
 
         // One ordered step from a run answer. requires names earlier indexes only.
+        // The fields after alive belong to a free-text plan step (planned is true). A composition step leaves them empty.
         struct Step {
             int index = 0;
             std::string effect;
             double value = 0;
             std::vector<int> dependencies;
             bool alive = false;
+            // True for a step from interact/plan. Its bounds are the server's, echoed in min, max and whole.
+            bool planned = false;
+            // Seconds a timed family lasts, 1 to 60. Zero for every other effect.
+            int duration = 0;
+            // One of the plan direction words, or empty.
+            std::string direction;
+            // x, y, z or empty.
+            std::string axis;
+            double minValue = 0.0;
+            double maxValue = 0.0;
+            bool whole = false;
+            // A planned step this client will not run. It is recorded refused with this reason, never executed.
+            const char* rejected = nullptr;
         };
 
-        // Literal actor-value reading around one restore. av is health, stamina or magicka.
+        // The reading around one applied step. A composition restore fills av, before and after and leaves kind empty,
+        // which keeps the legacy {av,before,after} shape. A planned step names one evidence kind of the plan contract.
         struct Witness {
             std::string av;
             double before = 0.0;
             double after = 0.0;
+            // actor_value, active_effect, state, inventory, position, visual or none. Empty is the legacy restore shape.
+            std::string kind;
+            // state: the field name. active_effect: the family. inventory: the base rid.
+            std::string field;
+            // inventory: player, target or world.
+            std::string owner;
+            // state: before and after are written as JSON booleans.
+            bool boolean = false;
+            // active_effect: the seconds that were set on the effect.
+            double duration = 0.0;
+            // position: units moved and degrees turned.
+            double distance = 0.0;
+            double angle = 0.0;
         };
 
         struct Record {
@@ -123,6 +151,102 @@ namespace chim {
 
         // True only when server.capabilities.interact_compositions is the JSON boolean true.
         static bool capabilityOn(const nlohmann::json& argCapabilities);
+
+        // ---- Free-text plan (interact/plan). See docs/design/plugin-actions.md, "Free-text plans". ----
+
+        static constexpr auto PLAN_CAPABILITY = "interact_plan";
+        // The run a free-text plan is stored as on the server.
+        static constexpr auto PLAN_COMPOSITION_ID = "chim:freetext";
+        static constexpr std::uint64_t PLAN_REVISION = 1;
+        static constexpr std::size_t MAX_INTENT_BYTES = 1000;
+        static constexpr int MAX_PLAN_DURATION = 60;
+        static constexpr std::size_t MAX_FAILURE_NARRATION_BYTES = 600;
+
+        // Reasons a planned step adds to the composition ones above.
+        static constexpr auto REASON_UNSUPPORTED = "unsupported";
+        static constexpr auto REASON_OUT_OF_BOUNDS = "out_of_bounds";
+        static constexpr auto REASON_WRONG_TARGET = "wrong_target";
+        static constexpr auto REASON_NO_ITEM = "no_item";
+        static constexpr auto REASON_NO_MAGIC = "no_magic";
+        static constexpr auto REASON_RECORDS_MISSING = "records_missing";
+        static constexpr auto REASON_PROTECTED = "protected";
+        static constexpr auto REASON_ALREADY_DONE = "already_done";
+        static constexpr auto REASON_BLOCKED = "blocked";
+        static constexpr auto REASON_DURATION_UNSET = "duration_unset";
+        static constexpr auto REASON_NOT_STARTED = "not_started";
+
+        // Evidence an applied planned step must carry.
+        enum class Evidence : std::uint8_t { ActorValue, ActiveEffect, State, Inventory, Position, Visual, None };
+        // What a step needs from the opening besides the target.
+        enum class Needs : std::uint8_t { None, Item, Magic };
+        // Target kinds as bits, so one effect may accept several.
+        static constexpr std::uint8_t TARGET_LIVING = 1;
+        static constexpr std::uint8_t TARGET_DEAD = 2;
+        static constexpr std::uint8_t TARGET_OBJECT = 4;
+        static constexpr std::uint8_t TARGET_SELF = 8;
+
+        // One effect this client has a native executor for. family is the CHIM.esp timed family index, or -1.
+        // hostile effects raise Skyrim's assault alarm once per run when they apply to a living actor.
+        struct PlanEffect {
+            const char* name;
+            Evidence evidence;
+            Needs needs;
+            std::uint8_t targets;
+            bool timed;
+            bool hostile;
+            int family;
+        };
+
+        // The timed families of CHIM.esp, in record order (contract section 5).
+        static constexpr int FAMILY_COUNT = 24;
+        static const char* familyName(int argFamily);
+
+        // The executor row for argEffect, or nothing.
+        static const PlanEffect* planEffect(std::string_view argEffect);
+
+        // Every executor row, in a stable order.
+        static const std::vector<PlanEffect>& planEffects();
+
+        // Wire word for an evidence kind.
+        static const char* evidenceWire(Evidence argEvidence);
+
+        // True only when server.capabilities.interact_plan is the JSON boolean true.
+        static bool planCapabilityOn(const nlohmann::json& argCapabilities);
+
+        // GET interact/config. Every field is required; a range outside the contract is refused.
+        struct PlanConfig {
+            bool enabled = false;
+            bool freetext = false;
+            int maxRange = 0;
+            int maxSteps = 0;
+            bool npcReaction = false;
+        };
+        static std::optional<PlanConfig> parseConfig(const nlohmann::json& argBody);
+
+        // The plan answer. An empty steps list is a valid plan; it still gets a receipt.
+        struct PlanAdmission {
+            std::string status;
+            std::string runId;
+            std::string expiresAt;
+            std::string failureNarration;
+            std::vector<Step> steps;
+        };
+
+        // A step with a shape this client cannot read rejects the whole answer. A readable step that breaks a bound,
+        // names an effect this build does not run, or targets the wrong kind is kept with a rejected reason, so it is
+        // recorded refused and never executed. argTargetBit is the opening's target kind.
+        static std::optional<PlanAdmission> parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit, bool argHaveItem,
+            bool argHaveMagic);
+
+        // True when argWitness is evidence of the kind argStep's effect needs, every number is finite, and the
+        // direction rules of that kind hold.
+        static bool evidenceAccepts(const Step& argStep, const Witness& argWitness);
+
+        // A receipt for a free-text plan that had no steps. The server narrates its failure line from it.
+        static std::optional<nlohmann::json> emptyPlanReceipt(const Binding& argBinding, std::string_view argRunId);
+
+        // The target kind word for one target bit, or nothing.
+        static const char* targetKindWire(std::uint8_t argTargetBit);
 
         // The three restores this build can witness, each with integer version 1.
         static nlohmann::json supportedEffects();
@@ -287,6 +411,8 @@ namespace chim {
             std::uint64_t loadEpoch = 0;
             std::string playthroughId;
             std::string sessionId;
+            // A free-text plan with no steps posts steps:[]. Every other receipt needs at least one row.
+            bool allowEmpty = false;
         };
 
         // The load and connection the receipt would be posted into.

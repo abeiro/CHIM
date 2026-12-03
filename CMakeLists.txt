@@ -237,6 +237,9 @@ add_commonlibsse_plugin(
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
 		src/features/interact/InteractCompositions.cpp src/features/interact/InteractCompositions.h
+		src/features/interact/InteractExecutors.cpp src/features/interact/InteractExecutors.h
+		src/features/interact/InteractSnapshot.cpp src/features/interact/InteractSnapshot.h
+		src/features/interact/InteractPower.cpp src/features/interact/InteractPower.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
@@ -436,7 +439,7 @@ else()
 	add_custom_target(papyrus)
 endif()
 
-# CHIM.esp with the companion order, Background Life and schedule records.
+# CHIM.esp with the companion order, Background Life, schedule and Interact records.
 # plugin/build_companion_orders.py reads the repository's
 # CHIM.esp, keeps its records byte for byte, and adds those records copied from the stock package
 # templates in the user's Skyrim.esm (see docs/design/companion-orders.md), so the generated plugin is
@@ -457,11 +460,15 @@ set(consolidatedPlugin "")
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
+	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
+	# output (docs/design/interact-records.md); only its result is packaged.
+	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${chimBasePlugin}"
-		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
-		COMMENT "Generating CHIM.esp with the companion order records from ${chimBasePlugin} and the Skyrim.esm package templates"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${ordersPlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
+		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM
 	)
 	add_custom_target(companion_orders_plugin DEPENDS "${consolidatedPlugin}")
