@@ -71,6 +71,7 @@
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
+#include "features/vision/SoulgazeKey.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/voices/VoiceExport.h"
 #include "skyrim/ActorApproach.h"
@@ -915,11 +916,10 @@ namespace chim {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == visionKey) {
-                        PushToTalk::get().cancel("soulgaze");
-                        // The key press comes first: a background frame in flight is dropped.
-                        BackgroundVision::get().cancel();
-                        Soulgaze::get().onKeyDown(DialogueRequests::sendScene);
+                    // Press, hold and release go to SoulgazeKey: tap, double-tap and hold, or a plain press with
+                    // [Soulgaze] Gestures=0. Every action stops push-to-talk and a background frame first.
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->GetIDCode() == visionKey) {
+                        SoulgazeKey::get().onButton(button->IsDown(), button->IsUp(), button->HeldDuration());
                     }
                 }
             }));

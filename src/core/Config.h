@@ -108,6 +108,10 @@ namespace chim {
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
         float soulgazeKey = 0.0f;
+        // [Soulgaze] Gestures: true reads the key as tap (store the place's look), double-tap (store the
+        // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
+        // describes the scene, as before.
+        bool soulgazeGestures = true;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.
