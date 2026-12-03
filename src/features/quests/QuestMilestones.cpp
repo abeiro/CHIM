@@ -388,7 +388,10 @@ namespace chim {
                 headers.emplace_back("If-None-Match", cached.etag);
             }
         }
-        const auto path = std::format("{}?playthrough_id={}&gamets={}", WATCH_PATH, argSession.playthroughId, argGamets);
+        // actor_limit tells the server how many watched actors this plugin accepts; without it the server keeps to
+        // the older limit of 512 and leaves out the deaths of NPCs with an Oghma article.
+        const auto path = std::format("{}?playthrough_id={}&gamets={}&actor_limit={}", WATCH_PATH, argSession.playthroughId, argGamets,
+            QuestMilestoneWatch::MAX_WATCHED_ACTORS);
         const bool queued = ApiClient::get().get(path, [argSession, argReason](const ApiResponse& argResponse) {
             get().onWatchAnswer(argSession, argResponse, argReason);
         }, argSession.localEpoch, {}, std::move(headers));
