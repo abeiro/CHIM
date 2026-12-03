@@ -57,6 +57,7 @@
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/RollbackPrompt.h"
@@ -198,6 +199,8 @@ namespace chim {
             NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
+            // An assistant turn past its deadline is dropped and cancelled here; it returns at once when none is pending.
+            AssistantDialogue::poll();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
             DialogueResults::pollNarratorWait();
             // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
@@ -470,6 +473,7 @@ namespace chim {
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
+                AssistantDialogue::cancel(*session, "disconnect");
             }
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
@@ -492,6 +496,7 @@ namespace chim {
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
             NarratorDialogue::onMessageAvailable(argMessage);
+            AssistantDialogue::onMessageAvailable(argMessage);
             return;
         }
         if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
@@ -573,8 +578,9 @@ namespace chim {
                         HireCarriage::get().cancel("player_cancel");
                         MakeFollower::get().cancel("player_cancel");
                         CombatBark::get().invalidate("player_cancel");
+                        // NPC replies are left alone while the narrator or the assistant is the target, as before.
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-                        if (!session || !NarratorDialogue::isTarget(*session)) {
+                        if (!session || (!NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session))) {
                             DialogueRequests::cancelReplies();
                         }
                     },
@@ -602,6 +608,8 @@ namespace chim {
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
                     InteractCompositions::get().onGameEnding();
+                    // An assistant turn of the ended game is cancelled on the server and never plays.
+                    AssistantDialogue::onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
                     MakeFollower::get().clear();
@@ -848,7 +856,11 @@ namespace chim {
                     // A pending private narrator reply belongs to the place it was asked in; the scene is read on
                     // the game thread, since this event may arrive off it.
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
-                        GameTask::add(tasks, []() { NarratorDialogue::onPlayerCellChanged(); });
+                        GameTask::add(tasks, []() {
+                            NarratorDialogue::onPlayerCellChanged();
+                            // An assistant answer belongs to the place it was asked in, like a narrator reply.
+                            AssistantDialogue::onPlayerCellChanged();
+                        });
                     }
                 }));
         }
