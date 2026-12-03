@@ -46,7 +46,7 @@ namespace chim {
         static constexpr auto NPC_TAIL = std::chrono::milliseconds(300);
         // A take waits at most this long for its utterance to end; the segmenter ends one at 15 s.
         static constexpr auto UTTERANCE_WAIT = std::chrono::seconds(20);
-        // An onset the game thread has not taken by then is dropped with its utterance.
+        // An onset or finished utterance the game thread has not taken by then is dropped.
         static constexpr auto ONSET_TIMEOUT = std::chrono::seconds(2);
         // After the microphone fails, it is opened again no sooner than this.
         static constexpr auto RETRY_DELAY = std::chrono::seconds(5);
@@ -161,6 +161,11 @@ namespace chim {
         std::uint64_t           onsetId = 0;
         std::chrono::steady_clock::time_point onsetAt;
         bool                    onsetClaimed = false;
+        // The onset came over an NPC line with barge-in allowed, so its take starts at once.
+        bool                    onsetStrict = false;
+        std::chrono::steady_clock::time_point finishedAt;
+        // The finished utterance was already given to a take, or refused.
+        bool                    finishedClaimed = true;
         std::uint64_t           finishedId = 0;
         std::optional<OpenMicUtterance> finishedUtterance;
         std::uint64_t           discardedId = 0;
@@ -188,6 +193,8 @@ namespace chim {
         std::atomic<bool>       paused{true};
         std::atomic<bool>       streaming{false};
         std::atomic<std::uint64_t> transcribing{0};
+        // Set by the game thread: an open mic take is in progress.
+        std::atomic<bool>       takeBusy{false};
         std::atomic<int>        state{static_cast<int>(State::OFF)};
         std::atomic<bool>       running{false};
     };

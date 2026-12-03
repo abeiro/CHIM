@@ -75,8 +75,8 @@ namespace chim {
         void reset();
 
         // Feeds argCount samples. argGated: no new utterance may start (an NPC is speaking and barge-in is
-        // off, a menu is open, the mic is paused); the floor is not updated either, so NPC voices never
-        // raise it. argStrict: an NPC is speaking and barge-in is on, so the stricter onset applies. An
+        // off, a menu is open, the mic is paused). argStrict: an NPC is speaking and barge-in is on, so the
+        // stricter onset applies. Neither kind of frame updates the floor, so NPC voices never raise it. An
         // utterance already started continues in both cases.
         void push(const std::int16_t* argSamples, std::size_t argCount, bool argGated, bool argStrict);
 

@@ -6,7 +6,7 @@ Status: built on branches `codex/open-mic-capture` (capture and speech detection
 
 Open mic lets the player talk to NPCs without holding a key. The plugin listens, cuts each
 utterance, and sends it through the same path as a push-to-talk take (`push-to-talk.md`): listener
-chosen when speech starts, NPC voices held, upload to `POST /api/v1/speech/transcribe`, delivery as
+chosen when the take starts, NPC voices held, upload to `POST /api/v1/speech/transcribe`, delivery as
 the player's line, and the same cancellation. Push-to-talk keeps working beside it and always wins.
 
 ## Turning it on
@@ -39,10 +39,13 @@ turns open mic off.
 - **Speech frame.** Louder than the tracked noise floor by the margin **and** voiced according to
   libfvad (mode 2; mode 3 for the strict onset). The energy test rejects quiet sounds; libfvad
   rejects steady noise, music and most clatter that is loud enough.
-- **Noise floor.** Starts at the calibrated level when there is one, else at the first frame. Only
-  quiet frames that are not gated move it: towards a quieter frame by 30% per frame, towards a louder
-  one by 2% per frame, so a fan switched on is learnt in a few seconds and a door slam is not. It is
-  clamped to -90..-25 dBFS. NPC voices never move it (they are gated).
+- **Noise floor.** A minimum statistic: the quietest frame of the last 2 s, reached at once when it
+  falls and approached by 10% per frame when it rises. Speech has quiet gaps between syllables, so the
+  floor stays on the background while the player talks; a steady sound (a fan, music, a hum) lifts it
+  within about 2 s. It starts at the calibrated level when there is one and is clamped to
+  -90..-25 dBFS. Frames while an NPC line plays, or while listening is paused, never move it.
+- **Steady sounds.** An utterance whose speech frames vary by less than 1.5 dB (standard deviation)
+  is a hum or tone and is dropped. libfvad alone calls broadband noise and pure tones voiced.
 - **Margin.** `speech.open_mic.margin_db` when set; otherwise half the gap between the calibrated
   speaking level and noise floor (6–25 dB); otherwise 10 dB.
 - **Onset.** 200 ms of speech frames within 400 ms. The utterance then starts 400 ms before the
@@ -57,11 +60,11 @@ turns open mic off.
 - NPC voice lines are played by CHIM's own `AudioManager`, so the plugin knows when one is audible
   (`playingId() != 0`, plus a 300 ms tail for room echo and output latency).
 - **`gate` (default).** While an NPC line plays, no utterance can start, and the noise floor is not
-  updated. An utterance already started continues (its take holds NPC voices anyway).
+  updated. An utterance already started continues.
 - **`barge_in`.** While an NPC line plays, the strict onset applies: 400 ms of speech, 6 dB more
-  margin and libfvad mode 3. While speech over the NPC is a candidate but not confirmed, every
-  voice line is lowered to 35% (`AudioManager::setDuck`; no face or mouth change), so a false start
-  only dips the NPC. A confirmed onset starts a take, and the take's hold stops the NPC (exactly
+  margin and libfvad mode 3. From the first candidate frame of speech over the NPC until the NPC
+  stops, every voice line is lowered to 35% (`AudioManager::setDuck`; no face or mouth change), so a
+  false start only dips the NPC. A confirmed onset starts a take, and the take's hold stops the NPC (exactly
   what a push-to-talk key press does).
 - The server adds the **echo guard** and **filler filter** (`drivers/stt/PLAN.md`), and caps open
   mic uploads per minute.
@@ -73,13 +76,16 @@ turns open mic off.
 
 ## Takes
 
-1. **Onset** (listener thread) records the utterance ID and time.
-2. **Next player update** (game thread): if listening is not paused and the onset is under 2 s old,
-   `PushToTalk::startOpenMicTake()` runs the key-press steps: listener chosen (crosshair, else
-   nearest, limited to the group), undelivered replies cancelled, unpaid purchases withdrawn. It
-   shows nothing when it cannot start.
-3. **Worker**: NPC voices held, then the worker waits for the utterance to end (at most 20 s,
-   checking the take and game focus every 50 ms).
+1. **When the take starts.** An ordinary utterance starts its take only after it has ended and passed
+   every check (minimum speech, steadiness). A cough, a short sound or a hum therefore never cancels a
+   pending NPC reply or anything else. Only a barge-in onset (speech over an NPC line with
+   `barge_in`) starts its take at the onset, because interrupting is its purpose.
+2. **Next player update** (game thread): if listening is not paused and the utterance (or barge-in
+   onset) is under 2 s old, `PushToTalk::startOpenMicTake()` runs the key-press steps: listener
+   chosen (crosshair, else nearest, limited to the group), undelivered replies cancelled, unpaid
+   purchases withdrawn. It shows nothing when it cannot start.
+3. **Worker**: NPC voices held, then the worker takes the utterance (a barge-in take waits for it to
+   end, at most 20 s, checking the take and game focus every 50 ms).
 4. **Upload** with `X-Chim-Input-Source: open_mic` and the listener headers. HUD shows
    *Transcribing*.
 5. **Delivery** and ambiguous targeting are unchanged. The server's name rule routes
@@ -94,7 +100,7 @@ loss, load, new game, disconnect, a push-to-talk key press) plus muting.
 
 ## Calibration
 
-Holding `OpenMicKey` for 1.5 s (open mic on and unmuted) starts it: "Stay quiet for 3 seconds",
+Releasing `OpenMicKey` after holding it for 1.5 s or more (open mic on and unmuted) starts it: "Stay quiet for 3 seconds",
 then "Now speak normally for 4 seconds". The first 0.5 s of each part is not measured. The room is
 the median 20 ms frame of the quiet part; the voice is the mean of the loudest 40% of the speaking
 frames. Nothing is detected as speech meanwhile. With the voice at least 6 dB above the room, both
@@ -137,7 +143,9 @@ logged.
 ## Limits
 
 - Untested in game; needs a microphone, speakers and headset passes, combat noise, and VR.
-- While an open mic line is being transcribed, no new utterance starts (simpler than merging).
+- From the start of an open mic take until its line is sent (upload, delivery and ambiguous
+  targeting), no new utterance starts, so a later utterance can never replace a line that was heard;
+  speech in that time is not kept (simpler than merging). The HUD shows *Transcribing* meanwhile.
 - `barge_in` with speakers relies on the strict onset, the duck and the server echo guard; there is
   no acoustic echo cancellation.
 - Narrator conversations use push-to-talk only.
