@@ -574,6 +574,18 @@ namespace chim {
         }
     }
 
+    void Papyrus::lookAt(RE::Actor* argNpc, RE::Actor* argTarget) {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argTarget || argNpc->IsPlayerRef()) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAt", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LookAt", HELPERS_SCRIPT);
+        }
+    }
+
     bool Papyrus::inspectTarget(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argActionId, const std::string& argHelperToken) {
         // The VM takes the arguments. A false return means the helper will not call back.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

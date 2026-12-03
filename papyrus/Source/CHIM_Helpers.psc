@@ -52,6 +52,12 @@ function EndDialogue(Actor npc) global
 	
 endFunction
 
+function LookAt(Actor npc, Actor target) global
+	; Called by chim.dll as soon as the player's words are sent to npc, before the reply arrives.
+	; ClearLookAt or the next FakeDialogueWith replaces it.
+	npc.SetLookAt(target)
+endFunction
+
 function ClearLookAt(Actor npc) global
 	; Called by chim.dll when an NPC gets its vanilla voice back after a conversation
 	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.

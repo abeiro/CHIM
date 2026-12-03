@@ -39,6 +39,9 @@ namespace chim {
         // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
         static void clearLookAt(RE::Actor* argNpc);
 
+        // Game thread only. Queues CHIM_Helpers.LookAt(npc, target): npc turns its head to target.
+        static void lookAt(RE::Actor* argNpc, RE::Actor* argTarget);
+
         // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken): the NPC
         // walks to the target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
         // argHelperToken is the token for this call; the helper echoes it if it stops before looking.
