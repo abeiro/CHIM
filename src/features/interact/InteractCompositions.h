@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace chim {
@@ -373,6 +374,9 @@ namespace chim {
             std::chrono::steady_clock::time_point argNow, const InteractExecutors::Result& argResult);
 
         mutable std::mutex stateMutex;
+        // Assault alarms queued to Papyrus, by request id, with the load they were raised in. An entry outlives the
+        // run's settlement so a quick receipt answer cannot drop the alarm; Papyrus claims it once, a new load voids it.
+        mutable std::unordered_map<std::string, LoadSession> owedAlarms;
         std::condition_variable_any timerCv;
         WatchKind watchKind = WatchKind::None;
         std::uint64_t watchGate = 0;

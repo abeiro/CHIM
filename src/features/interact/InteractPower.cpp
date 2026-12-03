@@ -148,6 +148,7 @@ namespace chim {
             return;
         }
         spdlog::info("interact_open_requested source={}", argSource);
-        InteractView::openFromCurrentCrosshair();
+        // A key press while typing elsewhere is not a request, so it gets no notice.
+        InteractView::openFromCurrentCrosshair(std::string_view(argSource) == "key");
     }
 }

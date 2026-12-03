@@ -2093,7 +2093,18 @@ namespace chim {
         if (alarm) {
             auto* target = InteractExecutors::resolve(reference, formId, targetBit);
             auto* victim = target ? target->As<RE::Actor>() : nullptr;
+            {
+                std::lock_guard lock(stateMutex);
+                if (run && run->binding.requestId == argRequestId) {
+                    std::erase_if(owedAlarms, [](const auto& argEntry) { return !LoadEpoch::matches(argEntry.second); });
+                    owedAlarms.insert_or_assign(argRequestId, run->session);
+                }
+            }
             const bool raised = InteractExecutors::raiseAlarm(victim, argRequestId + ":alarm");
+            if (!raised) {
+                std::lock_guard lock(stateMutex);
+                owedAlarms.erase(argRequestId);
+            }
             spdlog::info("interact_assault_alarm request_id={} raised={}", Log::shown(argRequestId), raised);
         }
         if (reviewAfter) {
@@ -2161,11 +2172,18 @@ namespace chim {
         const auto requestId = argToken.substr(0, colon);
         const auto part = std::string_view(argToken).substr(colon + 1);
         std::lock_guard lock(stateMutex);
+        if (part == "alarm") {
+            // Claimed once, even after the run settled, but only in the load that raised it.
+            const auto owed = owedAlarms.find(requestId);
+            if (owed == owedAlarms.end()) {
+                return false;
+            }
+            const bool sameLoad = LoadEpoch::matches(owed->second);
+            owedAlarms.erase(owed);
+            return sameLoad;
+        }
         if (!run || !run->planned || run->binding.requestId != requestId || !loadStillLocked()) {
             return false;
-        }
-        if (part == "alarm") {
-            return true;
         }
         int index = -1;
         const auto parsed = std::from_chars(part.data(), part.data() + part.size(), index);

@@ -47,7 +47,8 @@ namespace chim {
 
         // Game thread, because the player asked. Captures the current crosshair reference and opens
         // the chooser for it. Returns false, showing nothing, when the view cannot own that target.
-        static bool openFromCurrentCrosshair();
+        // argQuietWhenBusy: a key press while another screen or text box has input stays silent instead of a notice.
+        static bool openFromCurrentCrosshair(bool argQuietWhenBusy = false);
 
         // Closes the chooser. An action already started is left with the registry.
         static void close();

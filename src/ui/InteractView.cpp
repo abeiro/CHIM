@@ -516,7 +516,7 @@ namespace chim {
         });
     }
 
-    bool InteractView::openFromCurrentCrosshair() {
+    bool InteractView::openFromCurrentCrosshair(bool argQuietWhenBusy) {
         // The crosshair and the registry are game-thread data. A call from anywhere else opens nothing.
         // Every refusal happens before the page is shown. The menu count is read first, so a menu that
         // opens during the checks is either seen here or counted against this opening.
@@ -543,7 +543,17 @@ namespace chim {
         }
         if (refusal) {
             spdlog::info("interact_not_opened reason={}", refusal);
-            RE::DebugNotification(std::string_view(refusal) == "no_game" ? "Load a game before using Interact." : "Interact is unavailable.", nullptr, false);
+            const std::string_view reason(refusal);
+            if (argQuietWhenBusy && (reason == "screen_in_use" || reason == "busy")) {
+                return false;
+            }
+            if (reason == "no_game") {
+                RE::DebugNotification("Load a game before using Interact.", nullptr, false);
+            } else if (reason == "gamepad") {
+                RE::DebugNotification("Interact needs the keyboard and mouse.", nullptr, false);
+            } else {
+                RE::DebugNotification("Interact is unavailable.", nullptr, false);
+            }
             return false;
         }
 
@@ -1014,7 +1024,23 @@ namespace chim {
             }
         }
         nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"picker", argPicker}, {"rows", std::move(rows)}};
-        const auto payload = model.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+        auto payload = model.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+        // A very large inventory or spell list is trimmed to fit instead of leaving the page waiting: details go first,
+        // then rows from the end. A describe command can still only name a row that was sent.
+        if (payload.size() > MAX_MODEL_BYTES) {
+            for (auto& row : model["rows"]) {
+                row.erase("detail");
+            }
+            payload = model.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+        }
+        while (payload.size() > MAX_MODEL_BYTES && !model["rows"].empty()) {
+            const auto drop = (std::max<std::size_t>)(1, model["rows"].size() / 10);
+            for (std::size_t i = 0; i < drop && !model["rows"].empty(); ++i) {
+                model["rows"].erase(model["rows"].size() - 1);
+            }
+            payload = model.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+            spdlog::info("interact_picker_trimmed picker={} rows={} bytes={}", argPicker, model["rows"].size(), payload.size());
+        }
         if (!prisma || !view || !pageCompatible || domGeneration != latestDomGeneration.load() || payload.size() > MAX_MODEL_BYTES) {
             spdlog::warn("interact_picker_not_sent picker={} bytes={}", argPicker, payload.size());
             return;
@@ -1054,7 +1080,9 @@ namespace chim {
                     item = &row;
                 }
             }
-            itemCount = static_cast<int>(itemField["count"].get<std::int64_t>());
+            // Range-checked before narrowing, so a huge page value cannot wrap into a small one.
+            const auto requestedCount = itemField["count"].get<std::int64_t>();
+            itemCount = requestedCount >= 1 && requestedCount <= 100 ? static_cast<int>(requestedCount) : 0;
             if (!item || itemCount < 1 || itemCount > (std::min)(100, item->count)) {
                 refuse("item", "That item choice is no longer available.");
                 return;
