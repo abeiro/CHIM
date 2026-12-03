@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -1171,6 +1172,13 @@ namespace chim {
                 for (const auto& member : currentGroup(argSession, *player)) {
                     groupRids.emplace(member.rid, member.joined);
                 }
+            }
+        }
+        // Every dialogue.request asks the listener for a reply, so it also says what the listener is doing and what the
+        // player looks like, read now. The location, actors, condition and inventory are already on the body.
+        if (LoadEpoch::matches(argSession)) {
+            if (auto scene = SceneObservation::forLine(argListener); !scene.is_null()) {
+                body[SceneObservation::FIELD] = std::move(scene);
             }
         }
         if (directPlayerLine) {
@@ -2601,6 +2609,7 @@ namespace chim {
                         {"distance", std::round(distance * 100.0f) / 100.0f}, {"is_creature", !actor->HasKeywordString("ActorTypeNPC")},
                         {"dead", actor->IsDead()}, {"hostile", actor->IsHostileToActor(player)}, {"in_combat", actor->IsInCombat()},
                         {"far", distance > radius}});
+                    SceneObservation::markActor(nearby.back(), actor.get(), player);
                     addPowerTarget(actor.get());
                 }
                 continue;
@@ -2619,6 +2628,8 @@ namespace chim {
             if (argDirectPlayerLine) {
                 row["in_combat"] = actor->IsInCombat();
             }
+            // Busy, restrained, unconscious, sleeping and hostile, so the NPC does not talk to a sleeper as if awake.
+            SceneObservation::markActor(row, actor.get(), player);
             present.push_back(std::move(row));
             addPowerTarget(actor.get());
             // The equipped gear of this same row's actor, read in the same pass, never of the responder.

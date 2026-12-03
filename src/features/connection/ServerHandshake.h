@@ -89,6 +89,9 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
+            // server.capabilities.scene_observation, JSON true on its own: the server reads scene_observation and the
+            // state marks on actor rows.
+            bool        sceneObservation = false;
             // server.capabilities.nearby_actor_factions, JSON true on its own.
             bool        nearbyActorFactions = false;
             bool        combatBark = false;
@@ -245,6 +248,10 @@ namespace chim {
         // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
         // before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer accepts
+        // scene_observation, else nothing; as nearbyEquippedItemsGeneration().
+        std::optional<std::uint64_t> sceneObservationGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts nearby_actor_factions, else nothing. Asked before reading factions and again right

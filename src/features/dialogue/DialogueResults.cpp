@@ -20,6 +20,7 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -1649,6 +1650,11 @@ namespace chim {
         if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
             !state.is_null() && state["owner_rid"] == exchange->responder) {
             body["responder_voice_state"] = std::move(state);
+        }
+        // The scene around the responder now: location, actors, the player's look, and the responder's state,
+        // equipped items and condition.
+        if (auto scene = SceneObservation::forUnpromptedLine({responder.get()}); !scene.is_null()) {
+            body[SceneObservation::FIELD] = std::move(scene);
         }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {
