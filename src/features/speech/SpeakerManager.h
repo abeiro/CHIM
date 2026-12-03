@@ -49,6 +49,9 @@ namespace chim {
         std::string text;
         // Text shown on screen; empty shows text.
         std::string subtitle;
+        // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
+        // no subtitle is shown for it.
+        bool hideSubtitle = false;
         // Latin-alphabet version of text for lip sync, for languages written in other scripts.
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.

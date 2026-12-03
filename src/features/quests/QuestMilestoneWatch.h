@@ -28,9 +28,11 @@ namespace chim {
         static constexpr std::size_t SNAPSHOT_ITEMS = 512;
         static constexpr std::size_t MAX_BODY_BYTES = 64 * 1024;
         // A watch larger than this is refused: the snapshot checks every watched stage and actor on the
-        // game thread, so the list must stay small (the server sends about 250).
+        // game thread, so the list must stay bounded (the server sends about 170 stages). Actors are one
+        // GetDeadCount each; the server watches the death of every NPC with an Oghma article (about 1,300
+        // in the base game) only when the watch request offers this limit as actor_limit.
         static constexpr std::size_t MAX_WATCHED_STAGES = 512;
-        static constexpr std::size_t MAX_WATCHED_ACTORS = 512;
+        static constexpr std::size_t MAX_WATCHED_ACTORS = 4096;
         // Civil War holds (nine in Skyrim) and the quests whose stages make the game check them again.
         static constexpr std::size_t MAX_WATCHED_HOLDS = 64;
         static constexpr std::size_t MAX_HOLD_PROBES = 16;
