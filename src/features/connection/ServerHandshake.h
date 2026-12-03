@@ -173,6 +173,11 @@ namespace chim {
             bool        narratorTriggers = false;
             bool        narratorBooks = false;
             bool        narratorPromptTexts = false;
+            // server.capabilities.distro_assistant, JSON true on its own, and server.assistant: the in-game assistant
+            // is offered only when the capability is true and server.assistant.enabled is not false. assistantName is
+            // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
+            bool        distroAssistant = false;
+            std::string assistantName;
         };
 
         // Whether this connection can apply web-authored narrator edits.
@@ -309,6 +314,11 @@ namespace chim {
         bool narratorTriggers() const;
         bool narratorBooks() const;
         bool narratorPromptTexts() const;
+        // Any thread: true only while the current compatible connection offers the in-game assistant (see Result).
+        bool distroAssistant() const;
+        // Any thread: the assistant name the current connection reported, or empty when it reported none or the
+        // assistant is not offered.
+        std::string assistantName() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
