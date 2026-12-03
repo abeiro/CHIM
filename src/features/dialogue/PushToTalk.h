@@ -92,6 +92,9 @@ namespace chim {
         // so open mic does not start another one.
         bool keyTakeActive();
 
+        // Any thread: true while an open mic take is in progress, from its start until its line is sent or dropped.
+        bool openMicTakeActive();
+
         // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
         static bool inputBlocked();
 

@@ -284,7 +284,14 @@ namespace chim {
     bool PushToTalk::keyTakeActive() {
         std::lock_guard lock(mutex);
         const bool takeInProgress = pending.has_value() || transcript.has_value() || targeting.has_value() || activeTake != 0;
-        return queuedPress.has_value() || heldTake != 0 || narratorPress != 0 || narratorTakeAdmission != 0 || (takeInProgress && openMicTake == 0);
+        // A finished narrator take leaves its admission set until the next cancel, so only one still in progress counts.
+        const bool narratorTake = narratorTakeAdmission != 0 && (pending.has_value() || activeTake != 0);
+        return queuedPress.has_value() || heldTake != 0 || narratorPress != 0 || narratorTake || (takeInProgress && openMicTake == 0);
+    }
+
+    bool PushToTalk::openMicTakeActive() {
+        std::lock_guard lock(mutex);
+        return openMicTake != 0 && (pending.has_value() || transcript.has_value() || targeting.has_value() || activeTake != 0);
     }
 
     void PushToTalk::onKeyUp() {
@@ -573,10 +580,26 @@ namespace chim {
             uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
                              {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
         }
+        // Open mic shows Transcribing while the upload runs; the guard clears it even if the upload throws.
+        struct TranscribingScope {
+            std::uint64_t utterance;
+            explicit TranscribingScope(std::uint64_t argUtterance) : utterance(argUtterance) {
+                if (utterance != 0) {
+                    OpenMic::get().setTranscribing(utterance, true);
+                }
+            }
+            ~TranscribingScope() {
+                if (utterance != 0) {
+                    OpenMic::get().setTranscribing(utterance, false);
+                }
+            }
+            TranscribingScope(const TranscribingScope&) = delete;
+            TranscribingScope& operator=(const TranscribingScope&) = delete;
+        };
         if (openMic) {
             uploadHeaders.emplace_back(OpenMic::INPUT_SOURCE_HEADER, OpenMic::INPUT_SOURCE);
-            OpenMic::get().setTranscribing(argTake.openMic, true);
         }
+        TranscribingScope transcribingScope(argTake.openMic);
         ApiResponse response;
         {
             std::jthread observer([this, &argTake, &uploadFocusLost, stop](std::stop_token argStop) mutable {
@@ -599,9 +622,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             uploadStop = std::stop_source(std::nostopstate);
         }
-        if (openMic) {
-            OpenMic::get().setTranscribing(argTake.openMic, false);
-        }
+
         if (!takeCurrent(argTake)) {
             spdlog::info("push_to_talk_discarded take={} reason=stale_transcript", argTake.id);
             return std::nullopt;
