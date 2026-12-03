@@ -32,6 +32,13 @@ namespace chim {
             }
             nlohmann::json row = {{"rid", ReferenceResolver::toRid(item.refId)}, {"base_rid", ReferenceResolver::toRid(item.baseId)},
                 {"base_plugin", plugin}, {"name", item.name}, {"form_type", item.type}, {"distance", item.distance}};
+            // Optional flags, sent only when true, so older servers see the same rows as before.
+            if (item.stealing) {
+                row["stealing"] = true;
+            }
+            if (item.lookingAt) {
+                row["looking_at"] = true;
+            }
             try {
                 // Skip malformed engine text before the WebSocket serializer substitutes bytes.
                 (void)row.dump();
