@@ -129,15 +129,29 @@ Not verified in game or against a live server.
 
 ## Soulgaze
 
-Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled.
+Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled, and
+`Key=0` also disables the chat window's Soulgaze menu.
 
 ```ini
 [Soulgaze]
-Key=0
+Key=34
+Gestures=1
 ```
 
-With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and press the key once.
-The client sends one JPEG from the foreground Skyrim window to the configured chevo
+With `Gestures=1` (the default) the key works by gesture:
+
+| Gesture | What it does |
+| --- | --- |
+| Tap | Stores a look of your current location (the chat menu's Capture Visual Description). |
+| Double-tap (within 0.35 s) | Stores a look of the NPC under your crosshair (Update Targeted NPC Portrait). |
+| Hold (0.7 s) | The NPC who would answer now comments on the scene, as described below. |
+
+A tap acts 0.35 s after release, once no second press came. Stored looks are listed, edited, locked
+and forgotten on the server's Roleplay > Soulgaze page. With `Gestures=0` every press describes the
+scene at once, as before.
+
+With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and hold the key (or press it once
+with `Gestures=0`). The client sends one JPEG from the foreground Skyrim window to the configured chevo
 vision connector. Game overlays, HUD and subtitles can appear in that frame. Use
 windowed or borderless mode and close any overlays you do not want to share.
 The screenshot stays in memory on the client. The NPC comments on the scene through

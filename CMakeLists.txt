@@ -243,6 +243,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
