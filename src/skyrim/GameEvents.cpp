@@ -53,6 +53,7 @@
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
+#include "features/quests/QuestMemory.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
@@ -207,6 +208,8 @@ namespace chim {
             // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
             // claim the narrator lane; it returns at once when none is armed.
             QuestObjectiveComments::poll(idle);
+            // The followers' copy of the tracked quests; it looks only every few seconds.
+            QuestMemory::onPlayerUpdate(*argPlayer);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
             if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
@@ -910,6 +913,8 @@ namespace chim {
             VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
             // Only stages the server watches go further; every other stage ends at one hash lookup.
             QuestMilestones::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // A stage can complete or rename what the journal shows.
+            QuestMemory::markJournalStale();
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
@@ -991,6 +996,10 @@ namespace chim {
                 // The local map is drawn while the map menu is open; Background Life may save it for the town.
                 if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
                     BglLocalMap::onMapMenu(argEvent.opening);
+                }
+                // Quests may have been tracked or untracked in the journal.
+                if (!argEvent.opening && argEvent.menuName == RE::JournalMenu::MENU_NAME) {
+                    QuestMemory::markJournalStale();
                 }
                 // A Smart Wait scene belongs to the Wait menu it opened; SmartWait's state lives on the game thread.
                 if (argEvent.menuName == RE::SleepWaitMenu::MENU_NAME) {
@@ -1247,7 +1256,10 @@ namespace chim {
             spdlog::info("quest_objective_events_disabled reason=unsupported_runtime");
         } else if (auto* objectives = RE::ObjectiveState::GetEventSource()) {
             objectives->AddEventSink(new CallbackEventSink<RE::ObjectiveState::Event>(
-                [](const RE::ObjectiveState::Event& argEvent) { QuestObjectiveComments::onObjectiveChanged(argEvent); }));
+                [](const RE::ObjectiveState::Event& argEvent) {
+                    QuestMemory::onObjectiveChanged(argEvent);
+                    QuestObjectiveComments::onObjectiveChanged(argEvent);
+                }));
             spdlog::info("quest_objective_events_registered");
         } else {
             spdlog::warn("quest_objective_events_disabled reason=no_event_source");
