@@ -146,6 +146,16 @@ body {
     color: #fca5a5;
 }
 
+/* Open mic hears the player now: the same green, brighter. */
+.badge.mic-badge.hearing {
+    background: rgba(34, 197, 94, 0.45);
+    color: #dcfce7;
+}
+
+.badge[hidden] {
+    display: none;
+}
+
 /* ===== Target Row ===== */
 .target-row {
     text-align: center;

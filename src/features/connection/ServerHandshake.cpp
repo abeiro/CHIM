@@ -7,6 +7,7 @@
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractRun.h"
 
@@ -138,6 +139,8 @@ namespace chim {
             // Game event comments go only to a server that says it takes dialogue.event_comment.
             const auto eventComments = capabilities->find("event_comments");
             result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            const auto openMic = capabilities->find("open_mic");
+            result.openMic = openMic != capabilities->end() && openMic->is_boolean() && openMic->get<bool>();
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
             const auto smartWait = capabilities->find("smart_wait");
             result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
@@ -496,6 +499,8 @@ namespace chim {
             VanillaQuestDialogue::get().refreshSettings("connect");
             QuestMilestones::get().onHandshake();
         }
+        // Open mic reads its settings from a server that reports them, and stops for any other answer.
+        OpenMic::get().refreshSettings("connect");
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -626,6 +631,11 @@ namespace chim {
     bool ServerHandshake::narratorPromptTexts() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.narratorPromptTexts;
+    }
+
+    bool ServerHandshake::openMic() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.openMic;
     }
 
     bool ServerHandshake::eventComments() const {
