@@ -298,3 +298,166 @@ body {
         flex: 1 1 100%;
     }
 }
+
+/* Describe box: the free-text action with an optional item and magic choice. Same frame and focus as the list. */
+.interact-describe {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 16px 8px;
+}
+
+.interact-describe-label {
+    color: var(--chim-text-strong, #f6f2e9);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.interact-intent {
+    width: 100%;
+    min-height: 64px;
+    max-height: 160px;
+    padding: 8px 10px;
+    resize: vertical;
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 3px;
+    background: var(--chim-wash, rgba(212, 215, 219, 0.1));
+    color: var(--chim-text, #e9e5dc);
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    user-select: text;
+}
+
+.interact-intent:focus,
+.interact-picker-search:focus,
+.interact-count input:focus {
+    outline: 2px solid var(--chim-focus, #ffffff);
+    outline-offset: 2px;
+}
+
+.interact-describe-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.interact-chip {
+    max-width: 220px;
+    min-height: 30px;
+    padding: 4px 10px;
+    overflow: hidden;
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    border-radius: 3px;
+    background: var(--chim-button-fill, linear-gradient(180deg, rgba(44, 47, 51, 0.9), rgba(18, 19, 22, 0.9)));
+    color: var(--chim-text-strong, #f6f2e9);
+    font-family: var(--chim-font-control, inherit);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.interact-chip:focus {
+    outline: 2px solid var(--chim-focus, #ffffff);
+    outline-offset: 2px;
+}
+
+.interact-count {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--chim-text-muted, #a9a7a0);
+    font-size: 13px;
+}
+
+.interact-count input {
+    width: 64px;
+    padding: 3px 6px;
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    border-radius: 3px;
+    background: var(--chim-wash, rgba(212, 215, 219, 0.1));
+    color: var(--chim-text, #e9e5dc);
+    user-select: text;
+}
+
+.interact-bytes {
+    margin-left: auto;
+    color: var(--chim-text-muted, #a9a7a0);
+    font-size: 12px;
+}
+
+.interact-bytes[data-over="true"] {
+    color: var(--chim-bad-text, #f2b1aa);
+}
+
+/* Item and Magic pickers: one searchable list at a time, under the Describe box. */
+.interact-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    margin: 0 16px 8px;
+    padding: 8px;
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 3px;
+    background: var(--chim-surface-strong, rgba(6, 7, 9, 0.95));
+}
+
+.interact-picker-search {
+    padding: 5px 8px;
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    border-radius: 3px;
+    background: var(--chim-wash, rgba(212, 215, 219, 0.1));
+    color: var(--chim-text, #e9e5dc);
+    font-size: 14px;
+    user-select: text;
+}
+
+.interact-picker-list {
+    max-height: 220px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
+}
+
+.interact-picker-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.interact-picker-row:hover,
+.interact-picker-row:focus {
+    outline: none;
+    background: var(--chim-primary-fill, rgba(206, 210, 216, 0.2));
+}
+
+.interact-picker-name {
+    color: var(--chim-text-strong, #f6f2e9);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.interact-picker-detail {
+    color: var(--chim-text-muted, #a9a7a0);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+    .interact-describe {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .interact-picker {
+        margin-left: 12px;
+        margin-right: 12px;
+    }
+}

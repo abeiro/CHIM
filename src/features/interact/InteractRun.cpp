@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <initializer_list>
 #include <limits>
 #include <utility>
@@ -136,22 +137,113 @@ namespace chim {
             return std::any_of(argAllowed.begin(), argAllowed.end(), [&](const char* argCandidate) { return std::string_view(argReason) == argCandidate; });
         }
 
+        // A plugin's own success (unknown/plugin_succeeded) is not uncertain in the run's sense: it does not halt later steps.
         bool earlierUncertain(const std::vector<InteractRun::Record>& argDone) {
             return std::any_of(argDone.begin(), argDone.end(), [](const InteractRun::Record& argRecord) {
-                return argRecord.outcome == InteractRun::Outcome::Expired || argRecord.outcome == InteractRun::Outcome::Unknown;
+                return (argRecord.outcome == InteractRun::Outcome::Expired || argRecord.outcome == InteractRun::Outcome::Unknown) &&
+                    !InteractRun::pluginSucceeded(argRecord);
             });
         }
 
+        // Applied, or a plugin step whose handler reported success, satisfies requires.
         bool dependenciesApplied(const InteractRun::Step& argStep, const std::vector<InteractRun::Record>& argDone) {
             for (const int dependency : argStep.dependencies) {
                 if (dependency < 0 || static_cast<std::size_t>(dependency) >= argDone.size()) {
                     return false;
                 }
-                if (argDone[static_cast<std::size_t>(dependency)].outcome != InteractRun::Outcome::Applied) {
+                const auto& done = argDone[static_cast<std::size_t>(dependency)];
+                if (done.outcome != InteractRun::Outcome::Applied && !InteractRun::pluginSucceeded(done)) {
                     return false;
                 }
             }
             return true;
+        }
+
+        // A finite number as a JSON integer when it is whole, so a repeated receipt compares equal on the server.
+        nlohmann::json wireNumber(double argValue) {
+            if (std::isfinite(argValue) && std::floor(argValue) == argValue && std::abs(argValue) <= 1000000.0) {
+                return static_cast<std::int64_t>(argValue);
+            }
+            return argValue;
+        }
+
+        // The observed object for one planned evidence kind (contract section 2). Fields outside that kind are not written.
+        nlohmann::json evidenceObject(const InteractRun::Witness& argWitness) {
+            nlohmann::json observed = {{"kind", argWitness.kind}};
+            if (argWitness.kind == "actor_value") {
+                observed["av"] = argWitness.av;
+                observed["before"] = wireNumber(argWitness.before);
+                observed["after"] = wireNumber(argWitness.after);
+            } else if (argWitness.kind == "active_effect") {
+                observed["effect"] = argWitness.field;
+                observed["present"] = true;
+                observed["duration"] = wireNumber(argWitness.duration);
+            } else if (argWitness.kind == "state") {
+                observed["field"] = argWitness.field;
+                if (argWitness.boolean) {
+                    observed["before"] = argWitness.before != 0.0;
+                    observed["after"] = argWitness.after != 0.0;
+                } else {
+                    observed["before"] = wireNumber(argWitness.before);
+                    observed["after"] = wireNumber(argWitness.after);
+                }
+            } else if (argWitness.kind == "inventory") {
+                observed["base_rid"] = argWitness.field;
+                observed["owner"] = argWitness.owner;
+                observed["before"] = wireNumber(argWitness.before);
+                observed["after"] = wireNumber(argWitness.after);
+            } else if (argWitness.kind == "position") {
+                observed["distance"] = wireNumber(argWitness.distance);
+                observed["angle"] = wireNumber(argWitness.angle);
+            } else if (argWitness.kind == "visual") {
+                observed["shader"] = true;
+            }
+            return observed;
+        }
+
+        // A refusal reason a planned step may carry. The composition reasons are accepted as well.
+        bool planRefusal(const char* argReason) {
+            return reasonIs(argReason,
+                {InteractRun::REASON_UNSUPPORTED, InteractRun::REASON_OUT_OF_BOUNDS, InteractRun::REASON_WRONG_TARGET, InteractRun::REASON_NO_ITEM,
+                    InteractRun::REASON_NO_MAGIC, InteractRun::REASON_RECORDS_MISSING, InteractRun::REASON_PROTECTED, InteractRun::REASON_ALREADY_DONE,
+                    InteractRun::REASON_UNBOUNDED, InteractRun::REASON_NO_CHANGE});
+        }
+
+        // One plugin action row, chevo's labelling (InteractExtensions::REASON_OUTCOMES): never applied, never evidence.
+        // A plugin_* reason is the handler's word (source plugin_reported); any other reason is a native close
+        // (source native). A row the sequence closed without dispatching carries no source.
+        bool pluginRowOk(const InteractRun::Record& argRecord) {
+            using O = InteractRun::Outcome;
+            if (argRecord.observed || argRecord.outcome == O::Applied || !argRecord.reason) {
+                return false;
+            }
+            const std::string_view reason = argRecord.reason;
+            const std::string_view source = argRecord.source ? argRecord.source : "";
+            const bool plugin = reason.starts_with("plugin_");
+            if (!source.empty() && source != (plugin ? InteractRun::SOURCE_PLUGIN_REPORTED : InteractRun::SOURCE_NATIVE)) {
+                return false;
+            }
+            switch (argRecord.outcome) {
+                case O::Unknown:
+                    return reasonIs(argRecord.reason, {InteractRun::REASON_PLUGIN_SUCCEEDED, InteractRun::REASON_PLUGIN_UNKNOWN,
+                                                         InteractRun::REASON_INTERRUPTED, InteractRun::REASON_UNWITNESSED});
+                case O::Failed:
+                    return reasonIs(argRecord.reason, {InteractRun::REASON_PLUGIN_FAILED, InteractRun::REASON_HANDLER_UNAVAILABLE});
+                case O::Skipped:
+                    return reasonIs(argRecord.reason, {InteractRun::REASON_PLUGIN_SKIPPED}) ||
+                        (source.empty() && reasonIs(argRecord.reason, {InteractRun::REASON_DEPENDENCY, InteractRun::REASON_FOLLOWS_UNCERTAIN}));
+                case O::Refused:
+                    return !plugin && (reasonIs(argRecord.reason, {InteractRun::REASON_REGISTRATION_CHANGED, InteractRun::REASON_HANDLER_UNAVAILABLE,
+                                                    InteractRun::REASON_TARGET_CHANGED,
+                                                    InteractRun::REASON_TARGET_UNAVAILABLE, InteractRun::REASON_OUT_OF_REACH, InteractRun::REASON_TARGET_DEAD}) ||
+                                          planRefusal(argRecord.reason));
+                case O::Expired:
+                    return reasonIs(argRecord.reason, {InteractRun::REASON_HANDLER_TIMEOUT}) ||
+                        (source.empty() && reasonIs(argRecord.reason, {InteractRun::REASON_DEADLINE}));
+                case O::Applied:
+                    return false;
+            }
+            return false;
         }
 
         // True when the recorded rows are exactly the plan, in order, with reasons this client sends.
@@ -169,6 +261,16 @@ namespace chim {
                 if (uncertain && record.outcome != InteractRun::Outcome::Skipped) {
                     return false;
                 }
+                if (step.extension) {
+                    if (!pluginRowOk(record)) {
+                        return false;
+                    }
+                    if ((record.outcome == InteractRun::Outcome::Unknown || record.outcome == InteractRun::Outcome::Expired) &&
+                        !InteractRun::pluginSucceeded(record)) {
+                        uncertain = true;
+                    }
+                    continue;
+                }
                 if (record.outcome == InteractRun::Outcome::Applied) {
                     if (record.reason != nullptr || !record.observed || !InteractRun::witnessAccepts(step, *record.observed)) {
                         return false;
@@ -176,11 +278,13 @@ namespace chim {
                 } else if (record.outcome == InteractRun::Outcome::Refused) {
                     if (record.observed || !reasonIs(record.reason,
                                               {InteractRun::REASON_ALREADY_FULL, InteractRun::REASON_TARGET_CHANGED, InteractRun::REASON_TARGET_DEAD,
-                                                  InteractRun::REASON_OUT_OF_REACH, InteractRun::REASON_TARGET_UNAVAILABLE})) {
+                                                  InteractRun::REASON_OUT_OF_REACH, InteractRun::REASON_TARGET_UNAVAILABLE}) &&
+                                              !(step.planned && planRefusal(record.reason))) {
                         return false;
                     }
                 } else if (record.outcome == InteractRun::Outcome::Failed) {
-                    if (record.observed || !reasonIs(record.reason, {InteractRun::REASON_NO_CHANGE})) {
+                    if (record.observed || (!reasonIs(record.reason, {InteractRun::REASON_NO_CHANGE}) &&
+                                               !(step.planned && reasonIs(record.reason, {InteractRun::REASON_BLOCKED, InteractRun::REASON_NOT_STARTED})))) {
                         return false;
                     }
                 } else if (record.outcome == InteractRun::Outcome::Expired) {
@@ -189,7 +293,8 @@ namespace chim {
                     }
                     uncertain = true;
                 } else if (record.outcome == InteractRun::Outcome::Unknown) {
-                    if (record.observed || !reasonIs(record.reason, {InteractRun::REASON_UNWITNESSED, InteractRun::REASON_UNBOUNDED, InteractRun::REASON_INTERRUPTED})) {
+                    if (record.observed || (!reasonIs(record.reason, {InteractRun::REASON_UNWITNESSED, InteractRun::REASON_UNBOUNDED, InteractRun::REASON_INTERRUPTED}) &&
+                                               !(step.planned && reasonIs(record.reason, {InteractRun::REASON_DURATION_UNSET})))) {
                         return false;
                     }
                     uncertain = true;
@@ -245,6 +350,10 @@ namespace chim {
     }
 
     bool InteractRun::witnessAccepts(const Step& argStep, const Witness& argWitness) {
+        // A planned step carries one of the plan evidence kinds. A composition restore keeps the legacy rule below.
+        if (argStep.planned) {
+            return evidenceAccepts(argStep, argWitness);
+        }
         // The increase has to be the literal actor value, finite, and no larger than the step asked for.
         const char* actorValue = actorValueName(argStep.effect);
         if (!actorValue || argWitness.av != actorValue || !std::isfinite(argWitness.before) || !std::isfinite(argWitness.after)) {
@@ -265,7 +374,21 @@ namespace chim {
         steps.reserve(argSteps.size());
         for (std::size_t index = 0; index < argSteps.size(); ++index) {
             const auto& row = argSteps[index];
-            if (!exactKeys(row, {"index", "effect", "value", "requires", "alive"})) {
+            // The run answer also echoes the plan step fields. Those are allowed and not used for a composition;
+            // any other key rejects the plan.
+            if (!row.is_object() || !row.contains("index") || !row.contains("effect") || !row.contains("value") || !row.contains("requires") ||
+                !row.contains("alive")) {
+                return std::nullopt;
+            }
+            static constexpr std::string_view KEYS[] = {"index", "effect", "value", "requires", "alive", "duration", "direction", "axis", "min", "max",
+                "whole"};
+            bool knownKeys = true;
+            for (const auto& item : row.items()) {
+                if (std::find(std::begin(KEYS), std::end(KEYS), std::string_view(item.key())) == std::end(KEYS)) {
+                    knownKeys = false;
+                }
+            }
+            if (!knownKeys) {
                 return std::nullopt;
             }
             const auto stepIndex = rangedInt(row["index"], 0, MAX_STEPS - 1);
@@ -480,7 +603,7 @@ namespace chim {
     }
 
     bool InteractRun::Sequence::settle(std::chrono::steady_clock::time_point argNow, const Next& argSeen, Outcome argOutcome, const char* argReason,
-        std::optional<Witness> argObserved) {
+        std::optional<Witness> argObserved, const char* argSource) {
         // The seen decision has to still be the next step. A repeat, or a different action, records nothing.
         const auto expected = next(argNow);
         if (expected.action == Next::Action::Finished || expected.action != argSeen.action || expected.index != argSeen.index ||
@@ -496,6 +619,17 @@ namespace chim {
         } else if (expected.action == Next::Action::Expire) {
             record.outcome = Outcome::Expired;
             record.reason = REASON_DEADLINE;
+        } else if (expected.action == Next::Action::Execute && plan[done.size()].extension) {
+            // A plugin action has no engine evidence and is never applied: the handler's success is unknown/plugin_succeeded.
+            // Its own skipped (plugin_skipped) and the registry's timeout (expired/handler_timeout) are run results here.
+            record.outcome = argOutcome;
+            record.reason = argReason;
+            record.source = argSource ? argSource : SOURCE_NATIVE;
+            if (record.outcome == Outcome::Applied || !argReason) {
+                record.outcome = Outcome::Unknown;
+                record.reason = REASON_UNWITNESSED;
+                record.source = SOURCE_NATIVE;
+            }
         } else if (expected.action == Next::Action::Execute && argOutcome != Outcome::Skipped && argOutcome != Outcome::Expired) {
             record.outcome = argOutcome;
             record.reason = argReason;
@@ -848,7 +982,7 @@ namespace chim {
         const auto session = argTicket.body.find("session_id");
         const auto steps = argTicket.body.find("steps");
         if (playthrough == argTicket.body.end() || session == argTicket.body.end() || steps == argTicket.body.end() || !playthrough->is_string() ||
-            !session->is_string() || !steps->is_array() || steps->empty()) {
+            !session->is_string() || !steps->is_array() || (steps->empty() && !argTicket.allowEmpty)) {
             return RecoveryDecision::Clear;
         }
         if (playthrough->get<std::string>() != argTicket.playthroughId || session->get<std::string>() != argTicket.sessionId) {
@@ -878,7 +1012,17 @@ namespace chim {
                 return std::nullopt;
             }
             nlohmann::json row = {{"index", record.index}, {"effect", record.effect}, {"outcome", outcome}};
-            if (record.outcome == Outcome::Applied) {
+            if (argSteps[static_cast<std::size_t>(record.index)].extension) {
+                // A plugin action: no evidence, the reporter labelled. A skipped or expired row was never dispatched.
+                if (record.reason) {
+                    row["reason"] = record.reason;
+                }
+                if (record.source) {
+                    row["source"] = record.source;
+                }
+            } else if (record.outcome == Outcome::Applied && !record.observed->kind.empty()) {
+                row["observed"] = evidenceObject(*record.observed);
+            } else if (record.outcome == Outcome::Applied) {
                 row["observed"] = {{"av", record.observed->av}, {"before", record.observed->before}, {"after", record.observed->after}};
             } else {
                 row["reason"] = record.reason;
@@ -887,5 +1031,868 @@ namespace chim {
         }
         return nlohmann::json{{"run_id", argRunId}, {"request_id", argBinding.requestId}, {"session_id", argBinding.sessionId},
             {"playthrough_id", argBinding.playthroughId}, {"target_rid", argBinding.targetRid}, {"steps", std::move(steps)}};
+    }
+
+    // ---- Free-text plan ----
+
+    namespace {
+        constexpr const char* FAMILIES[InteractRun::FAMILY_COUNT] = {"poison", "burning", "paralysis", "calm", "fear", "frenzy", "frost", "shock",
+            "drain_stamina", "drain_magicka", "slow", "haste", "weaken_armor", "fortify_armor", "weaken_weapon", "fortify_weapon", "absorb_health",
+            "absorb_stamina", "absorb_magicka", "ethereal", "soul_trap", "reanimate", "turn_undead", "banish"};
+
+        constexpr std::uint8_t LIVING = InteractRun::TARGET_LIVING;
+        constexpr std::uint8_t DEAD = InteractRun::TARGET_DEAD;
+        constexpr std::uint8_t OBJECT = InteractRun::TARGET_OBJECT;
+        constexpr std::uint8_t SELF = InteractRun::TARGET_SELF;
+        constexpr std::uint8_t ANY = LIVING | DEAD | OBJECT | SELF;
+
+        using E = InteractRun::Evidence;
+        using N = InteractRun::Needs;
+
+        // The family index of argName, or -1.
+        int familyIndex(std::string_view argName) {
+            for (int index = 0; index < InteractRun::FAMILY_COUNT; ++index) {
+                if (argName == FAMILIES[index]) {
+                    return index;
+                }
+            }
+            return -1;
+        }
+
+        // Every effect this build can execute and witness. Bounds are not here: they come with each step.
+        std::vector<InteractRun::PlanEffect> buildPlanEffects() {
+            std::vector<InteractRun::PlanEffect> rows = {
+                {"heal", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"restore_stamina", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"restore_magicka", E::ActorValue, N::None, LIVING | SELF, false, false, -1},
+                {"injure", E::ActorValue, N::None, LIVING, false, true, -1},
+                {"kill", E::State, N::None, LIVING, false, true, -1},
+                {"disable", E::State, N::None, LIVING | DEAD | OBJECT, false, false, -1},
+                {"lock", E::State, N::None, OBJECT, false, false, -1},
+                {"unlock", E::State, N::None, OBJECT, false, false, -1},
+                {"open", E::State, N::None, OBJECT, false, false, -1},
+                {"close", E::State, N::None, OBJECT, false, false, -1},
+                {"activate", E::State, N::None, OBJECT, false, false, -1},
+                {"observe", E::None, N::None, ANY, false, false, -1},
+                {"combat", E::State, N::None, LIVING, false, true, -1},
+                {"stagger", E::State, N::None, LIVING, false, true, -1},
+                {"destroy", E::State, N::None, OBJECT, false, false, -1},
+                {"resize", E::State, N::None, LIVING | DEAD | OBJECT | SELF, false, false, -1},
+                {"extinguish", E::State, N::None, LIVING | SELF | OBJECT, false, false, -1},
+                {"neutralize_poison", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"release_paralysis", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"dispel", E::State, N::None, LIVING | SELF, false, false, -1},
+                {"disarm", E::State, N::None, LIVING, false, true, -1},
+                {"unequip", E::State, N::None, LIVING | DEAD, false, false, -1},
+                {"give", E::Inventory, N::Item, LIVING | DEAD, false, false, -1},
+                {"store", E::Inventory, N::Item, OBJECT, false, false, -1},
+                {"consume", E::Inventory, N::Item, LIVING | SELF, false, false, -1},
+                {"equip", E::Inventory, N::Item, LIVING | SELF, false, false, -1},
+                {"magic", E::Inventory, N::Magic, ANY, false, false, -1},
+                {"drop", E::Inventory, N::Item, ANY, false, false, -1},
+                {"place", E::Inventory, N::Item, LIVING | DEAD | OBJECT, false, false, -1},
+                {"pickup", E::Inventory, N::None, OBJECT, false, false, -1},
+                {"consume_world", E::Inventory, N::None, OBJECT, false, false, -1},
+                {"push", E::Position, N::None, LIVING | DEAD | OBJECT, false, true, -1},
+                {"directional_throw", E::Position, N::None, DEAD | OBJECT, false, false, -1},
+                {"move", E::Position, N::None, OBJECT, false, false, -1},
+                {"rotate", E::Position, N::None, OBJECT, false, false, -1},
+                {"burning_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"frost_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"shock_visual", E::Visual, N::None, ANY, false, false, -1},
+                {"impact_burst", E::Visual, N::None, ANY, false, false, -1},
+                {"cast_selected_magic", E::ActiveEffect, N::Magic, ANY, false, false, -1},
+            };
+            // The timed families. Beneficial ones may target the player; the harmful ones raise the alarm on a living actor.
+            for (int index = 0; index < InteractRun::FAMILY_COUNT; ++index) {
+                const std::string_view name = FAMILIES[index];
+                InteractRun::PlanEffect row{FAMILIES[index], E::ActiveEffect, N::None, LIVING | SELF, true, true, index};
+                if (name == "calm" || name == "haste" || name == "fortify_armor" || name == "fortify_weapon" || name == "ethereal") {
+                    row.hostile = false;
+                }
+                if (name == "absorb_health" || name == "absorb_stamina" || name == "absorb_magicka" || name == "soul_trap" || name == "turn_undead") {
+                    row.targets = LIVING;
+                }
+                if (name == "reanimate") {
+                    row.evidence = E::State;
+                    row.targets = DEAD;
+                    row.hostile = false;
+                }
+                if (name == "banish") {
+                    row.evidence = E::State;
+                    row.targets = LIVING;
+                    row.timed = false;
+                }
+                rows.push_back(row);
+            }
+            return rows;
+        }
+
+        // The state fields argEffect may report, in order of preference.
+        std::vector<std::string_view> stateFields(std::string_view argEffect) {
+            if (argEffect == "kill") {
+                return {"dead"};
+            }
+            if (argEffect == "disable") {
+                return {"disabled"};
+            }
+            if (argEffect == "lock" || argEffect == "unlock") {
+                return {"locked"};
+            }
+            if (argEffect == "open" || argEffect == "close") {
+                return {"open"};
+            }
+            if (argEffect == "activate") {
+                return {"open", "locked", "disabled", "has_effect"};
+            }
+            if (argEffect == "combat") {
+                return {"in_combat"};
+            }
+            if (argEffect == "stagger") {
+                return {"staggered"};
+            }
+            if (argEffect == "destroy") {
+                // An object without authored destruction data is removed by a native disable, as old CHIM did.
+                return {"destruction_stage", "disabled"};
+            }
+            if (argEffect == "resize") {
+                return {"scale"};
+            }
+            if (argEffect == "extinguish") {
+                return {"has_effect", "disabled"};
+            }
+            if (argEffect == "neutralize_poison" || argEffect == "release_paralysis" || argEffect == "dispel") {
+                return {"has_effect"};
+            }
+            if (argEffect == "disarm" || argEffect == "unequip") {
+                return {"equipped"};
+            }
+            if (argEffect == "reanimate") {
+                return {"commanded", "dead"};
+            }
+            if (argEffect == "banish") {
+                return {"deleted", "disabled"};
+            }
+            return {};
+        }
+
+        // True when a boolean state field went the way argEffect asks.
+        bool stateDirection(std::string_view argEffect, std::string_view argField, double argBefore, double argAfter) {
+            const bool before = argBefore != 0.0;
+            const bool after = argAfter != 0.0;
+            // Activating may leave the reference as it was; the field only has to be readable.
+            if (argEffect == "activate") {
+                return true;
+            }
+            if (argEffect == "reanimate" && argField == "dead") {
+                return before && !after;
+            }
+            if (argField == "has_effect" || argField == "equipped") {
+                return before && !after;
+            }
+            if (argField == "locked") {
+                if (argEffect == "unlock") {
+                    return before && !after;
+                }
+                if (argEffect == "lock") {
+                    return !before && after;
+                }
+                return before != after;
+            }
+            if (argField == "open") {
+                if (argEffect == "close") {
+                    return before && !after;
+                }
+                if (argEffect == "open") {
+                    return !before && after;
+                }
+                return before != after;
+            }
+            return !before && after;
+        }
+
+        // Eight uppercase hexadecimal digits.
+        bool ridText(std::string_view argText) {
+            return hexRid(argText);
+        }
+
+        // A JSON number that is a finite double, or nothing.
+        std::optional<double> finiteNumber(const nlohmann::json& argValue) {
+            if (!argValue.is_number()) {
+                return std::nullopt;
+            }
+            const double value = argValue.get<double>();
+            if (!std::isfinite(value)) {
+                return std::nullopt;
+            }
+            return value;
+        }
+
+        bool oneOf(std::string_view argText, std::initializer_list<std::string_view> argAllowed) {
+            return std::find(argAllowed.begin(), argAllowed.end(), argText) != argAllowed.end();
+        }
+    }
+
+    const char* InteractRun::familyName(int argFamily) {
+        if (argFamily < 0 || argFamily >= FAMILY_COUNT) {
+            return nullptr;
+        }
+        return FAMILIES[argFamily];
+    }
+
+    const std::vector<InteractRun::PlanEffect>& InteractRun::planEffects() {
+        // Built once. The rows never change while the process runs.
+        static const std::vector<PlanEffect> rows = buildPlanEffects();
+        return rows;
+    }
+
+    const InteractRun::PlanEffect* InteractRun::planEffect(std::string_view argEffect) {
+        for (const auto& row : planEffects()) {
+            if (argEffect == row.name) {
+                return &row;
+            }
+        }
+        return nullptr;
+    }
+
+    const char* InteractRun::evidenceWire(Evidence argEvidence) {
+        switch (argEvidence) {
+            case Evidence::ActorValue:
+                return "actor_value";
+            case Evidence::ActiveEffect:
+                return "active_effect";
+            case Evidence::State:
+                return "state";
+            case Evidence::Inventory:
+                return "inventory";
+            case Evidence::Position:
+                return "position";
+            case Evidence::Visual:
+                return "visual";
+            case Evidence::None:
+                return "none";
+        }
+        return nullptr;
+    }
+
+    const char* InteractRun::targetKindWire(std::uint8_t argTargetBit) {
+        switch (argTargetBit) {
+            case TARGET_LIVING:
+                return "living";
+            case TARGET_DEAD:
+                return "dead";
+            case TARGET_OBJECT:
+                return "object";
+            case TARGET_SELF:
+                return "self";
+            default:
+                return nullptr;
+        }
+    }
+
+    bool InteractRun::planCapabilityOn(const nlohmann::json& argCapabilities) {
+        // The same literal-true rule as interact_compositions.
+        if (!argCapabilities.is_object()) {
+            return false;
+        }
+        const auto found = argCapabilities.find(PLAN_CAPABILITY);
+        return found != argCapabilities.end() && found->is_boolean() && found->get<bool>();
+    }
+
+    std::optional<InteractRun::PlanConfig> InteractRun::parseConfig(const nlohmann::json& argBody) {
+        // Every field is required. The type word is checked when present; a range outside the contract refuses the answer.
+        if (!argBody.is_object()) {
+            return std::nullopt;
+        }
+        if (argBody.contains("type") && (!argBody["type"].is_string() || argBody["type"].get<std::string>() != "interact.config")) {
+            return std::nullopt;
+        }
+        for (const char* key : {"enabled", "freetext", "npc_reaction"}) {
+            if (!argBody.contains(key) || !argBody[key].is_boolean()) {
+                return std::nullopt;
+            }
+        }
+        const auto maxRange = argBody.contains("max_range") ? rangedInt(argBody["max_range"], 0, 8192) : std::nullopt;
+        const auto maxSteps = argBody.contains("max_steps") ? rangedInt(argBody["max_steps"], 1, MAX_STEPS) : std::nullopt;
+        if (!maxRange || !maxSteps) {
+            return std::nullopt;
+        }
+        PlanConfig config;
+        config.enabled = argBody["enabled"].get<bool>();
+        config.freetext = argBody["freetext"].get<bool>();
+        config.npcReaction = argBody["npc_reaction"].get<bool>();
+        config.maxRange = static_cast<int>(*maxRange);
+        config.maxSteps = static_cast<int>(*maxSteps);
+        return config;
+    }
+
+    std::optional<InteractRun::PlanAdmission> InteractRun::parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit,
+        bool argHaveItem, bool argHaveMagic, const std::vector<Extension>& argExtensions) {
+        // The envelope and each step's shape are strict. A step this client will not run keeps its row with a reason.
+        if (!argBody.is_object() || !argBody.contains("run_id") || !argBody.contains("steps") || !argBody.contains("deadline_s") ||
+            !argBody.contains("expires_at") || !argBody["run_id"].is_string() || !argBody["expires_at"].is_string() || !argBody["steps"].is_array()) {
+            return std::nullopt;
+        }
+        if (argBody.contains("type") && (!argBody["type"].is_string() || argBody["type"].get<std::string>() != "interact.plan_run")) {
+            return std::nullopt;
+        }
+        PlanAdmission admission;
+        if (argBody.contains("status")) {
+            if (!argBody["status"].is_string()) {
+                return std::nullopt;
+            }
+            admission.status = argBody["status"].get<std::string>();
+            if (admission.status != "created" && admission.status != "duplicate") {
+                return std::nullopt;
+            }
+        }
+        admission.runId = argBody["run_id"].get<std::string>();
+        admission.expiresAt = argBody["expires_at"].get<std::string>();
+        if (!Uuid::isValid(admission.runId) || !rangedInt(argBody["deadline_s"], DEADLINE_SECONDS, DEADLINE_SECONDS) ||
+            !expiresAt(admission.expiresAt)) {
+            return std::nullopt;
+        }
+        if (argBody.contains("failure_narration") && argBody["failure_narration"].is_string()) {
+            admission.failureNarration = argBody["failure_narration"].get<std::string>();
+            if (admission.failureNarration.size() > MAX_FAILURE_NARRATION_BYTES) {
+                admission.failureNarration.resize(MAX_FAILURE_NARRATION_BYTES);
+            }
+        }
+        const auto& rows = argBody["steps"];
+        if (rows.size() > static_cast<std::size_t>(MAX_STEPS)) {
+            return std::nullopt;
+        }
+        // At most one world pickup, one inventory transfer and one selected-magic cast per plan, as old CHIM ran them.
+        int pickups = 0;
+        int inventoryOps = 0;
+        int casts = 0;
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const auto& row = rows[index];
+            if (!row.is_object() || !row.contains("index") || !row.contains("effect") || !row.contains("value") || !row.contains("requires") ||
+                !row.contains("alive") || !row["effect"].is_string() || !row["alive"].is_boolean() || !row["requires"].is_array()) {
+                return std::nullopt;
+            }
+            const auto stepIndex = rangedInt(row["index"], 0, MAX_STEPS - 1);
+            const auto value = finiteNumber(row["value"]);
+            if (!stepIndex || *stepIndex != static_cast<std::int64_t>(index) || !value) {
+                return std::nullopt;
+            }
+            Step step;
+            step.planned = true;
+            step.index = static_cast<int>(index);
+            step.effect = row["effect"].get<std::string>();
+            step.value = *value;
+            step.alive = row["alive"].get<bool>();
+            for (const auto& dependency : row["requires"]) {
+                const auto earlier = rangedInt(dependency, 0, static_cast<std::int64_t>(index) - 1);
+                if (!earlier || std::find(step.dependencies.begin(), step.dependencies.end(), static_cast<int>(*earlier)) != step.dependencies.end()) {
+                    return std::nullopt;
+                }
+                step.dependencies.push_back(static_cast<int>(*earlier));
+            }
+            // Optional fields. A wrong type is a broken row, not a bound the server chose.
+            if (row.contains("duration")) {
+                const auto duration = rangedInt(row["duration"], 0, MAX_PLAN_DURATION);
+                if (!duration) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                } else {
+                    step.duration = static_cast<int>(*duration);
+                }
+            }
+            if (row.contains("direction")) {
+                if (!row["direction"].is_string()) {
+                    return std::nullopt;
+                }
+                step.direction = row["direction"].get<std::string>();
+                if (!oneOf(step.direction, {"", "toward", "away", "up", "left", "right", "forward", "back", "down"})) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+            }
+            if (row.contains("axis")) {
+                if (!row["axis"].is_string()) {
+                    return std::nullopt;
+                }
+                step.axis = row["axis"].get<std::string>();
+                if (!oneOf(step.axis, {"", "x", "y", "z"})) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+            }
+            const auto minValue = row.contains("min") ? finiteNumber(row["min"]) : std::nullopt;
+            const auto maxValue = row.contains("max") ? finiteNumber(row["max"]) : std::nullopt;
+            if (row.contains("whole") && !row["whole"].is_boolean()) {
+                return std::nullopt;
+            }
+            step.whole = row.contains("whole") && row["whole"].get<bool>();
+            const auto* effect = planEffect(step.effect);
+            if (!effect && extensionId(step.effect)) {
+                // A plugin action: only an id this request offered, inside that descriptor's own bounds.
+                step.extension = true;
+                const auto offered = std::find_if(argExtensions.begin(), argExtensions.end(), [&](const Extension& argExtension) {
+                    return argExtension.id == step.effect;
+                });
+                if (row.contains("plugin_rev")) {
+                    const auto revision = rangedInt(row["plugin_rev"], 1, 2147483647);
+                    if (!revision) {
+                        return std::nullopt;
+                    }
+                    step.pluginRev = *revision;
+                }
+                if (offered == argExtensions.end()) {
+                    step.rejected = REASON_UNSUPPORTED;
+                } else if (step.pluginRev == 0 || static_cast<std::uint64_t>(step.pluginRev) != offered->revision) {
+                    // Planned against another registration of this id (or none): refused, never dispatched.
+                    step.rejected = REASON_REGISTRATION_CHANGED;
+                } else {
+                    step.minValue = offered->minValue;
+                    step.maxValue = offered->maxValue;
+                    step.whole = offered->whole;
+                    if (!step.rejected && (step.value < step.minValue || step.value > step.maxValue || (step.whole && std::floor(step.value) != step.value))) {
+                        step.rejected = REASON_OUT_OF_BOUNDS;
+                    }
+                    if (!step.rejected && (offered->targets & argTargetBit) == 0) {
+                        step.rejected = REASON_WRONG_TARGET;
+                    }
+                    if (!step.rejected && offered->item == "required" && !argHaveItem) {
+                        step.rejected = REASON_NO_ITEM;
+                    }
+                    if (!step.rejected && offered->item == "forbidden" && argHaveItem) {
+                        step.rejected = REASON_WRONG_TARGET;
+                    }
+                }
+            } else if (!effect) {
+                step.rejected = REASON_UNSUPPORTED;
+            } else if (!minValue || !maxValue || *minValue > *maxValue) {
+                // The client keeps no bounds of its own, so a step without the server's bounds is not run.
+                step.rejected = REASON_UNBOUNDED;
+            } else {
+                step.minValue = *minValue;
+                step.maxValue = *maxValue;
+                if (!step.rejected && (step.value < step.minValue || step.value > step.maxValue || (step.whole && std::floor(step.value) != step.value))) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+                if (!step.rejected && (effect->targets & argTargetBit) == 0) {
+                    step.rejected = REASON_WRONG_TARGET;
+                }
+                if (!step.rejected && effect->needs == Needs::Item && !argHaveItem) {
+                    step.rejected = REASON_NO_ITEM;
+                }
+                if (!step.rejected && effect->needs == Needs::Magic && !argHaveMagic) {
+                    step.rejected = REASON_NO_MAGIC;
+                }
+                if (!step.rejected && step.effect == "rotate" && step.axis.empty()) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+                if (!step.rejected && (step.effect == "move" || step.effect == "directional_throw") && step.direction.empty()) {
+                    step.rejected = REASON_OUT_OF_BOUNDS;
+                }
+                if (!step.rejected) {
+                    const bool pickup = step.effect == "pickup" || step.effect == "consume_world";
+                    const bool inventory = effect->evidence == Evidence::Inventory && !pickup;
+                    const bool cast = step.effect == "cast_selected_magic";
+                    if ((pickup && pickups > 0) || (inventory && inventoryOps > 0) || (cast && casts > 0)) {
+                        step.rejected = REASON_ALREADY_DONE;
+                    } else {
+                        pickups += pickup ? 1 : 0;
+                        inventoryOps += inventory ? 1 : 0;
+                        casts += cast ? 1 : 0;
+                    }
+                }
+            }
+            admission.steps.push_back(std::move(step));
+        }
+        return admission;
+    }
+
+    bool InteractRun::evidenceAccepts(const Step& argStep, const Witness& argWitness) {
+        // The kind is the effect's kind. Every number is finite, and the change goes the way the effect asks.
+        const auto* effect = planEffect(argStep.effect);
+        if (!effect || argStep.rejected) {
+            return false;
+        }
+        const char* kind = evidenceWire(effect->evidence);
+        if (!kind || argWitness.kind != kind || !std::isfinite(argWitness.before) || !std::isfinite(argWitness.after) ||
+            !std::isfinite(argWitness.duration) || !std::isfinite(argWitness.distance) || !std::isfinite(argWitness.angle)) {
+            return false;
+        }
+        switch (effect->evidence) {
+            case Evidence::ActorValue: {
+                if (argStep.effect == "injure") {
+                    return argWitness.av == "health" && argWitness.after < argWitness.before;
+                }
+                const char* actorValue = actorValueName(argStep.effect);
+                return actorValue && argWitness.av == actorValue && argWitness.after > argWitness.before &&
+                    argWitness.after - argWitness.before <= argStep.value + WITNESS_SLACK;
+            }
+            case Evidence::ActiveEffect: {
+                // The family is the effect name, for cast_selected_magic as well.
+                if (argWitness.field != argStep.effect || argWitness.duration < 0.0) {
+                    return false;
+                }
+                // A timed family whose duration was set reports that exact duration. Half a second covers float storage.
+                return argStep.duration <= 0 || std::abs(argWitness.duration - static_cast<double>(argStep.duration)) <= 0.5;
+            }
+            case Evidence::State: {
+                const auto fields = stateFields(argStep.effect);
+                if (std::find(fields.begin(), fields.end(), std::string_view(argWitness.field)) == fields.end()) {
+                    return false;
+                }
+                if (argWitness.field == "destruction_stage") {
+                    return !argWitness.boolean && argWitness.after > argWitness.before;
+                }
+                if (argWitness.field == "scale") {
+                    return argWitness.after != argWitness.before && std::abs(argWitness.after - argStep.value) <= 0.02;
+                }
+                return argWitness.boolean && stateDirection(argStep.effect, argWitness.field, argWitness.before, argWitness.after);
+            }
+            case Evidence::Inventory: {
+                if (!ridText(argWitness.field) || argWitness.before < 0.0 || argWitness.after < 0.0 || std::floor(argWitness.before) != argWitness.before ||
+                    std::floor(argWitness.after) != argWitness.after) {
+                    return false;
+                }
+                const double gained = argWitness.after - argWitness.before;
+                const double count = std::floor(argStep.value);
+                if (argStep.effect == "give" || argStep.effect == "store") {
+                    return argWitness.owner == "target" && count >= 1.0 && gained == count;
+                }
+                if (argStep.effect == "equip") {
+                    return (argWitness.owner == "target" || argWitness.owner == "player") && std::abs(gained) <= 1.0;
+                }
+                if (argStep.effect == "consume") {
+                    return (argWitness.owner == "target" || argWitness.owner == "player") && gained == -1.0;
+                }
+                if (argStep.effect == "magic") {
+                    return argWitness.owner == "player" && gained == -1.0;
+                }
+                if (argStep.effect == "drop" || argStep.effect == "place") {
+                    return argWitness.owner == "world" && count >= 1.0 && gained == count;
+                }
+                if (argStep.effect == "pickup") {
+                    return argWitness.owner == "player" && gained == 1.0;
+                }
+                if (argStep.effect == "consume_world") {
+                    return argWitness.owner == "world" && argWitness.before == 1.0 && argWitness.after == 0.0;
+                }
+                return false;
+            }
+            case Evidence::Position:
+                if (argWitness.distance < 0.0) {
+                    return false;
+                }
+                if (argStep.effect == "rotate") {
+                    return std::abs(argWitness.angle) > 0.5;
+                }
+                return argWitness.distance > 1.0;
+            case Evidence::Visual:
+            case Evidence::None:
+                return true;
+        }
+        return false;
+    }
+
+    std::optional<nlohmann::json> InteractRun::emptyPlanReceipt(const Binding& argBinding, std::string_view argRunId) {
+        // Only a free-text run may post no rows. The binding is checked as for any receipt.
+        if (!Uuid::isValid(argRunId) || !sameBinding(argBinding, argBinding) || argBinding.compositionId != PLAN_COMPOSITION_ID) {
+            return std::nullopt;
+        }
+        return nlohmann::json{{"run_id", argRunId}, {"request_id", argBinding.requestId}, {"session_id", argBinding.sessionId},
+            {"playthrough_id", argBinding.playthroughId}, {"target_rid", argBinding.targetRid}, {"steps", nlohmann::json::array()}};
+    }
+
+    // ---- Plugin actions inside a plan ----
+
+    bool InteractRun::extensionId(std::string_view argEffect) {
+        // chevo's ID_PATTERN: ([a-z][a-z0-9_]{0,30}):([a-z][a-z0-9_]{0,30}), the namespaces chim and recipe reserved.
+        const auto colon = argEffect.find(':');
+        if (colon == std::string_view::npos) {
+            return false;
+        }
+        const auto part = [](std::string_view argPart) {
+            if (argPart.empty() || argPart.size() > 31 || argPart.front() < 'a' || argPart.front() > 'z') {
+                return false;
+            }
+            return std::all_of(argPart.begin(), argPart.end(), [](unsigned char argCharacter) {
+                return argCharacter == '_' || (argCharacter >= 'a' && argCharacter <= 'z') || (argCharacter >= '0' && argCharacter <= '9');
+            });
+        };
+        const auto space = argEffect.substr(0, colon);
+        const auto action = argEffect.substr(colon + 1);
+        return part(space) && part(action) && space != "chim" && space != "recipe";
+    }
+
+    bool InteractRun::pluginSucceeded(const Record& argRecord) {
+        return argRecord.outcome == Outcome::Unknown && argRecord.reason && std::string_view(argRecord.reason) == REASON_PLUGIN_SUCCEEDED;
+    }
+
+    nlohmann::json InteractRun::extensionsJson(const std::vector<Extension>& argExtensions) {
+        // chevo's descriptor shape. A descriptor it would drop is not sent, so a bad registration cannot cost the others.
+        nlohmann::json list = nlohmann::json::array();
+        for (const auto& extension : argExtensions) {
+            if (list.size() >= MAX_EXTENSIONS) {
+                break;
+            }
+            const bool description = !extension.description.empty() && extension.description.size() <= MAX_EXTENSION_DESCRIPTION_BYTES &&
+                std::none_of(extension.description.begin(), extension.description.end(), [](unsigned char argCharacter) {
+                    return argCharacter < 0x20 || argCharacter == 0x7F;
+                });
+            const bool bounds = std::isfinite(extension.minValue) && std::isfinite(extension.maxValue) && extension.minValue <= extension.maxValue &&
+                std::abs(extension.minValue) <= 1000000.0 && std::abs(extension.maxValue) <= 1000000.0 &&
+                (!extension.whole || std::ceil(extension.minValue) <= std::floor(extension.maxValue));
+            if (!extensionId(extension.id) || !description || !bounds || (extension.targets & (TARGET_LIVING | TARGET_DEAD | TARGET_OBJECT)) == 0 ||
+                !oneOf(extension.item, {"optional", "required", "forbidden"}) || extension.revision < 1 || extension.revision > 2147483647ull) {
+                continue;
+            }
+            nlohmann::json targets = nlohmann::json::array();
+            if ((extension.targets & TARGET_LIVING) != 0) {
+                targets.push_back("living");
+            }
+            if ((extension.targets & TARGET_DEAD) != 0) {
+                targets.push_back("dead");
+            }
+            if ((extension.targets & TARGET_OBJECT) != 0) {
+                targets.push_back("object");
+            }
+            list.push_back({{"id", extension.id}, {"description", extension.description}, {"targets", std::move(targets)}, {"item", extension.item},
+                {"min", wireNumber(extension.minValue)}, {"max", wireNumber(extension.maxValue)}, {"whole", extension.whole},
+                {"rev", static_cast<std::int64_t>(extension.revision)}});
+        }
+        return list;
+    }
+
+    InteractRun::PluginStepResult InteractRun::pluginStepResult(std::string_view argOutcome, bool argNative, bool argTimedOut) {
+        // chevo's plugin labels. A plugin_* reason is the handler's word; the rest are the registry's native closes.
+        PluginStepResult result;
+        if (argNative) {
+            result.source = SOURCE_NATIVE;
+            if (argTimedOut) {
+                result.outcome = Outcome::Expired;
+                result.reason = REASON_HANDLER_TIMEOUT;
+            } else if (argOutcome == "failed" || argOutcome == "skipped") {
+                // The event could not be sent, or the handler went away before it was.
+                result.outcome = argOutcome == "failed" ? Outcome::Failed : Outcome::Refused;
+                result.reason = REASON_HANDLER_UNAVAILABLE;
+            } else {
+                result.outcome = Outcome::Unknown;
+                result.reason = REASON_UNWITNESSED;
+            }
+            return result;
+        }
+        result.source = SOURCE_PLUGIN_REPORTED;
+        if (argOutcome == "succeeded") {
+            result.outcome = Outcome::Unknown;
+            result.reason = REASON_PLUGIN_SUCCEEDED;
+        } else if (argOutcome == "failed") {
+            result.outcome = Outcome::Failed;
+            result.reason = REASON_PLUGIN_FAILED;
+        } else if (argOutcome == "skipped") {
+            result.outcome = Outcome::Skipped;
+            result.reason = REASON_PLUGIN_SKIPPED;
+        } else {
+            result.outcome = Outcome::Unknown;
+            result.reason = REASON_PLUGIN_UNKNOWN;
+        }
+        return result;
+    }
+    namespace {
+        // Old CHIM's step labels.
+        std::string_view stepLabel(std::string_view argEffect) {
+            static const std::pair<std::string_view, std::string_view> LABELS[] = {{"observe", "Examine"}, {"pickup", "Pick up"}, {"give", "Give"},
+                {"store", "Store"}, {"consume", "Administer"}, {"equip", "Equip"}, {"injure", "Injure"}, {"kill", "Kill"}, {"push", "Push"},
+                {"lock", "Lock"}, {"unlock", "Unlock"}, {"activate", "Activate"}, {"open", "Open"}, {"close", "Close"}, {"destroy", "Damage"},
+                {"disable", "Disable"}, {"resize", "Resize"}, {"magic", "Cast"}, {"cast_selected_magic", "Cast selected magic"},
+                {"combat", "Start combat with"}, {"consume_world", "Consume"}, {"heal", "Heal"}, {"restore_stamina", "Restore stamina of"},
+                {"restore_magicka", "Restore magicka of"}, {"drop", "Drop"}, {"place", "Place"}, {"disarm", "Disarm"}, {"unequip", "Unequip armor from"},
+                {"poison", "Poison"}, {"burning", "Burn"}, {"burning_visual", "Set alight"}, {"paralysis", "Paralyze"}, {"calm", "Calm"},
+                {"fear", "Frighten"}, {"frenzy", "Enrage"}, {"frost", "Freeze"}, {"shock", "Shock"}, {"drain_stamina", "Drain stamina from"},
+                {"drain_magicka", "Drain magicka from"}, {"slow", "Slow"}, {"haste", "Hasten"}, {"weaken_armor", "Weaken armor on"},
+                {"fortify_armor", "Fortify armor on"}, {"weaken_weapon", "Weaken weapon damage of"}, {"fortify_weapon", "Fortify weapon damage of"},
+                {"absorb_health", "Absorb health from"}, {"absorb_stamina", "Absorb stamina from"}, {"absorb_magicka", "Absorb magicka from"},
+                {"ethereal", "Make ethereal"}, {"soul_trap", "Soul trap"}, {"reanimate", "Reanimate"}, {"turn_undead", "Turn undead"},
+                {"banish", "Banish"}, {"stagger", "Stagger"}, {"extinguish", "Extinguish"}, {"neutralize_poison", "Neutralize poison on"},
+                {"release_paralysis", "Release paralysis on"}, {"dispel", "Dispel selected spell on"}, {"directional_throw", "Throw"},
+                {"rotate", "Rotate"}, {"move", "Move"}, {"frost_visual", "Frost visual on"}, {"shock_visual", "Shock visual on"},
+                {"impact_burst", "Impact burst on"}};
+            for (const auto& [effect, label] : LABELS) {
+                if (effect == argEffect) {
+                    return label;
+                }
+            }
+            return "Interaction with";
+        }
+    }
+
+    std::string InteractRun::stepNotice(const Record& argRecord, double argValue, std::string_view argTarget, std::string_view argItem) {
+        // "CHIM: <action>: <result>." Plugin reports are never presented as CHIM-verified.
+        const std::string target = argTarget.empty() ? std::string("target") : std::string(argTarget);
+        const std::string item = argItem.empty() ? std::string("item") : std::string(argItem);
+        const auto count = static_cast<long long>(std::floor(argValue));
+        std::string action;
+        const std::string_view effect = argRecord.effect;
+        if (extensionId(effect)) {
+            action = std::format("Plugin action {} on {}", effect, target);
+        } else if (effect == "give" || effect == "store") {
+            action = std::format("{} {} {} {} {}", stepLabel(effect), count, item, effect == "store" ? "in" : "to", target);
+        } else if (effect == "place") {
+            action = std::format("{} {} {} near {}", stepLabel(effect), count, item, target);
+        } else if (effect == "drop") {
+            action = std::format("{} {} {}", stepLabel(effect), count, item);
+        } else if (effect == "consume" || effect == "equip" || effect == "magic") {
+            action = std::format("{} {} on {}", stepLabel(effect), item, target);
+        } else {
+            action = std::format("{} {}", stepLabel(effect), target);
+        }
+        std::string result;
+        switch (argRecord.outcome) {
+            case Outcome::Applied:
+                result = "succeeded";
+                break;
+            case Outcome::Refused:
+                result = "refused";
+                break;
+            case Outcome::Failed:
+                result = "failed";
+                break;
+            case Outcome::Expired:
+                result = "ran out of time";
+                break;
+            case Outcome::Skipped:
+                result = "not completed";
+                break;
+            case Outcome::Unknown:
+                result = "could not be confirmed";
+                break;
+        }
+        if (pluginSucceeded(argRecord)) {
+            result = "succeeded";
+        }
+        if (argRecord.source && std::string_view(argRecord.source) == SOURCE_PLUGIN_REPORTED) {
+            result += " (reported by plugin)";
+        }
+        return std::format("CHIM: {}: {}.", action, result);
+    }
+
+    std::string InteractRun::deliveryWord(const nlohmann::json& argBody, const char* argKey) {
+        // Only the contract's words are kept; anything else reads as empty.
+        if (!argBody.is_object() || !argBody.contains("delivery") || !argBody["delivery"].is_object()) {
+            return {};
+        }
+        const auto& delivery = argBody["delivery"];
+        if (!delivery.contains(argKey) || !delivery[argKey].is_string()) {
+            return {};
+        }
+        const auto word = delivery[argKey].get<std::string>();
+        const std::string_view key = argKey;
+        if ((key == "narration" && (word == "narrator" || word == "none")) || (key == "reaction" && (word == "queued" || word == "none"))) {
+            return word;
+        }
+        return {};
+    }
+
+    InteractRun::DeliveryMessage InteractRun::deliveryMessage(const nlohmann::json& argPayload) {
+        DeliveryMessage message;
+        auto stringAt = [](const nlohmann::json& argObject, const char* argKey) -> std::string {
+            if (!argObject.is_object()) {
+                return {};
+            }
+            const auto found = argObject.find(argKey);
+            return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        };
+        if (!argPayload.is_object() || !argPayload.contains("result") || !argPayload["result"].is_object()) {
+            return message;
+        }
+        const auto& result = argPayload["result"];
+        message.chainId = stringAt(argPayload, "chain_id");
+        const auto kind = stringAt(result, "kind");
+        if (kind == "interact_narration") {
+            message.kind = DeliveryMessage::Kind::Narration;
+            message.runId = stringAt(result, "run_id");
+            if (result.contains("speech")) {
+                message.text = stringAt(result["speech"], "text");
+                message.audioFile = stringAt(result["speech"], "audio_file");
+            }
+            message.bound = !message.text.empty() && Uuid::isValid(message.runId) && message.runId == message.chainId;
+        } else if (kind == "companion_comment" && result.contains("interact_run_id")) {
+            message.kind = DeliveryMessage::Kind::Reaction;
+            message.runId = stringAt(result, "interact_run_id");
+            bool afterOk = true;
+            if (const auto after = result.find("after_message_id"); after != result.end()) {
+                if (after->is_number_integer()) {
+                    message.afterMessageId = after->get<std::int64_t>();
+                    afterOk = message.afterMessageId > 0;
+                } else {
+                    afterOk = after->is_null();
+                }
+            }
+            message.bound = afterOk && Uuid::isValid(message.runId) && message.runId == message.chainId;
+        }
+        return message;
+    }
+
+    // ---- Reaction gate ----
+
+    void InteractRun::ReactionGate::receipted(bool argNarration, bool argReaction, std::chrono::steady_clock::time_point argNow) {
+        narrationExpected = argNarration;
+        activity = argNow;
+        if (!argReaction) {
+            done = true;
+        }
+    }
+
+    void InteractRun::ReactionGate::narrationClaimed(std::int64_t argMessageId, std::chrono::steady_clock::time_point argNow) {
+        narrationMessage = argMessageId;
+        narrationExpected = true;
+        activity = argNow;
+    }
+
+    InteractRun::ReactionGate::Action InteractRun::ReactionGate::narrationEnded(std::int64_t argMessageId, std::chrono::steady_clock::time_point argNow) {
+        // Played, skipped or failed: the narration no longer stands in front of the reaction.
+        if (argMessageId == 0 || argMessageId != narrationMessage) {
+            return Action::None;
+        }
+        narrationFinished = true;
+        activity = argNow;
+        if (held && !done && (heldAfter == 0 || heldAfter == narrationMessage)) {
+            held = false;
+            done = true;
+            return Action::Play;
+        }
+        return Action::None;
+    }
+
+    InteractRun::ReactionGate::Action InteractRun::ReactionGate::reactionArrived(std::int64_t argAfterMessageId, std::chrono::steady_clock::time_point argNow) {
+        // One reaction per run. With no narration in front, or that narration already over, it plays now.
+        if (done || held) {
+            return Action::Drop;
+        }
+        activity = argNow;
+        if (argAfterMessageId == 0 || (narrationFinished && argAfterMessageId == narrationMessage)) {
+            done = true;
+            return Action::Play;
+        }
+        held = true;
+        heldAfter = argAfterMessageId;
+        return Action::Hold;
+    }
+
+    InteractRun::ReactionGate::Action InteractRun::ReactionGate::expire(std::chrono::steady_clock::time_point argNow) {
+        if (!held || done || argNow - activity < IDLE_EXPIRY) {
+            return Action::None;
+        }
+        held = false;
+        done = true;
+        return Action::Drop;
+    }
+
+    InteractRun::ReactionGate::Action InteractRun::ReactionGate::cancel() {
+        const bool wasHeld = held && !done;
+        held = false;
+        done = true;
+        return wasHeld ? Action::Drop : Action::None;
+    }
+
+    std::optional<std::chrono::steady_clock::time_point> InteractRun::ReactionGate::deadline() const {
+        if (!held || done) {
+            return std::nullopt;
+        }
+        return activity + IDLE_EXPIRY;
     }
 }

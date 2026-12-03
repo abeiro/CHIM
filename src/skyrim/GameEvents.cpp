@@ -41,6 +41,7 @@
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractPower.h"
 #include "features/interact/PluginActions.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/locations/LocationExport.h"
@@ -647,6 +648,8 @@ namespace chim {
                     }
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
+                    // The Interact power follows the server's interact.config for this load.
+                    InteractPower::get().onLoadReady();
                 });
                 break;
             case SKSE::MessagingInterface::kPreLoadGame:
@@ -837,6 +840,10 @@ namespace chim {
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();
+                    // A free-text Interact run belongs to the place it was asked in.
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, []() { InteractView::onPlayerCellChanged(); });
+                    }
                     VanillaQuestDialogue::get().invalidate("cell_change");
                     // A pending private narrator reply belongs to the place it was asked in; the scene is read on
                     // the game thread, since this event may arrive off it.
@@ -919,6 +926,21 @@ namespace chim {
             addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
         }
         spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
+
+        // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
+        // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
+        const auto interactKey = static_cast<std::uint32_t>(Config::get().interactKey);
+        if (interactKey != 0 && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([interactKey](RE::InputEvent* const& argEvents) {
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == interactKey) {
+                        InteractPower::get().onKey();
+                    }
+                }
+            }));
+        }
+        spdlog::info("interact_key_registered key={} input={}", interactKey, input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
@@ -1077,6 +1099,13 @@ namespace chim {
         });
         listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
             auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            // The Interact power opens the view and is never reported as an ordinary spell cast.
+            if (InteractPower::isPower(argEvent.spell)) {
+                if (caster && caster->IsPlayerRef()) {
+                    InteractPower::get().onPowerCast();
+                }
+                return;
+            }
             CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
             ActionEvents::onSpellCast(caster, argEvent.spell);
         });
