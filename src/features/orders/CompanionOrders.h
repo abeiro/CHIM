@@ -328,7 +328,8 @@ namespace chim {
             bool cleanup = false;
             // A release found state CHIM did not write; the slot stays unused until the next load.
             bool blocked = false;
-            // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
+            // The Sit order being applied replaces a Follow order, or a Sit that did, so the NPC follows again
+            // when it stands up.
             bool sitResumesFollow = false;
             // An explicit release that turned the mode off and still has cleanup left. Settled when that cleanup ends.
             std::optional<ActionReceipt> releaseReceipt;
@@ -448,10 +449,15 @@ namespace chim {
         // for one slot.
         void supervise(Slot& argSlot, RE::PlayerCharacter& argPlayer);
 
-        // Sends the bound argActor of argSlot to its next place to sit, in order: the nearest free seat
-        // to the player not tried yet (up to [Seat] MaxAttempts), a ground seat where it stands, then
-        // waiting there. Alias 1 must be empty. False when OrderQuest refused every step it tried.
+        // Sends the bound argActor of argSlot to its next place to sit, in order: the seat it already sits
+        // on unless a free one is nearer to the player, the nearest free seat to the player not tried yet
+        // (up to [Seat] MaxAttempts), a ground seat where it stands, then waiting there. Alias 1 must be
+        // empty. False when OrderQuest refused every step it tried.
         bool seatNext(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+
+        // True when argActor, seated by argSlot's Sit order, could take a free seat nearer to argPlayer.
+        // Seats that could not be reached lately do not count.
+        bool closerSeatFree(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
 
         // One check of argSlot's active Sit order: keeps it, moves the NPC to its next seat, or ends it
         // (and goes back to Follow when the NPC was following before it sat down).

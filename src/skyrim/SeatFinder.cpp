@@ -304,6 +304,17 @@ namespace chim {
             std::fabs(seat->GetPositionZ() - playerPosition.z), freeMarkers(*seat, argNpc)};
     }
 
+    bool SeatFinder::hasCloserSeat(const SeatScan& argScan, const RE::PlayerCharacter& argPlayer, const RE::TESObjectREFR& argSeat) {
+        // The scan is sorted, so its first seat is the best one; the NPC's own seat is never an improvement.
+        if (argScan.seats.empty() || argScan.seats.front().formId == argSeat.GetFormID()) {
+            return false;
+        }
+        const auto& best = argScan.seats.front();
+        const auto position = argPlayer.GetPosition();
+        const auto current = position.GetDistance(argSeat.GetPosition()) + std::fabs(argSeat.GetPositionZ() - position.z);
+        return best.playerDistance + best.heightDifference + MIN_CLOSER <= current;
+    }
+
     void SeatFinder::log(const SeatScan& argScan, RE::FormID argNpc) {
         // One summary line, then one line per seat in the order they will be tried.
         spdlog::info(

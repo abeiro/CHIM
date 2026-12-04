@@ -383,10 +383,11 @@ with the verb `sit`. The model never names a seat: on the player update that app
 `SeatFinder` (`src/skyrim/SeatFinder`) looks for one and `SeatOrder`
 (`src/features/orders/SeatOrder`) watches the order from then on.
 
-Sit is offered to a living NPC in the normal posture (`kNormal`) or already sitting. A standing NPC
-may still have furniture recorded by the game, for example a bench it left; that does not withhold
-the offer, and it does not count as seated there. Sit is not offered while the NPC sleeps, or while
-it sits down or gets up with furniture recorded. `seat_offer` logs the posture and the furniture
+Sit is offered to a living, conscious NPC that is not in bed, going to bed or getting out of it. It
+does not matter whether it stands, sits or is between the two: a seated NPC often stands up to talk
+and is still on its way back (`kWaitingForSitAnim`) when the player speaks again. A standing NPC may
+still have furniture recorded by the game, for example a bench it left; that does not withhold the
+offer, and it does not count as seated there. `seat_offer` logs the posture and the furniture
 when Sit is left out of a line, or offered to an NPC with furniture recorded.
 
 **Finding a seat.** The loaded references within `[Seat] SearchRadius` of the player are visited
@@ -404,10 +405,15 @@ the player plus their height difference; the first five are kept. Every search i
 
 **Already sitting.** When the order arrives while the NPC already sits on furniture (the player
 seated it with a favor, or its own AI did), that furniture is kept: `OrderQuest::sit()` takes it
-into alias 1 and no search runs (`seat_keep`). Distance, height and ownership are not checked, since
-the NPC is already there; workbenches, excluded markers, furniture without a sitting marker and
-furniture in a quest alias are not kept and the search runs as usual. If the kept seat then fails,
-the order goes on with the search below.
+into alias 1 (`seat_keep`), unless a free seat is nearer to the player by at least 64 units, counting
+distance plus height difference; then the NPC moves to that one. An NPC already seated by a Sit order,
+also one that reached its seat and stands for a moment, is compared the same way when it is asked
+again (`seat_compare`): with a nearer seat the order is released and starts again, keeping any
+Follow it was going to resume; without one nothing changes and the order reports `already_sitting`.
+Seats that could not be reached in the last 10 minutes do not count. For the kept seat distance,
+height and ownership are not checked, since the NPC is already there; workbenches, excluded markers,
+furniture without a sitting marker and furniture in a quest alias are not kept and the search runs
+as usual. If the kept seat then fails, the order goes on with the search below.
 
 **The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
 does the rest. Every 250 ms `SeatOrder` checks the walk:
