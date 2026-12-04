@@ -1208,11 +1208,12 @@ namespace chim {
             return;
         }
         // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
-        // Already sitting is only the native proof. A walk that has not sat down yet is left running. A
-        // seated NPC changes seat when a free one is nearer to the player; the order then starts again below.
+        // A walk that has not sat down yet is left running. Already sitting is the native proof, or a seat
+        // reached before, since an NPC stands for a moment to talk and its package seats it again. It
+        // changes seat when a free one is nearer to the player; the order then starts again below.
         if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
             argCommand.verb == CompanionOrderCommand::Verb::SIT) {
-            if (!target.seatOrder.currentlySeated(*actor)) {
+            if (!target.seatOrder.currentlySeated(*actor) && (target.seatReceipt || !target.seatOrder.reachedSeat())) {
                 const auto* reason = target.seatReceipt ? "pending" : "not_seated";
                 spdlog::info("companion_order_unchanged verb=sit reason={} chain_id={}", reason, argCommand.chainId);
                 finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, reason);
@@ -1611,7 +1612,8 @@ namespace chim {
 
     bool CompanionOrders::closerSeatFree(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
         // The NPC's own seat is in this slot's alias, so the search leaves it out and only others compare.
-        const auto seat = argActor.GetOccupiedFurniture().get();
+        // It is read from the order: the NPC may be on its feet for a moment.
+        const auto seat = argSlot.seatOrder.seat().get();
         if (!seat) {
             return false;
         }

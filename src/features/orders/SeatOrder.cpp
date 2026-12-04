@@ -42,19 +42,17 @@ namespace chim {
         if (!state || state->IsUnconscious() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
             return false;
         }
-        const auto posture = state->GetSitSleepState();
-        switch (posture) {
+        // Standing, seated and everything between them is fine: an NPC that stood up to talk is on its way
+        // back to its seat, and furniture may still be recorded for one that left it. Only a bed is not.
+        switch (state->GetSitSleepState()) {
             case RE::SIT_SLEEP_STATE::kWantToSleep:
             case RE::SIT_SLEEP_STATE::kWaitingForSleepAnim:
             case RE::SIT_SLEEP_STATE::kIsSleeping:
             case RE::SIT_SLEEP_STATE::kWantToWake:
                 return false;
             default:
-                break;
+                return true;
         }
-        // A standing NPC (kNormal) may still have furniture recorded, such as a bench it left, so only an
-        // NPC that is sitting down or getting up is turned away for it.
-        return posture == RE::SIT_SLEEP_STATE::kNormal || posture == RE::SIT_SLEEP_STATE::kIsSitting || !argNpc.GetOccupiedFurniture().get();
     }
 
     void SeatOrder::begin(bool argResumeFollow) {
