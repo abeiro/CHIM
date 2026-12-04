@@ -1208,18 +1208,21 @@ namespace chim {
             return;
         }
         // A Sit order that fell back to Wait is not sitting: asking again searches for a seat once more.
-        // Already sitting is only the native proof. A walk that has not sat down yet is left running.
+        // Already sitting is only the native proof. A walk that has not sat down yet is left running. A
+        // seated NPC changes seat when a free one is nearer to the player; the order then starts again below.
         if (target.active && target.active->seat && target.active->mode == OrderQuest::Mode::SIT &&
             argCommand.verb == CompanionOrderCommand::Verb::SIT) {
-            if (target.seatOrder.currentlySeated(*actor)) {
-                spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
-                finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
-            } else {
+            if (!target.seatOrder.currentlySeated(*actor)) {
                 const auto* reason = target.seatReceipt ? "pending" : "not_seated";
                 spdlog::info("companion_order_unchanged verb=sit reason={} chain_id={}", reason, argCommand.chainId);
                 finishReceipt(argCommand, ActionReceipts::Outcome::REFUSED, reason);
+                return;
             }
-            return;
+            if (!closerSeatFree(target, *actor, argPlayer)) {
+                spdlog::info("companion_order_unchanged verb=sit reason=already_sitting chain_id={}", argCommand.chainId);
+                finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_sitting");
+                return;
+            }
         }
         // A sleep that is already proved stays asleep. One still travelling is left running.
         if (target.active && target.active->sleep && argCommand.verb == CompanionOrderCommand::Verb::SLEEP) {
@@ -1237,9 +1240,10 @@ namespace chim {
                 return;
             }
         }
-        // Sitting down interrupts a Follow order; it resumes when the NPC stands up again.
-        target.sitResumesFollow =
-            argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active && target.active->mode == OrderQuest::Mode::FOLLOW;
+        // Sitting down interrupts a Follow order; it resumes when the NPC stands up again. A Sit that
+        // replaces another Sit keeps what that one was going to resume.
+        target.sitResumesFollow = argCommand.verb == CompanionOrderCommand::Verb::SIT && target.active &&
+            (target.active->mode == OrderQuest::Mode::FOLLOW || (target.active->seat && target.seatOrder.resumesFollow()));
         if (revokedScene()) {
             return;
         }
@@ -1605,6 +1609,22 @@ namespace chim {
         }
     }
 
+    bool CompanionOrders::closerSeatFree(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
+        // The NPC's own seat is in this slot's alias, so the search leaves it out and only others compare.
+        const auto seat = argActor.GetOccupiedFurniture().get();
+        if (!seat) {
+            return false;
+        }
+        const auto& settings = Config::get().seat;
+        const SeatFinder::Options options{settings.searchRadius, settings.maxHeightDifference, settings.respectOwnership, 5, settings.excludeKeywords};
+        const auto scan = SeatFinder::find(argPlayer, argActor, argSlot.seatOrder.recentlyUnreachable(), options);
+        const bool closer = SeatFinder::hasCloserSeat(scan, argPlayer, *seat);
+        spdlog::info("seat_compare slot={} npc={:08X} seat={:08X} player_distance={:.0f} best={:08X} best_distance={:.0f} closer={}", argSlot.quest.slot(),
+            argActor.GetFormID(), seat->GetFormID(), argPlayer.GetPosition().GetDistance(seat->GetPosition()), scan.seats.empty() ? 0 : scan.seats.front().formId,
+            scan.seats.empty() ? 0.0f : scan.seats.front().playerDistance, closer);
+        return closer;
+    }
+
     bool CompanionOrders::seatNext(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer) {
         // Furniture first, nearest to the player, while attempts remain and the ground was not tried.
         // Furniture another slot holds is in that slot's alias, so SeatFinder already leaves it out.
@@ -1614,13 +1634,15 @@ namespace chim {
         const SeatFinder::Options options{settings.searchRadius, settings.maxHeightDifference, settings.respectOwnership, 5, settings.excludeKeywords};
         // An NPC that is already sitting when the order arrives (seated by the player, or by its own AI)
         // keeps its seat: the order takes that furniture, so the NPC is not made to stand up and walk away.
+        // Only a free seat nearer to the player makes it move.
         if (seatOrder.attempts() == 0 && !seatOrder.groundTried()) {
             const auto current = SeatFinder::currentSeat(argPlayer, argActor, options);
             RE::NiPointer<RE::TESObjectREFR> seat;
             if (current) {
                 seat = current->handle.get();
             }
-            if (seat && seat->GetFormID() == current->formId) {
+            if (seat && seat->GetFormID() == current->formId &&
+                !SeatFinder::hasCloserSeat(SeatFinder::find(argPlayer, argActor, seatOrder.skipped(), options), argPlayer, *seat)) {
                 if (!quest.sit(argActor, *seat)) {
                     return false;
                 }

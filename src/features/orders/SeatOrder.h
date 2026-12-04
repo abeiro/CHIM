@@ -45,6 +45,9 @@ namespace chim {
         // The FormIDs a new search must skip: seats already tried in this order and recent unreachable ones.
         std::vector<RE::FormID> skipped();
 
+        // The FormIDs of the seats that could not be reached in the last UNREACHABLE_FOR.
+        std::vector<RE::FormID> recentlyUnreachable();
+
         Kind kind() const { return current; }
 
         // Receipt proof is stricter than movement supervision: the actor has completed sitting on this target.

@@ -404,7 +404,12 @@ the player plus their height difference; the first five are kept. Every search i
 
 **Already sitting.** When the order arrives while the NPC already sits on furniture (the player
 seated it with a favor, or its own AI did), that furniture is kept: `OrderQuest::sit()` takes it
-into alias 1 and no search runs (`seat_keep`). Distance, height and ownership are not checked, since
+into alias 1 (`seat_keep`), unless a free seat is nearer to the player by at least 64 units, counting
+distance plus height difference; then the NPC moves to that one. An NPC already seated by a Sit order
+is compared the same way when it is asked again (`seat_compare`): with a nearer seat the order is
+released and starts again, keeping any Follow it was going to resume; without one nothing changes and
+the order reports `already_sitting`. Seats that could not be reached in the last 10 minutes do not
+count. For the kept seat distance, height and ownership are not checked, since
 the NPC is already there; workbenches, excluded markers, furniture without a sitting marker and
 furniture in a quest alias are not kept and the search runs as usual. If the kept seat then fails,
 the order goes on with the search below.

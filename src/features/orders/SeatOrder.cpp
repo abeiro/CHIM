@@ -176,13 +176,22 @@ namespace chim {
     }
 
     std::vector<RE::FormID> SeatOrder::skipped() {
+        // The seats of this order first, then the ones that failed lately.
+        auto skip = tried;
+        const auto failed = recentlyUnreachable();
+        skip.insert(skip.end(), failed.begin(), failed.end());
+        return skip;
+    }
+
+    std::vector<RE::FormID> SeatOrder::recentlyUnreachable() {
         // Expired entries are dropped here, so the list stays small.
         const auto now = Clock::now();
         std::erase_if(unreachable, [now](const auto& argEntry) { return argEntry.second <= now; });
-        auto skip = tried;
+        std::vector<RE::FormID> failed;
+        failed.reserve(unreachable.size());
         for (const auto& [formId, until] : unreachable) {
-            skip.push_back(formId);
+            failed.push_back(formId);
         }
-        return skip;
+        return failed;
     }
 }
