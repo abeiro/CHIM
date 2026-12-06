@@ -500,15 +500,30 @@ cleanup.
 
 ## Saves and loads
 
-CHIM keeps the order only in memory and never restores one. The engine still saves the quest
-state, both alias fills, the mode global and the marker reference with the game, so a save
-made during an order has a durable effect even though CHIM stores nothing.
+The engine saves the quest state, both alias fills, the mode global and the marker reference
+with the game. CHIM also writes the settled order of each slot to the co-save (record `CORD`,
+version 1, `companion_orders_saved count=N`): the slot, the actor, alias 1's reference, the point
+CHIM placed (Wait marker, ground seat, sleep anchor), the mode, and for Sit the seat kind, the
+game hour the order began, whether it was seated and whether it resumes Follow; for sleep, exact or
+fallback and whether it was proven. A slot with a cleanup, a pending change or a block is not
+written. On load (`companion_orders_loaded`), the slots the co-save names keep the save's mode at
+`kPostLoadGame`, and the first player update, right after the scrub below is set up, takes each one
+back with `OrderQuest::adopt()` when the loaded aliases still hold exactly that order: the actor in
+alias 0 with CHIM's exact entry, and alias 1 holding the saved point (nothing for Follow). The
+ledger then names those references again, the scrub ends for that slot, and the NPC keeps sitting,
+sleeping, waiting or following without getting up (`companion_order_restored`). A Sit order keeps
+its seat and its start time, so `DurationGameHours` still counts from when it was given; a proven
+sleep stays proven and an unproven one gets a new proof time. Receipts are not carried over. When the
+aliases no longer match (`companion_order_restore_refused reason=...`), the mode goes off and the
+slot is scrubbed as before. The actor may be unloaded at that moment; the order then waits as it
+does after a cell change.
 
 - `kPreLoadGame` may arrive off the game thread, so it only raises the fences: pending offers
   and orders are dropped and every game change waits until the outcome of the load is known.
   The ledger is kept.
 - `kNewGame` and a successful `kPostLoadGame` mark the world as replaced. If the message comes
-  on the game thread the mode is set to 0 at once (on any runtime); the next player update
+  on the game thread the mode is set to 0 at once (on any runtime) except in slots with a saved
+  order to take back; the next player update
   sets it to 0 again, drops the ledger (its handles named the old world), and scrubs the saved
   aliases before any order is offered: alias 0 is cleared only for an actor that holds exactly
   CHIM's entry, once loaded; alias 1 is cleared once its marker is loaded, and that saved marker

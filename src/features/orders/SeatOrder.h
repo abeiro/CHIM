@@ -31,6 +31,11 @@ namespace chim {
         // A new Sit order. argResumeFollow: the NPC was following, and follows again when it stands up.
         void begin(bool argResumeFollow);
 
+        // A Sit order carried over from the loaded save: the same seat, game start time and seated state
+        // it had when the game was saved. The walk, if it was still walking, starts again from here.
+        void restore(bool argResumeFollow, float argStartHours, Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, bool argSeated,
+            RE::Actor& argNpc);
+
         // The NPC was just sent to argPoint (alias 1) as argKind; a new attempt starts.
         void target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc);
 
@@ -49,6 +54,12 @@ namespace chim {
         std::vector<RE::FormID> recentlyUnreachable();
 
         Kind kind() const { return current; }
+
+        // True once the NPC sat down on the current seat in this order, also while it stands to talk.
+        bool isSeated() const { return seated; }
+
+        // Game hours passed (the calendar) when the order began, negative when it could not be read.
+        float startHours() const { return orderStartHours; }
 
         // Receipt proof is stricter than movement supervision: the actor has completed sitting on this target.
         bool currentlySeated(RE::Actor& argNpc) const;

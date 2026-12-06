@@ -97,6 +97,9 @@ namespace chim {
         static constexpr auto SLEEP_ACTION = "go_to_sleep";
         // How long a bound sleep may travel and settle before the unproven receipt expires.
         static constexpr auto SLEEP_PROOF_LIMIT = std::chrono::minutes(3);
+        // The co-save record of the orders held when the game was saved, so a load keeps them.
+        static constexpr std::uint32_t RECORD_TYPE = 'CORD';
+        static constexpr std::uint32_t RECORD_VERSION = 1;
         // How long an offer waits for its reply.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
         // The most follow-ups one exchange can name. RechatMaxTurns is clamped to this, and the server
@@ -259,6 +262,19 @@ namespace chim {
         // Hands a proven party member back to the stock follower package.
         void releaseForRecruitment(RE::Actor& argActor);
 
+        // Game thread, SKSE save callback: writes one entry per slot holding a settled order (no
+        // cleanup, change or block pending), so loading this save keeps those NPCs sitting, sleeping,
+        // waiting or following. Nothing is written when no slot holds one.
+        void write(SKSE::SerializationInterface& argInterface);
+
+        // Game thread, SKSE load callback: reads the saved orders. They are taken back by the first
+        // player update after the load, once the world is replaced; any that no longer match the saved
+        // aliases are cleaned up as before.
+        void read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength);
+
+        // Game thread, SKSE revert callback: drops the saved orders of the previous game.
+        void resetSaved();
+
     private:
         using Clock = std::chrono::steady_clock;
         static constexpr auto SUPERVISE_INTERVAL = std::chrono::milliseconds(250);
@@ -310,6 +326,32 @@ namespace chim {
             RE::ObjectRefHandle bed;
             RE::FormID bedFormId = 0;
         };
+
+        // One order as the co-save holds it. FormIDs are load-order IDs; the point is alias 1's reference.
+        struct SavedOrder {
+            std::uint32_t slot = 0;
+            RE::FormID actor = 0;
+            RE::FormID point = 0;
+            // The point CHIM placed itself (Wait marker, ground seat, sleep anchor), or 0.
+            RE::FormID createdPoint = 0;
+            std::uint8_t mode = 0;
+            std::uint8_t flags = 0;
+            std::uint8_t seatKind = 0;
+            std::uint8_t reserved = 0;
+            float seatStartHours = -1.0f;
+        };
+        static_assert(sizeof(SavedOrder) == 24);
+        static constexpr std::uint8_t SAVED_SEAT = 1u << 0;
+        static constexpr std::uint8_t SAVED_SLEEP = 1u << 1;
+        static constexpr std::uint8_t SAVED_SLEEP_EXACT = 1u << 2;
+        static constexpr std::uint8_t SAVED_SLEEP_FALLBACK = 1u << 3;
+        static constexpr std::uint8_t SAVED_SLEEP_PROVEN = 1u << 4;
+        static constexpr std::uint8_t SAVED_RESUME_FOLLOW = 1u << 5;
+        static constexpr std::uint8_t SAVED_SEATED = 1u << 6;
+
+        // Game thread, in the first player update after a load replaced the world: takes back each
+        // saved order whose slot's aliases still hold it (OrderQuest::adopt()). The rest stay in cleanup.
+        void restoreSaved();
 
         // A change of order whose old order is still being released; game thread only.
         struct Transition {
@@ -503,6 +545,8 @@ namespace chim {
 
         // Game thread only.
         std::uint64_t lastGeneration = 0;
+        // The orders the loaded save's co-save holds, until the first player update takes them back.
+        std::vector<SavedOrder> savedOrders;
         Clock::time_point nextCheck;
     };
 }
