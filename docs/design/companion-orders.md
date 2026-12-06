@@ -498,6 +498,23 @@ cleanup.
   that finds state CHIM did not write is not retried; orders stay unavailable until the next
   load.
 
+## Followers left behind
+
+A Sit, Sleep or Wait order keeps its NPC where it is also when the player leaves. Two things could
+pull a follower away, and both are handled:
+
+- **Its cell unloads.** The order keeps its alias and mode instead of being quarantined
+  (`actor_unloaded` is only used for Follow orders and a Sit still walking to its seat), so CHIM's
+  package keeps outranking the follower package. Only a Sit order's `DurationGameHours` is watched
+  while unloaded.
+- **A follower framework warps it to the player.** Nether's Follower Framework (with "Allow Warp")
+  and similar mods move every follower to the player on a location change, unless the follower's
+  `WaitingForPlayer` actor value is not 0. When an active follower (player teammate or current
+  follower) gets a stay-in-place order and its `WaitingForPlayer` is 0, CHIM sets it to 1
+  (`companion_order_follower_held`) and sets it back to 0 when the order ends or a Sit turns into
+  Follow, only if it is still 1 (`companion_order_follower_released`). A wait the player or another
+  mod gave is never touched. The note that CHIM set it is kept in the co-save with the order.
+
 ## Saves and loads
 
 The engine saves the quest state, both alias fills, the mode global and the marker reference

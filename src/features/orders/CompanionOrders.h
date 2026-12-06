@@ -348,6 +348,17 @@ namespace chim {
         static constexpr std::uint8_t SAVED_SLEEP_PROVEN = 1u << 4;
         static constexpr std::uint8_t SAVED_RESUME_FOLLOW = 1u << 5;
         static constexpr std::uint8_t SAVED_SEATED = 1u << 6;
+        static constexpr std::uint8_t SAVED_FOLLOWER_HELD = 1u << 7;
+
+        // True for an order that keeps its NPC where it is: Sit (also its Wait fallback), Sleep and Wait.
+        static bool staysInPlace(const ActiveOrder& argOrder);
+
+        // A follower (player teammate or current follower) given a stay-in-place order is marked as
+        // waiting (WaitingForPlayer 1) when it was not already, so follower frameworks leave it there.
+        void holdFollower(Slot& argSlot, RE::Actor& argActor);
+
+        // Undoes holdFollower(): WaitingForPlayer goes back to 0 when CHIM set it and it is still 1.
+        void releaseFollower(Slot& argSlot);
 
         // Game thread, in the first player update after a load replaced the world: takes back each
         // saved order whose slot's aliases still hold it (OrderQuest::adopt()). The rest stay in cleanup.
@@ -384,6 +395,12 @@ namespace chim {
             std::uint64_t sleepGeneration = 0;
             bool sleepProven = false;
             Clock::time_point sleepProofDeadline{};
+            // CHIM set WaitingForPlayer on this follower for a stay-in-place order (Sit, Sleep, Wait), so
+            // follower frameworks (Nether's Follower Framework, the stock follower) neither warp it to the
+            // player nor pull it along. Cleared again when the order ends or turns into Follow.
+            bool followerHeld = false;
+            RE::ObjectRefHandle heldActor;
+            RE::FormID heldFormId = 0;
 
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
