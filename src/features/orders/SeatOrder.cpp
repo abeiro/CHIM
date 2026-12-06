@@ -87,23 +87,24 @@ namespace chim {
     }
 
     SeatOrder::Step SeatOrder::check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason) {
-        // The end of the order comes first: its game time is up, or the player went away. Without a
-        // readable calendar the order ends only in the other ways.
+        // The end of the order comes first: its game time is up. Without a readable calendar the order
+        // ends only in the other ways.
         const auto& settings = Config::get().seat;
         const auto now = Clock::now();
-        const auto hours = gameHours();
-        if (orderStartHours >= 0.0f && hours >= 0.0f && hours - orderStartHours >= settings.durationGameHours) {
+        if (expired()) {
             argReason = "duration";
             return Step::FINISH;
         }
+        // Waiting in place, or already seated once: nothing more to watch, and the player going away
+        // does not end it; the NPC stays until the order's time is up. A seated NPC may stand up for a
+        // moment to talk; its package seats it again.
+        if (holdsWithoutPlayer()) {
+            return Step::KEEP;
+        }
+        // Still on its way to a seat: a player who went away ends the order, as the seat was chosen near them.
         if (playerLeft(argNpc, argPlayer)) {
             argReason = "player_left";
             return Step::FINISH;
-        }
-        // Waiting in place, or already seated once: nothing more to watch. A seated NPC may stand up
-        // for a moment to talk; its package seats it again.
-        if (current == Kind::WAIT || seated) {
-            return Step::KEEP;
         }
         const auto reference = point.get();
         if (!reference || reference->GetFormID() != pointId || reference->IsDisabled() || reference->IsDeleted()) {
@@ -154,6 +155,11 @@ namespace chim {
             return Step::RETRY;
         }
         return Step::KEEP;
+    }
+
+    bool SeatOrder::expired() const {
+        const auto hours = gameHours();
+        return orderStartHours >= 0.0f && hours >= 0.0f && hours - orderStartHours >= Config::get().seat.durationGameHours;
     }
 
     bool SeatOrder::currentlySeated(RE::Actor& argNpc) const {
