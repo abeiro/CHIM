@@ -1569,6 +1569,19 @@ namespace chim {
         }
         auto* actor = resolve(argSlot.active->actor, argSlot.active->formId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) {
+            // A seated (or waiting) NPC left behind when the player changes cell keeps its order: the
+            // alias and mode stay, so its own follower package cannot take over, and only the order's
+            // time is watched. When that runs out the order is released; the release finishes once the
+            // NPC is loaded again, and until then the mode is off so its own AI chooses.
+            if (actor && !actor->IsDisabled() && !actor->IsDeleted() && argSlot.active->seat && argSlot.seatOrder.holdsWithoutPlayer() &&
+                quest.holdsOrder(*actor)) {
+                if (argSlot.seatOrder.expired()) {
+                    spdlog::info("seat_end slot={} npc={:08X} reason=duration resume_follow={} unloaded=true", quest.slot(), actor->GetFormID(),
+                        argSlot.seatOrder.resumesFollow());
+                    endOrder(argSlot, "duration");
+                }
+                return;
+            }
             // The fixed sequence clears an alias only for a loaded actor.
             quarantine(argSlot, "actor_unloaded");
             return;

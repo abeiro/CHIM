@@ -35,7 +35,7 @@ namespace chim {
         void target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc);
 
         // One supervision step. RETRY: the current seat failed and argReason says why. FINISH: the order
-        // is over (its time ran out or the player left). KEEP otherwise.
+        // is over (its time ran out, or the player left before the NPC got to a seat). KEEP otherwise.
         Step check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason);
 
         // The current seat failed for argReason: it is not tried again in this order, and when the NPC
@@ -52,6 +52,13 @@ namespace chim {
 
         // Receipt proof is stricter than movement supervision: the actor has completed sitting on this target.
         bool currentlySeated(RE::Actor& argNpc) const;
+
+        // True once the order's game time (DurationGameHours) is up. Works while the NPC is unloaded.
+        bool expired() const;
+
+        // True once the NPC sat down or fell back to Wait: from then on the order holds until its time is
+        // up, also while the player is away and the NPC's cell is unloaded.
+        bool holdsWithoutPlayer() const { return current == Kind::WAIT || seated; }
 
         // True once the NPC reached the current seat, also while it stands for a moment to talk.
         bool reachedSeat() const { return current != Kind::WAIT && seated; }
