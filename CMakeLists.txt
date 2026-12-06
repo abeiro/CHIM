@@ -152,6 +152,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
+		src/features/rpc/BookTitleMatch.cpp src/features/rpc/BookTitleMatch.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
@@ -408,6 +409,16 @@ target_include_directories(chim_inventory_detail_accept PRIVATE src)
 target_link_libraries(chim_inventory_detail_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_inventory_detail_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_inventory_detail_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks book title normalization and word matching without the game or chim.dll. Not deployed.
+add_executable(chim_book_title_match_accept EXCLUDE_FROM_ALL
+	tools/book_title_match_accept.cpp
+	src/features/rpc/BookTitleMatch.cpp
+	src/features/rpc/BookTitleMatch.h)
+target_compile_features(chim_book_title_match_accept PRIVATE cxx_std_23)
+target_include_directories(chim_book_title_match_accept PRIVATE src)
+target_compile_definitions(chim_book_title_match_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_book_title_match_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Build time and commit, written into a generated source before every build of chim.dll so the log
 # names the build that runs. It is also written once now, so the file exists when CMake configures.
