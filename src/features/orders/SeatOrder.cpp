@@ -68,6 +68,15 @@ namespace chim {
         orderStartHours = gameHours();
     }
 
+    void SeatOrder::restore(bool argResumeFollow, float argStartHours, Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, bool argSeated,
+        RE::Actor& argNpc) {
+        // The calendar is part of the save, so the saved start time still measures the order's duration.
+        begin(argResumeFollow);
+        orderStartHours = argStartHours;
+        target(argKind, argPoint, argFormId, argNpc);
+        seated = argSeated;
+    }
+
     void SeatOrder::target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc) {
         // Progress is measured from the NPC's distance to the new point.
         current = argKind;

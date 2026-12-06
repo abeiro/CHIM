@@ -861,9 +861,15 @@ namespace chim {
         (argReplaced ? replaced : retained) = true;
         loading = false;
         // On the game thread the saved or kept modes are turned off at once, also on an unqualified runtime.
+        // A slot whose order the loaded co-save holds keeps the save's mode, so its NPC does not get up
+        // before the player update takes the order back; restoreSaved() turns it off if it cannot.
         if (ActorCondition::onMainThread()) {
-            for (auto& slot : slots) {
-                slot.quest.disableMode();
+            for (std::size_t index = 0; index < slots.size(); ++index) {
+                const bool kept = argReplaced && slots[index].quest.isQualified() &&
+                    std::any_of(savedOrders.begin(), savedOrders.end(), [index](const SavedOrder& argOrder) { return argOrder.slot == index; });
+                if (!kept) {
+                    slots[index].quest.disableMode();
+                }
             }
         }
     }
@@ -893,10 +899,12 @@ namespace chim {
                 slot.blocked = false;
                 slot.cleanup = slot.quest.isQualified();
             }
+            restoreSaved();
             nextCheck = Clock::now();
         } else if (retained.exchange(false)) {
             // A failed load kept this world: its orders end and the ledgers are cleaned up as usual. A
             // release that already failed is not tried again.
+            savedOrders.clear();
             for (auto& slot : slots) {
                 closeSeatReceipt(slot, "load_failed");
                 closeSleepReceipt(slot, "load_failed");
@@ -1456,6 +1464,160 @@ namespace chim {
             argCommand.formId, argGeneration, argCommand.chainId, package ? package->GetFormID() : 0);
         if (sit && argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT) {
             settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
+        }
+    }
+
+    void CompanionOrders::write(SKSE::SerializationInterface& argInterface) {
+        // Only settled orders: a cleanup, a pending change or a blocked slot is left to the load's scrub.
+        if (!available.load() || loading.load()) {
+            return;
+        }
+        std::vector<SavedOrder> saved;
+        for (std::size_t index = 0; index < slots.size(); ++index) {
+            const auto& slot = slots[index];
+            if (!slot.active || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
+                continue;
+            }
+            const auto& active = *slot.active;
+            const auto point = slot.quest.point();
+            const auto reference = point.get();
+            SavedOrder order;
+            order.slot = static_cast<std::uint32_t>(index);
+            order.actor = active.formId;
+            order.point = reference ? reference->GetFormID() : 0;
+            order.createdPoint = slot.quest.createdPointId();
+            order.mode = static_cast<std::uint8_t>(active.mode);
+            if (active.seat) {
+                order.flags |= SAVED_SEAT;
+                order.seatKind = static_cast<std::uint8_t>(slot.seatOrder.kind());
+                order.seatStartHours = slot.seatOrder.startHours();
+                if (slot.seatOrder.resumesFollow()) {
+                    order.flags |= SAVED_RESUME_FOLLOW;
+                }
+                if (slot.seatOrder.isSeated()) {
+                    order.flags |= SAVED_SEATED;
+                }
+            }
+            if (active.sleep) {
+                order.flags |= SAVED_SLEEP;
+                if (active.sleepExact) {
+                    order.flags |= SAVED_SLEEP_EXACT;
+                }
+                if (active.sleepFallback) {
+                    order.flags |= SAVED_SLEEP_FALLBACK;
+                }
+                if (slot.sleepProven) {
+                    order.flags |= SAVED_SLEEP_PROVEN;
+                }
+            }
+            saved.push_back(order);
+        }
+        if (saved.empty()) {
+            return;
+        }
+        const auto count = static_cast<std::uint32_t>(saved.size());
+        if (!argInterface.OpenRecord(RECORD_TYPE, RECORD_VERSION) || !argInterface.WriteRecordData(&count, sizeof(count)) ||
+            !argInterface.WriteRecordData(saved.data(), static_cast<std::uint32_t>(saved.size() * sizeof(SavedOrder)))) {
+            spdlog::error("companion_orders_save_failed count={}", count);
+            return;
+        }
+        spdlog::info("companion_orders_saved count={}", count);
+    }
+
+    void CompanionOrders::read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength) {
+        // An order whose actor or point no longer resolves (its plugin was removed) is dropped; the
+        // load's scrub then cleans its slot up.
+        savedOrders.clear();
+        std::uint32_t count = 0;
+        if (argVersion != RECORD_VERSION || argLength < sizeof(count) || argInterface.ReadRecordData(&count, sizeof(count)) != sizeof(count) ||
+            count > OrderQuest::SLOTS || argLength != sizeof(count) + count * sizeof(SavedOrder)) {
+            spdlog::warn("companion_orders_record_skipped version={} length={}", argVersion, argLength);
+            return;
+        }
+        const auto resolveId = [&argInterface](RE::FormID& argId) { return argId == 0 || argInterface.ResolveFormID(argId, argId); };
+        for (std::uint32_t index = 0; index < count; ++index) {
+            SavedOrder order;
+            if (argInterface.ReadRecordData(&order, sizeof(order)) != sizeof(order)) {
+                spdlog::error("companion_orders_read_failed index={}", index);
+                break;
+            }
+            if (order.slot >= OrderQuest::SLOTS || order.actor == 0 || !resolveId(order.actor) || !resolveId(order.point) ||
+                !resolveId(order.createdPoint)) {
+                continue;
+            }
+            savedOrders.push_back(order);
+        }
+        spdlog::info("companion_orders_loaded count={} resolved={}", count, savedOrders.size());
+    }
+
+    void CompanionOrders::resetSaved() {
+        savedOrders.clear();
+    }
+
+    void CompanionOrders::restoreSaved() {
+        // Each saved order is checked against the loaded aliases; adopt() changes nothing unless they
+        // hold exactly that order. A refused one has its mode turned off and stays in the scrub.
+        const auto saved = std::move(savedOrders);
+        savedOrders.clear();
+        for (const auto& order : saved) {
+            auto& slot = slots[order.slot];
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(order.actor);
+            const auto mode = static_cast<OrderQuest::Mode>(order.mode);
+            const bool created = order.createdPoint != 0 && order.createdPoint == order.point;
+            const char* refusal = nullptr;
+            if (!slot.quest.isQualified()) {
+                refusal = "not_qualified";
+            } else if (!actor || actor->IsDead() || actor->IsDisabled() || actor->IsDeleted()) {
+                refusal = "actor_unavailable";
+            } else if (slot.active || slot.transition) {
+                refusal = "slot_busy";
+            } else if (order.createdPoint != 0 && !created) {
+                refusal = "point_changed";
+            } else if (!slot.quest.adopt(*actor, mode, order.point, created)) {
+                refusal = "aliases_changed";
+            }
+            if (refusal) {
+                slot.quest.disableMode();
+                spdlog::info("companion_order_restore_refused slot={} actor={:08X} mode={} reason={}", slot.quest.slot(), order.actor, order.mode,
+                    refusal);
+                continue;
+            }
+            slot.cleanup = false;
+            const auto generation = ++lastGeneration;
+            appliedGeneration = generation;
+            const auto point = slot.quest.point();
+            ActiveOrder active;
+            active.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(actor));
+            active.formId = actor->GetFormID();
+            active.mode = mode;
+            active.generation = generation;
+            active.seat = (order.flags & SAVED_SEAT) != 0;
+            if (mode == OrderQuest::Mode::FOLLOW_ACTOR) {
+                active.target = point;
+                active.targetFormId = order.point;
+            }
+            if ((order.flags & SAVED_SLEEP) != 0) {
+                active.sleep = true;
+                active.sleepExact = (order.flags & SAVED_SLEEP_EXACT) != 0;
+                active.sleepFallback = (order.flags & SAVED_SLEEP_FALLBACK) != 0;
+                active.bed = point;
+                active.bedFormId = order.point;
+            }
+            slot.active = active;
+            if (active.sleep) {
+                // A sleep proven before the save stays proven; one still on its way gets a new proof time.
+                slot.sleepGeneration = generation;
+                slot.sleepProven = (order.flags & SAVED_SLEEP_PROVEN) != 0;
+                slot.sleepProofDeadline = Clock::now() + SLEEP_PROOF_LIMIT;
+            }
+            if (active.seat) {
+                const auto kind = order.seatKind <= static_cast<std::uint8_t>(SeatOrder::Kind::WAIT) ? static_cast<SeatOrder::Kind>(order.seatKind)
+                                                                                                    : SeatOrder::Kind::WAIT;
+                slot.seatOrder.restore((order.flags & SAVED_RESUME_FOLLOW) != 0, order.seatStartHours, kind, point, order.point,
+                    (order.flags & SAVED_SEATED) != 0, *actor);
+            }
+            spdlog::info("companion_order_restored slot={} actor={:08X} mode={} point={:08X} generation={} seat={} sleep={} loaded={}", slot.quest.slot(),
+                active.formId, order.mode, order.point, generation, active.seat, active.sleep, actor->Is3DLoaded());
         }
     }
 
