@@ -82,6 +82,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
+#include "skyrim/NearbyLooseItems.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
@@ -1196,7 +1197,11 @@ namespace chim {
             ItemEvents::get().onContainerChanged(argEvent);
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
-            if (argEvent.oldContainer != 0 || argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+            // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
+                NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;
             }
             if (!argEvent.reference) {

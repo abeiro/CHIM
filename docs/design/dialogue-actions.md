@@ -1067,8 +1067,19 @@ objects), and keeps only weapons, armor, ammo, misc items, books, potions, ingre
 gems and scrolls with a playable base that are enabled, loaded and not blocked for activation. An
 object the player would steal (`stealing`) or one that fills a quest alias is left out, so an NPC
 never empties a shop shelf or takes a quest object. A line whose NPC sees nothing takeable sends
-neither field; when it saw objects but none qualified it logs `pick_up_item_declined`. Each offer
-logs `pick_up_item_offered` with the count. The server offers the action as a closed choice of
+neither field; it logs `pick_up_item_declined reason=no_items_seen visited=N partial=...` when the
+scan found nothing, `reason=no_takeable_item` when it saw objects but none qualified, and
+`reason=unobservable` when the scan could not run. Each offer logs `pick_up_item_offered` with the
+count.
+
+The scan walks the whole cell (about 4 ms) and keeps only loose-type references within 600 units,
+at most 256 of them, so static clutter in a large interior cannot crowd out the items. It then
+casts at most 24 sight rays, nearest first, within a 6 ms total. Each ray aims slightly above the
+object's bound centre and also succeeds when it stops within 16-32 units of that point, so a flat
+book lying on a table is not hidden by the table. The object the player most recently dropped is
+listed first without a sight check while it is still in the NPC's cell, loaded and within range.
+Every scan logs `nearby_loose_items_scan` with `visited`, `candidates`, `sight_checks`, `accepted`,
+`dropped_included`, `partial` and `elapsed_us`. The server offers the action as a closed choice of
 those names and may answer:
 
 ```json

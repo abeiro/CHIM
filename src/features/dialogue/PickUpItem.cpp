@@ -197,6 +197,16 @@ namespace chim {
         }
         const auto reading = NearbyLooseItems::read(&argActor, argActor.GetFormID());
         if (!reading) {
+            spdlog::info("pick_up_item_declined chain_id={} reason=unobservable npc={:08X}", argChainId, argActor.GetFormID());
+            return false;
+        }
+        spdlog::info("nearby_loose_items_scan chain_id={} npc={:08X} cell={:08X} visited={} candidates={} sight_checks={} "
+            "accepted={} dropped_included={} partial={} elapsed_us={}", argChainId, argActor.GetFormID(), reading->cellId,
+            reading->visited, reading->candidates, reading->sightChecks, reading->items.size(), reading->droppedIncluded,
+            reading->partial, reading->elapsedMicros);
+        if (reading->items.empty()) {
+            spdlog::info("pick_up_item_declined chain_id={} reason=no_items_seen visited={} partial={}", argChainId,
+                reading->visited, reading->partial);
             return false;
         }
         std::vector<Item> items;
