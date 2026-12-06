@@ -2908,6 +2908,22 @@ namespace chim {
                 }
             }
         }
+        // Books and notes say so, so the prompt can tell "The Dreamstride (book)" from any other item. It uses only the
+        // bytes left after identities and Consume hints. A server that does not know item_kind drops it.
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto* book = RE::TESForm::LookupByID<RE::TESObjectBOOK>(snapshot.items[index].formId);
+            if (!book) {
+                continue;
+            }
+            auto& item = items[index];
+            auto withKind = item;
+            withKind["item_kind"] = book->IsNoteScroll() ? "note" : "book";
+            const auto markerBytes = compactSize(withKind) - compactSize(item);
+            if (bytes + markerBytes <= INVENTORY_JSON_BYTES) {
+                bytes += markerBytes;
+                item = std::move(withKind);
+            }
+        }
         inventory["truncated"] = truncated;
         spdlog::info("dialogue_inventory_attached listener={:08X} items={} read={} truncated={} gold_known={} identified={} bytes={}",
             argListener->GetFormID(), items.size(), snapshot.items.size(), truncated, goldKnown, identified, compactSize(inventory));

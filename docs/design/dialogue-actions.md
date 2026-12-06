@@ -656,6 +656,10 @@ attached with an eligible `consume_kind` marker. The optional marker is a food, 
 for that captured line is `binding_mismatch`. A line, a player cancel, or a capability generation
 that has moved on is `cancelled/superseded`. A load discards a receipt that has not been posted.
 
+Every `listener_inventory` row whose base is a book or note also carries `item_kind` (`book` or `note`), added last
+with the bytes left after identities and `consume_kind`, so the server can write `- The Dreamstride (book)` in the
+prompt. A server that does not know the field drops it.
+
 The donor is CHIM `3764eea9` `Plugin/Commands.cpp` Consume, which calls `Actor::DrinkPotion` once
 and rejects poison and anything that is not food or medicine. Drinks in that check are food items.
 The plugin resolves the live stack on the game thread, keeps the one extra-data list when the stack
