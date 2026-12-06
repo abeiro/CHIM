@@ -436,8 +436,13 @@ ignored as `already_sitting`.
 
 **Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
 game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
-applied, the player farther than `LeaveDistance` or in another cell
-while either is indoors, another order, combat, a scene, or a load. When the NPC was following
+applied, another order, combat, a scene, or a load. Before the NPC has sat down, the player going
+farther than `LeaveDistance` or into another cell while either is indoors also ends it
+(`player_left`). Once seated (or in the Wait fallback) it does not: the NPC stays until its time is
+up even when the player leaves the cell. If the NPC's cell unloads meanwhile, the order keeps its
+alias and mode (CHIM's Sit package outranks the follower's, so the NPC is not pulled after the
+player) and only the time is watched; when it runs out while unloaded the order is released
+(`seat_end ... unloaded=true`) and the release finishes once the NPC loads again. When the NPC was following
 before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
 usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
 order is not considered failed.
