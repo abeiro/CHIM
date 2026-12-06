@@ -3,8 +3,8 @@
 #include "features/dialogue/PlayerAttention.h"
 
 #include "core/LoadEpoch.h"
+#include "features/speech/HeadTracking.h"
 #include "skyrim/GameTask.h"
-#include "skyrim/Papyrus.h"
 
 namespace chim {
     namespace {
@@ -71,15 +71,15 @@ namespace chim {
                 heldUntil = Clock::now() + HOLD;
             }
         }
-        if (auto* older = lookingNpc(previous)) {
-            Papyrus::clearLookAt(older);
+        if (previous != 0) {
+            HeadTracking::release(previous);
         }
         // Without the timer nothing would clear the look later, so the NPC is not turned.
         if (!timerStarted) {
             return;
         }
         timerWake.notify_all();
-        Papyrus::lookAtPlayer(actor);
+        HeadTracking::lookAt(actor, RE::PlayerCharacter::GetSingleton());
         spdlog::debug("player_attention_begin actor={:08X}", argActorId);
     }
 
@@ -97,9 +97,7 @@ namespace chim {
                 return;
             }
         }
-        if (auto* actor = lookingNpc(actorId)) {
-            Papyrus::clearLookAt(actor);
-        }
+        HeadTracking::release(actorId);
         spdlog::debug("player_attention_expired actor={:08X}", actorId);
     }
 

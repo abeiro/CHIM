@@ -137,6 +137,8 @@ bool function sendContextEvent(String eventType, Actor[] actors, String[] roles,
 function setMouthBusy(Actor npc, bool busy) Global Native
 ; True while npc is marked mouth-busy.
 bool function isMouthBusy(Actor npc) Global Native
+; True while token is the look-at chim.dll wants on npc now. Used by CHIM_Helpers.LookAtTracked.
+bool function headTrackingCurrent(Actor npc, int token) Global Native
 ; LetterNoteToCourier gave the note of token to the vanilla courier.
 function letterNoteHandedOff(String token) Global Native
 ; LetterNoteToCourier could not place the note or reach the vanilla courier; the server's next call places it again.

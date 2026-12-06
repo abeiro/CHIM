@@ -26,22 +26,24 @@ namespace chim {
         // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
         static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
 
-        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1) as an NPC line
-        // starts: it sends the CHIM_SpeechStarted mod event and makes speaker and listener look at
-        // each other. The talking animation is not used yet (0). Does nothing without the VM or actors.
+        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 0) as an NPC line
+        // starts: it sends the CHIM_SpeechStarted mod event. The head is not moved there (0): HeadTracking
+        // turns it once per exchange. The talking animation is not used yet (0). Does nothing without
+        // the VM or actors.
         static void fakeDialogueWith(RE::Actor* argNpc, RE::Actor* argListener);
 
-        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it clears the
-        // speaker's look-at and sends the CHIM_SpeechStopped mod event.
+        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it sends the
+        // CHIM_SpeechStopped mod event.
         static void endDialogue(RE::Actor* argNpc);
 
-        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that
-        // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
+        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that HeadTracking set.
+        // The player is left alone.
         static void clearLookAt(RE::Actor* argNpc);
 
-        // Game thread only. Queues CHIM_Helpers.LookAtPlayer(npc): turns the NPC that will answer the
-        // player toward the player before its reply is ready (PlayerAttention).
-        static void lookAtPlayer(RE::Actor* argNpc);
+        // Game thread only. Queues CHIM_Helpers.LookAtTracked(npc, target, token): the helper turns npc toward
+        // target only while HeadTracking still holds argToken for it, so a call that runs late after a release
+        // does nothing. The player is never turned.
+        static void lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken);
 
         // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken): the NPC
         // walks to the target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
@@ -281,5 +283,9 @@ namespace chim {
 
         // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on
+        // npc now (HeadTracking). Called by CHIM_Helpers.LookAtTracked before it turns the head. Safe from any thread.
+        static bool headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken);
     };
 }

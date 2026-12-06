@@ -39,9 +39,8 @@ function FakeDialogueWith(Actor npc,Actor listener, int animation,int movehead) 
 endFunction
 
 function EndDialogue(Actor npc) global
-	; Should be called after NPC stops speech
-	npc.ClearLookAt()
-	
+	; Should be called after NPC stops speech. The look-at is not cleared here: chim.dll releases it
+	; after the NPC's last line ([Audio] HeadTrackingReleaseSeconds), so the head stays still between lines.
 	int handle = ModEvent.Create("CHIM_SpeechStopped")
 	if (handle)
 		Debug.Trace("[CHIM] Sending event CHIM_SpeechStopped");
@@ -53,18 +52,30 @@ function EndDialogue(Actor npc) global
 endFunction
 
 function ClearLookAt(Actor npc) global
-	; Called by chim.dll when an NPC gets its vanilla voice back after a conversation
-	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
-	npc.ClearLookAt()
+	; Called by chim.dll to end head tracking set by LookAtTracked: after an NPC's last line
+	; ([Audio] HeadTrackingReleaseSeconds), or when an NPC waiting to answer the player never spoke.
+	if (npc && npc != Game.GetPlayer())
+		npc.ClearLookAt()
+	endIf
 endFunction
 
 function LookAtPlayer(Actor npc) global
-	; Called by chim.dll as soon as the server names the NPC that will answer the player, and again
-	; when the player's line begins, so it faces the player while the reply is generated. Its own
-	; line takes over (FakeDialogueWith / EndDialogue); otherwise chim.dll calls ClearLookAt later.
+	; Kept for scripts that still call it; chim.dll now uses LookAtTracked.
 	Actor player = Game.GetPlayer()
 	if (npc && npc != player && !npc.IsDead())
 		npc.SetLookAt(player)
+	endIf
+endFunction
+
+function LookAtTracked(Actor npc, Actor target, int token) global
+	; Called by chim.dll when an NPC starts speaking, is spoken to, or will answer the player, and only
+	; when its target changed. token is checked here, as the call may run late: a look-at chim.dll has
+	; released meanwhile is not set again. The player is never turned.
+	if (!npc || !target || npc == Game.GetPlayer() || npc.IsDead())
+		return
+	endIf
+	if (CHIM_Functions.headTrackingCurrent(npc, token))
+		npc.SetLookAt(target)
 	endIf
 endFunction
 

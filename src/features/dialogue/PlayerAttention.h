@@ -1,8 +1,8 @@
 // Turns the NPC that will answer the player toward the player as soon as the server names it (the
 // responder_rid of the 202 answer to a dialogue request) and again when the player's line begins, so
-// the NPC does not look away while the player's subtitle shows and the reply is generated. Once the
-// NPC speaks, its own line's head tracking takes over (CHIM_Helpers.FakeDialogueWith / EndDialogue).
-// If it never speaks, its head tracking is cleared after HOLD.
+// the NPC does not look away while the player's subtitle shows and the reply is generated. The head is
+// turned and released through HeadTracking. Once the NPC speaks, its own lines keep the look-at and
+// release it after they end. If it never speaks, its head tracking is cleared after HOLD.
 
 #pragma once
 

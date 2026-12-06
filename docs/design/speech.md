@@ -95,6 +95,7 @@ Narrator naming is not a playback concern: each private narrator is named by its
 | `[Audio] PauseWithMenus` | `_pause_dialogue_when_menu_open` | 0 |
 | `[Audio] PreClip` / `PostClip` | `_sound_preclip` / `_sound_postclip` (seconds) | 0.1 / 0.1 |
 | `[Audio] VanillaVoiceRestoreSeconds` | (new) | 4 |
+| `[Audio] HeadTrackingReleaseSeconds` | (new) | 10 |
 | `[LipSync] Resolution` | `_lip_res` (µs between frames) | 16000 (old 500; the game applies one update per frame) |
 | `[LipSync] Intensity` | `_lip_int` | 1.0 |
 
@@ -118,19 +119,27 @@ attenuation) and `_bfa_dialogue`.
    beginning is stopped with `PauseCurrentDialogue`. The NPC spoken to (the line's listener) is muted
    too. When the line ends, speaker and listener keep the silent voice for `[Audio]
    VanillaVoiceRestoreSeconds` (default 4; 0 = at once), so they do not bark between Rechat turns; a
-   new line for either in that time keeps it silent. When the time passes the voice comes back and
-   `CHIM_Helpers.ClearLookAt` ends head tracking. Bases shared by several muted actors are counted. Everything is restored on
+   new line for either in that time keeps it silent. When the time passes the voice comes back. Bases
+   shared by several muted actors are counted. Everything is restored on
    `kPreLoadGame` and `kNewGame`, and the co-save record `VMUT` lists bases muted at save time so a
    save made mid-line restores them on load. NPC registration and the voice export read the original
    voice, never the silent one. Not muted: the player and the narrator.
-3. Every NPC line calls `CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1)` as it starts (mod event
-   `CHIM_SpeechStarted`; speaker and listener look at each other) and `CHIM_Helpers.EndDialogue(npc)` as
-   it is cleaned up (`CHIM_SpeechStopped`; the speaker's look-at is cleared). No talking animation yet.
-4. The NPC that will answer the player turns to the player before its reply exists (`PlayerAttention`).
+3. Every NPC line calls `CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 0)` as it starts (mod event
+   `CHIM_SpeechStarted`) and `CHIM_Helpers.EndDialogue(npc)` as it is cleaned up (`CHIM_SpeechStopped`).
+   Neither moves the head. No talking animation yet.
+4. Head tracking belongs to `HeadTracking` (2026-12-06). When an NPC line begins, speaker and listener
+   turn to each other through `CHIM_Helpers.LookAtTracked`, but only when their target changed, so the
+   lines of one reply leave the head still. When a line ends, both are released `[Audio]
+   HeadTrackingReleaseSeconds` later (default 10; 0 = at once) unless a new line for them begins first;
+   at that time an NPC whose line is still queued or being prepared waits. Each turn carries a token that
+   the helper checks with `CHIM_Functions.headTrackingCurrent`, so a call that runs late after a release
+   does not turn the head again. The player is never turned. Tracking is forgotten on `kPreLoadGame` and
+   `kNewGame`.
+5. The NPC that will answer the player turns to the player before its reply exists (`PlayerAttention`).
    The `202` answer to `/api/v1/dialogue/request` names it in `responder_rid` (after the server's
-   extensions), and the player's own line names it again as its listener when it begins; both call
-   `CHIM_Helpers.LookAtPlayer(npc)`. The NPC's first line takes over with `FakeDialogueWith`. If no line of
-   it begins within 30 seconds, or the player then speaks to another NPC, its look-at is cleared.
+   extensions), and the player's own line names it again as its listener when it begins; both turn it
+   through `HeadTracking`. The NPC's first line takes over. If no line of it begins within 30 seconds, or
+   the player then speaks to another NPC, its look-at is released.
 
 ## Former open questions
 

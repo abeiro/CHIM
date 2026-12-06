@@ -65,6 +65,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
@@ -702,6 +703,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
+                HeadTracking::forgetAll("pre_load");
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
@@ -750,6 +752,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
+                HeadTracking::forgetAll("new_game");
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
                 break;

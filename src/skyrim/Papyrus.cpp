@@ -29,6 +29,7 @@
 #include "features/dialogue/EquipGear.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -526,6 +527,7 @@ namespace chim {
         argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
         argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
         argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
+        argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         // The free-text Interact executors' engine helpers are their own script.
@@ -544,7 +546,8 @@ namespace chim {
             return;
         }
         constexpr std::int32_t NO_ANIMATION = 0;
-        constexpr std::int32_t MOVE_HEAD = 1;
+        // HeadTracking owns the look-at, so the helper leaves the head alone.
+        constexpr std::int32_t MOVE_HEAD = 0;
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
         // MakeFunctionArguments takes values, not const references, so the constants are copied.
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argListener), std::int32_t{NO_ANIMATION}, std::int32_t{MOVE_HEAD});
@@ -577,15 +580,16 @@ namespace chim {
         }
     }
 
-    void Papyrus::lookAtPlayer(RE::Actor* argNpc) {
+    void Papyrus::lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken) {
+        // The VM takes the arguments; the helper checks the token again when it runs.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || argNpc->IsPlayerRef()) {
+        if (!vm || !argNpc || !argTarget || argNpc->IsPlayerRef()) {
             return;
         }
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAtPlayer", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=LookAtPlayer", HELPERS_SCRIPT);
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), std::int32_t{argToken});
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAtTracked", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LookAtTracked", HELPERS_SCRIPT);
         }
     }
 
@@ -1197,5 +1201,10 @@ namespace chim {
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
         return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
+    }
+
+    bool Papyrus::headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken) {
+        // Only the FormID is read, so any VM thread may ask.
+        return argNpc && HeadTracking::isCurrent(argNpc->GetFormID(), argToken);
     }
 }
