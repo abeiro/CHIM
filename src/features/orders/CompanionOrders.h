@@ -353,13 +353,6 @@ namespace chim {
         // True for an order that keeps its NPC where it is: Sit (also its Wait fallback), Sleep and Wait.
         static bool staysInPlace(const ActiveOrder& argOrder);
 
-        // A follower (player teammate or current follower) given a stay-in-place order is marked as
-        // waiting (WaitingForPlayer 1) when it was not already, so follower frameworks leave it there.
-        void holdFollower(Slot& argSlot, RE::Actor& argActor);
-
-        // Undoes holdFollower(): WaitingForPlayer goes back to 0 when CHIM set it and it is still 1.
-        void releaseFollower(Slot& argSlot);
-
         // Game thread, in the first player update after a load replaced the world: takes back each
         // saved order whose slot's aliases still hold it (OrderQuest::adopt()). The rest stay in cleanup.
         void restoreSaved();
@@ -405,6 +398,13 @@ namespace chim {
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
         };
+
+        // A follower (player teammate or current follower) given a stay-in-place order is marked as
+        // waiting (WaitingForPlayer 1) when it was not already, so follower frameworks leave it there.
+        void holdFollower(Slot& argSlot, RE::Actor& argActor);
+
+        // Undoes holdFollower(): WaitingForPlayer goes back to 0 when CHIM set it and it is still 1.
+        void releaseFollower(Slot& argSlot);
 
         // The slot whose order or pending change names argActor (argFormId), or nullptr.
         Slot* slotOf(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
