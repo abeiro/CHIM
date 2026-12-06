@@ -33,6 +33,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
 #include "features/dialogue/OpenInventory.h"
@@ -1285,6 +1286,8 @@ namespace chim {
         const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
         // The held item is offered only on the original direct line, while the player grabs it right now.
         const auto takeHeldItemGeneration = directPlayerLine ? ServerHandshake::get().takeHeldItemGeneration() : std::nullopt;
+        // Loose objects near the answering NPC are listed only on the original direct line.
+        const auto pickUpItemGeneration = directPlayerLine ? ServerHandshake::get().pickUpItemGeneration() : std::nullopt;
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
@@ -1373,6 +1376,13 @@ namespace chim {
             if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
                 body[TakeHeldItem::CAPABILITY] = 1;
                 body[TakeHeldItem::FIELD] = std::move(held);
+            }
+        }
+        if (pickUpItemGeneration) {
+            nlohmann::json targets;
+            if (PickUpItem::get().offer(*argListener, argSession, chainId, *pickUpItemGeneration, targets)) {
+                body[PickUpItem::CAPABILITY] = 1;
+                body[PickUpItem::TARGETS] = std::move(targets);
             }
         }
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
@@ -1495,6 +1505,7 @@ namespace chim {
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
             TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
+            PickUpItem::get().noteDirectLine(chainId, body.contains(PickUpItem::CAPABILITY) ? pickUpItemGeneration : std::nullopt);
             FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
@@ -1701,7 +1712,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration ||
+            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1711,7 +1722,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1836,6 +1847,13 @@ namespace chim {
                     const bool hadItem = argBody.erase(TakeHeldItem::FIELD) > 0;
                     if (hadFlag || hadItem) {
                         spdlog::info("take_held_item_dropped reason=server_capability_changed");
+                    }
+                }
+                if (pickUpItemGeneration && ServerHandshake::get().pickUpItemGeneration() != pickUpItemGeneration) {
+                    const bool hadFlag = argBody.erase(PickUpItem::CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(PickUpItem::TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        spdlog::info("pick_up_item_dropped reason=server_capability_changed");
                     }
                 }
                 if (giveItemGeneration && ServerHandshake::get().giveItemToGeneration() != giveItemGeneration) {
@@ -1964,6 +1982,7 @@ namespace chim {
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
                 TakeHeldItem::get().withdrawOffer(chainId);
+                PickUpItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
                 CastSpellCapture::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
@@ -2011,6 +2030,7 @@ namespace chim {
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
             TakeHeldItem::get().withdrawOffer(chainId);
+            PickUpItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
             CastSpellCapture::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
@@ -2352,6 +2372,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
+        PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
@@ -2396,6 +2417,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
+        PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();

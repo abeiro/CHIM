@@ -65,6 +65,11 @@ namespace chim {
         // does not move the item. Returns false when it could not be queued.
         static bool takeHeldItemFromPlayer(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.PickUpLooseItem(npc, item, token). The helper walks npc to the
+        // loose item with PathToReference when farther than 128 (a seated npc leaves its furniture first), plays
+        // IdleTake and calls notifyPickUpItem. Queuing it does not move the item. Returns false when it could not be queued.
+        static bool pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.LetterCourierTrip(player, base, name, distance, token): a copy
         // of base appears argDistance units behind the player, named argName, walks up, calls
         // letterCourierArrived or letterCourierFailed, then walks off and fades away. Returns false when
@@ -172,6 +177,12 @@ namespace chim {
 
         // Lets a suspended take helper stop when the line or connection changed.
         static bool takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
+        // CHIM_Functions.notifyPickUpItem: the pick-up helper finished. PickUpItem measures before the item moves.
+        static void notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended pick-up helper stop when the line or connection changed.
+        static bool pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
         // CHIM_Functions.letterCourierCurrent: the letter courier's helper may keep walking for this token.
         static bool letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken);

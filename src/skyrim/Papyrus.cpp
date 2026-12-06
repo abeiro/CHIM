@@ -17,6 +17,7 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
@@ -487,6 +488,8 @@ namespace chim {
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
         argVm->RegisterFunction("notifyTakeHeldItem", SCRIPT_NAME, notifyTakeHeldItem, false);
         argVm->RegisterFunction("takeHeldItemCurrent", SCRIPT_NAME, takeHeldItemCurrent, false);
+        argVm->RegisterFunction("notifyPickUpItem", SCRIPT_NAME, notifyPickUpItem, false);
+        argVm->RegisterFunction("pickUpItemCurrent", SCRIPT_NAME, pickUpItemCurrent, false);
         argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
         argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
         argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
@@ -642,6 +645,21 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "TakeHeldItemFromPlayer", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=TakeHeldItemFromPlayer", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken) {
+        // The helper walks if needed, plays IdleTake, then calls notifyPickUpItem. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argItem || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PickUpLooseItem", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=PickUpLooseItem", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -1044,6 +1062,18 @@ namespace chim {
     bool Papyrus::takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound take without changing the movement slot.
         return TakeHeldItem::get().isCurrent(actor, token);
+    }
+
+    void Papyrus::notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // "arrived" only means the walk ended and the animation played. PickUpItem measures again before the item moves.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            PickUpItem::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
+        });
+    }
+
+    bool Papyrus::pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound pick-up. It holds no movement slot.
+        return PickUpItem::get().isCurrent(actor, token);
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {

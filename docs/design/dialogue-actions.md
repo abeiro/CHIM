@@ -1056,6 +1056,50 @@ when the NPC's count of that base then reads higher, and a notice `<NPC> takes <
 VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
 Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
 
+## Pick up item
+
+Once health reports `pick_up_item`, a direct line to a managed NPC within 2048 units of the player
+lists the loose objects that NPC can see near it and sends `"pick_up_item": 1` with
+`"pick_up_item_targets": [{"rid": "FF000ABC", "name": "Dreamstride", "distance": 143.6}, ...]`
+(distance from the NPC, in game units). The list comes from the same bounded `NearbyLooseItems`
+scan the nearby-item observation uses (same cell, at most 600 units, line of sight, at most 12
+objects), and keeps only weapons, armor, ammo, misc items, books, potions, ingredients, keys, soul
+gems and scrolls with a playable base that are enabled, loaded and not blocked for activation. An
+object the player would steal (`stealing`) or one that fills a quest alias is left out, so an NPC
+never empties a shop shelf or takes a quest object. A line whose NPC sees nothing takeable sends
+neither field; when it saw objects but none qualified it logs `pick_up_item_declined`. Each offer
+logs `pick_up_item_offered` with the count. The server offers the action as a closed choice of
+those names and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "pick_up_item", "owner_rid": "0001A694",
+           "character_id": 42, "pick_up_item": {"item_rid": "FF000ABC"}}
+```
+
+`pick_up_item` must be a JSON object whose only field is `item_rid`, one rid that line listed.
+Another NPC or character, a rid the line did not list, a stale chain, connection or load, or a
+second message for the same offer is refused (`pick_up_item_rejected`) and, when the message is
+marked, reported as `refused` / `binding_mismatch` or `cancelled` / `superseded`.
+
+On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
+combat, and the object must still be the same reference and base, loose, in the NPC's cell and
+within 1024 units of it (`item_absent` otherwise). While another action holds the NPC's
+KeepOffset slot the pick-up is refused with `movement_held`. `CHIM_Helpers.PickUpLooseItem` then
+runs: farther than 128 units the NPC walks to the object with `PathToReference` (a seated NPC
+leaves its furniture to walk), then faces it, plays `IdleTake` and reports `arrived`. After
+`arrived` everything is read again, the NPC must be within 300 units of the object and the player
+must not be grabbing it, then `Actor::PickUpObject` moves the whole reference into the NPC's
+inventory. It is `applied` / `item_picked_up` only when the NPC's count of that base then reads
+higher, with the notice `<NPC> picks up <item>.`; a count that does not grow is `unknown` /
+`not_observed`. Other reasons: `out_of_reach`, `interrupted` (death, bleedout, combat),
+`actors_unavailable`, `helper_unavailable`, `replaced`. A load discards the receipt. The log lines
+are `pick_up_item_accepted`, `pick_up_item_started`, `pick_up_item_applied` and
+`pick_up_item_result`.
+
+VR is not covered, as for the nearby-item observation. Not verified in game; in particular that
+`PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
+`CHIM_Helpers` and `CHIM_Functions` scripts.
+
 ## Use Soul Gaze
 
 `use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action

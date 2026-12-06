@@ -294,6 +294,54 @@ function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
 	npc.ClearLookAt()
 endFunction
 
+function PickUpLooseItem(Actor npc, ObjectReference item, String token) global
+	; Called by chim.dll for a dialogue.action "pick_up_item": npc walks to the loose item with PathToReference
+	; when farther than 128 (a seated npc leaves its furniture to walk), then plays IdleTake facing it.
+	; It takes no KeepOffset slot. "arrived" only says the walk ended: chim.dll measures again (within 300)
+	; and moves the item with Actor::PickUpObject.
+	if (!npc || !item || !token)
+		CHIM_Functions.notifyPickUpItem(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] PickUpLooseItem " + token + ": start, distance " + npc.GetDistance(item) + ", sit state " + npc.GetSitState())
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 128.0)
+		if (!npc.PathToReference(item, 1.0))
+			Debug.Trace("[CHIM] PickUpLooseItem " + token + ": path failed, distance " + npc.GetDistance(item))
+		endIf
+	endIf
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 300.0)
+		Debug.Trace("[CHIM] PickUpLooseItem " + token + ": could not reach the item, distance " + npc.GetDistance(item))
+		CHIM_Functions.notifyPickUpItem(npc, token, "out_of_reach")
+		return
+	endIf
+	npc.SetLookAt(item)
+	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
+	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
+	if (takeIdle)
+		npc.PlayIdle(takeIdle)
+	endIf
+	Utility.Wait(1.0)
+	CHIM_Functions.notifyPickUpItem(npc, token, "arrived")
+	Utility.Wait(0.5)
+	npc.ClearLookAt()
+endFunction
+
 function ComeCloser(Actor npc, Actor player, String token) global
 	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
 	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
