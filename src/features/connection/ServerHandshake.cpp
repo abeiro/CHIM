@@ -118,6 +118,9 @@ namespace chim {
             const auto continueSpeaking = capabilities->find("continue_speaking");
             result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
                 continueSpeaking->get<bool>();
+            const auto continueSceneNote = capabilities->find("continue_scene_note");
+            result.continueSceneNote = continueSceneNote != capabilities->end() && continueSceneNote->is_boolean() &&
+                continueSceneNote->get<bool>();
             // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
             const auto deliveryExtras = capabilities->find("chat_delivery_extras");
             result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
@@ -707,6 +710,15 @@ namespace chim {
         // Same connection rule as scene notes: only a compatible, open connection that reported the flag.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSceneNoteGeneration() const {
+        // A Continue Speaking turn names the scene note only on a connection that also takes Continue Speaking.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking || !current.continueSceneNote) {
             return std::nullopt;
         }
         return generation;

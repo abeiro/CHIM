@@ -96,6 +96,8 @@ namespace chim {
             bool        directorSceneNotes = false;
             // server.capabilities.continue_speaking: dialogue/observe accepts input_mode "continue".
             bool        continueSpeaking = false;
+            // server.capabilities.continue_scene_note: a Continue Speaking turn may name dialogue.scene_note.
+            bool        continueSceneNote = false;
             // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
             // player_mood_custom and a game-sent rechat_mode of "group" or "random".
             bool        chatDeliveryExtras = false;
@@ -264,6 +266,10 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a Continue Speaking turn.
         std::optional<std::uint64_t> continueSpeakingGeneration() const;
+
+        // Identifies the current connection only if its Continue Speaking turn also accepts dialogue.scene_note
+        // (Inject & Chat). An older server ignores the field, so it is sent only on this explicit true.
+        std::optional<std::uint64_t> continueSceneNoteGeneration() const;
 
         // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
         // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
