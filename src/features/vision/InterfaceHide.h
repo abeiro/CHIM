@@ -29,13 +29,18 @@ namespace chim {
         // Game thread. Drops one hold; the last one shows the interface again if this class hid it and puts the
         // field of view back if this class changed it.
         static void restore();
+        // Game thread. Narrows the frustum again if the engine rebuilt it; queued by the capture's keeper.
+        static void reapply();
+        // Game thread, mutex held. Narrows the rendering camera's frustum by zoomRatio unless it already is.
+        static void narrow();
+        // True when two frusta have the same four sides.
+        static bool sameSides(const RE::NiFrustum& argLeft, const RE::NiFrustum& argRight);
 
         static inline std::mutex mutex;
         static inline int holds = 0;
         static inline bool hiddenHere = false;
         static inline bool fovChanged = false;
-        static inline float previousWorldFov = 0.0f;
-        static inline float appliedFov = 0.0f;
+        static inline float zoomRatio = 1.0f;
         // The rendering camera's frustum before and after narrowing, to put it back.
         static inline RE::NiFrustum previousFrustum{};
         static inline RE::NiFrustum appliedFrustum{};
