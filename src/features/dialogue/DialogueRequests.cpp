@@ -370,7 +370,7 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
-    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession) {
+    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession, const std::string& argSceneNote) {
         // Chosen like a typed line, in the session the chat was opened for, but nothing is said for the player:
         // the server writes the turn itself. Earlier automatic lines and Rechat give way to it as to a typed line.
         invalidateCompanionComment();
@@ -391,7 +391,12 @@ namespace chim {
             tellPlayer("Nobody is close enough to keep talking.");
             return false;
         }
-        return sendTo(listener, reason, std::string(), CONTINUE_INPUT_MODE, *argSession);
+        // Inject & Chat: the note's chain_id travels in argText and becomes dialogue.scene_note (see sendTo).
+        const bool namesNote = !argSceneNote.empty() && ServerHandshake::get().continueSceneNoteGeneration().has_value();
+        if (!argSceneNote.empty() && !namesNote) {
+            spdlog::info("continue_scene_note_skipped reason=server_capability");
+        }
+        return sendTo(listener, reason, namesNote ? argSceneNote : std::string(), CONTINUE_INPUT_MODE, *argSession);
     }
 
     std::vector<DialogueRequests::DirectorSceneMember> DialogueRequests::explicitGroup(const LoadSession& argSession) {
@@ -533,7 +538,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
-        std::string& argProblem) {
+        std::string& argProblem, std::string* argNoteId) {
         // A scene note belongs to the game it was written in, and is checked here before anything is queued.
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
             argProblem = "The game changed since the chat opened.";
@@ -552,8 +557,9 @@ namespace chim {
             argProblem = "The server has not confirmed scene note support.";
             return false;
         }
+        const auto noteId = Uuid::random();
         nlohmann::json body = {{"type", DIRECTOR_NOTE_TYPE}, {"playthrough_id", argSession.playthroughId},
-            {"session_id", argSession.sessionId}, {"chain_id", Uuid::random()}, {"text", argText}};
+            {"session_id", argSession.sessionId}, {"chain_id", noteId}, {"text", argText}};
 
         // The answer arrives on the API worker. Only a 2xx answer counts as posted; an answer that never
         // clearly arrived is reported as unconfirmed, so the page never claims success it cannot know.
@@ -600,6 +606,9 @@ namespace chim {
             return false;
         }
         spdlog::info("director_note_queued bytes={}", argText.size());
+        if (argNoteId) {
+            *argNoteId = noteId;
+        }
         return true;
     }
 
@@ -1057,6 +1066,9 @@ namespace chim {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
         } else if (scene && !continueTurn) {
             body["dialogue"]["observation"] = argText;
+        } else if (continueTurn && !argText.empty()) {
+            // Inject & Chat: argText is the chain_id of the scene note the NPC reacts to, never words.
+            body["dialogue"]["scene_note"] = argText;
         }
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
         // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
