@@ -358,10 +358,10 @@ function ComeCloser(Actor npc, Actor player, String token) global
 	; order where it stopped, so it stays there instead of going back to its own package.
 	; KeepOffsetFromActor walks because its catch-up radius is huge, and stops 150 units short of the
 	; player so npc does not walk into them. It does not stand a seated npc up, and a sandbox or home
-	; package can hold npc in place, so when npc is seated, or has not closed 64 units after 3 s, the
-	; helper also walks it with PathToReference at walking speed to a marker 150 units from the player
-	; on npc's side. An actively following teammate is left to its follow package, which
-	; PathToReference could wait on forever. chim.dll reports arrival only after it measures the distance itself.
+	; package can hold npc in place. A seated npc is walked first with PathToReference (which plays the
+	; stand-up) to a marker 150 units from the player on npc's side, and gets the offset only once it
+	; stands. A standing npc that has not closed 64 units after 3 s gets the same path. An actively
+	; following teammate is left to its follow package, which PathToReference could wait on forever. chim.dll reports arrival only after it measures the distance itself.
 	if (!npc || !player || !token)
 		CHIM_Functions.notifyComeCloser(npc, token, "actors_unavailable")
 		return
@@ -393,15 +393,26 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		return
 	endIf
 	bool seated = npc.GetSitState() != 0
+	bool pathed = false
+	Debug.Trace("[CHIM] ComeCloser " + token + ": sit state " + npc.GetSitState())
+	; A seated npc must get up through PathToReference first. KeepOffsetFromActor on a seated npc slides
+	; it out of the furniture without the stand-up animation and leaves it stuck in the furniture.
+	if (seated)
+		pathed = true
+		CHIM_Helpers.ComeCloserPath(npc, player, token)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": after path, sit state " + npc.GetSitState() + ", distance " + npc.GetDistance(player))
+	endIf
 	float startDistance = npc.GetDistance(player)
 	npc.SetLookAt(player)
 	; Offset 0 on the player, catch-up radius 100000 (always walk), follow radius 150 (stop short).
-	npc.KeepOffsetFromActor(player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	; A npc still in its furniture after the path gets no offset: it would only slide.
+	if (npc.GetSitState() == 0)
+		npc.KeepOffsetFromActor(player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	endIf
 	CHIM_Functions.noteApproachIssued(npc, token)
 	float waited = 0.0
-	bool pathed = false
-	while (waited < 20.0 && npc.GetDistance(player) > 200.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
-		if (!pathed && (seated || (waited >= 3.0 && npc.GetDistance(player) > startDistance - 64.0)) && !(npc.IsPlayerTeammate() && npc.GetActorValue("WaitingForPlayer") == 0.0))
+	while (waited < 20.0 && npc.GetSitState() == 0 && npc.GetDistance(player) > 200.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
+		if (!pathed && waited >= 3.0 && npc.GetDistance(player) > startDistance - 64.0 && !(npc.IsPlayerTeammate() && npc.GetActorValue("WaitingForPlayer") == 0.0))
 			pathed = true
 			Debug.Trace("[CHIM] ComeCloser " + token + ": offset alone did not move npc (seated " + seated + ", distance " + npc.GetDistance(player) + "), walking it with PathToReference")
 			CHIM_Helpers.ComeCloserPath(npc, player, token)
@@ -420,11 +431,18 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
+	; Still in furniture: it did not come, and a Wait order there would hold it in the furniture.
+	if (npc.GetSitState() != 0)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": still seated, sit state " + npc.GetSitState())
+		CHIM_Functions.notifyComeCloser(npc, token, "out_of_reach")
+		return
+	endIf
+	Debug.Trace("[CHIM] ComeCloser " + token + ": done, distance " + npc.GetDistance(player))
 	CHIM_Functions.notifyComeCloser(npc, token, "arrived")
 endFunction
 
 function ComeCloserPath(Actor npc, Actor player, String token) global
-	; Walks npc at walking speed (PathToReference 0.0) to an XMarker 150 units from the player on npc's
+	; Walks npc (PathToReference 0.5, which walks; 0.0 may not move at all) to an XMarker 150 units from the player on npc's
 	; side, so it stands up from furniture and does not end inside the player. The marker is deleted after.
 	; XMarker, Skyrim.esm 0x0000003B.
 	Form markerBase = Game.GetFormFromFile(0x0000003B, "Skyrim.esm")
@@ -441,7 +459,8 @@ function ComeCloserPath(Actor npc, Actor player, String token) global
 	if (f_length > 1.0)
 		spot.SetPosition(player.GetPositionX() + dx / f_length * 150.0, player.GetPositionY() + dy / f_length * 150.0, player.GetPositionZ())
 	endIf
-	if (!npc.PathToReference(spot, 0.0))
+	Debug.Trace("[CHIM] ComeCloser " + token + ": path to marker, marker distance " + npc.GetDistance(spot))
+	if (!npc.PathToReference(spot, 0.5))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": path failed, distance " + npc.GetDistance(player))
 	endIf
 	spot.Disable()
