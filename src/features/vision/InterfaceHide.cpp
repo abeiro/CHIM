@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <format>
 #include <memory>
 #include <thread>
 
@@ -25,7 +26,7 @@ namespace chim {
     }
 
     std::optional<std::string> InterfaceHide::capture(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow, std::uint64_t argEpoch,
-                                                      std::stop_token argStop) {
+                                                      std::stop_token argStop, float argFov) {
         if (!argTasks) {
             return captureSkyrimWindow(argWindow, argEpoch, argStop);
         }
@@ -42,8 +43,8 @@ namespace chim {
             }
         };
         auto signal = std::make_shared<HideSignal>();
-        GameTask::add(argTasks, [signal] {
-            InterfaceHide::hide();
+        GameTask::add(argTasks, [signal, argFov] {
+            InterfaceHide::hide(argFov);
             {
                 std::lock_guard lock(signal->mutex);
                 signal->done = true;
@@ -57,7 +58,8 @@ namespace chim {
                 spdlog::info("soulgaze_interface_hide_late");
             }
         }
-        // Frames already in flight may still show the interface; wait a few frames, stopping early when cancelled.
+        // Frames already in flight may still show the interface or the old field of view; wait a few frames,
+        // stopping early when cancelled.
         const auto settled = std::chrono::steady_clock::now() + SETTLE_TIME;
         while (!argStop.stop_requested() && std::chrono::steady_clock::now() < settled) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -65,7 +67,7 @@ namespace chim {
         return captureSkyrimWindow(argWindow, argEpoch, argStop);
     }
 
-    void InterfaceHide::hide() {
+    void InterfaceHide::hide(float argFov) {
         // Only the first of overlapping captures decides; the interface the player hid with "tm" stays theirs.
         std::lock_guard lock(mutex);
         if (holds++ > 0) {
@@ -76,12 +78,28 @@ namespace chim {
         if (hiddenHere) {
             ui->ShowMenus(false);
         }
+        // The field of view is only narrowed: a player who already plays at or below it keeps theirs.
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        fovChanged = false;
+        if (argFov > 0.0f && camera && camera->worldFOV > argFov) {
+            previousWorldFov = camera->worldFOV;
+            previousFirstPersonFov = camera->firstPersonFOV;
+            runConsole(std::format("fov {:.0f}", argFov));
+            fovChanged = true;
+        }
     }
 
     void InterfaceHide::restore() {
         // The interface comes back only if this class hid it and the player has not shown it again meanwhile.
         std::lock_guard lock(mutex);
-        if (holds == 0 || --holds > 0 || !hiddenHere) {
+        if (holds == 0 || --holds > 0) {
+            return;
+        }
+        if (fovChanged) {
+            fovChanged = false;
+            runConsole(std::format("fov {:.2f} {:.2f}", previousWorldFov, previousFirstPersonFov));
+        }
+        if (!hiddenHere) {
             return;
         }
         hiddenHere = false;
@@ -89,5 +107,19 @@ namespace chim {
         if (ui && !ui->IsShowingMenus()) {
             ui->ShowMenus(true);
         }
+    }
+
+    void InterfaceHide::runConsole(const std::string& argCommand) {
+        // The engine's temporary console script, as CheatConsole uses it; it is deleted once the command has run.
+        const auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
+        const auto created = factory ? factory->Create() : nullptr;
+        auto* script = created ? created->As<RE::Script>() : nullptr;
+        if (!script) {
+            spdlog::warn("soulgaze_console_failed command={} reason=script_unavailable", argCommand);
+            return;
+        }
+        const std::unique_ptr<RE::Script> owned(script);
+        owned->SetCommand(argCommand);
+        owned->CompileAndRun(nullptr);
     }
 }
