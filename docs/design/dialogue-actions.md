@@ -576,8 +576,15 @@ for that captured line is `binding_mismatch`. A line or capability generation th
 
 The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
 same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
-15 seconds and stops waiting within 160 units. Companion orders and Background Life keep their
-packages. The owner token coordinates the two CHIM actions that share this offset.
+15 seconds and stops waiting within 160 units. `KeepOffsetFromActor` alone does not stand a seated
+NPC up, and a sandbox or home package can hold the NPC in place (seen in game: a housecarl stayed on
+her home package after `approach_issued`). So when the NPC is seated, or has not closed 64 units after
+3 seconds, the helper also calls `PathToReference(player, 0.5)`, which stands the NPC up and walks it
+with a temporary engine package. A teammate that is actively following (`WaitingForPlayer` 0) is
+left to its follow package, which `PathToReference` could wait on forever. No package is added,
+removed or overridden: the release still runs `EvaluatePackage`, so the NPC returns to the package it
+had. Companion orders and Background Life keep their packages. The owner token coordinates the two
+CHIM actions that share this offset.
 
 On the game thread the actor must still be the managed agent for this load, character and chain,
 3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
