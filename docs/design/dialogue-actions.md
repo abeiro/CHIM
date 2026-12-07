@@ -581,9 +581,13 @@ catch-up radius of 100000 so the NPC always walks and never runs, and a follow r
 stops short of the player instead of walking into them. It waits at most 20 seconds and stops
 waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NPC up, and a sandbox
 or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
-after `approach_issued`). So when the NPC is seated, or has not closed 64 units after 3 seconds,
-`CHIM_Helpers.ComeCloserPath` places an XMarker 150 units from the player on the NPC's side and walks
-the NPC there with `PathToReference(marker, 0.0)` (walking speed), then deletes the marker. A
+after `approach_issued`), and on a seated NPC it slides the NPC out of the furniture without the
+stand-up animation and leaves it stuck there (seen in game). So a seated NPC first goes through
+`CHIM_Helpers.ComeCloserPath`, which places an XMarker 150 units from the player on the NPC's side and
+walks the NPC there with `PathToReference(marker, 0.5)` (this plays the stand-up), then deletes the
+marker. Only an NPC that stands gets the offset. A standing NPC that has not closed 64 units after 3
+seconds gets the same path. An NPC still seated at the end is reported `out_of_reach` and gets no
+Wait order. A
 teammate that is actively following (`WaitingForPlayer` 0) is left to its follow package, which
 `PathToReference` could wait on forever.
 
