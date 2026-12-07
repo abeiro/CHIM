@@ -121,6 +121,9 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
+            // server.capabilities.extension_comments: dialogue.request accepts dialogue.extension_comment, one line of a
+            // named NPC whose prompt a server extension writes.
+            bool        extensionComments = false;
             // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
             bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
@@ -302,6 +305,9 @@ namespace chim {
 
         // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
         bool eventCommentCandidates() const;
+
+        // True only while the current connection accepts dialogue.extension_comment.
+        bool extensionComments() const;
 
         // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
         // comments on the first four only: level_up, shout_learned, word_learned and bleedout.

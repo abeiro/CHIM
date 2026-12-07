@@ -146,6 +146,9 @@ namespace chim {
             // Game event comments go only to a server that says it takes dialogue.event_comment.
             const auto eventComments = capabilities->find("event_comments");
             result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            const auto extensionComments = capabilities->find("extension_comments");
+            result.extensionComments = extensionComments != capabilities->end() && extensionComments->is_boolean() &&
+                extensionComments->get<bool>();
             const auto candidates = capabilities->find("event_comment_candidates");
             result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
                 candidates->get<bool>();
@@ -678,6 +681,11 @@ namespace chim {
         // Same connection rule as Auto Chat.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
+    }
+
+    bool ServerHandshake::extensionComments() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.extensionComments;
     }
 
     bool ServerHandshake::eventCommentCandidates() const {
