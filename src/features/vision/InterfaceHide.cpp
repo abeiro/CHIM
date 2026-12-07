@@ -5,6 +5,7 @@
 #include "skyrim/GameTask.h"
 
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <memory>
 #include <thread>
@@ -78,15 +79,30 @@ namespace chim {
             ui->ShowMenus(false);
         }
         // The field of view is only narrowed: a player who already plays at or below it keeps theirs.
-        // It is written straight to the camera, as the console's "fov" does; running the console command from
-        // here crashed the game (CompileAndRun on 1.6.1170 from an SKSE task).
+        // Running the console's "fov" from here crashed the game (CompileAndRun on 1.6.1170 from an SKSE task),
+        // and writing PlayerCamera::worldFOV alone does not change the picture until the engine rebuilds its
+        // projection. So the rendering camera's frustum is narrowed by the same ratio, and worldFOV is kept in step.
         auto* camera = RE::PlayerCamera::GetSingleton();
+        auto* worldCamera = RE::Main::WorldRootCamera();
         fovChanged = false;
-        if (argFov > 0.0f && camera && camera->worldFOV > argFov) {
+        if (argFov > 0.0f && camera && worldCamera && camera->worldFOV > argFov && camera->worldFOV < 180.0f) {
+            auto& frustum = worldCamera->GetRuntimeData2().viewFrustum;
+            if (frustum.bOrtho) {
+                return;
+            }
+            constexpr float DEGREES_TO_HALF_RADIANS = 3.14159265f / 360.0f;
+            const float ratio = std::tan(argFov * DEGREES_TO_HALF_RADIANS) / std::tan(camera->worldFOV * DEGREES_TO_HALF_RADIANS);
             previousWorldFov = camera->worldFOV;
+            previousFrustum = frustum;
+            frustum.fLeft *= ratio;
+            frustum.fRight *= ratio;
+            frustum.fTop *= ratio;
+            frustum.fBottom *= ratio;
+            appliedFrustum = frustum;
             camera->worldFOV = argFov;
             appliedFov = argFov;
             fovChanged = true;
+            spdlog::info("soulgaze_fov_narrowed from={:.1f} to={:.1f} ratio={:.3f} right={:.4f}", previousWorldFov, argFov, ratio, frustum.fRight);
         }
     }
 
@@ -102,6 +118,17 @@ namespace chim {
             auto* camera = RE::PlayerCamera::GetSingleton();
             if (camera && camera->worldFOV == appliedFov) {
                 camera->worldFOV = previousWorldFov;
+            }
+            // The frustum is put back only while it is still the narrowed one: if the engine rebuilt it meanwhile
+            // (a camera change, a load), its own value stands. The log tells whether the narrowing was still there.
+            if (auto* worldCamera = RE::Main::WorldRootCamera()) {
+                auto& frustum = worldCamera->GetRuntimeData2().viewFrustum;
+                const bool kept = frustum.fLeft == appliedFrustum.fLeft && frustum.fRight == appliedFrustum.fRight &&
+                                  frustum.fTop == appliedFrustum.fTop && frustum.fBottom == appliedFrustum.fBottom;
+                if (kept) {
+                    frustum = previousFrustum;
+                }
+                spdlog::info("soulgaze_fov_restored frustum_kept={} right={:.4f}", kept, frustum.fRight);
             }
         }
         if (!hiddenHere) {

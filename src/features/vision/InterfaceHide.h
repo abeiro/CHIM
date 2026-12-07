@@ -36,5 +36,8 @@ namespace chim {
         static inline bool fovChanged = false;
         static inline float previousWorldFov = 0.0f;
         static inline float appliedFov = 0.0f;
+        // The rendering camera's frustum before and after narrowing, to put it back.
+        static inline RE::NiFrustum previousFrustum{};
+        static inline RE::NiFrustum appliedFrustum{};
     };
 }
