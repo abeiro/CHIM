@@ -1,6 +1,7 @@
 // Hides Skyrim's own interface (HUD, compass, crosshair, subtitles: what the console's "tm" toggles) while a
 // Soulgaze frame is taken, so the picture shows the scene and not the menus. A portrait capture also narrows the
-// camera's field of view (the console's "fov 60", as the original plugin did) so the NPC fills more of the frame.
+// camera's field of view to 60 (what the console's "fov 60" did in the original plugin) so the NPC fills more of
+// the frame.
 #pragma once
 
 #include <cstdint>
@@ -28,14 +29,12 @@ namespace chim {
         // Game thread. Drops one hold; the last one shows the interface again if this class hid it and puts the
         // field of view back if this class changed it.
         static void restore();
-        // Game thread. Runs one console command through the engine's console compiler, as if typed.
-        static void runConsole(const std::string& argCommand);
 
         static inline std::mutex mutex;
         static inline int holds = 0;
         static inline bool hiddenHere = false;
         static inline bool fovChanged = false;
         static inline float previousWorldFov = 0.0f;
-        static inline float previousFirstPersonFov = 0.0f;
+        static inline float appliedFov = 0.0f;
     };
 }
