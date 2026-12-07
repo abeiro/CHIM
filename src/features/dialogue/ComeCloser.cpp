@@ -392,6 +392,29 @@ namespace chim {
             return;
         }
         const bool willWalk = gap > WALK_DISTANCE;
+        // A seated NPC does not get up for KeepOffsetFromActor (it slides out of the furniture) or for
+        // PathToReference (the call never returned in game). The CHIM Follow order changes its package,
+        // so it stands up with the animation and walks over; onPlayerUpdate switches it to Wait.
+        const bool sitting = willWalk && seated(*npc);
+        const bool followQueued = sitting && CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::FOLLOW, argPending.session);
+        if (sitting && !followQueued) {
+            // The order slots refused this NPC (see companion_order_not_queued). The Papyrus walk still tries.
+            spdlog::info("come_closer_follow_refused message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
+        }
+        if (followQueued) {
+            {
+                std::lock_guard lock(mutex);
+                const auto found = walks.find(argPending.actorId);
+                if (found == walks.end() || found->second.token != argPending.token) {
+                    return;
+                }
+                mine = std::move(found->second);
+                walks.erase(found);
+                follows.push_back(FollowRoute{std::move(mine), std::chrono::steady_clock::now() + FOLLOW_LIMIT});
+            }
+            spdlog::info("come_closer_started message_id={} npc={:08X} walk=follow_order seated=true", argPending.messageId, argPending.actorId);
+            return;
+        }
         const auto granted = ActorApproach::grant(ActorApproach::Request{argPending.token, ActorApproach::Purpose::ComeCloser,
             argPending.session, argPending.chainId, argPending.actorId, player->GetFormID(),
             opened->nativeHandle, player->GetHandle().native_handle()});
@@ -536,6 +559,72 @@ namespace chim {
         finish(std::move(*walk), deadOrFighting ? "interrupted" : "out_of_reach", false);
     }
 
+    bool ComeCloser::seated(RE::Actor& argActor) {
+        // Sitting, about to sit, or getting up. Sleeping is refused by gate() before this is read.
+        switch (argActor.AsActorState()->GetSitSleepState()) {
+            case RE::SIT_SLEEP_STATE::kWantToSit:
+            case RE::SIT_SLEEP_STATE::kWaitingForSitAnim:
+            case RE::SIT_SLEEP_STATE::kIsSitting:
+            case RE::SIT_SLEEP_STATE::kWantToStand:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void ComeCloser::onPlayerUpdate(RE::PlayerCharacter& argPlayer) {
+        // Game thread. The Follow order already moves the NPC; this only decides when it stops.
+        std::vector<FollowRoute> done;
+        std::vector<const char*> reasons;
+        {
+            std::lock_guard lock(mutex);
+            if (follows.empty()) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            for (auto entry = follows.begin(); entry != follows.end();) {
+                const char* reason = nullptr;
+                auto* npc = RE::TESForm::LookupByID<RE::Actor>(entry->walk.actorId);
+                if (!LoadEpoch::matches(entry->walk.session)) {
+                    reason = "load";
+                } else if (!npc || npc->IsDead() || npc->IsInCombat() || npc->GetHandle().native_handle() != entry->walk.nativeHandle) {
+                    reason = "interrupted";
+                } else {
+                    const float gap = ActorApproach::distance(npc, &argPlayer);
+                    if (gap >= 0.0f && gap <= WAIT_DISTANCE && !seated(*npc)) {
+                        reason = "arrived";
+                    } else if (now >= entry->deadline) {
+                        reason = "out_of_reach";
+                    }
+                }
+                if (!reason) {
+                    ++entry;
+                    continue;
+                }
+                done.push_back(std::move(*entry));
+                reasons.push_back(reason);
+                entry = follows.erase(entry);
+            }
+        }
+        for (std::size_t index = 0; index < done.size(); ++index) {
+            auto& route = done[index];
+            const std::string_view reason = reasons[index];
+            if (reason == "arrived") {
+                // finish() gives the Wait order where the NPC stands now.
+                finish(std::move(route.walk), "arrived", true);
+                continue;
+            }
+            if (reason == "out_of_reach") {
+                // Still too far after FOLLOW_LIMIT: it stops and waits where it got to instead of following on.
+                if (auto* npc = RE::TESForm::LookupByID<RE::Actor>(route.walk.actorId)) {
+                    const bool waiting = CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::WAIT, route.walk.session);
+                    spdlog::info("come_closer_wait message_id={} npc={:08X} queued={} reason=follow_limit", route.walk.messageId, route.walk.actorId, waiting);
+                }
+            }
+            finish(std::move(route.walk), reasons[index], false);
+        }
+    }
+
     void ComeCloser::onActorLost(RE::FormID argActorId) {
         // The offset clear is the caller's, and only when the token still owns it. This drops the walk
         // so a later helper result cannot report arrival after combat or death.
@@ -568,6 +657,11 @@ namespace chim {
                 dropped.push_back(std::move(entry.second));
             }
             walks.clear();
+            // The loaded game has its own orders. A Follow given before the load is not touched here.
+            for (auto& route : follows) {
+                dropped.push_back(std::move(route.walk));
+            }
+            follows.clear();
         }
         for (auto& walk : dropped) {
             finish(std::move(walk), "load", false);
