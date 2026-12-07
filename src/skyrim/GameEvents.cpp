@@ -173,6 +173,8 @@ namespace chim {
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
+            ComeCloser::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // A room question, helper note or stock expiry waits here. It returns at once when none is open.
             RoomRental::get().onPlayerUpdate(*argPlayer);
