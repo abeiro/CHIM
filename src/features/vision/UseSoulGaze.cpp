@@ -10,6 +10,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
+#include "features/vision/InterfaceHide.h"
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -305,7 +306,7 @@ namespace chim {
             std::thread([this, id, hwnd, token, session = argFrozen.session, tasks] {
                 std::optional<std::string> image;
                 try {
-                    image = captureSkyrimWindow(hwnd, session.localEpoch, token);
+                    image = InterfaceHide::capture(tasks, hwnd, session.localEpoch, token);
                 } catch (...) {
                     spdlog::warn("use_soulgaze_failed message_id_flight={} reason=worker", id);
                 }
