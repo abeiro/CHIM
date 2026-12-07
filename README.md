@@ -156,8 +156,8 @@ vision connector. Skyrim's own interface (HUD, compass, crosshair, subtitles: wh
 `tm` toggles) is hidden for about a fifth of a second around the capture and comes back by itself;
 this applies to the Soulgaze key, the chat menu captures and the Use Soul Gaze action. If you had
 already hidden it with `tm`, it stays hidden. An NPC portrait capture (double-tap or Update
-Targeted NPC Portrait) also narrows the field of view to 60 for that moment (written to the camera, like `fov 60` in the
-original plugin did) so the NPC fills more of the frame, then puts your own field of view back; a
+Targeted NPC Portrait) also narrows the field of view to 60 for that moment (written to the camera, as `fov 60` did in the
+original plugin) so the NPC fills more of the frame, then puts your own field of view back; a
 field of view already at or below 60 is left alone. Other overlays (Steam, ENB, other mods' windows) can
 still appear in that frame. Use windowed or borderless mode and close any overlays you do not want
 to share.
