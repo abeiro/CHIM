@@ -28,6 +28,9 @@ namespace chim {
         // dialogue.action name and the result field. The field is JSON true; the request flag is integer 1.
         static constexpr auto ACTION = "come_closer";
         static constexpr auto RESULT_FIELD = "come_closer";
+        // Farther than this the NPC walks. CHIM_Helpers.ComeCloser uses the same number. Once the NPC
+        // is close (arrived), it gets a CHIM Wait order where it stands.
+        static constexpr float WALK_DISTANCE = 250.0f;
 
         // The one ComeCloser of the plugin.
         static ComeCloser& get();

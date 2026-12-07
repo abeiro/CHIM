@@ -574,21 +574,30 @@ sent `come_closer: 1`. A replay of the same action message is ignored. A second 
 for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
 `cancelled/superseded`.
 
-The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
-same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
-15 seconds and stops waiting within 160 units. `KeepOffsetFromActor` alone does not stand a seated
-NPC up, and a sandbox or home package can hold the NPC in place (seen in game: a housecarl stayed on
-her home package after `approach_issued`). So when the NPC is seated, or has not closed 64 units after
-3 seconds, the helper also calls `PathToReference(player, 0.5)`, which stands the NPC up and walks it
-with a temporary engine package. A teammate that is actively following (`WaitingForPlayer` 0) is
-left to its follow package, which `PathToReference` could wait on forever. No package is added,
-removed or overridden: the release still runs `EvaluatePackage`, so the NPC returns to the package it
-had. Companion orders and Background Life keep their packages. The owner token coordinates the two
-CHIM actions that share this offset.
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 walks the NPC
+with the shared Papyrus `KeepOffsetFromActor` slot and then leaves it waiting. Beyond 250 units
+(`ComeCloser::WALK_DISTANCE`) the helper calls `KeepOffsetFromActor` on the player with no offset, a
+catch-up radius of 100000 so the NPC always walks and never runs, and a follow radius of 150 so it
+stops short of the player instead of walking into them. It waits at most 20 seconds and stops
+waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NPC up, and a sandbox
+or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
+after `approach_issued`). So when the NPC is seated, or has not closed 64 units after 3 seconds,
+`CHIM_Helpers.ComeCloserPath` places an XMarker 150 units from the player on the NPC's side and walks
+the NPC there with `PathToReference(marker, 0.0)` (walking speed), then deletes the marker. A
+teammate that is actively following (`WaitingForPlayer` 0) is left to its follow package, which
+`PathToReference` could wait on forever.
+
+When chim.dll measures arrival, it queues the CHIM Wait order (the same one as the CHIM window's
+Wait button, `CompanionOrders::queuePlayerOrder`) for the NPC, so the NPC holds position where it
+stopped instead of going back to a package that could take it elsewhere. The log line is
+`come_closer_wait message_id=... npc=... queued=true|false`. The order ends like any Wait order:
+Follow, Release, the reset key or Halt AI Actions. When the order cannot be queued (no free slot,
+the NPC is not eligible for orders), the NPC returns to its own package as before. The owner token
+coordinates the CHIM actions that share this offset.
 
 On the game thread the actor must still be the managed agent for this load, character and chain,
-3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
-does not hold it (`refused` / `movement_held` otherwise). A gap of 384 or less does not issue
+3D loaded, alive, awake and not in combat. A gap above 250 takes the shared slot only when Inspect
+does not hold it (`refused` / `movement_held` otherwise). A gap of 250 or less does not issue
 movement. `applied` / `arrived` requires a measured distance within 512 units while the actor is
 eligible and in the same worldspace or interior cell. A new line, disconnect, combat, death or
 bleedout stops the walk. Its token can release only its own offset on the current load. Loading
@@ -1238,7 +1247,7 @@ Reported only for something the plugin actually observed:
 | `recruit_follower` | Make Follower verified the actor in the stock Follower alias, teammate flag, current follower faction and count after the stock call | The NPC has started walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
-| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
+| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that the follow-up Wait order applied. A gap of 250 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |
