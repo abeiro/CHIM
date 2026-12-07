@@ -437,9 +437,9 @@ function ComeCloserPath(Actor npc, Actor player, String token) global
 	endIf
 	float dx = npc.GetPositionX() - player.GetPositionX()
 	float dy = npc.GetPositionY() - player.GetPositionY()
-	float length = Math.sqrt(dx * dx + dy * dy)
-	if (length > 1.0)
-		spot.SetPosition(player.GetPositionX() + dx / length * 150.0, player.GetPositionY() + dy / length * 150.0, player.GetPositionZ())
+	float f_length = Math.sqrt(dx * dx + dy * dy)
+	if (f_length > 1.0)
+		spot.SetPosition(player.GetPositionX() + dx / f_length * 150.0, player.GetPositionY() + dy / f_length * 150.0, player.GetPositionZ())
 	endIf
 	if (!npc.PathToReference(spot, 0.0))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": path failed, distance " + npc.GetDistance(player))
