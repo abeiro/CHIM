@@ -355,7 +355,12 @@ endFunction
 
 function ComeCloser(Actor npc, Actor player, String token) global
 	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
-	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
+	; KeepOffsetFromActor does not stand a seated npc up, and a sandbox or home package can hold npc
+	; where it is. When npc is seated, or has not closed 64 units after 3 s, the helper also calls
+	; PathToReference, which stands npc up and walks it over the running package with a temporary
+	; one. An actively following teammate is left to its follow package, which PathToReference could
+	; wait on forever. No package is added or removed: ReleaseOwnedApproach runs EvaluatePackage,
+	; so npc goes back to the package it had. chim.dll reports arrival only after it measures the distance itself.
 	if (!npc || !player || !token)
 		CHIM_Functions.notifyComeCloser(npc, token, "actors_unavailable")
 		return
@@ -385,12 +390,23 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		endIf
 		return
 	endIf
+	bool seated = npc.GetSitState() != 0
+	float startDistance = npc.GetDistance(player)
 	npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
 	CHIM_Functions.noteApproachIssued(npc, token)
 	float waited = 0.0
+	bool pathed = false
 	while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
-		Utility.Wait(0.5)
-		waited += 0.5
+		if (!pathed && (seated || (waited >= 3.0 && npc.GetDistance(player) > startDistance - 64.0)) && !(npc.IsPlayerTeammate() && npc.GetActorValue("WaitingForPlayer") == 0.0))
+			pathed = true
+			Debug.Trace("[CHIM] ComeCloser " + token + ": offset alone did not move npc (seated " + seated + ", distance " + npc.GetDistance(player) + "), using PathToReference")
+			if (!npc.PathToReference(player, 0.5))
+				Debug.Trace("[CHIM] ComeCloser " + token + ": path failed, distance " + npc.GetDistance(player))
+			endIf
+		else
+			Utility.Wait(0.5)
+			waited += 0.5
+		endIf
 	endWhile
 	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": offset no longer ours")
