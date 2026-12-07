@@ -898,6 +898,9 @@ namespace chim {
                 }
                 slot.blocked = false;
                 slot.cleanup = slot.quest.isQualified();
+                slot.followerHeld = false;
+                slot.heldActor = {};
+                slot.heldFormId = 0;
             }
             restoreSaved();
             nextCheck = Clock::now();
@@ -1016,6 +1019,7 @@ namespace chim {
         argSlot.sitResumesFollow = false;
         if (argSlot.blocked) {
             // State CHIM did not write: only the mode goes off, as for any blocked slot.
+            releaseFollower(argSlot);
             argSlot.quest.disableMode();
             spdlog::warn("companion_order_reset_blocked slot={} actor={:08X} reason={}", argSlot.quest.slot(), argFormId, argReason);
         } else if (argSlot.active) {
@@ -1272,6 +1276,7 @@ namespace chim {
         target.sleepProven = false;
         target.sleepGeneration = 0;
         appliedGeneration = generation;
+        releaseFollower(target);
         const auto outcome = target.quest.release();
         target.active.reset();
         if (outcome == OrderQuest::Release::DONE) {
@@ -1437,6 +1442,10 @@ namespace chim {
             return;
         }
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
+        argSlot.active->sleep = sleep;
+        if (staysInPlace(*argSlot.active)) {
+            holdFollower(argSlot, argActor);
+        }
         if (wanted == OrderQuest::Mode::FOLLOW_ACTOR) {
             argSlot.active->target = argCommand.target;
             argSlot.active->targetFormId = argCommand.targetFormId;
@@ -1465,6 +1474,44 @@ namespace chim {
         if (sit && argSlot.seatOrder.kind() == SeatOrder::Kind::WAIT) {
             settleSeatReceipt(argSlot, ActionReceipts::Outcome::FAILED, "not_seated", true);
         }
+    }
+
+    bool CompanionOrders::staysInPlace(const ActiveOrder& argOrder) {
+        return argOrder.seat || argOrder.sleep || argOrder.mode == OrderQuest::Mode::WAIT;
+    }
+
+    void CompanionOrders::holdFollower(Slot& argSlot, RE::Actor& argActor) {
+        // Only an active follower, and only when nothing else had it waiting, so releaseFollower() never
+        // undoes a wait the player or another mod gave.
+        if (argSlot.followerHeld || PlayerFollowers::standingOf(argActor) != PlayerFollowers::Standing::ACTIVE) {
+            return;
+        }
+        auto* values = argActor.AsActorValueOwner();
+        if (!values || values->GetActorValue(RE::ActorValue::kWaitingForPlayer) != 0.0f) {
+            return;
+        }
+        values->SetActorValue(RE::ActorValue::kWaitingForPlayer, 1.0f);
+        argSlot.followerHeld = true;
+        argSlot.heldActor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        argSlot.heldFormId = argActor.GetFormID();
+        spdlog::info("companion_order_follower_held slot={} npc={:08X}", argSlot.quest.slot(), argSlot.heldFormId);
+    }
+
+    void CompanionOrders::releaseFollower(Slot& argSlot) {
+        // A value someone changed meanwhile is left as it is.
+        if (!argSlot.followerHeld) {
+            return;
+        }
+        argSlot.followerHeld = false;
+        auto* actor = resolve(argSlot.heldActor, argSlot.heldFormId);
+        auto* values = actor ? actor->AsActorValueOwner() : nullptr;
+        const bool cleared = values && values->GetActorValue(RE::ActorValue::kWaitingForPlayer) == 1.0f;
+        if (cleared) {
+            values->SetActorValue(RE::ActorValue::kWaitingForPlayer, 0.0f);
+        }
+        spdlog::info("companion_order_follower_released slot={} npc={:08X} cleared={}", argSlot.quest.slot(), argSlot.heldFormId, cleared);
+        argSlot.heldActor = {};
+        argSlot.heldFormId = 0;
     }
 
     void CompanionOrders::write(SKSE::SerializationInterface& argInterface) {
@@ -1497,6 +1544,9 @@ namespace chim {
                 if (slot.seatOrder.isSeated()) {
                     order.flags |= SAVED_SEATED;
                 }
+            }
+            if (slot.followerHeld && slot.heldFormId == active.formId) {
+                order.flags |= SAVED_FOLLOWER_HELD;
             }
             if (active.sleep) {
                 order.flags |= SAVED_SLEEP;
@@ -1604,6 +1654,15 @@ namespace chim {
                 active.bedFormId = order.point;
             }
             slot.active = active;
+            if ((order.flags & SAVED_FOLLOWER_HELD) != 0) {
+                // WaitingForPlayer is part of the save, so only the note that CHIM set it comes back.
+                slot.followerHeld = true;
+                slot.heldActor = active.actor;
+                slot.heldFormId = active.formId;
+            } else if (staysInPlace(active)) {
+                // A save made before followers were held: hold it now, as a new order would.
+                holdFollower(slot, *actor);
+            }
             if (active.sleep) {
                 // A sleep proven before the save stays proven; one still on its way gets a new proof time.
                 slot.sleepGeneration = generation;
@@ -1647,6 +1706,7 @@ namespace chim {
         // The Sit and sleep receipts are settled before the order is dropped, so a later slot cannot report them.
         closeSeatReceipt(argSlot, argReason);
         closeSleepReceipt(argSlot, argReason);
+        releaseFollower(argSlot);
         const auto outcome = argSlot.quest.release();
         spdlog::info("companion_order_released slot={} reason={} outcome={}", argSlot.quest.slot(), argReason,
             outcome == OrderQuest::Release::DONE ? "done" : (outcome == OrderQuest::Release::PENDING ? "pending" : "failed"));
@@ -1662,6 +1722,7 @@ namespace chim {
         // The sleep receipt is dropped before the mode goes off, so cleanup cannot complete it later.
         closeSeatReceipt(argSlot, argReason);
         closeSleepReceipt(argSlot, argReason);
+        releaseFollower(argSlot);
         argSlot.quest.disableMode();
         spdlog::info("companion_order_quarantined slot={} reason={}", argSlot.quest.slot(), argReason);
         argSlot.active.reset();
@@ -1731,13 +1792,14 @@ namespace chim {
         }
         auto* actor = resolve(argSlot.active->actor, argSlot.active->formId);
         if (!actor || !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) {
-            // A seated (or waiting) NPC left behind when the player changes cell keeps its order: the
-            // alias and mode stay, so its own follower package cannot take over, and only the order's
-            // time is watched. When that runs out the order is released; the release finishes once the
-            // NPC is loaded again, and until then the mode is off so its own AI chooses.
-            if (actor && !actor->IsDisabled() && !actor->IsDeleted() && argSlot.active->seat && argSlot.seatOrder.holdsWithoutPlayer() &&
-                quest.holdsOrder(*actor)) {
-                if (argSlot.seatOrder.expired()) {
+            // An NPC left behind sitting, sleeping or waiting when the player changes cell keeps its order:
+            // the alias and mode stay, so its own follower package cannot take over. Only a Sit order's
+            // time is watched; when it runs out the order is released, the release finishing once the
+            // NPC is loaded again (until then the mode is off so its own AI chooses). A Sit still walking
+            // to its seat is not kept.
+            const bool keeps = argSlot.active->seat ? argSlot.seatOrder.holdsWithoutPlayer() : staysInPlace(*argSlot.active);
+            if (actor && !actor->IsDisabled() && !actor->IsDeleted() && keeps && quest.holdsOrder(*actor)) {
+                if (argSlot.active->seat && argSlot.seatOrder.expired()) {
                     spdlog::info("seat_end slot={} npc={:08X} reason=duration resume_follow={} unloaded=true", quest.slot(), actor->GetFormID(),
                         argSlot.seatOrder.resumesFollow());
                     endOrder(argSlot, "duration");
@@ -1896,6 +1958,7 @@ namespace chim {
             }
             argSlot.active->mode = OrderQuest::Mode::FOLLOW;
             argSlot.active->seat = false;
+            releaseFollower(argSlot);
             spdlog::info("companion_order_applied verb=follow slot={} actor={:08X} generation={} reason=seat_finished", argSlot.quest.slot(),
                 argSlot.active->formId, argSlot.active->generation);
             return;
