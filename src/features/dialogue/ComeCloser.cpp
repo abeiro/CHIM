@@ -9,6 +9,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -200,6 +201,12 @@ namespace chim {
         // applied/arrived is the measured distance only. Every other reason is a refusal, failure or cancel.
         if (argArrived) {
             spdlog::info("come_closer_observed message_id={} npc={:08X}", argWalk.messageId, argWalk.actorId);
+            // Come closer ends with the NPC waiting where it stopped, not back on its own package, which
+            // could take it away again. The Wait order is the same one the CHIM window's Wait button gives.
+            auto* npc = RE::TESForm::LookupByID<RE::Actor>(argWalk.actorId);
+            const bool waiting = npc && ActorCondition::onMainThread() &&
+                CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::WAIT, argWalk.session);
+            spdlog::info("come_closer_wait message_id={} npc={:08X} queued={}", argWalk.messageId, argWalk.actorId, waiting);
             if (argWalk.receipt) {
                 ActionReceipts::get().report(*argWalk.receipt, ActionReceipts::Outcome::APPLIED, "arrived");
             }
@@ -384,7 +391,7 @@ namespace chim {
             finish(std::move(mine), block == Block::Ineligible ? "actor_not_eligible" : "actors_unavailable", false);
             return;
         }
-        const bool willWalk = gap > ActorApproach::NEAR_DISTANCE;
+        const bool willWalk = gap > WALK_DISTANCE;
         const auto granted = ActorApproach::grant(ActorApproach::Request{argPending.token, ActorApproach::Purpose::ComeCloser,
             argPending.session, argPending.chainId, argPending.actorId, player->GetFormID(),
             opened->nativeHandle, player->GetHandle().native_handle()});
