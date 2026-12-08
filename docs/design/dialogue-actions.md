@@ -1109,6 +1109,43 @@ An older plugin with no follow-actor package refuses another actor (`follow_acto
 and can still follow the player. `order_bound` means the slot took the order.
 `already_following` means the NPC was already following that actor. A load or disconnect drops a report that has not been sent.
 
+## Combat: attack, brawl, surrender
+
+`CombatActions` (`src/features/dialogue/CombatActions.*`). Offered only while this connection's health
+answer has `server.capabilities.combat_actions` as JSON true, on a direct typed or spoken line that also
+carries `dialogue_actions: 1` and `action_receipts: 1` from the same generation, to a managed NPC that is
+not a child. The game decides what is on offer:
+
+- `attack: 1` with `combat_targets`: the player and nearby actors from `FollowActor::sceneRows()` (1024
+  units, no children, not the NPC), as exact `{rid, name, player, distance}` rows.
+- `brawl: 1` while the player is in range and neither side is in combat.
+- `surrender: 1` while the NPC is in combat.
+
+A `dialogue.action` names one action with `result.<action>` exactly `{target_rid}`. Only a receipt-marked
+message is used. It must match the captured chain, connection, load, owner, character id and an offered
+action; attack's target must be one captured row, and brawl and surrender must name the player. A second
+action while one is pending is refused with `busy`.
+
+The game thread rechecks the actors, then asks `ConfirmationView::openAction` (Confirm/Cancel). No dialog
+means `failed / confirmation_unavailable` and nothing happens. Cancel is `cancelled / player_declined`; a
+dialog that lost the screen is `cancelled / dismissed`; 60 seconds without an answer is `expired`.
+`DialogueActions::noteDirectLine` (a new line, a reply cancel or push-to-talk) hard-cancels a question or a
+confirmed action that has not started with that reason. No cancel creates a reply. A load or disconnect
+discards the report.
+
+Confirm runs one `CHIM_Helpers` function, which reports once through `CHIM_Functions.notifyCombatAction`:
+
+| Action | Helper | Applied when | Restored afterwards |
+|---|---|---|---|
+| attack | `CombatAttack` | the NPC is in combat 1 s after `StartCombat` (`combat_started`) | nothing |
+| brawl | `CombatBrawl` | the NPC is in combat 1 s after `StartCombat` (`brawl_started`) | weapons and spells, essential flag, Aggression, relationship rank, the player's crime gold with the NPC's crime faction |
+| surrender | `CombatSurrender` | the NPC is out of combat after `StopCombat` (`surrendered`) | Aggression |
+
+A brawl ends when either side is at 25% health, after 90 seconds, or when the NPC unloads or bleeds out;
+the NPC is essential for its length. A surrender holds the NPC out of combat for 60 seconds. Both restore
+inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
+`unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
+
 ## Action receipts
 
 A direct typed or spoken line (`input_mode` `standard` or `voice`) carries `"action_receipts": 1`

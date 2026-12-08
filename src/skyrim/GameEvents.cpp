@@ -18,6 +18,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/SmartWait.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -183,6 +184,8 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
+            // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
+            CombatActions::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -460,6 +463,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CombatActions::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
@@ -665,6 +669,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
@@ -711,6 +716,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();

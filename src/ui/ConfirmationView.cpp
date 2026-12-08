@@ -66,6 +66,7 @@ namespace chim {
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
+                case ConfirmationView::Kind::ACTION: return "action";
                 default: return "purchase";
             }
         }
@@ -174,6 +175,15 @@ namespace chim {
             return false;
         }
         onArrestAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (!show(Kind::ACTION, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
         return true;
     }
 
@@ -356,6 +366,7 @@ namespace chim {
             case Kind::ARREST: known = choice == "submit" || choice == "resist" || choice == "dismiss"; break;
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
             case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
+            case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
         if (!known) {
@@ -385,8 +396,14 @@ namespace chim {
             return;
         }
         if (answeredKind != Kind::ARREST) {
-            // A purchase accepts only Buy and a payment only Give Gold; both report to onAnswered.
-            const bool accepted = effective && choice == (answeredKind == Kind::PAYMENT ? "give" : "buy");
+            // A purchase accepts only Buy, a payment only Give Gold and an action only Confirm; all report to onAnswered.
+            const char* acceptChoice = "buy";
+            if (answeredKind == Kind::PAYMENT) {
+                acceptChoice = "give";
+            } else if (answeredKind == Kind::ACTION) {
+                acceptChoice = "confirm";
+            }
+            const bool accepted = effective && choice == acceptChoice;
             spdlog::info("confirmation_answered token={} kind={} answer={} accepted={}", answeredToken, kindName(answeredKind), choice,
                 accepted);
             retire();

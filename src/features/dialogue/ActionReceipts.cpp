@@ -162,6 +162,14 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Attack, brawl and surrender (CombatActions).
+                "combat_started",
+                "brawl_started",
+                "surrendered",
+                "player_declined",
+                "already_in_combat",
+                "not_in_combat",
+                "confirmation_unavailable",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

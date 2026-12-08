@@ -35,6 +35,7 @@
 #include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/orders/FollowActor.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
@@ -421,6 +422,16 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient and the captured amount are checked again on the game thread.
                 GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (CombatActions::isCombat(action)) {
+            const auto combat = result.find(action);
+            if (combat != result.end() && combat->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The player confirms first. The captured actor and target are checked again on the game thread.
+                CombatActions::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -1226,6 +1237,8 @@ namespace chim {
                 entry = pending.erase(entry);
             }
         }
+        // A combat question or a confirmed combat action still waiting for the dialog is hard-cancelled too.
+        CombatActions::get().cancelOtherLines(argChainId, argReason);
         for (auto& action : ended) {
             releaseInspectApproach(action.npcId, action.helperToken);
             if (!action.receipt) {

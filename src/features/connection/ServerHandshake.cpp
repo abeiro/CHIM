@@ -207,6 +207,8 @@ namespace chim {
             result.giveItemTo = giveItem != capabilities->end() && giveItem->is_boolean() && giveItem->get<bool>();
             const auto followActor = capabilities->find("follow_actor");
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
+            const auto combatActions = capabilities->find("combat_actions");
+            result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
@@ -939,6 +941,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::combatActionsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for combat_actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.combatActions) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::castSpellGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for cast_spell alone.
         std::lock_guard lock(stateMutex);
@@ -1114,6 +1125,7 @@ namespace chim {
             && logged.giveGoldTo == argResult.giveGoldTo
             && logged.giveItemTo == argResult.giveItemTo
             && logged.followActor == argResult.followActor
+            && logged.combatActions == argResult.combatActions
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom

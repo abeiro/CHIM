@@ -714,3 +714,135 @@ function LetterNoteToCourier(Book noteBase, String title, String token) global
 	Debug.Trace("[CHIM] LetterNoteToCourier " + token + ": given to the courier")
 	CHIM_Functions.letterNoteHandedOff(token)
 endFunction
+
+; ---- Combat dialogue actions (attack, brawl, surrender). chim.dll calls these only after the player
+; confirmed the action in the CHIM confirmation dialog. Each one reports once through notifyCombatAction.
+
+function CombatAttack(Actor npc, Actor target, String token) global
+	; A real fight. Nothing is restored afterwards: the game decides crime and hostility.
+	if (!npc || !target || !token || npc.IsDead() || target.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	npc.StartCombat(target)
+	Utility.Wait(1.0)
+	if (npc.IsInCombat())
+		CHIM_Functions.notifyCombatAction(npc, token, "combat_started")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
+endFunction
+
+function CombatBrawl(Actor npc, Actor player, String token) global
+	; A non-lethal fist fight with the player. Everything changed here is put back when it ends:
+	; weapons and spells, the essential flag, Aggression, the relationship rank and the player's crime gold
+	; with the NPC's crime faction (so the brawl adds no bounty).
+	if (!npc || !player || !token || npc.IsDead() || player.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	ActorBase base = npc.GetActorBase()
+	bool wasEssential = base.IsEssential()
+	float aggression = npc.GetBaseActorValue("Aggression")
+	int rank = npc.GetRelationshipRank(player)
+	Faction crime = npc.GetCrimeFaction()
+	int goldNonViolent = 0
+	int goldViolent = 0
+	if (crime)
+		goldNonViolent = crime.GetCrimeGoldNonViolent()
+		goldViolent = crime.GetCrimeGoldViolent()
+	endIf
+	Weapon right = npc.GetEquippedWeapon(false)
+	Weapon left = npc.GetEquippedWeapon(true)
+	Spell spellLeft = npc.GetEquippedSpell(0)
+	Spell spellRight = npc.GetEquippedSpell(1)
+	base.SetEssential(true)
+	if (right)
+		npc.UnequipItem(right, false, true)
+	endIf
+	if (left)
+		npc.UnequipItem(left, false, true)
+	endIf
+	if (spellLeft)
+		npc.UnequipSpell(spellLeft, 0)
+	endIf
+	if (spellRight)
+		npc.UnequipSpell(spellRight, 1)
+	endIf
+	npc.SetActorValue("Aggression", 1.0)
+	npc.StartCombat(player)
+	Utility.Wait(1.0)
+	bool started = npc.IsInCombat()
+	if (started)
+		CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
+		float waited = 1.0
+		while (waited < 90.0 && npc.IsInCombat() && !npc.IsDead() && !player.IsDead() && npc.Is3DLoaded() && !npc.IsBleedingOut() && npc.GetActorValuePercentage("Health") > 0.25 && player.GetActorValuePercentage("Health") > 0.25)
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+	endIf
+	npc.StopCombat()
+	npc.StopCombatAlarm()
+	npc.SetActorValue("Aggression", aggression)
+	npc.SetRelationshipRank(player, rank)
+	if (crime)
+		crime.SetCrimeGold(goldNonViolent)
+		crime.SetCrimeGoldViolent(goldViolent)
+	endIf
+	if (right && npc.GetItemCount(right) > 0)
+		npc.EquipItemEx(right, 1, false, false)
+	endIf
+	if (left && npc.GetItemCount(left) > 0)
+		npc.EquipItemEx(left, 2, false, false)
+	endIf
+	if (spellLeft)
+		npc.EquipSpell(spellLeft, 0)
+	endIf
+	if (spellRight)
+		npc.EquipSpell(spellRight, 1)
+	endIf
+	base.SetEssential(wasEssential)
+	npc.EvaluatePackage()
+	if (started)
+		CHIM_Functions.notifyCombatAction(npc, token, "brawl_ended")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
+endFunction
+
+function CombatSurrender(Actor npc, Actor player, String token) global
+	; The NPC yields. Aggression is set to 0 and combat is stopped again for 60 seconds, then Aggression is put
+	; back exactly. Nothing else is changed.
+	if (!npc || !player || !token || npc.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	float aggression = npc.GetBaseActorValue("Aggression")
+	npc.SetActorValue("Aggression", 0.0)
+	npc.StopCombat()
+	npc.StopCombatAlarm()
+	Utility.Wait(0.5)
+	if (npc.IsInCombat())
+		npc.StopCombat()
+		Utility.Wait(0.5)
+	endIf
+	bool yielded = !npc.IsInCombat()
+	if (yielded)
+		CHIM_Functions.notifyCombatAction(npc, token, "surrendered")
+		float waited = 1.0
+		while (waited < 60.0 && !npc.IsDead() && npc.Is3DLoaded())
+			if (npc.IsInCombat())
+				npc.StopCombat()
+			endIf
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+	endIf
+	npc.SetActorValue("Aggression", aggression)
+	npc.EvaluatePackage()
+	if (yielded)
+		CHIM_Functions.notifyCombatAction(npc, token, "surrender_ended")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
+endFunction
