@@ -20,6 +20,7 @@
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ConsumeItem.h"
@@ -351,6 +352,19 @@ namespace chim {
             if (receipt) {
                 // The server does not mark this action; a stray mark is not answered.
                 spdlog::info("take_held_item_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+            }
+            return;
+        }
+        if (action == PickUpItem::ACTION) {
+            // The captured NPC and one offered reference are checked again on the game thread before anything moves.
+            const auto picked = result.find(PickUpItem::RESULT_FIELD);
+            if (picked != result.end() && picked->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                PickUpItem::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else {
+                spdlog::info("pick_up_item_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
             }
             return;
         }

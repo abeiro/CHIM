@@ -863,6 +863,67 @@ namespace chim {
         return true;
     }
 
+    bool DialogueRequests::requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+        nlohmann::json argDetails) {
+        const auto skip = [&argEvent](const char* reason) {
+            spdlog::info("extension_comment_skipped event={} reason={}", argEvent, reason);
+            return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ActorCondition::onMainThread() || !player) {
+            return skip("not_game_thread");
+        }
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || argSession.localEpoch != epoch || !LoadEpoch::matches(argSession)) {
+            return skip("session_changed");
+        }
+        if (!ServerHandshake::get().extensionComments()) {
+            return skip("not_supported");
+        }
+        // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return skip("push_to_talk");
+            }
+        }
+        if (pending.load() || encounter.tracking) {
+            return skip("comment_owned");
+        }
+        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
+            NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
+            return skip("busy");
+        }
+        auto speaker = argSpeaker && !fighting(*argSpeaker) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
+        if (!speaker) {
+            return skip("no_speaker");
+        }
+
+        const auto comment = std::make_shared<Comment>();
+        // An idle comment: the speaker must still pass the idle speaker rules, as the same character, when it plays.
+        comment->idle = true;
+        comment->session = argSession;
+        comment->speaker = speaker->handle;
+        comment->rid = ReferenceResolver::toRid(speaker->formId);
+        comment->character = speaker->characterId;
+        comment->registration = speaker->registration;
+        comment->chain = Uuid::random();
+        comment->event = argEvent;
+        comment->details = std::move(argDetails);
+        comment->gamets = SaveState::currentGamets();
+        comment->gametm = ContextEvents::currentGametm();
+        comment->input = inputGeneration.load();
+        comment->connection = ServerSocket::get().connectionEpoch();
+        comment->expires = Clock::now() + START_TIMEOUT;
+        if (!dispatch(comment, "dialogue.extension_comment")) {
+            return skip("not_queued");
+        }
+        spdlog::info("extension_comment_requested event={} chain_id={} rid={} character_id={}", argEvent, comment->chain, comment->rid,
+            comment->character);
+        return true;
+    }
+
     // Game thread: the quest comment takes the shared slot like any automatic comment, with the speaker left to the
     // server. The candidates are checked and fixed here, so a reply can only ever name one of them.
     bool DialogueRequests::reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
