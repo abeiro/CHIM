@@ -2,11 +2,14 @@
 #include "skyrim/ActorsInView.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace chim {
     namespace {
-        // Roughly chest height of a standing humanoid, so an actor whose feet are off screen still counts.
-        constexpr float CHEST_HEIGHT = 80.0f;
+        // Heights above the feet of a standing humanoid that are tested, head first: head, chest and waist.
+        // One of them on screen is enough, so an actor counts when only its face fills the picture (the
+        // player standing close and looking at it) and also when its head is cut off at the top.
+        constexpr float TEST_HEIGHTS[] = {120.0f, 80.0f, 40.0f};
         // Points this close to the screen edge are treated as outside: the actor is mostly cut off.
         constexpr float SCREEN_MARGIN = 0.05f;
 
@@ -39,10 +42,15 @@ namespace chim {
             if (!actor || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled() || !actor->Is3DLoaded()) {
                 continue;
             }
-            auto chest = actor->GetPosition();
-            const auto distance = origin.GetDistance(chest);
-            chest.z += CHEST_HEIGHT;
-            if (distance <= argMaxDistance && isOnScreen(*camera, chest)) {
+            const auto feet = actor->GetPosition();
+            const auto distance = origin.GetDistance(feet);
+            if (distance > argMaxDistance) {
+                continue;
+            }
+            const bool onScreen = std::any_of(std::begin(TEST_HEIGHTS), std::end(TEST_HEIGHTS), [&](float argHeight) {
+                return isOnScreen(*camera, RE::NiPoint3{feet.x, feet.y, feet.z + argHeight});
+            });
+            if (onScreen) {
                 candidates.emplace_back(distance, std::move(actor));
             }
         }

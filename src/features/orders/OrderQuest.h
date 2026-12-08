@@ -137,6 +137,19 @@ namespace chim {
         // True when no owned state is left: both aliases empty, nothing in the ledger.
         bool isClean() const;
 
+        // Right after onWorldReplaced(), for an order the loaded save's co-save says this slot held: when
+        // the saved aliases still hold exactly that order (argActor in alias 0 with CHIM's exact entry,
+        // and alias 1 holding argPointId, or nothing for Follow), takes them into the ledger as if this
+        // world had written them, ends the scrub and sets argMode, so the NPC keeps doing what it did when
+        // the game was saved. argCreatedPoint: CHIM placed that point (Wait marker, ground seat, sleep
+        // anchor) and deletes it on release. False, with nothing changed, otherwise; the scrub then
+        // cleans the slot up as usual.
+        bool adopt(RE::Actor& argActor, Mode argMode, RE::FormID argPointId, bool argCreatedPoint);
+
+        // The FormID of the point CHIM placed for the current order (Wait marker, ground seat, sleep
+        // anchor), or 0 when alias 1 holds nothing CHIM created.
+        RE::FormID createdPointId() const { return createdMarker ? createdMarker.formId : 0; }
+
         // True when argActor may take a new order now: loaded, enabled, alive, in no combat or scene,
         // not commanded, with an AI process, in no other quest's alias (unless admitsForeign(): under a
         // priority-100 quest CHIM's entry is put first, so a follower framework's or a home mod's alias is allowed) and

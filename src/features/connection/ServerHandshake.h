@@ -97,6 +97,8 @@ namespace chim {
             bool        directorSceneNotes = false;
             // server.capabilities.continue_speaking: dialogue/observe accepts input_mode "continue".
             bool        continueSpeaking = false;
+            // server.capabilities.continue_scene_note: a Continue Speaking turn may name dialogue.scene_note.
+            bool        continueSceneNote = false;
             // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
             // player_mood_custom and a game-sent rechat_mode of "group" or "random".
             bool        chatDeliveryExtras = false;
@@ -106,6 +108,8 @@ namespace chim {
             bool        cheatConsole = false;
             // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
             bool        takeHeldItem = false;
+            // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
+            bool        pickUpItem = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
             // line the server writes from the typed instruction.
             bool        autoChat = false;
@@ -118,6 +122,9 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
+            // server.capabilities.extension_comments: dialogue.request accepts dialogue.extension_comment, one line of a
+            // named NPC whose prompt a server extension writes.
+            bool        extensionComments = false;
             // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
             bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
@@ -265,6 +272,10 @@ namespace chim {
         // Identifies the current connection only if it explicitly accepts a Continue Speaking turn.
         std::optional<std::uint64_t> continueSpeakingGeneration() const;
 
+        // Identifies the current connection only if its Continue Speaking turn also accepts dialogue.scene_note
+        // (Inject & Chat). An older server ignores the field, so it is sent only on this explicit true.
+        std::optional<std::uint64_t> continueSceneNoteGeneration() const;
+
         // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
         // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
         bool chatDeliveryExtras() const;
@@ -279,6 +290,10 @@ namespace chim {
         // A direct line asks before it sets take_held_item and again right before the request is written.
         std::optional<std::uint64_t> takeHeldItemGeneration() const;
 
+        // Any thread: the current generation while this connection reports pick_up_item as JSON true, else nothing.
+        // A direct line asks before it lists nearby loose objects and again right before the request is written.
+        std::optional<std::uint64_t> pickUpItemGeneration() const;
+
         // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
         // An older server refuses the field with 400.
         bool autoChat() const;
@@ -292,6 +307,9 @@ namespace chim {
 
         // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
         bool eventCommentCandidates() const;
+
+        // True only while the current connection accepts dialogue.extension_comment.
+        bool extensionComments() const;
 
         // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
         // comments on the first four only: level_up, shout_learned, word_learned and bleedout.

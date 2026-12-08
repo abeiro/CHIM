@@ -1,4 +1,5 @@
-// Reports what the player and a follower handed each other in one follower inventory exchange, how
+// Reports what the player and a follower handed each other in one follower inventory exchange, what the
+// player gave an NPC in the GiftMenu, how
 // either one's worn equipment changed during it, and how the player's worn equipment changed in the
 // player's own InventoryMenu, as npc.action context events (payload.action items_transferred or
 // equipment_changed). The server writes the text and keeps them in the history of the actors and the
@@ -24,6 +25,12 @@
 // thread) the worn set is read once, and an item whose receipt count is odd is reported in the
 // direction of its last receipt when the worn set confirms it; equip then undo is left out. Anything
 // else drops the whole window with one log line.
+//
+// GiftMenu: the player gives, and the receiver can be any loaded, living NPC. The window needs no patch.
+// It collects the items that leave the player while the menu is open, as plain FormIDs, and the receiver
+// is resolved and checked once, on the engine thread after the close. Only items that went to that
+// receiver are sent. What the NPC then wears is not followed, and neither is a menu where the player
+// receives.
 //
 // All facts of a window share its close time and are queued in order with the load captured at its
 // start; the exchange uses the audience captured at its first transfer, the InventoryMenu the audience
@@ -63,6 +70,8 @@ namespace chim {
         // At most this many distinct items are followed per actor and window; more makes that actor's
         // equipment ambiguous.
         static constexpr std::size_t MAX_EQUIP_RECORDS = 32;
+        // At most this many item moves are kept per GiftMenu; the rest is dropped with one warning.
+        static constexpr std::size_t MAX_GIFT_MOVES = 256;
 
         // The one shared instance.
         static ItemEvents& get();
@@ -71,8 +80,8 @@ namespace chim {
         // When they cannot be installed the feature stays off and says so once in the log.
         void install();
 
-        // A menu opened or closed (any thread). Follows ContainerMenu and InventoryMenu; a loading
-        // screen drops everything.
+        // A menu opened or closed (any thread). Follows ContainerMenu, InventoryMenu and GiftMenu; a
+        // loading screen drops everything.
         void onMenu(const RE::BSFixedString& argMenuName, bool argOpening);
 
         // An item moved between containers. Only the plain FormIDs and count are used.
@@ -159,6 +168,23 @@ namespace chim {
             EquipTrail    equips;
         };
 
+        // One item move from the player while a GiftMenu is open, as the event gave it.
+        struct GiftMove {
+            RE::FormID   receiver = 0;
+            RE::FormID   base = 0;
+            std::int32_t count = 0;
+        };
+
+        // The GiftMenu window currently open.
+        struct GiftWindow {
+            bool                  open = false;
+            std::uint64_t         token = 0;
+            std::uint64_t         epoch = 0;           // LoadEpoch::current() when it opened
+            std::uint32_t         receiverHandle = 0;  // native handle value; resolved only on the engine thread
+            std::vector<GiftMove> moves;
+            bool                  truncated = false;
+        };
+
         // The patched transfer call running now, so an item event can be matched to it.
         struct ActiveCall {
             bool          active = false;
@@ -191,13 +217,23 @@ namespace chim {
         // proven changes; anywhere else drops the window.
         void closeInventoryWindow();
 
+        // A GiftMenu opened (any thread): starts a window with the receiver's handle.
+        void openGiftWindow();
+
+        // A GiftMenu closed (any thread): ends the window and sends it on the engine thread.
+        void closeGiftWindow();
+
+        // Engine thread: checks the receiver of a closed GiftMenu and queues what the player gave it.
+        static void sendGift(const GiftWindow& argGift);
+
         // Caller holds stateMutex: rejects the open window, keeping the first reason.
         void rejectLocked(const char* argReason);
 
-        // Caller holds stateMutex: adds one transfer of argCount to the last batch of its direction,
+        // Adds one transfer of argCount to the last batch of argWindow in its direction,
         // starting a new batch or item at each limit, up to MAX_FACTS_PER_EXCHANGE batches. Once the
         // limit was reached, every later transfer is dropped, so no later one joins an earlier batch.
-        void addTransferLocked(bool argGive, RE::FormID argBase, const std::string& argName, std::int32_t argCount);
+        // The caller holds stateMutex when argWindow is the shared one.
+        static void addTransfer(Window& argWindow, bool argGive, RE::FormID argBase, const std::string& argName, std::int32_t argCount);
 
         // Follows one receipt of argBase in argTrail, or makes the trail ambiguous when it names an
         // instance, repeats the item's last direction or passes MAX_EQUIP_RECORDS items.
@@ -213,6 +249,10 @@ namespace chim {
         // Engine thread: queues every fact of a closed window, transfers first in order, then equipment.
         static void sendFacts(Window& argWindow, const WornSet& argPlayerAfter, const WornSet& argPartnerAfter);
 
+        // Engine thread: queues the transfer batches of argWindow in order as items_transferred facts of
+        // argGametm, counting the sent facts in argSent and the ones past the limit in argDropped.
+        static void queueTransfers(const Window& argWindow, std::int64_t argGametm, std::size_t& argSent, std::size_t& argDropped);
+
         // Engine thread: queues argChanges as equipment_changed facts of at most MAX_ITEMS_PER_FACT
         // items while argSent is below MAX_FACTS_PER_EXCHANGE, counting the facts left out in
         // argDropped and the items without an accepted name in argUnnamed.
@@ -222,6 +262,9 @@ namespace chim {
         // Engine thread: resolves argHandle and returns "verified" when it is argFormId, a loaded, living
         // player teammate other than the player, holding the reference in argOut; else the failed check.
         static const char* verifyPartner(std::uint32_t argHandle, RE::FormID argFormId, RE::NiPointer<RE::TESObjectREFR>& argOut);
+
+        // The same checks for any NPC: neither the FormID nor the follower state is compared.
+        static const char* verifyNpc(std::uint32_t argHandle, RE::NiPointer<RE::TESObjectREFR>& argOut);
 
         // Engine thread: the worn armor, weapons, ammo and torches of argActor, without initialising an
         // inventory that was never loaded (that state is unknown, not "wears nothing").
@@ -240,6 +283,7 @@ namespace chim {
         std::mutex      stateMutex;
         Window          window;
         InventoryWindow inventory;
+        GiftWindow      gift;
         ActiveCall      call;
         std::uint64_t   nextToken = 0;
         // Set once by install(), before any game thread runs game code; only read afterwards.

@@ -26,18 +26,24 @@ namespace chim {
         // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
         static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
 
-        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1) as an NPC line
-        // starts: it sends the CHIM_SpeechStarted mod event and makes speaker and listener look at
-        // each other. The talking animation is not used yet (0). Does nothing without the VM or actors.
+        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 0) as an NPC line
+        // starts: it sends the CHIM_SpeechStarted mod event. The head is not moved there (0): HeadTracking
+        // turns it once per exchange. The talking animation is not used yet (0). Does nothing without
+        // the VM or actors.
         static void fakeDialogueWith(RE::Actor* argNpc, RE::Actor* argListener);
 
-        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it clears the
-        // speaker's look-at and sends the CHIM_SpeechStopped mod event.
+        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it sends the
+        // CHIM_SpeechStopped mod event.
         static void endDialogue(RE::Actor* argNpc);
 
-        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that
-        // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
+        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that HeadTracking set.
+        // The player is left alone.
         static void clearLookAt(RE::Actor* argNpc);
+
+        // Game thread only. Queues CHIM_Helpers.LookAtTracked(npc, target, token): the helper turns npc toward
+        // target only while HeadTracking still holds argToken for it, so a call that runs late after a release
+        // does nothing. The player is never turned.
+        static void lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken);
 
         // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken): the NPC
         // walks to the target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
@@ -65,6 +71,11 @@ namespace chim {
         // npc toward the player when farther than 200, plays IdleTake and calls notifyTakeHeldItem. Queuing it
         // does not move the item. Returns false when it could not be queued.
         static bool takeHeldItemFromPlayer(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.PickUpLooseItem(npc, item, token). The helper walks npc to the
+        // loose item with PathToReference when farther than 128 (a seated npc leaves its furniture first), plays
+        // IdleTake and calls notifyPickUpItem. Queuing it does not move the item. Returns false when it could not be queued.
+        static bool pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken);
 
         // Game thread only. Queues CHIM_Helpers.LetterCourierTrip(player, base, name, distance, token): a copy
         // of base appears argDistance units behind the player, named argName, walks up, calls
@@ -177,6 +188,12 @@ namespace chim {
         // Lets a suspended take helper stop when the line or connection changed.
         static bool takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
+        // CHIM_Functions.notifyPickUpItem: the pick-up helper finished. PickUpItem measures before the item moves.
+        static void notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // Lets a suspended pick-up helper stop when the line or connection changed.
+        static bool pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+
         // CHIM_Functions.letterCourierCurrent: the letter courier's helper may keep walking for this token.
         static bool letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken);
 
@@ -268,11 +285,26 @@ namespace chim {
         static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
             std::vector<std::string> argRoles, std::string argPayloadJson);
 
+        // Longest details CHIM_Functions.requestExtensionComment accepts; the server takes at most 2 KiB.
+        static constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
+
+        // CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson): asks speaker for one unprompted
+        // line about a server extension's event (dialogue.extension_comment). eventType is ext.<extension id>.<name>;
+        // detailsJson is a small JSON object ("" for none) the extension reads to write the prompt. The line follows
+        // the automatic comment rules (DialogueRequests::requestExtensionComment) on the game thread. True when the
+        // attempt was queued for the game thread; false, and logged, when an argument is invalid or no game is
+        // ready. The attempt can still be skipped there or by the server.
+        static bool requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson);
+
         // CHIM_Functions.setMouthBusy(npc, busy): another mod says npc's mouth is in use (or free again), so
         // its AI lines wait for it (MouthBusy). Marks end with the load. Safe from any thread.
         static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
 
         // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on
+        // npc now (HeadTracking). Called by CHIM_Helpers.LookAtTracked before it turns the head. Safe from any thread.
+        static bool headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken);
     };
 }

@@ -33,6 +33,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
 #include "features/dialogue/CombatActions.h"
@@ -46,6 +47,7 @@
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/dialogue/PlayerAttention.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
@@ -369,7 +371,7 @@ namespace chim {
         return sendTo(listener, reason, argText, "standard", *argSession);
     }
 
-    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession) {
+    bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession, const std::string& argSceneNote) {
         // Chosen like a typed line, in the session the chat was opened for, but nothing is said for the player:
         // the server writes the turn itself. Earlier automatic lines and Rechat give way to it as to a typed line.
         invalidateCompanionComment();
@@ -390,7 +392,12 @@ namespace chim {
             tellPlayer("Nobody is close enough to keep talking.");
             return false;
         }
-        return sendTo(listener, reason, std::string(), CONTINUE_INPUT_MODE, *argSession);
+        // Inject & Chat: the note's chain_id travels in argText and becomes dialogue.scene_note (see sendTo).
+        const bool namesNote = !argSceneNote.empty() && ServerHandshake::get().continueSceneNoteGeneration().has_value();
+        if (!argSceneNote.empty() && !namesNote) {
+            spdlog::info("continue_scene_note_skipped reason=server_capability");
+        }
+        return sendTo(listener, reason, namesNote ? argSceneNote : std::string(), CONTINUE_INPUT_MODE, *argSession);
     }
 
     std::vector<DialogueRequests::DirectorSceneMember> DialogueRequests::explicitGroup(const LoadSession& argSession) {
@@ -532,7 +539,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
-        std::string& argProblem) {
+        std::string& argProblem, std::string* argNoteId) {
         // A scene note belongs to the game it was written in, and is checked here before anything is queued.
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
             argProblem = "The game changed since the chat opened.";
@@ -551,8 +558,9 @@ namespace chim {
             argProblem = "The server has not confirmed scene note support.";
             return false;
         }
+        const auto noteId = Uuid::random();
         nlohmann::json body = {{"type", DIRECTOR_NOTE_TYPE}, {"playthrough_id", argSession.playthroughId},
-            {"session_id", argSession.sessionId}, {"chain_id", Uuid::random()}, {"text", argText}};
+            {"session_id", argSession.sessionId}, {"chain_id", noteId}, {"text", argText}};
 
         // The answer arrives on the API worker. Only a 2xx answer counts as posted; an answer that never
         // clearly arrived is reported as unconfirmed, so the page never claims success it cannot know.
@@ -599,6 +607,9 @@ namespace chim {
             return false;
         }
         spdlog::info("director_note_queued bytes={}", argText.size());
+        if (argNoteId) {
+            *argNoteId = noteId;
+        }
         return true;
     }
 
@@ -1056,6 +1067,9 @@ namespace chim {
             body[BOOK_SUMMARY_FIELD] = {{"rid", argText}};
         } else if (scene && !continueTurn) {
             body["dialogue"]["observation"] = argText;
+        } else if (continueTurn && !argText.empty()) {
+            // Inject & Chat: argText is the chain_id of the scene note the NPC reacts to, never words.
+            body["dialogue"]["scene_note"] = argText;
         }
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
         // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
@@ -1285,6 +1299,8 @@ namespace chim {
         const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
         // The held item is offered only on the original direct line, while the player grabs it right now.
         const auto takeHeldItemGeneration = directPlayerLine ? ServerHandshake::get().takeHeldItemGeneration() : std::nullopt;
+        // Loose objects near the answering NPC are listed only on the original direct line.
+        const auto pickUpItemGeneration = directPlayerLine ? ServerHandshake::get().pickUpItemGeneration() : std::nullopt;
         // Forgiveness is offered only while this connection's health answer still has the capability.
         // The integer flag is added from the guard bounty read below, and only for a known positive
         // total. The same generation is required again immediately before the POST is written.
@@ -1373,6 +1389,13 @@ namespace chim {
             if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
                 body[TakeHeldItem::CAPABILITY] = 1;
                 body[TakeHeldItem::FIELD] = std::move(held);
+            }
+        }
+        if (pickUpItemGeneration) {
+            nlohmann::json targets;
+            if (PickUpItem::get().offer(*argListener, argSession, chainId, *pickUpItemGeneration, targets)) {
+                body[PickUpItem::CAPABILITY] = 1;
+                body[PickUpItem::TARGETS] = std::move(targets);
             }
         }
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
@@ -1501,6 +1524,7 @@ namespace chim {
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
             TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
+            PickUpItem::get().noteDirectLine(chainId, body.contains(PickUpItem::CAPABILITY) ? pickUpItemGeneration : std::nullopt);
             FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
             CombatActions::get().noteDirectLine(chainId,
                 body.contains(CombatActions::ATTACK) || body.contains(CombatActions::BRAWL) || body.contains(CombatActions::SURRENDER)
@@ -1679,6 +1703,15 @@ namespace chim {
                 DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
                     Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
+                // The server names the NPC that will answer (after its extensions): it turns to the
+                // player now, before the reply is generated. Older servers send no responder_rid.
+                if (argResponse.body.is_object()) {
+                    if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
+                        if (const auto responder = ReferenceResolver::parseRid(rid->get<std::string>())) {
+                            PlayerAttention::request(*responder, session.localEpoch);
+                        }
+                    }
+                }
                 return;
             }
             onRefused(argResponse, listenerName, session);
@@ -1701,7 +1734,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration ||
+            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1711,7 +1744,7 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1836,6 +1869,13 @@ namespace chim {
                     const bool hadItem = argBody.erase(TakeHeldItem::FIELD) > 0;
                     if (hadFlag || hadItem) {
                         spdlog::info("take_held_item_dropped reason=server_capability_changed");
+                    }
+                }
+                if (pickUpItemGeneration && ServerHandshake::get().pickUpItemGeneration() != pickUpItemGeneration) {
+                    const bool hadFlag = argBody.erase(PickUpItem::CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(PickUpItem::TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        spdlog::info("pick_up_item_dropped reason=server_capability_changed");
                     }
                 }
                 if (giveItemGeneration && ServerHandshake::get().giveItemToGeneration() != giveItemGeneration) {
@@ -1974,6 +2014,7 @@ namespace chim {
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
                 TakeHeldItem::get().withdrawOffer(chainId);
+                PickUpItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
                 CombatActions::get().withdrawOffer(chainId);
                 CastSpellCapture::get().withdrawOffer(chainId);
@@ -2022,6 +2063,7 @@ namespace chim {
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
             TakeHeldItem::get().withdrawOffer(chainId);
+            PickUpItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
             CombatActions::get().withdrawOffer(chainId);
             CastSpellCapture::get().withdrawOffer(chainId);
@@ -2364,6 +2406,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
+        PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CombatActions::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
@@ -2409,6 +2452,7 @@ namespace chim {
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
+        PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CombatActions::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
@@ -2898,6 +2942,22 @@ namespace chim {
                     bytes += markerBytes;
                     item = std::move(withKind);
                 }
+            }
+        }
+        // Books and notes say so, so the prompt can tell "The Dreamstride (book)" from any other item. It uses only the
+        // bytes left after identities and Consume hints. A server that does not know item_kind drops it.
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto* book = RE::TESForm::LookupByID<RE::TESObjectBOOK>(snapshot.items[index].formId);
+            if (!book) {
+                continue;
+            }
+            auto& item = items[index];
+            auto withKind = item;
+            withKind["item_kind"] = book->IsNoteScroll() ? "note" : "book";
+            const auto markerBytes = compactSize(withKind) - compactSize(item);
+            if (bytes + markerBytes <= INVENTORY_JSON_BYTES) {
+                bytes += markerBytes;
+                item = std::move(withKind);
             }
         }
         inventory["truncated"] = truncated;
