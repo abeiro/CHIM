@@ -119,6 +119,9 @@ namespace chim {
             const auto continueSpeaking = capabilities->find("continue_speaking");
             result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
                 continueSpeaking->get<bool>();
+            const auto continueSceneNote = capabilities->find("continue_scene_note");
+            result.continueSceneNote = continueSceneNote != capabilities->end() && continueSceneNote->is_boolean() &&
+                continueSceneNote->get<bool>();
             // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
             const auto deliveryExtras = capabilities->find("chat_delivery_extras");
             result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
@@ -132,6 +135,9 @@ namespace chim {
             // The held item is sent, and take_held_item offered, only to a server that says it takes them.
             const auto takeHeldItem = capabilities->find("take_held_item");
             result.takeHeldItem = takeHeldItem != capabilities->end() && takeHeldItem->is_boolean() && takeHeldItem->get<bool>();
+            // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
+            const auto pickUpItem = capabilities->find("pick_up_item");
+            result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
             // Auto Chat goes only to a server that says it writes the player's line.
             const auto autoChat = capabilities->find("auto_chat");
             result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
@@ -141,6 +147,9 @@ namespace chim {
             // Game event comments go only to a server that says it takes dialogue.event_comment.
             const auto eventComments = capabilities->find("event_comments");
             result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            const auto extensionComments = capabilities->find("extension_comments");
+            result.extensionComments = extensionComments != capabilities->end() && extensionComments->is_boolean() &&
+                extensionComments->get<bool>();
             const auto candidates = capabilities->find("event_comment_candidates");
             result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
                 candidates->get<bool>();
@@ -645,6 +654,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::pickUpItemGeneration() const {
+        // The same connection rule as takeHeldItemGeneration(), for pick_up_item alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.pickUpItem) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     bool ServerHandshake::autoChat() const {
         // Same connection rule as the delivery extras.
         std::lock_guard lock(stateMutex);
@@ -704,6 +722,11 @@ namespace chim {
         return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
     }
 
+    bool ServerHandshake::extensionComments() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.extensionComments;
+    }
+
     bool ServerHandshake::eventCommentCandidates() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.eventCommentCandidates;
@@ -734,6 +757,15 @@ namespace chim {
         // Same connection rule as scene notes: only a compatible, open connection that reported the flag.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSceneNoteGeneration() const {
+        // A Continue Speaking turn names the scene note only on a connection that also takes Continue Speaking.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking || !current.continueSceneNote) {
             return std::nullopt;
         }
         return generation;

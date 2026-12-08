@@ -42,19 +42,17 @@ namespace chim {
         if (!state || state->IsUnconscious() || state->GetLifeState() != RE::ACTOR_LIFE_STATE::kAlive) {
             return false;
         }
-        const auto posture = state->GetSitSleepState();
-        switch (posture) {
+        // Standing, seated and everything between them is fine: an NPC that stood up to talk is on its way
+        // back to its seat, and furniture may still be recorded for one that left it. Only a bed is not.
+        switch (state->GetSitSleepState()) {
             case RE::SIT_SLEEP_STATE::kWantToSleep:
             case RE::SIT_SLEEP_STATE::kWaitingForSleepAnim:
             case RE::SIT_SLEEP_STATE::kIsSleeping:
             case RE::SIT_SLEEP_STATE::kWantToWake:
                 return false;
             default:
-                break;
+                return true;
         }
-        // A standing NPC (kNormal) may still have furniture recorded, such as a bench it left, so only an
-        // NPC that is sitting down or getting up is turned away for it.
-        return posture == RE::SIT_SLEEP_STATE::kNormal || posture == RE::SIT_SLEEP_STATE::kIsSitting || !argNpc.GetOccupiedFurniture().get();
     }
 
     void SeatOrder::begin(bool argResumeFollow) {
@@ -68,6 +66,15 @@ namespace chim {
         furnitureAttempts = 0;
         tried.clear();
         orderStartHours = gameHours();
+    }
+
+    void SeatOrder::restore(bool argResumeFollow, float argStartHours, Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, bool argSeated,
+        RE::Actor& argNpc) {
+        // The calendar is part of the save, so the saved start time still measures the order's duration.
+        begin(argResumeFollow);
+        orderStartHours = argStartHours;
+        target(argKind, argPoint, argFormId, argNpc);
+        seated = argSeated;
     }
 
     void SeatOrder::target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc) {
@@ -89,23 +96,24 @@ namespace chim {
     }
 
     SeatOrder::Step SeatOrder::check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason) {
-        // The end of the order comes first: its game time is up, or the player went away. Without a
-        // readable calendar the order ends only in the other ways.
+        // The end of the order comes first: its game time is up. Without a readable calendar the order
+        // ends only in the other ways.
         const auto& settings = Config::get().seat;
         const auto now = Clock::now();
-        const auto hours = gameHours();
-        if (orderStartHours >= 0.0f && hours >= 0.0f && hours - orderStartHours >= settings.durationGameHours) {
+        if (expired()) {
             argReason = "duration";
             return Step::FINISH;
         }
+        // Waiting in place, or already seated once: nothing more to watch, and the player going away
+        // does not end it; the NPC stays until the order's time is up. A seated NPC may stand up for a
+        // moment to talk; its package seats it again.
+        if (holdsWithoutPlayer()) {
+            return Step::KEEP;
+        }
+        // Still on its way to a seat: a player who went away ends the order, as the seat was chosen near them.
         if (playerLeft(argNpc, argPlayer)) {
             argReason = "player_left";
             return Step::FINISH;
-        }
-        // Waiting in place, or already seated once: nothing more to watch. A seated NPC may stand up
-        // for a moment to talk; its package seats it again.
-        if (current == Kind::WAIT || seated) {
-            return Step::KEEP;
         }
         const auto reference = point.get();
         if (!reference || reference->GetFormID() != pointId || reference->IsDisabled() || reference->IsDeleted()) {
@@ -158,6 +166,11 @@ namespace chim {
         return Step::KEEP;
     }
 
+    bool SeatOrder::expired() const {
+        const auto hours = gameHours();
+        return orderStartHours >= 0.0f && hours >= 0.0f && hours - orderStartHours >= Config::get().seat.durationGameHours;
+    }
+
     bool SeatOrder::currentlySeated(RE::Actor& argNpc) const {
         const auto* state = argNpc.AsActorState();
         if (current == Kind::WAIT || !state || state->GetSitSleepState() != RE::SIT_SLEEP_STATE::kIsSitting) {
@@ -176,13 +189,22 @@ namespace chim {
     }
 
     std::vector<RE::FormID> SeatOrder::skipped() {
+        // The seats of this order first, then the ones that failed lately.
+        auto skip = tried;
+        const auto failed = recentlyUnreachable();
+        skip.insert(skip.end(), failed.begin(), failed.end());
+        return skip;
+    }
+
+    std::vector<RE::FormID> SeatOrder::recentlyUnreachable() {
         // Expired entries are dropped here, so the list stays small.
         const auto now = Clock::now();
         std::erase_if(unreachable, [now](const auto& argEntry) { return argEntry.second <= now; });
-        auto skip = tried;
+        std::vector<RE::FormID> failed;
+        failed.reserve(unreachable.size());
         for (const auto& [formId, until] : unreachable) {
-            skip.push_back(formId);
+            failed.push_back(formId);
         }
-        return skip;
+        return failed;
     }
 }

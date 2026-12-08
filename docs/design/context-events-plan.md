@@ -23,6 +23,21 @@ dialogue request's `actors.nearby` adds, with player input only, the other loade
 listening range) with `dead`, `hostile`, `in_combat` and `far` (beyond `ListenDistance`, out of earshot),
 so a line can name them.
 
+**Witnessed crimes (2026-12-02, `features/context/CrimeEvents`):** the game's tracked statistics `Murders`,
+`Assaults`, `Items Stolen` and `Pockets Picked` each become one `player.action` with payload
+`{"action": "crime", "kind": "murder"|"assault"|"theft"|"pickpocket", "bounty_delta", "crime_faction"}` (plus
+`crime_faction_rid`, `victim_witnessed` and `description`). Witnesses are read when the statistic goes up:
+managed-kind NPCs alive, loaded and within `ListenDistance` whose `RequestDetectionLevel` of the player is
+above zero, listed with role `witness`. A crime nobody detected is not sent. The event waits 1.5 seconds so
+the reported bounty is in: the victim is the actor the player last killed (murder) or hit (assault), the
+actor whose pocket was opened (pickpocket), or the nearest loaded owner of what the player last activated
+(theft; NPC owner by base, faction owner by membership, the cell's owner when the object has none). The
+victim is listed once as `target`; `victim_witnessed` says whether it detected the player too, and a crime
+only the victim saw is still sent. `bounty_delta` is the rise of the crime faction's bounty since the last
+activation, the first hit of a fight, or the previous crime. `crime_faction` is the editor ID, empty when the
+game does not keep it. Repeated thefts or pickpockets from the same victim within 30 seconds are one event.
+Murders are still also sent as `killed`. Not yet tested in game.
+
 ## Already sent
 
 | Event | Game source |
@@ -31,7 +46,7 @@ so a line can name them.
 | `ambient_dialogue` | `TESTopicInfoEvent` + `SubtitleManager` |
 | `menu_dialogue` | `TESTopicInfoEvent` + `MenuTopicManager` |
 | `npc.action` / `player.action`: `draw_weapon`, `sheathe_weapon` | SKSE `ActionEvent` |
-| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu) | `ContainerMenu` patches + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
+| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu, gift to any NPC) | `ContainerMenu` patches + `GiftMenu` + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
 
 Follower exchange facts (ItemEvents, ContainerMenuPatch) follow only a ContainerMenu in NPC mode whose
 partner is a loaded, living player teammate, and only on SkyrimSE 1.6.1170.0 after exact byte checks;
@@ -52,9 +67,15 @@ instance and alternate per item. At the close (game thread) the worn set is read
 whose events end opposite to how they began is sent when the worn set confirms it; equip then undo is
 left out, and any mismatch drops the whole window. Its party is read at the close.
 
+What the player gives in the GiftMenu is sent as `items_transferred` too, for any loaded, living NPC and
+without the patches. The receiver's handle is copied when the menu opens, item moves from the player are
+collected as plain FormIDs, and at the close the receiver is checked on the game thread and the moves to it
+are queued. What the NPC then wears is not followed, nor is a GiftMenu where the player receives. Each close
+logs `item_gift_closed` with the number of facts. Not verified in game.
+
 Not covered: equipment changed in an exchange before its first transfer or in an exchange without a
 transfer, changes after a menu closed, hotkey or Favorites equipment, an InventoryMenu change without an
-equip event, a second worn copy of the same item (which drops that actor's equipment), gift, barter,
+equip event, a second worn copy of the same item (which drops that actor's equipment), barter,
 pickpocket and loot menus.
 
 ## Group 1: easy, no server change
@@ -124,7 +145,7 @@ Validation gates:
 
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
-| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). Other NPCs, gift, barter and theft remain open. |
+| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). So are gifts to any NPC. Other exchanges, barter and theft remain open. |
 | `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts and levers are done (see above). |
 | `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |

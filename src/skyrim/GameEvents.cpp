@@ -14,6 +14,7 @@
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
+#include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/SmartWait.h"
@@ -33,6 +34,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/PluginDialogue.h"
@@ -64,6 +66,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
@@ -81,6 +84,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
+#include "skyrim/NearbyLooseItems.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
@@ -113,6 +117,7 @@ namespace chim {
             GiveGoldTo::get().onActorLost(argActor->GetFormID());
             GiveItemTo::get().onActorLost(argActor->GetFormID());
             TakeHeldItem::get().onActorLost(argActor->GetFormID());
+            PickUpItem::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -169,6 +174,8 @@ namespace chim {
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
+            ComeCloser::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // A room question, helper note or stock expiry waits here. It returns at once when none is open.
             RoomRental::get().onPlayerUpdate(*argPlayer);
@@ -691,6 +698,7 @@ namespace chim {
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
                 TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -705,6 +713,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
+                HeadTracking::forgetAll("pre_load");
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
@@ -737,6 +746,7 @@ namespace chim {
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
                 TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);
@@ -752,6 +762,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
+                HeadTracking::forgetAll("new_game");
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
                 break;
@@ -1043,7 +1054,9 @@ namespace chim {
             // dead is false at the moment of death and true when the body is processed later.
             if (!argEvent.dead && argEvent.actorDying) {
                 auto* dying = argEvent.actorDying->As<RE::Actor>();
-                ActionEvents::onDeath(dying, argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr);
+                auto* killer = argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr;
+                ActionEvents::onDeath(dying, killer);
+                CrimeEvents::get().onKill(killer, dying);
                 if (dying) {
                     SheatheWeapon::get().onActorLost(dying->GetFormID());
                     OpenInventory::get().onActorLost(dying->GetFormID());
@@ -1081,9 +1094,37 @@ namespace chim {
                 CastSpellExecute::get().onActorLost(actor->GetFormID());
             }
         });
-        // Level-ups and learned shouts and Words of Power arrive as the game's tracked statistics, once each.
+        // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
+        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
         listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
             ActionEvents::onTrackedStat(argEvent.stat);
+            const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onTrackedStat(stat);
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [stat]() { CrimeEvents::get().onTrackedStat(stat); });
+            }
+        });
+        // The player's hits, as the possible victim of an assault. Every fighter's hits come through
+        // here, so anything not hit by the player is dropped before any other work.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* target = argEvent.target ? argEvent.target->As<RE::Actor>() : nullptr;
+            if (!player || !target || argEvent.cause.get() != static_cast<RE::TESObjectREFR*>(player)) {
+                return;
+            }
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onHit(player, target);
+                return;
+            }
+            const auto targetHandle = target->GetHandle();
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [targetHandle]() {
+                    if (const auto hitTarget = targetHandle.get()) {
+                        CrimeEvents::get().onHit(RE::PlayerCharacter::GetSingleton(), hitTarget.get());
+                    }
+                });
+            }
         });
         listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
             ActionEvents::onSleep(true, false);
@@ -1127,6 +1168,7 @@ namespace chim {
         });
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+            CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
         });
         listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
             CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
@@ -1172,7 +1214,11 @@ namespace chim {
             ItemEvents::get().onContainerChanged(argEvent);
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
-            if (argEvent.oldContainer != 0 || argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+            // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
+                NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;
             }
             if (!argEvent.reference) {
@@ -1218,7 +1264,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=20");
+        spdlog::info("script_events_registered count=21");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first

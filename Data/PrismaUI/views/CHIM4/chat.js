@@ -859,6 +859,8 @@
     }
 
     // Continue Speaking: the NPC a typed line would reach keeps talking. The plugin says why when it cannot.
+    // afterNote is the request of the scene note Inject & Chat just posted: the plugin names that note to the
+    // server, so the NPC reacts to it instead of only carrying on the conversation.
     function requestContinue(afterNote) {
         if (draftTarget !== 'npc') {
             showStatus('Continue Speaking is for the NPCs. Choose Talk to NPCs first.');
@@ -873,7 +875,12 @@
             return;
         }
         lastContinueAt = now;
-        if (sendCommand({action: 'continue', token: draftToken, opening: opening}) !== 'sent') {
+        var command = {action: 'continue', token: draftToken, opening: opening};
+        if (afterNote) {
+            command.page = pageId;
+            command.note = afterNote;
+        }
+        if (sendCommand(command) !== 'sent') {
             showStatus('Continue Speaking did not reach the game.');
         }
     }
@@ -3044,7 +3051,7 @@
                 sceneNoteInput.value = '';
             }
             showNoteStatus('Scene note posted. Asking the NPC to react...', 'posted');
-            requestContinue(true);
+            requestContinue(sent.request);
             return;
         }
         if (data.outcome === 'posted') {
