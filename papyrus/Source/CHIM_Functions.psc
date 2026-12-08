@@ -67,6 +67,9 @@ bool function giveGoldCurrent(Actor npc, String token) Global Native
 ; TakeHeldItemFromPlayer finished. chim.dll measures again before the item moves.
 function notifyTakeHeldItem(Actor npc, String token, String reason) Global Native
 bool function takeHeldItemCurrent(Actor npc, String token) Global Native
+; PickUpLooseItem finished. chim.dll measures again before the item moves.
+function notifyPickUpItem(Actor npc, String token, String reason) Global Native
+bool function pickUpItemCurrent(Actor npc, String token) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
 ; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
@@ -128,12 +131,20 @@ function letterCourierFailed(String token, String reason) Global Native
 ; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
 ; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
 bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+; Asks speaker for one unprompted line about a CHIM server extension's event ("ext.<extension id>.<name>").
+; The extension writes the prompt on the server from detailsJson (a small JSON object, "" for none).
+; The line follows the automatic comment rules: nothing while the player talks, another line plays or
+; a fight goes on, and the speaker must be a registered NPC near the player. True when the attempt was
+; queued; the game or the server may still skip it.
+bool function requestExtensionComment(String eventType, Actor speaker, String detailsJson) Global Native
 ; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
 ; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
 ; skipped after that. Marks end when another save is loaded.
 function setMouthBusy(Actor npc, bool busy) Global Native
 ; True while npc is marked mouth-busy.
 bool function isMouthBusy(Actor npc) Global Native
+; True while token is the look-at chim.dll wants on npc now. Used by CHIM_Helpers.LookAtTracked.
+bool function headTrackingCurrent(Actor npc, int token) Global Native
 ; LetterNoteToCourier gave the note of token to the vanilla courier.
 function letterNoteHandedOff(String token) Global Native
 ; LetterNoteToCourier could not place the note or reach the vanilla courier; the server's next call places it again.

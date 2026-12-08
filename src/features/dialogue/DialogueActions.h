@@ -27,9 +27,7 @@
 // give_gold_to result is handed to GiveGoldTo, which gives the captured Gold001 amount to the
 // captured player or nearby NPC after that same line is checked again. A give_item_to result is
 // handed to GiveItemTo, which gives one captured plain stack to the captured player or nearby NPC,
-// or walks a farther NPC and then gives that same stack, with no extra confirmation. A pickup_item
-// result is handed to PickupItem, which picks up one captured visible loose reference without a walk.
-// A create_task or resolve_task result is handed to NpcTasks, which changes nothing in the game and
+// or walks a farther NPC and then gives that same stack, with no extra confirmation. A create_task or resolve_task result is handed to NpcTasks, which changes nothing in the game and
 // only confirms that the message still belongs to the active direct line. An
 // arrest_player result is handed to ArrestPlayer, which asks the player after that same wait.
 // Submit sends the player to jail only when the jail cell is witnessed. Resist starts combat only

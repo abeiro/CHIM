@@ -35,7 +35,7 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/NpcTasks.h"
-#include "features/dialogue/PickupItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/PluginDialogue.h"
@@ -66,6 +66,7 @@
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
@@ -83,6 +84,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
+#include "skyrim/NearbyLooseItems.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
@@ -115,6 +117,7 @@ namespace chim {
             GiveGoldTo::get().onActorLost(argActor->GetFormID());
             GiveItemTo::get().onActorLost(argActor->GetFormID());
             TakeHeldItem::get().onActorLost(argActor->GetFormID());
+            PickUpItem::get().onActorLost(argActor->GetFormID());
             DialogueActions::get().onActorLost(argActor->GetFormID());
         }
 
@@ -171,6 +174,8 @@ namespace chim {
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
+            ComeCloser::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
             // A room question, helper note or stock expiry waits here. It returns at once when none is open.
             RoomRental::get().onPlayerUpdate(*argPlayer);
@@ -685,9 +690,9 @@ namespace chim {
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
-                PickupItem::get().clear();
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 AgentRegistry::get().clear();
@@ -702,6 +707,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("pre_load");
+                HeadTracking::forgetAll("pre_load");
                 break;
             case SKSE::MessagingInterface::kNewGame:
                 // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
@@ -733,9 +739,9 @@ namespace chim {
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
-                PickupItem::get().clear();
                 NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
                 OpenInventory::get().clear();
                 Training::get().clear();
                 CompanionOrders::get().onGameStarted(true);
@@ -751,6 +757,7 @@ namespace chim {
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
                 VanillaVoiceMute::restoreAll("new_game");
+                HeadTracking::forgetAll("new_game");
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
                 break;
@@ -1198,7 +1205,11 @@ namespace chim {
             ItemEvents::get().onContainerChanged(argEvent);
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
-            if (argEvent.oldContainer != 0 || argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+            // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
+                NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;
             }
             if (!argEvent.reference) {

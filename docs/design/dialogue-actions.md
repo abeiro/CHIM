@@ -155,21 +155,6 @@ and `count`, taken from stacks the purchase stack read will give. Gold is not a 
 the flag and both lists. They are removed before the POST if the generation changed
 (`give_item_to_dropped reason=server_capability_changed`). No other request carries them.
 
-The same direct line carries `"pickup_item": 1` only when the health answer has
-`server.capabilities.pickup_item` as the JSON boolean `true`, that answer's generation is the same
-live generation as `action_receipts`, the line carries `action_receipts`, the listener is a managed
-NPC (loaded, alive, awake, out of combat) and at least one visible loose item qualifies. The flag
-is that integer `1`. The same line then carries `pickup_item_candidates`: at most 12 rows, each
-exactly `rid`, `base_rid`, `name` and `distance`, nearest first. They come from the visible
-loose-item scan (`NearbyLooseItems`), so the NPC can see each one. A row is kept only when the
-reference is within 300 units of the NPC, enabled, not deleted, 3D loaded, not blocked for
-activation, not in a quest alias and not a quest object, its base is not a runtime (`FF`) form, and
-its owner (the cell's owner when the reference has none) is nobody, the NPC, or the player. A
-faction owner is someone else. `name` is cleaned of control characters and cut to 160 bytes.
-`distance` is rounded to two decimals. No row means no flag and no list. The line that opens a
-Rechat keeps both. They are removed before the POST if either generation changed
-(`pickup_item_dropped reason=server_capability_changed`). No other request carries them.
-
 The same direct line carries `"npc_tasks": 1` only when the health answer has
 `server.capabilities.npc_tasks` as the JSON boolean `true`, that answer's generation is the same
 live generation as `action_receipts`, the line carries `action_receipts`, and the listener is the
@@ -229,7 +214,6 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `arrest_player`: see below. It names the captured crime faction and the last NPC reply. The player then submits or resists.
 - `give_gold_to`: see below. It names one exposed recipient and the captured amount. The game gives that gold.
 - `give_item_to`: see below. It names one exposed recipient, one exposed base and the captured count. The game gives that stack. Gold is not a choice.
-- `pickup_item`: see below. It names one row of that line's `pickup_item_candidates`. The NPC picks up that reference without walking.
 - `create_task`, `resolve_task`: see below. Nothing runs in the game. The plugin confirms the message so the server can write the task.
 - `follow_actor`: see below. It names one exposed target. The NPC follows the selected actor. Selecting the player uses the existing Follow Player route.
 
@@ -521,16 +505,19 @@ A teammate without that faction, or a faction member who is not a teammate, gets
 plugin does not call `PlayerFollowers::standingOf`. Gift never selects the container.
 
 `applied` / `menu_opened` is one later open of that menu name. The menu callback may be a UI
-thread, so the target is read on the game thread: `GetTargetRefHandle()` resolves to the captured
-handle and FormID, on the same load. `ContainerMenu` must also be in NPC mode. A second open does
+thread, so the target is read on the game thread: the menu's target handle resolves to the captured
+handle and FormID, on the same load. `GiftMenu` is checked by its receiver, because the CommonLib
+`GetTargetRefHandle()` of that menu is the giver, here the player. `BarterMenu` uses its own address
+ID, because the one in the pinned CommonLib is wrong for AE. `ContainerMenu` must also be in NPC mode. A second open does
 not report again. Closing the menu does not cancel `applied`. Another actor, menu, mode or load
 does not apply. If 15 seconds pass with no matching open, the receipt is `expired` /
 `menu_not_observed`, including when no later menu event arrives. The wait is checked from the menu
 callback, the existing player update and the next direct line. A death or bleedout before that
 witness is `unknown` / `actor_lost`. A load discards the receipt.
 
-Follower `ContainerMenu` exchanges stay with `ItemEvents`. Barter and gift are not taught to that
-path. Nothing is moved by this action.
+Follower `ContainerMenu` exchanges stay with `ItemEvents`, which also reports what the player gives in
+`GiftMenu`, so the NPC's next reply knows it. Barter is not taught to that path. Nothing is moved by this
+action.
 
 Not verified in game.
 
@@ -595,14 +582,42 @@ sent `come_closer: 1`. A replay of the same action message is ignored. A second 
 for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
 `cancelled/superseded`.
 
-The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
-same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
-15 seconds and stops waiting within 160 units. Companion orders and Background Life keep their
-packages. The owner token coordinates the two CHIM actions that share this offset.
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 walks the NPC
+with the shared Papyrus `KeepOffsetFromActor` slot and then leaves it waiting. Beyond 250 units
+(`ComeCloser::WALK_DISTANCE`) the helper calls `KeepOffsetFromActor` on the player with no offset, a
+catch-up radius of 100000 so the NPC always walks and never runs, and a follow radius of 150 so it
+stops short of the player instead of walking into them. It waits at most 20 seconds and stops
+waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NPC up, and a sandbox
+or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
+after `approach_issued`), and on a seated NPC it slides the NPC out of the furniture without the
+stand-up animation and leaves it stuck there (seen in game). `PathToReference` did not get a seated
+NPC up either: the call never returned. So for a seated NPC beyond 250 units chim.dll does not
+start the Papyrus walk at all. It queues the CHIM Follow order (`CompanionOrders::queuePlayerOrder`),
+whose alias package makes the NPC stand up with its animation and walk over, and
+`ComeCloser::onPlayerUpdate` switches it to the Wait order once it stands within 220 units
+(`come_closer_observed`, then `come_closer_wait`). After 30 seconds without getting there it gets
+the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route.
+When the order slots refuse the NPC (`come_closer_follow_refused`), the Papyrus walk below runs as
+before. In that walk a seated NPC first goes through
+`CHIM_Helpers.ComeCloserPath`, which places an XMarker 150 units from the player on the NPC's side and
+walks the NPC there with `PathToReference(marker, 0.5)` (this plays the stand-up), then deletes the
+marker. Only an NPC that stands gets the offset. A standing NPC that has not closed 64 units after 3
+seconds gets the same path. An NPC still seated at the end is reported `out_of_reach` and gets no
+Wait order. A
+teammate that is actively following (`WaitingForPlayer` 0) is left to its follow package, which
+`PathToReference` could wait on forever.
+
+When chim.dll measures arrival, it queues the CHIM Wait order (the same one as the CHIM window's
+Wait button, `CompanionOrders::queuePlayerOrder`) for the NPC, so the NPC holds position where it
+stopped instead of going back to a package that could take it elsewhere. The log line is
+`come_closer_wait message_id=... npc=... queued=true|false`. The order ends like any Wait order:
+Follow, Release, the reset key or Halt AI Actions. When the order cannot be queued (no free slot,
+the NPC is not eligible for orders), the NPC returns to its own package as before. The owner token
+coordinates the CHIM actions that share this offset.
 
 On the game thread the actor must still be the managed agent for this load, character and chain,
-3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
-does not hold it (`refused` / `movement_held` otherwise). A gap of 384 or less does not issue
+3D loaded, alive, awake and not in combat. A gap above 250 takes the shared slot only when Inspect
+does not hold it (`refused` / `movement_held` otherwise). A gap of 250 or less does not issue
 movement. `applied` / `arrived` requires a measured distance within 512 units while the actor is
 eligible and in the same worldspace or interior cell. A new line, disconnect, combat, death or
 bleedout stops the walk. Its token can release only its own offset on the current load. Loading
@@ -676,6 +691,10 @@ the direct line sent `consume: 1`. The base has to be one identity that line's `
 attached with an eligible `consume_kind` marker. The optional marker is a food, drink, or potion hint for the server. The game rechecks the actual item and stack before execution. A duplicated base ID is ambiguous. Distinct exact IDs can identify items that share a name. A replay of the same action message is ignored. A second action
 for that captured line is `binding_mismatch`. A line, a player cancel, or a capability generation
 that has moved on is `cancelled/superseded`. A load discards a receipt that has not been posted.
+
+Every `listener_inventory` row whose base is a book or note also carries `item_kind` (`book` or `note`), added last
+with the bytes left after identities and `consume_kind`, so the server can write `- The Dreamstride (book)` in the
+prompt. A server that does not know the field drops it.
 
 The donor is CHIM `3764eea9` `Plugin/Commands.cpp` Consume, which calls `Actor::DrinkPotion` once
 and rejects poison and anything that is not food or medicine. Drinks in that check are food items.
@@ -1039,35 +1058,6 @@ Not verified in game. The distant walk needs the same compiled `GiveGoldApproach
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.
 
-## Pick up item
-
-```json
-"result": {"kind": "npc_action", "action": "pickup_item", "owner_rid": "0001A694",
-           "character_id": 42,
-           "pickup_item": {"item_rid": "FF00ABCD", "base_rid": "0001397E"}}
-```
-
-`pickup_item` must be a JSON object whose only fields are `item_rid` and `base_rid`, naming one row
-of that line's `pickup_item_candidates` (both values must match the same row). An extra field,
-another owner or character, or a rid that was not exposed is `binding_mismatch`. A message for a
-line that is no longer the plugin's active direct line, on the same connection and load, is
-`cancelled` / `superseded`. One message is accepted per offer; a replay of that message is logged
-and ignored.
-
-The NPC does not walk. On the game thread the line, the connection generation and the load are
-checked again; a new line, push-to-talk or a reply cancel since the offer makes it
-`cancelled` / `superseded`, and a load discards the report. The NPC must still be the captured,
-managed handle, alive, awake and out of combat (`actors_unavailable` or `actor_not_eligible`).
-The reference must still resolve through the captured handle to the same reference and base,
-enabled, loaded, not blocked, not in a quest alias (`item_absent`), and still owned by nobody, the
-NPC or the player (`item_owned`). It must be within 350 units of the NPC (`failed` / `out_of_reach`).
-Then `Actor::PickUpObject` runs once with the reference's count (at least 1). It is
-`applied` / `item_picked_up` only when the NPC's count of that base then reads higher, and a notice
-`<NPC> picks up <item>.` is shown. Otherwise it is `unknown` / `not_observed`, or
-`unknown` / `unobservable` when the NPC could not be read again. Nothing is retried.
-
-Not tested in game.
-
 ## NPC tasks
 
 ```json
@@ -1130,6 +1120,61 @@ when the NPC's count of that base then reads higher, and a notice `<NPC> takes <
 
 VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
 Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
+
+## Pick up item
+
+Once health reports `pick_up_item`, a direct line to a managed NPC within 2048 units of the player
+lists the loose objects that NPC can see near it and sends `"pick_up_item": 1` with
+`"pick_up_item_targets": [{"rid": "FF000ABC", "name": "Dreamstride", "distance": 143.6}, ...]`
+(distance from the NPC, in game units). The list comes from the same bounded `NearbyLooseItems`
+scan the nearby-item observation uses (same cell, at most 600 units, line of sight, at most 12
+objects), and keeps only weapons, armor, ammo, misc items, books, potions, ingredients, keys, soul
+gems and scrolls with a playable base that are enabled, loaded and not blocked for activation. An
+object the player would steal (`stealing`) or one that fills a quest alias is left out, so an NPC
+never empties a shop shelf or takes a quest object. A line whose NPC sees nothing takeable sends
+neither field; it logs `pick_up_item_declined reason=no_items_seen visited=N partial=...` when the
+scan found nothing, `reason=no_takeable_item` when it saw objects but none qualified, and
+`reason=unobservable` when the scan could not run. Each offer logs `pick_up_item_offered` with the
+count.
+
+The scan walks the whole cell (about 4 ms) and keeps only loose-type references within 600 units,
+at most 256 of them, so static clutter in a large interior cannot crowd out the items. It then
+casts at most 24 sight rays, nearest first, within a 6 ms total. Each ray aims slightly above the
+object's bound centre and also succeeds when it stops within 16-32 units of that point, so a flat
+book lying on a table is not hidden by the table. The object the player most recently dropped is
+listed first without a sight check while it is still in the NPC's cell, loaded and within range.
+Every scan logs `nearby_loose_items_scan` with `visited`, `candidates`, `sight_checks`, `accepted`,
+`dropped_included`, `partial` and `elapsed_us`. The server offers the action as a closed choice of
+those names and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "pick_up_item", "owner_rid": "0001A694",
+           "character_id": 42, "pick_up_item": {"item_rid": "FF000ABC"}}
+```
+
+`pick_up_item` must be a JSON object whose only field is `item_rid`, one rid that line listed.
+Another NPC or character, a rid the line did not list, a stale chain, connection or load, or a
+second message for the same offer is refused (`pick_up_item_rejected`) and, when the message is
+marked, reported as `refused` / `binding_mismatch` or `cancelled` / `superseded`.
+
+On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
+combat, and the object must still be the same reference and base, loose, in the NPC's cell and
+within 1024 units of it (`item_absent` otherwise). While another action holds the NPC's
+KeepOffset slot the pick-up is refused with `movement_held`. `CHIM_Helpers.PickUpLooseItem` then
+runs: farther than 128 units the NPC walks to the object with `PathToReference` (a seated NPC
+leaves its furniture to walk), then faces it, plays `IdleTake` and reports `arrived`. After
+`arrived` everything is read again, the NPC must be within 300 units of the object and the player
+must not be grabbing it, then `Actor::PickUpObject` moves the whole reference into the NPC's
+inventory. It is `applied` / `item_picked_up` only when the NPC's count of that base then reads
+higher, with the notice `<NPC> picks up <item>.`; a count that does not grow is `unknown` /
+`not_observed`. Other reasons: `out_of_reach`, `interrupted` (death, bleedout, combat),
+`actors_unavailable`, `helper_unavailable`, `replaced`. A load discards the receipt. The log lines
+are `pick_up_item_accepted`, `pick_up_item_started`, `pick_up_item_applied` and
+`pick_up_item_result`.
+
+VR is not covered, as for the nearby-item observation. Not verified in game; in particular that
+`PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
+`CHIM_Helpers` and `CHIM_Functions` scripts.
 
 ## Use Soul Gaze
 
@@ -1247,13 +1292,12 @@ Reported only for something the plugin actually observed:
 | `recruit_follower` | Make Follower verified the actor in the stock Follower alias, teammate flag, current follower faction and count after the stock call | The NPC has started walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
-| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
+| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that the follow-up Wait order applied. A gap of 250 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |
 | `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, a mismatched gold change was corrected, or the optional comment was sent or spoken. |
 | `gold_transferred` | After one Gold001 move, the giver's inventory gold fell by the captured amount and the recipient's rose by that same amount | A message box, a walk, or a partial stack that was repaired |
-| `item_picked_up` | After one `PickUpObject` of the captured loose reference, the NPC's count of that base read higher | A walk, an animation, or that the whole reference count arrived |
 | `task_confirmed` | A `create_task` or `resolve_task` message still belonged to the active direct line, connection and load, and its notice was shown | Anything in the game changed. The server writes the task from this receipt. |
 | `item_transferred` | After one plain-item move, the giver's stack fell by the captured amount and the recipient's rose by that same amount, with lists, flags and owner unchanged | A walk, a gold move, a second move, or a partial stack that was repaired |
 | `jailed` | After `SendPlayerToJail(true, true)`, the player moved into the cell of the captured faction's exact jail marker | Inventory was confiscated, the bounty was cleared, or a queued jail flag by itself. |
@@ -1265,11 +1309,11 @@ A release that is still pending is not `applied` yet. A Sit order's later seat r
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Give item uses `binding_mismatch` when `give_item_to` is not exactly `recipient_rid`, `base_rid` and `amount` for one exposed row, and `item_absent` when that base or its plain stack is no longer safe. It does not add a confirmation. Pick up item uses `binding_mismatch` when `pickup_item` is not exactly `item_rid` and `base_rid` for one exposed row, `item_absent` when that reference is gone, disabled, unloaded, blocked or in a quest alias, and `item_owned` when someone other than the NPC or the player now owns it. NPC tasks use `binding_mismatch` for a wrong `create_task` or `resolve_task` shape. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`. Training uses `actors_unavailable` when the managed trainer is not usable, `binding_mismatch` when `training` is not the JSON boolean `true` or the result carries any other field, and `pending` or `menu_busy` from the shared menu open. It does not use `out_of_reach` or `throttled`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Give item uses `binding_mismatch` when `give_item_to` is not exactly `recipient_rid`, `base_rid` and `amount` for one exposed row, and `item_absent` when that base or its plain stack is no longer safe. It does not add a confirmation. NPC tasks use `binding_mismatch` for a wrong `create_task` or `resolve_task` shape. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`. Training uses `actors_unavailable` when the managed trainer is not usable, `binding_mismatch` when `training` is not the JSON boolean `true` or the result carries any other field, and `pending` or `menu_busy` from the shared menu open. It does not use `out_of_reach` or `throttled`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game, before a pickup ran, before an NPC task notice was shown, or before a direct inspect, look-around or inventory read started). A direct inspect already walking when a new direct line, a player cancel or push-to-talk arrives is dropped (`DialogueActions::noteDirectLine`): its walk is released, it posts no follow-up observation, and its unsent receipt is `cancelled` with `superseded`, `player_cancel` or `push_to_talk`. Director scene inspects are not affected. `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game, before an NPC task notice was shown, or before a direct inspect, look-around or inventory read started). A direct inspect already walking when a new direct line, a player cancel or push-to-talk arrives is dropped (`DialogueActions::noteDirectLine`): its walk is released, it posts no follow-up observation, and its unsent receipt is `cancelled` with `superseded`, `player_cancel` or `push_to_talk`. Director scene inspects are not affected. `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 

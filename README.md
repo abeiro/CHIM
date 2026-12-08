@@ -152,8 +152,15 @@ scene at once, as before.
 
 With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and hold the key (or press it once
 with `Gestures=0`). The client sends one JPEG from the foreground Skyrim window to the configured chevo
-vision connector. Game overlays, HUD and subtitles can appear in that frame. Use
-windowed or borderless mode and close any overlays you do not want to share.
+vision connector. Skyrim's own interface (HUD, compass, crosshair, subtitles: what the console's
+`tm` toggles) is hidden for about a fifth of a second around the capture and comes back by itself;
+this applies to the Soulgaze key, the chat menu captures and the Use Soul Gaze action. If you had
+already hidden it with `tm`, it stays hidden. An NPC portrait capture (double-tap or Update
+Targeted NPC Portrait) also narrows the field of view to 60 for that moment (written to the camera, as `fov 60` did in the
+original plugin) so the NPC fills more of the frame, then puts your own field of view back; a
+field of view already at or below 60 is left alone. Other overlays (Steam, ENB, other mods' windows) can
+still appear in that frame. Use windowed or borderless mode and close any overlays you do not want
+to share.
 The screenshot stays in memory on the client. The NPC comments on the scene through
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.

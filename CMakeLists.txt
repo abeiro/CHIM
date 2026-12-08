@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
@@ -151,6 +152,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
+		src/features/rpc/BookTitleMatch.cpp src/features/rpc/BookTitleMatch.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
@@ -208,9 +210,11 @@ add_commonlibsse_plugin(
 		src/features/speech/NamedGesture.cpp src/features/speech/NamedGesture.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
+		src/features/speech/HeadTracking.cpp src/features/speech/HeadTracking.h
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
 		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
+		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
@@ -236,9 +240,9 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
 		src/features/dialogue/GiveGoldTo.cpp src/features/dialogue/GiveGoldTo.h
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
-		src/features/dialogue/PickupItem.cpp src/features/dialogue/PickupItem.h
 		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
 		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
+		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h
@@ -260,6 +264,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
+		src/features/vision/InterfaceHide.cpp src/features/vision/InterfaceHide.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
@@ -407,6 +412,16 @@ target_include_directories(chim_inventory_detail_accept PRIVATE src)
 target_link_libraries(chim_inventory_detail_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_inventory_detail_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_inventory_detail_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks book title normalization and word matching without the game or chim.dll. Not deployed.
+add_executable(chim_book_title_match_accept EXCLUDE_FROM_ALL
+	tools/book_title_match_accept.cpp
+	src/features/rpc/BookTitleMatch.cpp
+	src/features/rpc/BookTitleMatch.h)
+target_compile_features(chim_book_title_match_accept PRIVATE cxx_std_23)
+target_include_directories(chim_book_title_match_accept PRIVATE src)
+target_compile_definitions(chim_book_title_match_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_book_title_match_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Build time and commit, written into a generated source before every build of chim.dll so the log
 # names the build that runs. It is also written once now, so the file exists when CMake configures.
