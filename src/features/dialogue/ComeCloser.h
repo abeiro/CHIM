@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <chrono>
 #include <vector>
 
 namespace chim {
@@ -36,6 +37,13 @@ namespace chim {
         static constexpr auto MOVE_TARGETS = "move_to_targets";
         static constexpr auto MOVE_ACTION = "move_to";
         static constexpr auto MOVE_RESULT_FIELD = "move_to";
+        // Farther than this the NPC walks. CHIM_Helpers.ComeCloser uses the same number. Once the NPC
+        // is close (arrived), it gets a CHIM Wait order where it stands.
+        static constexpr float WALK_DISTANCE = 250.0f;
+        // A seated NPC on the Follow route gets the Wait order once it stands this close.
+        static constexpr float WAIT_DISTANCE = 220.0f;
+        // The longest a seated NPC follows before it is told to wait wherever it is.
+        static constexpr auto FOLLOW_LIMIT = std::chrono::seconds(30);
 
         // The one ComeCloser of the plugin.
         static ComeCloser& get();
@@ -86,6 +94,11 @@ namespace chim {
 
         // Game thread. Checks the exact walk after a Papyrus wait and before it issues movement.
         bool isCurrent(RE::Actor* actor, const std::string& token);
+
+        // Game thread, every player update: a seated NPC that was given the CHIM Follow order to get up
+        // and come is switched to the Wait order once it stands within WAIT_DISTANCE, or after
+        // FOLLOW_LIMIT. Returns at once when no NPC is on that route.
+        void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
     private:
         enum class Block : std::uint8_t { Unavailable, Ineligible };
@@ -182,5 +195,15 @@ namespace chim {
         std::optional<std::uint64_t> activeMoveConnection;
         std::optional<MoveOffer> capturedMoveOffer;
         std::unordered_map<RE::FormID, Walk> walks;
+
+        // A seated NPC given the Follow order. A new line does not end it: the NPC still has to stop.
+        struct FollowRoute {
+            Walk walk;
+            std::chrono::steady_clock::time_point deadline;
+        };
+        std::vector<FollowRoute> follows;
+
+        // Game thread. True when argActor is in or entering or leaving furniture (not sleeping).
+        static bool seated(RE::Actor& argActor);
     };
 }

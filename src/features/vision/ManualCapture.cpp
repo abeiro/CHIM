@@ -13,6 +13,7 @@
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
+#include "features/vision/InterfaceHide.h"
 #include "features/vision/WindowCapture.h"
 #include "skyrim/ActorsInView.h"
 
@@ -147,7 +148,8 @@ namespace chim {
                 std::string reason;
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
-                    const auto image = captureSkyrimWindow(hwnd, origin.localEpoch, token);
+                    const auto image = InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
+                                                               argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f);
                     if (image && !token.stop_requested() && LoadEpoch::matches(origin)) {
                         const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
                         status = answer.status;

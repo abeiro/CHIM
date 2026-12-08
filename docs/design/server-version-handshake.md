@@ -362,6 +362,14 @@ before the POST; a different answer removes the flag and `held_item`. Rechat doe
 The take arrives later as `dialogue.action` and is described in
 [Dialogue actions](dialogue-actions.md#take-held-item).
 
+`pick_up_item` allows a direct line to send `"pick_up_item": 1` and `pick_up_item_targets`
+`[{"rid", "name", "distance"}]`, the loose objects the answering NPC can see near it. It is read by
+the same rule, on its own. `ServerHandshake::pickUpItemGeneration()` returns the connection number
+under the same conditions. `DialogueRequests` asks before it sets the flag and again on the API
+worker before the POST; a different answer removes the flag and the list. Rechat does not carry
+them. The pick-up arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#pick-up-item).
+
 `follow_actor` allows that same direct line to send `"follow_actor": 1` when the line already
 carries `companion_orders`. The line also sends `follow_actor_targets` for the player and the
 loaded actors within 1024 units in the same attached interior cell or exterior worldspace. It is read by the same rule, on its own.

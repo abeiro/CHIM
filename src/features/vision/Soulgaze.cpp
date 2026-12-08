@@ -4,6 +4,7 @@
 
 #include "features/references/ReferenceResolver.h"
 #include "features/vision/UseSoulGaze.h"
+#include "features/vision/InterfaceHide.h"
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
@@ -103,7 +104,7 @@ namespace chim {
             std::thread([this, target = *target, hwnd, cellId, token, tasks, deliver = std::move(argDeliver)] {
                 try {
                     std::string description;
-                    const auto image = captureSkyrimWindow(hwnd, target.session.localEpoch, token);
+                    const auto image = InterfaceHide::capture(tasks, hwnd, target.session.localEpoch, token);
                     if (image && !token.stop_requested() && LoadEpoch::matches(target.session)) {
                         const ApiClient::Headers headers{
                             {"X-Chim-Listener-Rid", ReferenceResolver::toRid(target.listenerId)},
