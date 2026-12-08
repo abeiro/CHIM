@@ -24,18 +24,23 @@ namespace chim {
         // How long a seat that could not be reached is skipped by later searches.
         static constexpr auto UNREACHABLE_FOR = std::chrono::minutes(10);
 
-        // True for a living NPC in the normal posture, whatever furniture the game still records for it, or
-        // already sitting. False while it sleeps, or sits down or gets up with furniture recorded.
+        // True for a living, conscious NPC that is not in bed, going to bed or getting out of it. Sitting
+        // down, seated or standing up makes no difference, nor does the furniture the game records for it.
         static bool canStart(RE::Actor& argNpc);
 
         // A new Sit order. argResumeFollow: the NPC was following, and follows again when it stands up.
         void begin(bool argResumeFollow);
 
+        // A Sit order carried over from the loaded save: the same seat, game start time and seated state
+        // it had when the game was saved. The walk, if it was still walking, starts again from here.
+        void restore(bool argResumeFollow, float argStartHours, Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, bool argSeated,
+            RE::Actor& argNpc);
+
         // The NPC was just sent to argPoint (alias 1) as argKind; a new attempt starts.
         void target(Kind argKind, RE::ObjectRefHandle argPoint, RE::FormID argFormId, RE::Actor& argNpc);
 
         // One supervision step. RETRY: the current seat failed and argReason says why. FINISH: the order
-        // is over (its time ran out or the player left). KEEP otherwise.
+        // is over (its time ran out, or the player left before the NPC got to a seat). KEEP otherwise.
         Step check(RE::Actor& argNpc, RE::PlayerCharacter& argPlayer, const char*& argReason);
 
         // The current seat failed for argReason: it is not tried again in this order, and when the NPC
@@ -45,10 +50,32 @@ namespace chim {
         // The FormIDs a new search must skip: seats already tried in this order and recent unreachable ones.
         std::vector<RE::FormID> skipped();
 
+        // The FormIDs of the seats that could not be reached in the last UNREACHABLE_FOR.
+        std::vector<RE::FormID> recentlyUnreachable();
+
         Kind kind() const { return current; }
+
+        // True once the NPC sat down on the current seat in this order, also while it stands to talk.
+        bool isSeated() const { return seated; }
+
+        // Game hours passed (the calendar) when the order began, negative when it could not be read.
+        float startHours() const { return orderStartHours; }
 
         // Receipt proof is stricter than movement supervision: the actor has completed sitting on this target.
         bool currentlySeated(RE::Actor& argNpc) const;
+
+        // True once the order's game time (DurationGameHours) is up. Works while the NPC is unloaded.
+        bool expired() const;
+
+        // True once the NPC sat down or fell back to Wait: from then on the order holds until its time is
+        // up, also while the player is away and the NPC's cell is unloaded.
+        bool holdsWithoutPlayer() const { return current == Kind::WAIT || seated; }
+
+        // True once the NPC reached the current seat, also while it stands for a moment to talk.
+        bool reachedSeat() const { return current != Kind::WAIT && seated; }
+
+        // Where the NPC was sent last: furniture, or the marker of a ground seat or of Wait.
+        RE::ObjectRefHandle seat() const { return point; }
 
         std::uint32_t attempts() const { return furnitureAttempts; }
         bool groundTried() const { return triedGround; }

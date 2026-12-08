@@ -855,7 +855,7 @@ namespace chim {
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
-    void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+    void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch, const std::string& argPage, std::uint64_t argNote) {
         // Like a typed line, it belongs to the game the opening was made in and goes to the NPCs only.
         if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch) {
             spdlog::info("chat_command_refused action=continue reason=other_game");
@@ -869,7 +869,14 @@ namespace chim {
         }
         // A push-to-talk take still being transcribed would answer after this turn, so it ends first.
         PushToTalk::get().cancel("continue_speaking");
-        if (DialogueRequests::sendContinue(session)) {
+        // Inject & Chat names the note it just posted; only the remembered, posted note of that page is named.
+        std::string sceneNote;
+        if (argNote != 0 && argPage == noteReceiptPage && argNote == noteReceiptRequest && noteReceiptOutcome == "posted") {
+            sceneNote = noteReceiptId;
+        } else if (argNote != 0) {
+            spdlog::info("chat_continue_scene_note_unknown request={}", argNote);
+        }
+        if (DialogueRequests::sendContinue(session, sceneNote)) {
             // An NPC turn is newer than a narrator reading still waiting to start, as after a typed line.
             NarratorDialogue::retireBook("npc_turn");
             spdlog::info("chat_continue_speaking_queued");
@@ -1293,7 +1300,7 @@ namespace chim {
         } else if (action == "wait" || action == "halt") {
             onOrderCommand(action, token, argOriginEpoch);
         } else if (action == "continue") {
-            onContinue(token, argOriginEpoch);
+            onContinue(token, argOriginEpoch, readText("page"), LoadEpoch::parseToken(readText("note")));
         } else if (action == "smartWait") {
             // Settled like a typed line: a request is a positive decimal number, unique within one page.
             const auto page = readText("page");
@@ -1703,6 +1710,7 @@ namespace chim {
         noteReceiptPage = argPage;
         noteReceiptRequest = argRequest;
         noteReceiptMessage.clear();
+        noteReceiptId.clear();
 
         // Like a typed line, the note must belong to the game still played when PrismaUI delivered it.
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
@@ -1712,7 +1720,7 @@ namespace chim {
             auto onSettled = [page = argPage, request = argRequest](const std::string& argOutcome, const std::string& argMessage) {
                 settleSceneNote(page, request, argOutcome, argMessage);
             };
-            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem)) {
+            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem, &noteReceiptId)) {
                 noteReceiptOutcome = "posting";
             } else {
                 noteReceiptMessage = problem;
@@ -1737,6 +1745,7 @@ namespace chim {
             noteReceiptRequest = argRequest;
             noteReceiptOutcome = "not_received";
             noteReceiptMessage.clear();
+            noteReceiptId.clear();
             spdlog::info("chat_scene_note_query_marked_not_received request={}", argRequest);
         }
         reportSceneNote(argPage, argRequest);

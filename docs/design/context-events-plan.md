@@ -46,7 +46,7 @@ Murders are still also sent as `killed`. Not yet tested in game.
 | `ambient_dialogue` | `TESTopicInfoEvent` + `SubtitleManager` |
 | `menu_dialogue` | `TESTopicInfoEvent` + `MenuTopicManager` |
 | `npc.action` / `player.action`: `draw_weapon`, `sheathe_weapon` | SKSE `ActionEvent` |
-| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu) | `ContainerMenu` patches + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
+| `npc.action`: `items_transferred`, `equipment_changed` (follower exchange, player InventoryMenu, gift to any NPC) | `ContainerMenu` patches + `GiftMenu` + `TESContainerChangedEvent` + `TESEquipEvent` (features/context/ItemEvents) |
 
 Follower exchange facts (ItemEvents, ContainerMenuPatch) follow only a ContainerMenu in NPC mode whose
 partner is a loaded, living player teammate, and only on SkyrimSE 1.6.1170.0 after exact byte checks;
@@ -67,9 +67,15 @@ instance and alternate per item. At the close (game thread) the worn set is read
 whose events end opposite to how they began is sent when the worn set confirms it; equip then undo is
 left out, and any mismatch drops the whole window. Its party is read at the close.
 
+What the player gives in the GiftMenu is sent as `items_transferred` too, for any loaded, living NPC and
+without the patches. The receiver's handle is copied when the menu opens, item moves from the player are
+collected as plain FormIDs, and at the close the receiver is checked on the game thread and the moves to it
+are queued. What the NPC then wears is not followed, nor is a GiftMenu where the player receives. Each close
+logs `item_gift_closed` with the number of facts. Not verified in game.
+
 Not covered: equipment changed in an exchange before its first transfer or in an exchange without a
 transfer, changes after a menu closed, hotkey or Favorites equipment, an InventoryMenu change without an
-equip event, a second worn copy of the same item (which drops that actor's equipment), gift, barter,
+equip event, a second worn copy of the same item (which drops that actor's equipment), barter,
 pickpocket and loot menus.
 
 ## Group 1: easy, no server change
@@ -174,7 +180,7 @@ reported again. Without the player update hook only the raising is sent.
 
 | Action | Old type | Game source | Why it needs care |
 |---|---|---|---|
-| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). Other NPCs, gift, barter and theft remain open. |
+| `give_item`, `take_item` | `itemtransfer`, `itemfound` | `TESContainerChangedEvent` | Follower exchanges are now sent as `items_transferred` (see above). So are gifts to any NPC. Other exchanges, barter and theft remain open. |
 | `use_object`, `mount`, `dismount` | `infoaction` | `TESActivateEvent` | Fires for every door, plant and chest. Proposal: player only, and only some object types (horses, crafting stations, shrines). Mounts and levers are done (see above). |
 | `equip` | `book`, `shout` | `TESEquipEvent` | Noisy (outfits on load). Worn changes in the player's InventoryMenu and in follower exchanges are now sent as `equipment_changed` (see above). Hotkeys, Favorites and spells remain open. |
 | `hit` | (none sent) | `TESHitEvent` | Many per second in combat. Proposal: skip, combat start/end and deaths say enough. |
