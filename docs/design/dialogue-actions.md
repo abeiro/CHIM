@@ -503,16 +503,19 @@ A teammate without that faction, or a faction member who is not a teammate, gets
 plugin does not call `PlayerFollowers::standingOf`. Gift never selects the container.
 
 `applied` / `menu_opened` is one later open of that menu name. The menu callback may be a UI
-thread, so the target is read on the game thread: `GetTargetRefHandle()` resolves to the captured
-handle and FormID, on the same load. `ContainerMenu` must also be in NPC mode. A second open does
+thread, so the target is read on the game thread: the menu's target handle resolves to the captured
+handle and FormID, on the same load. `GiftMenu` is checked by its receiver, because the CommonLib
+`GetTargetRefHandle()` of that menu is the giver, here the player. `BarterMenu` uses its own address
+ID, because the one in the pinned CommonLib is wrong for AE. `ContainerMenu` must also be in NPC mode. A second open does
 not report again. Closing the menu does not cancel `applied`. Another actor, menu, mode or load
 does not apply. If 15 seconds pass with no matching open, the receipt is `expired` /
 `menu_not_observed`, including when no later menu event arrives. The wait is checked from the menu
 callback, the existing player update and the next direct line. A death or bleedout before that
 witness is `unknown` / `actor_lost`. A load discards the receipt.
 
-Follower `ContainerMenu` exchanges stay with `ItemEvents`. Barter and gift are not taught to that
-path. Nothing is moved by this action.
+Follower `ContainerMenu` exchanges stay with `ItemEvents`, which also reports what the player gives in
+`GiftMenu`, so the NPC's next reply knows it. Barter is not taught to that path. Nothing is moved by this
+action.
 
 Not verified in game.
 
@@ -577,14 +580,42 @@ sent `come_closer: 1`. A replay of the same action message is ignored. A second 
 for that captured line is `binding_mismatch`. A line or capability generation that has moved on is
 `cancelled/superseded`.
 
-The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 uses the
-same bounded Papyrus `KeepOffsetFromActor` as Inspect. It starts beyond 384 units, waits at most
-15 seconds and stops waiting within 160 units. Companion orders and Background Life keep their
-packages. The owner token coordinates the two CHIM actions that share this offset.
+The donor command `ComeCloser` uses `FollowSoft` to replace package overrides. CHIM_4 walks the NPC
+with the shared Papyrus `KeepOffsetFromActor` slot and then leaves it waiting. Beyond 250 units
+(`ComeCloser::WALK_DISTANCE`) the helper calls `KeepOffsetFromActor` on the player with no offset, a
+catch-up radius of 100000 so the NPC always walks and never runs, and a follow radius of 150 so it
+stops short of the player instead of walking into them. It waits at most 20 seconds and stops
+waiting within 200 units. `KeepOffsetFromActor` alone does not stand a seated NPC up, and a sandbox
+or home package can hold the NPC in place (seen in game: a housecarl stayed on her home package
+after `approach_issued`), and on a seated NPC it slides the NPC out of the furniture without the
+stand-up animation and leaves it stuck there (seen in game). `PathToReference` did not get a seated
+NPC up either: the call never returned. So for a seated NPC beyond 250 units chim.dll does not
+start the Papyrus walk at all. It queues the CHIM Follow order (`CompanionOrders::queuePlayerOrder`),
+whose alias package makes the NPC stand up with its animation and walk over, and
+`ComeCloser::onPlayerUpdate` switches it to the Wait order once it stands within 220 units
+(`come_closer_observed`, then `come_closer_wait`). After 30 seconds without getting there it gets
+the Wait order where it is and the receipt is `out_of_reach`. A new line does not stop this route.
+When the order slots refuse the NPC (`come_closer_follow_refused`), the Papyrus walk below runs as
+before. In that walk a seated NPC first goes through
+`CHIM_Helpers.ComeCloserPath`, which places an XMarker 150 units from the player on the NPC's side and
+walks the NPC there with `PathToReference(marker, 0.5)` (this plays the stand-up), then deletes the
+marker. Only an NPC that stands gets the offset. A standing NPC that has not closed 64 units after 3
+seconds gets the same path. An NPC still seated at the end is reported `out_of_reach` and gets no
+Wait order. A
+teammate that is actively following (`WaitingForPlayer` 0) is left to its follow package, which
+`PathToReference` could wait on forever.
+
+When chim.dll measures arrival, it queues the CHIM Wait order (the same one as the CHIM window's
+Wait button, `CompanionOrders::queuePlayerOrder`) for the NPC, so the NPC holds position where it
+stopped instead of going back to a package that could take it elsewhere. The log line is
+`come_closer_wait message_id=... npc=... queued=true|false`. The order ends like any Wait order:
+Follow, Release, the reset key or Halt AI Actions. When the order cannot be queued (no free slot,
+the NPC is not eligible for orders), the NPC returns to its own package as before. The owner token
+coordinates the CHIM actions that share this offset.
 
 On the game thread the actor must still be the managed agent for this load, character and chain,
-3D loaded, alive, awake and not in combat. A gap above 384 takes the shared slot only when Inspect
-does not hold it (`refused` / `movement_held` otherwise). A gap of 384 or less does not issue
+3D loaded, alive, awake and not in combat. A gap above 250 takes the shared slot only when Inspect
+does not hold it (`refused` / `movement_held` otherwise). A gap of 250 or less does not issue
 movement. `applied` / `arrived` requires a measured distance within 512 units while the actor is
 eligible and in the same worldspace or interior cell. A new line, disconnect, combat, death or
 bleedout stops the walk. Its token can release only its own offset on the current load. Loading
@@ -658,6 +689,10 @@ the direct line sent `consume: 1`. The base has to be one identity that line's `
 attached with an eligible `consume_kind` marker. The optional marker is a food, drink, or potion hint for the server. The game rechecks the actual item and stack before execution. A duplicated base ID is ambiguous. Distinct exact IDs can identify items that share a name. A replay of the same action message is ignored. A second action
 for that captured line is `binding_mismatch`. A line, a player cancel, or a capability generation
 that has moved on is `cancelled/superseded`. A load discards a receipt that has not been posted.
+
+Every `listener_inventory` row whose base is a book or note also carries `item_kind` (`book` or `note`), added last
+with the bytes left after identities and `consume_kind`, so the server can write `- The Dreamstride (book)` in the
+prompt. A server that does not know the field drops it.
 
 The donor is CHIM `3764eea9` `Plugin/Commands.cpp` Consume, which calls `Actor::DrinkPotion` once
 and rejects poison and anything that is not food or medicine. Drinks in that check are food items.
@@ -1059,6 +1094,61 @@ when the NPC's count of that base then reads higher, and a notice `<NPC> takes <
 VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
 Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
 
+## Pick up item
+
+Once health reports `pick_up_item`, a direct line to a managed NPC within 2048 units of the player
+lists the loose objects that NPC can see near it and sends `"pick_up_item": 1` with
+`"pick_up_item_targets": [{"rid": "FF000ABC", "name": "Dreamstride", "distance": 143.6}, ...]`
+(distance from the NPC, in game units). The list comes from the same bounded `NearbyLooseItems`
+scan the nearby-item observation uses (same cell, at most 600 units, line of sight, at most 12
+objects), and keeps only weapons, armor, ammo, misc items, books, potions, ingredients, keys, soul
+gems and scrolls with a playable base that are enabled, loaded and not blocked for activation. An
+object the player would steal (`stealing`) or one that fills a quest alias is left out, so an NPC
+never empties a shop shelf or takes a quest object. A line whose NPC sees nothing takeable sends
+neither field; it logs `pick_up_item_declined reason=no_items_seen visited=N partial=...` when the
+scan found nothing, `reason=no_takeable_item` when it saw objects but none qualified, and
+`reason=unobservable` when the scan could not run. Each offer logs `pick_up_item_offered` with the
+count.
+
+The scan walks the whole cell (about 4 ms) and keeps only loose-type references within 600 units,
+at most 256 of them, so static clutter in a large interior cannot crowd out the items. It then
+casts at most 24 sight rays, nearest first, within a 6 ms total. Each ray aims slightly above the
+object's bound centre and also succeeds when it stops within 16-32 units of that point, so a flat
+book lying on a table is not hidden by the table. The object the player most recently dropped is
+listed first without a sight check while it is still in the NPC's cell, loaded and within range.
+Every scan logs `nearby_loose_items_scan` with `visited`, `candidates`, `sight_checks`, `accepted`,
+`dropped_included`, `partial` and `elapsed_us`. The server offers the action as a closed choice of
+those names and may answer:
+
+```json
+"result": {"kind": "npc_action", "action": "pick_up_item", "owner_rid": "0001A694",
+           "character_id": 42, "pick_up_item": {"item_rid": "FF000ABC"}}
+```
+
+`pick_up_item` must be a JSON object whose only field is `item_rid`, one rid that line listed.
+Another NPC or character, a rid the line did not list, a stale chain, connection or load, or a
+second message for the same offer is refused (`pick_up_item_rejected`) and, when the message is
+marked, reported as `refused` / `binding_mismatch` or `cancelled` / `superseded`.
+
+On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
+combat, and the object must still be the same reference and base, loose, in the NPC's cell and
+within 1024 units of it (`item_absent` otherwise). While another action holds the NPC's
+KeepOffset slot the pick-up is refused with `movement_held`. `CHIM_Helpers.PickUpLooseItem` then
+runs: farther than 128 units the NPC walks to the object with `PathToReference` (a seated NPC
+leaves its furniture to walk), then faces it, plays `IdleTake` and reports `arrived`. After
+`arrived` everything is read again, the NPC must be within 300 units of the object and the player
+must not be grabbing it, then `Actor::PickUpObject` moves the whole reference into the NPC's
+inventory. It is `applied` / `item_picked_up` only when the NPC's count of that base then reads
+higher, with the notice `<NPC> picks up <item>.`; a count that does not grow is `unknown` /
+`not_observed`. Other reasons: `out_of_reach`, `interrupted` (death, bleedout, combat),
+`actors_unavailable`, `helper_unavailable`, `replaced`. A load discards the receipt. The log lines
+are `pick_up_item_accepted`, `pick_up_item_started`, `pick_up_item_applied` and
+`pick_up_item_result`.
+
+VR is not covered, as for the nearby-item observation. Not verified in game; in particular that
+`PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
+`CHIM_Helpers` and `CHIM_Functions` scripts.
+
 ## Use Soul Gaze
 
 `use_soulgaze` must be the JSON boolean `true`. `1` and `"true"` are `binding_mismatch`. The action
@@ -1201,7 +1291,7 @@ Reported only for something the plugin actually observed:
 | `recruit_follower` | Make Follower verified the actor in the stock Follower alias, teammate flag, current follower faction and count after the stock call | The NPC has started walking. |
 | `released` | An explicit Release finished with `OrderQuest::release()` returning DONE, either on that update or when the cleanup it left pending later finished cleanly | The NPC's ordinary AI has resumed, or a later reset, combat, scene, or disconnect released it. Those later ends are not a second report. |
 | `weapon_sheathed` | SKSE `kEndSheathe` was observed for the actor this action had just asked to sheathe, and the weapon state was sheathed | The equipped stack changed, a package was replaced, or a later draw did not happen. The call does not unequip. |
-| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that a package changed. A gap of 384 or less can arrive without issuing movement. |
+| `arrived` | After come closer, a fresh distance read put the NPC within 512 of the player, alive and not in combat | That `KeepOffsetFromActor` was called, or that the follow-up Wait order applied. A gap of 250 or less can arrive without issuing movement. |
 | `gear_equipped` | After `EquipItem` returned, `noteEquipGear` or a later equip event read the requested stack as `IsWorn`, in either equipped hand, or as the current ammo | Prevent removal was observed as a separate flag, another stack changed, the item was added, or an equip event from before that return was this request. |
 | `bounty_cleared` | After `SetCrimeGold(0)` and `SetCrimeGoldViolent(0)`, a fresh read of that same faction showed violent gold 0, non-violent gold 0, and a total of 0 | Gold was paid, stolen items were removed, the player was arrested, or any other faction changed. |
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |
