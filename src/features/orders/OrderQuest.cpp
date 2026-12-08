@@ -307,6 +307,72 @@ namespace chim {
         scrub = true;
     }
 
+    bool OrderQuest::adopt(RE::Actor& argActor, Mode argMode, RE::FormID argPointId, bool argCreatedPoint) {
+        // Only a freshly replaced world with nothing in the ledger, and only a mode whose package qualified.
+        if (!isQualified() || !scrub || boundActor || releasedActor || createdMarker || followTarget) {
+            return false;
+        }
+        if (!quest->IsEnabled() || !quest->IsRunning() || quest->IsStopped()) {
+            return false;
+        }
+        switch (argMode) {
+            case Mode::FOLLOW:
+            case Mode::WAIT:
+                break;
+            case Mode::SIT:
+                if (!sitPackage) {
+                    return false;
+                }
+                break;
+            case Mode::FOLLOW_ACTOR:
+                if (!followActorPackage) {
+                    return false;
+                }
+                break;
+            case Mode::SLEEP:
+                if (!sleepPackage) {
+                    return false;
+                }
+                break;
+            case Mode::SLEEP_FALLBACK:
+                if (!sleepFallbackPackage) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
+        }
+        const auto handle = referenceHandle(argActor);
+        if (binding(ACTOR_ALIAS) != handle || !entries(argActor).ownExact) {
+            return false;
+        }
+        const auto point = binding(MARKER_ALIAS);
+        if (argMode == Mode::FOLLOW) {
+            if (point || argCreatedPoint) {
+                return false;
+            }
+        } else {
+            const auto reference = point.get();
+            if (!reference || reference->GetFormID() != argPointId || reference->IsDeleted()) {
+                return false;
+            }
+        }
+        boundActor = {handle, argActor.GetFormID()};
+        if (argCreatedPoint) {
+            createdMarker = {point, argPointId};
+        }
+        if (argMode == Mode::FOLLOW_ACTOR) {
+            followTarget = point;
+        }
+        scrub = false;
+        startRequested = true;
+        mode->value = static_cast<float>(argMode);
+        if (argActor.Is3DLoaded()) {
+            QuestAliasHelpers::putFirst(argActor, quest);
+        }
+        return true;
+    }
+
     bool OrderQuest::isClean() const {
         // Either alias may still hold a reference of an earlier order or of a save.
         return isQualified() && !scrub && !boundActor && !releasedActor && !createdMarker && !binding(ACTOR_ALIAS) && !binding(MARKER_ALIAS);

@@ -5,6 +5,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/rpc/BookTitleMatch.h"
 #include "features/rpc/RpcDispatcher.h"
 
 #include <algorithm>
@@ -20,6 +21,8 @@ namespace chim {
         constexpr std::size_t MAX_TITLE_BYTES = 512;
         constexpr std::size_t MAX_CONTENT_BYTES = 200000;
         constexpr std::size_t MAX_INVENTORY_ENTRIES = 4096;
+        // Held book names written to the lookup log, so a miss shows what the title was compared with.
+        constexpr std::size_t MAX_LOGGED_BOOKS = 12;
 
         struct Match {
             RE::TESObjectBOOK* book = nullptr;
@@ -45,68 +48,41 @@ namespace chim {
             return formId;
         }
 
-        // Match ASCII case without changing any bytes in localized titles.
-        bool sameTitle(std::string_view argLeft, std::string_view argRight) {
-            const auto fold = [](char argByte) {
-                return argByte >= 'A' && argByte <= 'Z' ? argByte + ('a' - 'A') : argByte;
-            };
-            return std::ranges::equal(argLeft, argRight, [&](char argA, char argB) { return fold(argA) == fold(argB); });
+        // Names a held entry answers to: its display name (what the prompt's inventory shows, such as a
+        // quest or custom name) and its base name. Either may carry a read marker; matching ignores it.
+        std::array<std::string, 2> heldNames(const RE::TESBoundObject& argObject, RE::InventoryEntryData* argEntry) {
+            auto display = argEntry ? Text::from(argEntry->GetDisplayName()) : std::string();
+            auto base = Text::from(argObject.GetName());
+            return {std::move(display), std::move(base)};
         }
 
-        // Drops the leading and trailing whitespace the donor trim removes before an exact query compare.
-        std::string_view trimEdges(std::string_view argText) {
-            const auto first = argText.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
+        // Records a held book's names for the lookup log, at most MAX_LOGGED_BOOKS of them.
+        void noteSeen(std::vector<std::string>& argSeen, const std::array<std::string, 2>& argNames) {
+            if (argSeen.size() >= MAX_LOGGED_BOOKS) {
+                return;
             }
-            const auto last = argText.find_last_not_of(" \t\r\n");
-            return argText.substr(first, last - first + 1);
+            auto label = argNames[0].empty() || argNames[0] == argNames[1] ? argNames[1] : argNames[0] + " | " + argNames[1];
+            if (std::ranges::find(argSeen, label) == argSeen.end()) {
+                argSeen.push_back(std::move(label));
+            }
         }
 
-        // Words of a request or a book name. Donor stop words and repeats are left out.
-        // Only ASCII letters and digits form a word; every other byte separates words.
-        std::vector<std::string> bookQueryTokens(std::string_view argText) {
-            static constexpr std::array<std::string_view, 17> STOP_WORDS = {
-                "a", "aloud", "an", "book", "can", "could", "it", "me", "please",
-                "read", "that", "the", "this", "to", "will", "would", "you",
-            };
-            std::vector<std::string> tokens;
-            std::string token;
-            const auto flushToken = [&]() {
-                if (!token.empty() && std::ranges::find(STOP_WORDS, std::string_view(token)) == STOP_WORDS.end() &&
-                    std::ranges::find(tokens, token) == tokens.end()) {
-                    tokens.push_back(token);
-                }
-                token.clear();
-            };
-            for (const char byte : argText) {
-                const auto ch = static_cast<unsigned char>(byte);
-                const bool digit = ch >= '0' && ch <= '9';
-                const bool letter = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-                if (digit || letter) {
-                    token.push_back(ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : static_cast<char>(ch));
-                } else {
-                    flushToken();
-                }
-            }
-            flushToken();
-            return tokens;
+        bool namesMatchTitle(const std::array<std::string, 2>& argNames, std::string_view argTitle) {
+            return std::ranges::any_of(argNames, [&](const std::string& argName) {
+                return !argName.empty() && BookTitleMatch::sameTitle(argName, argTitle);
+            });
         }
 
-        // True when the held name contains every request word. An empty word list matches nothing.
-        bool queryTokensMatch(const std::vector<std::string>& argTokens, std::string_view argName) {
-            if (argTokens.empty()) {
-                return false;
-            }
-            const auto nameTokens = bookQueryTokens(argName);
-            return std::ranges::all_of(argTokens, [&](const std::string& argToken) {
-                return std::ranges::find(nameTokens, argToken) != nameTokens.end();
+        bool namesMatchTokens(const std::array<std::string, 2>& argNames, const std::vector<std::string>& argTokens) {
+            return std::ranges::any_of(argNames, [&](const std::string& argName) {
+                return !argName.empty() && BookTitleMatch::tokensMatch(argTokens, argName);
             });
         }
 
         // GetInventory supplies live counts. The limit bounds this walk, not the engine's inventory construction.
         // A base FormID, when given, keeps only that held book or note, and the title is compared after that.
-        Match findBook(RE::Actor& argHolder, std::string_view argTitle, std::optional<RE::FormID> argBaseFormId) {
+        Match findBook(RE::Actor& argHolder, std::string_view argTitle, std::optional<RE::FormID> argBaseFormId,
+            std::vector<std::string>& argSeen) {
             Match result;
             const auto inventory = argHolder.GetInventory();
             if (inventory.size() > MAX_INVENTORY_ENTRIES) {
@@ -120,8 +96,11 @@ namespace chim {
                 if (argBaseFormId && (object->GetFormID() != *argBaseFormId || !object->As<RE::TESObjectBOOK>())) {
                     continue;
                 }
-                const auto* name = object->GetName();
-                if (!name || !sameTitle(name, argTitle)) {
+                const auto names = heldNames(*object, data.second.get());
+                if (object->As<RE::TESObjectBOOK>()) {
+                    noteSeen(argSeen, names);
+                }
+                if (!namesMatchTitle(names, argTitle)) {
                     continue;
                 }
                 if (auto* book = object->As<RE::TESObjectBOOK>()) {
@@ -167,12 +146,12 @@ namespace chim {
         // Walks one inventory with the exact lookup's count, deletion and entry bound, books and notes only.
         // False means that bound was passed and no hit is usable. Exact names are stored apart from word matches.
         bool collectQueryHits(RE::Actor& argHolder, const char* argHolderName, std::string_view argRequest,
-            const std::vector<std::string>& argTokens, std::vector<HeldBook>& argExact, std::vector<HeldBook>& argToken) {
+            const std::vector<std::string>& argTokens, std::vector<HeldBook>& argExact, std::vector<HeldBook>& argToken,
+            std::vector<std::string>& argSeen) {
             const auto inventory = argHolder.GetInventory();
             if (inventory.size() > MAX_INVENTORY_ENTRIES) {
                 return false;
             }
-            const auto requested = trimEdges(argRequest);
             for (const auto& [object, data] : inventory) {
                 if (!object || data.first <= 0 || object->IsDeleted()) {
                     continue;
@@ -181,15 +160,13 @@ namespace chim {
                 if (!book) {
                     continue;
                 }
-                const auto* name = object->GetName();
-                if (!name) {
-                    continue;
-                }
-                if (sameTitle(trimEdges(name), requested)) {
+                const auto names = heldNames(*object, data.second.get());
+                noteSeen(argSeen, names);
+                if (namesMatchTitle(names, argRequest)) {
                     addHeldBook(argExact, book, argHolderName);
                     continue;
                 }
-                if (queryTokensMatch(argTokens, name)) {
+                if (namesMatchTokens(names, argTokens)) {
                     addHeldBook(argToken, book, argHolderName);
                 }
             }
@@ -198,16 +175,17 @@ namespace chim {
 
         // Picks one base FormID from the reader and the player. Exact names suppress word matches.
         // Two forms are ambiguous even when their names match. No form outside these inventories is read.
-        QueryResult findQueriedBook(RE::Actor& argReader, RE::Actor& argPlayer, std::string_view argRequest) {
+        QueryResult findQueriedBook(RE::Actor& argReader, RE::Actor& argPlayer, std::string_view argRequest,
+            std::vector<std::string>& argSeen) {
             QueryResult result;
-            const auto tokens = bookQueryTokens(argRequest);
+            const auto tokens = BookTitleMatch::queryTokens(argRequest);
             std::vector<HeldBook> exact;
             std::vector<HeldBook> token;
-            if (!collectQueryHits(argReader, "reader", argRequest, tokens, exact, token)) {
+            if (!collectQueryHits(argReader, "reader", argRequest, tokens, exact, token, argSeen)) {
                 result.incomplete = true;
                 return result;
             }
-            if (!collectQueryHits(argPlayer, "player", argRequest, tokens, exact, token)) {
+            if (!collectQueryHits(argPlayer, "player", argRequest, tokens, exact, token, argSeen)) {
                 result.incomplete = true;
                 return result;
             }
@@ -273,19 +251,20 @@ namespace chim {
             }
 
             const auto& requestedTitle = title.get_ref<const std::string&>();
+            std::vector<std::string> seen;
             Match match;
             const char* holder = "reader";
             if (naturalQuery) {
-                const auto queried = findQueriedBook(*reader, *player, requestedTitle);
+                const auto queried = findQueriedBook(*reader, *player, requestedTitle, seen);
                 match.book = queried.book;
                 match.ambiguous = queried.ambiguous;
                 match.incomplete = queried.incomplete;
                 holder = queried.holder;
             } else {
-                match = findBook(*reader, requestedTitle, baseFormId);
+                match = findBook(*reader, requestedTitle, baseFormId, seen);
                 if (!match.book && !match.incomplete) {
                     const bool readerNonbook = match.nonbook;
-                    match = findBook(*player, requestedTitle, baseFormId);
+                    match = findBook(*player, requestedTitle, baseFormId, seen);
                     match.nonbook = match.nonbook || readerNonbook;
                     holder = "player";
                 }
@@ -313,9 +292,17 @@ namespace chim {
                 result["outcome"] = "found";
                 result["holder"] = holder;
                 result["book"] = {{"rid", ReferenceResolver::toRid(formId)}, {"plugin", ReferenceResolver::owningPlugin(formId)},
-                    {"title", Text::from(match.book->GetName())}, {"kind", match.book->IsNoteScroll() ? "note" : "book"},
+                    {"title", std::string(BookTitleMatch::normalize(Text::from(match.book->GetName())))}, {"kind", match.book->IsNoteScroll() ? "note" : "book"},
                     {"content", std::move(content)}};
             }
+            std::string heldList;
+            for (const auto& name : seen) {
+                heldList += (heldList.empty() ? "\"" : ", \"") + name + "\"";
+            }
+            spdlog::info("book_lookup reader={:08X} query={} title=\"{}\" base_rid={} outcome={} matched={} holder={} held_books=[{}]",
+                *readerId, naturalQuery, requestedTitle, baseFormId ? ReferenceResolver::toRid(*baseFormId) : std::string("-"),
+                result["outcome"].get<std::string>(), match.book ? Text::from(match.book->GetName()) : std::string("-"),
+                match.book ? holder : "-", heldList);
             if (!LoadEpoch::matches(epoch, sessionId)) {
                 return RpcOutcome::failure("stale_session", "The requested game session is no longer active.");
             }

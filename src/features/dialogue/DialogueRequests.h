@@ -70,6 +70,14 @@ namespace chim {
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
+        // Game thread: asks argSpeaker for one line about a server extension's event (dialogue.extension_comment,
+        // argEvent ext.<id>.<name>, argDetails a small JSON object). The extension writes the prompt on the server.
+        // The speaker must pass the idle speaker rules and the line takes the automatic comment's single place with
+        // the same priority rules as a bored line, so its reply, playback checks and cancellation are the companion
+        // comment's. Returns true only when the request was queued; nothing is retried or given to another NPC.
+        static bool requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+            nlohmann::json argDetails);
+
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
         // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one
@@ -172,7 +180,10 @@ namespace chim {
         // without a new player line (dialogue/observe, input_mode "continue", no text). Sent only to a server
         // that reported continue_speaking. When it cannot be sent the chat shows why. Returns true only when the
         // request was queued for the server.
-        static bool sendContinue(const std::optional<LoadSession>& argSession);
+        // argSceneNote is the chain_id of the scene note Inject & Chat just posted: the request names it in
+        // dialogue.scene_note so the NPC reacts to that note. It is sent only to a server that reported
+        // continue_scene_note; an older server gets the plain Continue Speaking turn.
+        static bool sendContinue(const std::optional<LoadSession>& argSession, const std::string& argSceneNote = {});
 
         // One NPC the player explicitly selected for the group conversation, still eligible now.
         struct DirectorSceneMember {
@@ -223,8 +234,9 @@ namespace chim {
         // order, a dialogue line or a narrator line: no listener is chosen and no reply is fenced. Returns
         // false, with argProblem for the player, when the text is empty or too long, the session is no
         // longer played or the queue is full; argOnSettled is then never called.
+        // argNoteId, when given, receives the note's chain_id once it is queued, for Inject & Chat.
         static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
-            std::string& argProblem);
+            std::string& argProblem, std::string* argNoteId = nullptr);
 
         // Name of the NPC who would answer now, or empty when nobody would.
         static std::string describeTarget();
