@@ -7,12 +7,14 @@
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
 #include "features/speech/NamedGesture.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
+#include "features/dialogue/PlayerAttention.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
@@ -119,13 +121,17 @@ namespace chim {
         }
 
         // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
-        // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns; a new
-        // line for either in that time keeps it silent. Unmuted ids (player, narrator, 0) are ignored.
-        void releaseVanillaVoices(RE::FormID argSpeakerId, RE::FormID argListenerId) {
-            const float seconds = Config::get().audio.vanillaVoiceRestoreSeconds;
-            VanillaVoiceMute::releaseLater(argSpeakerId, seconds);
+        // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns, and keep
+        // looking at each other for [Audio] HeadTrackingReleaseSeconds, so the next line of the same
+        // exchange does not turn the head again; a new line for either in that time keeps both.
+        // Ids CHIM did not mute or turn (player, narrator, 0) are ignored.
+        void releaseLineActors(RE::FormID argSpeakerId, RE::FormID argListenerId) {
+            const auto& audio = Config::get().audio;
+            VanillaVoiceMute::releaseLater(argSpeakerId, audio.vanillaVoiceRestoreSeconds);
+            HeadTracking::releaseLater(argSpeakerId, audio.headTrackingReleaseSeconds);
             if (argListenerId != argSpeakerId) {
-                VanillaVoiceMute::releaseLater(argListenerId, seconds);
+                VanillaVoiceMute::releaseLater(argListenerId, audio.vanillaVoiceRestoreSeconds);
+                HeadTracking::releaseLater(argListenerId, audio.headTrackingReleaseSeconds);
             }
         }
 
@@ -489,6 +495,21 @@ namespace chim {
         return preparedSpeaker;
     }
 
+    bool SpeakerManager::hasLineFor(RE::FormID argActorId) {
+        // The line on the worker is checked by its speaker only: a listener's turn is renewed when that
+        // line begins. Queued lines are checked by speaker and listener.
+        if (argActorId == 0) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        if (preparedSpeaker == argActorId || (speaking && speakingActor == argActorId)) {
+            return true;
+        }
+        return std::any_of(queue.begin(), queue.end(), [argActorId](const QueuedLine& argEntry) {
+            return argEntry.line.speakerId == argActorId || argEntry.line.listenerId == argActorId;
+        });
+    }
+
     void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
         // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
         std::lock_guard lock(mutex);
@@ -808,7 +829,7 @@ namespace chim {
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
                 GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
-                    releaseVanillaVoices(speakerId, listenerId);
+                    releaseLineActors(speakerId, listenerId);
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
@@ -1052,7 +1073,7 @@ namespace chim {
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            releaseVanillaVoices(speakerId, listenerId);
+            releaseLineActors(speakerId, listenerId);
             if (ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                 clearSpeaker(speakerId, moveMouth);
             }
@@ -1149,7 +1170,8 @@ namespace chim {
             return;
         }
         Subtitles::clear(actor);
-        // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call.
+        // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
+        // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
             Papyrus::endDialogue(actor);
         }
@@ -1342,9 +1364,23 @@ namespace chim {
                 argLine.listenerId != SpeechLine::PLAYER_ID) {
                 VanillaVoiceMute::mute(RE::TESForm::LookupByID<RE::Actor>(argLine.listenerId));
             }
-            // Every NPC line tells other mods it started and turns speaker and listener to each other,
-            // as the old version did. Without a listener (0) the NPC faces the player.
-            Papyrus::fakeDialogueWith(actor, speakerActor(argLine.listenerId));
+            // Every NPC line tells other mods it started. Speaker and listener turn to each other only when
+            // the target changed, so a reply of several lines keeps the head still. Without a listener (0),
+            // or when the NPC is its own listener, it faces the player; the player is never turned.
+            auto* listener = speakerActor(argLine.listenerId);
+            if (!listener || listener == actor) {
+                listener = RE::PlayerCharacter::GetSingleton();
+            }
+            Papyrus::fakeDialogueWith(actor, listener);
+            HeadTracking::lookAt(actor, listener);
+            HeadTracking::lookAt(listener, actor);
+            // The line's head tracking now owns both actors; a PlayerAttention hold on either is dropped.
+            PlayerAttention::lineBegan(argLine.speakerId);
+            PlayerAttention::lineBegan(argLine.listenerId);
+        } else if (argLine.speakerId == SpeechLine::PLAYER_ID && argLine.listenerId != SpeechLine::PLAYER_ID &&
+                   argLine.listenerId != SpeechLine::NARRATOR_ID) {
+            // The player's own line: the NPC it is said to faces the player while the subtitle shows.
+            PlayerAttention::playerLineBegan(argLine.listenerId, argLine.originEpoch);
         }
 
         const auto expression = EXPRESSIONS.find(argLine.expression);

@@ -3,8 +3,6 @@
 #include "features/speech/VanillaVoiceMute.h"
 #include "skyrim/GameTask.h"
 
-#include "skyrim/Papyrus.h"
-
 #include <algorithm>
 #include <vector>
 
@@ -143,7 +141,8 @@ namespace chim {
     }
 
     void VanillaVoiceMute::releaseDue() {
-        // Due actors are taken out under the lock; their voice and head tracking are restored after it.
+        // Due actors are taken out under the lock; their voice is restored after it. Head tracking is
+        // released on its own timer (HeadTracking).
         std::vector<RE::FormID> due;
         {
             std::lock_guard lock(mutex);
@@ -161,9 +160,6 @@ namespace chim {
         timerWake.notify_all();
         for (const auto actorId : due) {
             unmute(actorId);
-            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId)) {
-                Papyrus::clearLookAt(actor);
-            }
             spdlog::debug("vanilla_voice_restored_after_idle actor={:08X}", actorId);
         }
     }

@@ -202,7 +202,9 @@ namespace chim {
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
         // reach keeps talking without a new player line. The chat stays open, as after Send, and says why when not sent.
-        static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        // argPage and argNote name the scene note Inject & Chat just posted, or are empty for plain Continue Speaking.
+        static void onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch, const std::string& argPage = {},
+            std::uint64_t argNote = 0);
         // Smart Wait from the page (game thread): keeps the scene for the next wait, closes the chat and opens the
         // Wait menu. Answered like a sent line; a refusal keeps the chat open, the text and says why.
         static void onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
@@ -242,7 +244,7 @@ namespace chim {
         // {"action":"close","opening"}, {"action":"menu","opening"} (the title: close, then the CHIM menu),
         // {"action":"group","rid","selected","token","opening","connection","cell"} (add or remove a group
         // conversation member; connection and cell are those of the list it was chosen in) or
-        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"continue","token","opening"} (Continue
+        // {"action":"soulgaze","token","opening"} (Describe Scene), {"action":"continue","token","opening"[,"page","note"]} (Continue
         // Speaking, see onContinue), {"action":"sceneNote"|"sceneNoteQuery",...}
         // {"action":"soulgaze","kind","token","opening"} (Describe Scene, or with kind "capture" or "portrait" the
         // Capture Visual Description and Update Targeted NPC Portrait actions), {"action":"vanillaDialogue",
@@ -344,6 +346,8 @@ namespace chim {
         static inline std::uint64_t       noteReceiptRequest = 0;
         static inline std::string         noteReceiptOutcome;
         static inline std::string         noteReceiptMessage;
+        // chain_id of the remembered note once it was queued, so Inject & Chat's Continue Speaking can name it.
+        static inline std::string         noteReceiptId;
         // The staged web edit shown to an opening, game thread only; cleared once answered or the chat closes.
         static inline std::string         shownWebOperation;
         static inline std::uint64_t       shownWebOpening = 0;
