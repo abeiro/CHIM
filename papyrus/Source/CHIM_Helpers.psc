@@ -39,9 +39,8 @@ function FakeDialogueWith(Actor npc,Actor listener, int animation,int movehead) 
 endFunction
 
 function EndDialogue(Actor npc) global
-	; Should be called after NPC stops speech
-	npc.ClearLookAt()
-	
+	; Should be called after NPC stops speech. The look-at is not cleared here: chim.dll releases it
+	; after the NPC's last line ([Audio] HeadTrackingReleaseSeconds), so the head stays still between lines.
 	int handle = ModEvent.Create("CHIM_SpeechStopped")
 	if (handle)
 		Debug.Trace("[CHIM] Sending event CHIM_SpeechStopped");
@@ -52,16 +51,32 @@ function EndDialogue(Actor npc) global
 	
 endFunction
 
-function LookAt(Actor npc, Actor target) global
-	; Called by chim.dll as soon as the player's words are sent to npc, before the reply arrives.
-	; ClearLookAt or the next FakeDialogueWith replaces it.
-	npc.SetLookAt(target)
+function ClearLookAt(Actor npc) global
+	; Called by chim.dll to end head tracking set by LookAtTracked: after an NPC's last line
+	; ([Audio] HeadTrackingReleaseSeconds), or when an NPC waiting to answer the player never spoke.
+	if (npc && npc != Game.GetPlayer())
+		npc.ClearLookAt()
+	endIf
 endFunction
 
-function ClearLookAt(Actor npc) global
-	; Called by chim.dll when an NPC gets its vanilla voice back after a conversation
-	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
-	npc.ClearLookAt()
+function LookAtPlayer(Actor npc) global
+	; Kept for scripts that still call it; chim.dll now uses LookAtTracked.
+	Actor player = Game.GetPlayer()
+	if (npc && npc != player && !npc.IsDead())
+		npc.SetLookAt(player)
+	endIf
+endFunction
+
+function LookAtTracked(Actor npc, Actor target, int token) global
+	; Called by chim.dll when an NPC starts speaking, is spoken to, or will answer the player, and only
+	; when its target changed. token is checked here, as the call may run late: a look-at chim.dll has
+	; released meanwhile is not set again. The player is never turned.
+	if (!npc || !target || npc == Game.GetPlayer() || npc.IsDead())
+		return
+	endIf
+	if (CHIM_Functions.headTrackingCurrent(npc, token))
+		npc.SetLookAt(target)
+	endIf
 endFunction
 
 bool function EquipOwnedItem(Actor npc, Form item, String token) global
@@ -290,9 +305,63 @@ function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
 	npc.ClearLookAt()
 endFunction
 
+function PickUpLooseItem(Actor npc, ObjectReference item, String token) global
+	; Called by chim.dll for a dialogue.action "pick_up_item": npc walks to the loose item with PathToReference
+	; when farther than 128 (a seated npc leaves its furniture to walk), then plays IdleTake facing it.
+	; It takes no KeepOffset slot. "arrived" only says the walk ended: chim.dll measures again (within 300)
+	; and moves the item with Actor::PickUpObject.
+	if (!npc || !item || !token)
+		CHIM_Functions.notifyPickUpItem(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] PickUpLooseItem " + token + ": start, distance " + npc.GetDistance(item) + ", sit state " + npc.GetSitState())
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 128.0)
+		if (!npc.PathToReference(item, 1.0))
+			Debug.Trace("[CHIM] PickUpLooseItem " + token + ": path failed, distance " + npc.GetDistance(item))
+		endIf
+	endIf
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 300.0)
+		Debug.Trace("[CHIM] PickUpLooseItem " + token + ": could not reach the item, distance " + npc.GetDistance(item))
+		CHIM_Functions.notifyPickUpItem(npc, token, "out_of_reach")
+		return
+	endIf
+	npc.SetLookAt(item)
+	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
+	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
+	if (takeIdle)
+		npc.PlayIdle(takeIdle)
+	endIf
+	Utility.Wait(1.0)
+	CHIM_Functions.notifyPickUpItem(npc, token, "arrived")
+	Utility.Wait(0.5)
+	npc.ClearLookAt()
+endFunction
+
 function ComeCloser(Actor npc, Actor player, String token) global
-	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
-	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
+	; Walks npc (never runs) to about 150 units from the player, then chim.dll gives it a CHIM Wait
+	; order where it stopped, so it stays there instead of going back to its own package.
+	; KeepOffsetFromActor walks because its catch-up radius is huge, and stops 150 units short of the
+	; player so npc does not walk into them. It does not stand a seated npc up, and a sandbox or home
+	; package can hold npc in place. A seated npc is walked first with PathToReference (which plays the
+	; stand-up) to a marker 150 units from the player on npc's side, and gets the offset only once it
+	; stands. A standing npc that has not closed 64 units after 3 s gets the same path. An actively
+	; following teammate is left to its follow package, which PathToReference could wait on forever. chim.dll reports arrival only after it measures the distance itself.
 	if (!npc || !player || !token)
 		CHIM_Functions.notifyComeCloser(npc, token, "actors_unavailable")
 		return
@@ -308,7 +377,8 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
-	if (npc.GetDistance(player) <= 384.0)
+	; 250 matches ComeCloser::WALK_DISTANCE in chim.dll.
+	if (npc.GetDistance(player) <= 250.0)
 		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
 		CHIM_Functions.notifyComeCloser(npc, token, "arrived")
 		return
@@ -322,13 +392,36 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		endIf
 		return
 	endIf
-	npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+	bool seated = npc.GetSitState() != 0
+	bool pathed = false
+	Debug.Trace("[CHIM] ComeCloser " + token + ": sit state " + npc.GetSitState())
+	; A seated npc must get up through PathToReference first. KeepOffsetFromActor on a seated npc slides
+	; it out of the furniture without the stand-up animation and leaves it stuck in the furniture.
+	if (seated)
+		pathed = true
+		CHIM_Helpers.ComeCloserPath(npc, player, token)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": after path, sit state " + npc.GetSitState() + ", distance " + npc.GetDistance(player))
+	endIf
+	float startDistance = npc.GetDistance(player)
+	npc.SetLookAt(player)
+	; Offset 0 on the player, catch-up radius 100000 (always walk), follow radius 150 (stop short).
+	; A npc still in its furniture after the path gets no offset: it would only slide.
+	if (npc.GetSitState() == 0)
+		npc.KeepOffsetFromActor(player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	endIf
 	CHIM_Functions.noteApproachIssued(npc, token)
 	float waited = 0.0
-	while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
-		Utility.Wait(0.5)
-		waited += 0.5
+	while (waited < 20.0 && npc.GetSitState() == 0 && npc.GetDistance(player) > 200.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
+		if (!pathed && waited >= 3.0 && npc.GetDistance(player) > startDistance - 64.0 && !(npc.IsPlayerTeammate() && npc.GetActorValue("WaitingForPlayer") == 0.0))
+			pathed = true
+			Debug.Trace("[CHIM] ComeCloser " + token + ": offset alone did not move npc (seated " + seated + ", distance " + npc.GetDistance(player) + "), walking it with PathToReference")
+			CHIM_Helpers.ComeCloserPath(npc, player, token)
+		else
+			Utility.Wait(0.5)
+			waited += 0.5
+		endIf
 	endWhile
+	npc.ClearLookAt()
 	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": offset no longer ours")
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
@@ -338,7 +431,40 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
+	; Still in furniture: it did not come, and a Wait order there would hold it in the furniture.
+	if (npc.GetSitState() != 0)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": still seated, sit state " + npc.GetSitState())
+		CHIM_Functions.notifyComeCloser(npc, token, "out_of_reach")
+		return
+	endIf
+	Debug.Trace("[CHIM] ComeCloser " + token + ": done, distance " + npc.GetDistance(player))
 	CHIM_Functions.notifyComeCloser(npc, token, "arrived")
+endFunction
+
+function ComeCloserPath(Actor npc, Actor player, String token) global
+	; Walks npc (PathToReference 0.5, which walks; 0.0 may not move at all) to an XMarker 150 units from the player on npc's
+	; side, so it stands up from furniture and does not end inside the player. The marker is deleted after.
+	; XMarker, Skyrim.esm 0x0000003B.
+	Form markerBase = Game.GetFormFromFile(0x0000003B, "Skyrim.esm")
+	if (!markerBase)
+		return
+	endIf
+	ObjectReference spot = player.PlaceAtMe(markerBase, 1, false, false)
+	if (!spot)
+		return
+	endIf
+	float dx = npc.GetPositionX() - player.GetPositionX()
+	float dy = npc.GetPositionY() - player.GetPositionY()
+	float f_length = Math.sqrt(dx * dx + dy * dy)
+	if (f_length > 1.0)
+		spot.SetPosition(player.GetPositionX() + dx / f_length * 150.0, player.GetPositionY() + dy / f_length * 150.0, player.GetPositionZ())
+	endIf
+	Debug.Trace("[CHIM] ComeCloser " + token + ": path to marker, marker distance " + npc.GetDistance(spot))
+	if (!npc.PathToReference(spot, 0.5))
+		Debug.Trace("[CHIM] ComeCloser " + token + ": path failed, distance " + npc.GetDistance(player))
+	endIf
+	spot.Disable()
+	spot.Delete()
 endFunction
 
 ; Capture the vanilla journal counters and return them with the request that owns the load.

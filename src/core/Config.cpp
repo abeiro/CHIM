@@ -105,6 +105,8 @@ namespace chim {
                 number(key, value, 0.0f, 2.0f, config.audio.postClip);
             } else if (section == "audio" && key == "vanillavoicerestoreseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.vanillaVoiceRestoreSeconds);
+            } else if (section == "audio" && key == "headtrackingreleaseseconds") {
+                number(key, value, 0.0f, 120.0f, config.audio.headTrackingReleaseSeconds);
             } else if (section == "audio" && key == "mouthbusywaitseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
             } else if (section == "npcs" && key == "activatekey") {
@@ -251,10 +253,11 @@ namespace chim {
             fmt::join(config.npcRaces, ","), config.npcAddDistance,
             config.npcNameSettleSeconds, config.listenDistance, config.nearbyDistance, config.locationSettleSeconds);
         spdlog::info("config_audio volume={} head_voice_volume={} spatial={} camera_heading={} invert_heading={} distance_scaler={} pause_with_menus={} "
-                     "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} mouth_busy_wait_seconds={} lip_resolution_us={} lip_intensity={}",
+                     "pre_clip={} post_clip={} vanilla_voice_restore_seconds={} head_tracking_release_seconds={} mouth_busy_wait_seconds={} "
+                     "lip_resolution_us={} lip_intensity={}",
             config.audio.volume, config.audio.headVoiceVolume, config.audio.spatial, config.audio.cameraHeading, config.audio.invertHeading,
             config.audio.distanceScaler, config.audio.pauseWithMenus, config.audio.preClip, config.audio.postClip,
-            config.audio.vanillaVoiceRestoreSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
+            config.audio.vanillaVoiceRestoreSeconds, config.audio.headTrackingReleaseSeconds, config.audio.mouthBusyWaitSeconds, config.lipSync.resolutionMicroseconds, config.lipSync.intensity);
         spdlog::info("config_voice push_to_talk_key={} max_seconds={} microphone={} open_mic_key={}", config.voice.pushToTalkKey, config.voice.maxSeconds,
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,

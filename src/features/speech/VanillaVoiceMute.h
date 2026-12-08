@@ -40,9 +40,8 @@ namespace chim {
         // the voice comes back now.
         static bool endHold(RE::FormID argActorId);
 
-        // Game thread. Gives argActorId its voice back after argSeconds unless it is muted again first,
-        // and then clears its head tracking (CHIM_Helpers.ClearLookAt). With argSeconds <= 0 the voice
-        // comes back at once. An actor that is not muted is left alone.
+        // Game thread. Gives argActorId its voice back after argSeconds unless it is muted again first.
+        // With argSeconds <= 0 the voice comes back at once. An actor that is not muted is left alone.
         static void releaseLater(RE::FormID argActorId, float argSeconds);
 
         // Gives every muted base its voice type back: before a load or a new game.

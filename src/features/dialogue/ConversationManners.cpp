@@ -9,8 +9,6 @@
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/VanillaVoiceMute.h"
 #include "skyrim/GameTask.h"
-#include "skyrim/Papyrus.h"
-#include "skyrim/SpeakerEligibility.h"
 
 #include <spdlog/spdlog.h>
 
@@ -62,9 +60,6 @@ namespace chim {
         addressed = listenerId;
         addressedChain = argChainId;
         VanillaVoiceMute::hold(&argListener, REPLY_WAIT_SECONDS);
-        if (SpeakerEligibility::awake(argListener)) {
-            Papyrus::lookAt(&argListener, RE::PlayerCharacter::GetSingleton());
-        }
     }
 
     void ConversationManners::releaseAttention(const char* argReason) {
@@ -76,9 +71,6 @@ namespace chim {
             return;
         }
         VanillaVoiceMute::unmute(listenerId);
-        if (auto* listener = RE::TESForm::LookupByID<RE::Actor>(listenerId)) {
-            Papyrus::clearLookAt(listener);
-        }
         spdlog::debug("conversation_attention_released actor={:08X} reason={}", listenerId, argReason);
     }
 

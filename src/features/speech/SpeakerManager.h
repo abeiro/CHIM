@@ -235,6 +235,10 @@ namespace chim {
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
 
+        // Any thread. True while a line that argActorId speaks or is spoken to waits in the queue, or while
+        // argActorId's own line is being prepared or spoken. HeadTracking asks before it releases an NPC.
+        bool hasLineFor(RE::FormID argActorId);
+
         // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
 

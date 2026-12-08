@@ -17,9 +17,11 @@
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
 #include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
@@ -28,6 +30,7 @@
 #include "features/dialogue/EquipGear.h"
 #include "features/interact/PluginActions.h"
 #include "features/speech/BFA_API.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -487,6 +490,8 @@ namespace chim {
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
         argVm->RegisterFunction("notifyTakeHeldItem", SCRIPT_NAME, notifyTakeHeldItem, false);
         argVm->RegisterFunction("takeHeldItemCurrent", SCRIPT_NAME, takeHeldItemCurrent, false);
+        argVm->RegisterFunction("notifyPickUpItem", SCRIPT_NAME, notifyPickUpItem, false);
+        argVm->RegisterFunction("pickUpItemCurrent", SCRIPT_NAME, pickUpItemCurrent, false);
         argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
         argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
         argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
@@ -521,8 +526,10 @@ namespace chim {
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
         // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
         argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME, requestExtensionComment, false);
         argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
         argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
+        argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
         // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         // The free-text Interact executors' engine helpers are their own script.
@@ -541,7 +548,8 @@ namespace chim {
             return;
         }
         constexpr std::int32_t NO_ANIMATION = 0;
-        constexpr std::int32_t MOVE_HEAD = 1;
+        // HeadTracking owns the look-at, so the helper leaves the head alone.
+        constexpr std::int32_t MOVE_HEAD = 0;
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
         // MakeFunctionArguments takes values, not const references, so the constants are copied.
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argListener), std::int32_t{NO_ANIMATION}, std::int32_t{MOVE_HEAD});
@@ -574,15 +582,16 @@ namespace chim {
         }
     }
 
-    void Papyrus::lookAt(RE::Actor* argNpc, RE::Actor* argTarget) {
+    void Papyrus::lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken) {
+        // The VM takes the arguments; the helper checks the token again when it runs.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         if (!vm || !argNpc || !argTarget || argNpc->IsPlayerRef()) {
             return;
         }
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAt", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=LookAt", HELPERS_SCRIPT);
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), std::int32_t{argToken});
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAtTracked", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LookAtTracked", HELPERS_SCRIPT);
         }
     }
 
@@ -642,6 +651,21 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "TakeHeldItemFromPlayer", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=TakeHeldItemFromPlayer", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken) {
+        // The helper walks if needed, plays IdleTake, then calls notifyPickUpItem. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argItem || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PickUpLooseItem", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=PickUpLooseItem", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -1046,6 +1070,18 @@ namespace chim {
         return TakeHeldItem::get().isCurrent(actor, token);
     }
 
+    void Papyrus::notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // "arrived" only means the walk ended and the animation played. PickUpItem measures again before the item moves.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            PickUpItem::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
+        });
+    }
+
+    bool Papyrus::pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound pick-up. It holds no movement slot.
+        return PickUpItem::get().isCurrent(actor, token);
+    }
+
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {
         // A superseded helper may still release its own offset but cannot keep walking.
         return DialogueActions::get().isInspectCurrent(actor, actionId, token);
@@ -1158,6 +1194,49 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
+        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            return false;
+        }
+        if (!argSpeaker || argSpeaker->IsPlayerRef()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=speaker", argEventType);
+            return false;
+        }
+        if (argDetailsJson.size() > MAX_COMMENT_DETAILS_BYTES) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_size bytes={}", argEventType, argDetailsJson.size());
+            return false;
+        }
+        auto details = argDetailsJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(papyrusJson(argDetailsJson), nullptr, false);
+        if (details.is_discarded() || !details.is_object()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_not_object", argEventType);
+            return false;
+        }
+        details = lowercaseKeys(std::move(details));
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        if (!session) {
+            spdlog::info("papyrus_extension_comment_refused event_type={} reason=load_not_ready", argEventType);
+            return false;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=no_task_interface", argEventType);
+            return false;
+        }
+        GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker),
+                                 details = std::move(details)]() mutable {
+            auto* speaker = admitProofForm<RE::Actor>(form);
+            if (!speaker) {
+                spdlog::info("extension_comment_skipped event={} reason=speaker_gone", type);
+                return;
+            }
+            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details));
+        });
+        return true;
+    }
+
     void Papyrus::setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy) {
         if (!argNpc) {
             return;
@@ -1167,5 +1246,10 @@ namespace chim {
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
         return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
+    }
+
+    bool Papyrus::headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken) {
+        // Only the FormID is read, so any VM thread may ask.
+        return argNpc && HeadTracking::isCurrent(argNpc->GetFormID(), argToken);
     }
 }

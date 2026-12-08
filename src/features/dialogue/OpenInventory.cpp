@@ -9,7 +9,7 @@
 // may hold that same open; the hold refuses this request as pending and is ignored when it is free.
 // Applied is one later open of the requested menu, read on the game thread: the menu target handle
 // and FormID match, and ContainerMenu is in NPC mode. A later open is not reported again. Closing the menu does not
-// cancel an applied receipt. ItemEvents still owns follower exchange facts.
+// cancel an applied receipt. ItemEvents still owns follower exchange and gift facts.
 
 #include "features/dialogue/OpenInventory.h"
 #include "skyrim/GameTask.h"
@@ -20,6 +20,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/MenuTargets.h"
 #include "skyrim/Papyrus.h"
 
 #include <spdlog/spdlog.h>
@@ -715,11 +716,11 @@ namespace chim {
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_BARTER) {
             auto menu = ui->GetMenu<RE::BarterMenu>();
-            handle = RE::BarterMenu::GetTargetRefHandle();
+            handle = MenuTargets::barterTarget();
             ready = static_cast<bool>(menu);
         } else if (shown && copy.kind == KIND_GIFT) {
             auto menu = ui->GetMenu<RE::GiftMenu>();
-            handle = RE::GiftMenu::GetTargetRefHandle();
+            handle = MenuTargets::giftReceiver();
             ready = static_cast<bool>(menu);
         }
         if (!ready) {
@@ -748,8 +749,8 @@ namespace chim {
             std::lock_guard lock(mutex);
             if (watch && watch->token == copy.token && watch->issued) {
                 watch->opened = false;
-                spdlog::info("{}_ignored message_id={} reason={}", copy.action ? copy.action : OPEN_ACTION, copy.messageId,
-                    npcMode ? "target_mismatch" : "not_npc_mode");
+                spdlog::info("{}_ignored message_id={} reason={} expected_handle={:08X} menu_handle={:08X}", copy.action ? copy.action : OPEN_ACTION,
+                    copy.messageId, npcMode ? "target_mismatch" : "not_npc_mode", copy.nativeHandle, handle);
             }
             return;
         }

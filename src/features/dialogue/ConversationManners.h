@@ -1,6 +1,6 @@
-// How NPCs behave around a conversation: the NPC the player has just spoken to turns to them and drops
-// its vanilla chatter while the reply is on its way, and talk gives way when the player enters combat.
-// Who may speak at all is SpeakerEligibility's test.
+// How NPCs behave around a conversation: the NPC the player has just spoken to drops its vanilla chatter
+// while the reply is on its way, and talk gives way when the player enters combat. Turning its head is
+// PlayerAttention's work, and who may speak at all is SpeakerEligibility's test.
 
 #pragma once
 
@@ -12,7 +12,7 @@
 namespace chim {
     class ConversationManners {
     public:
-        // Longest an addressed NPC waits for a reply before it gets its vanilla voice and head back.
+        // Longest an addressed NPC waits for a reply before it gets its vanilla voice back.
         static constexpr float REPLY_WAIT_SECONDS = 45.0f;
         // Combat must stay over this long before entering it again counts as a new fight, so a combat
         // state that flickers does not cancel what was said in between.
@@ -23,7 +23,7 @@ namespace chim {
         static void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
         // Game thread. The player's words for the request chain argChainId were just queued for argListener:
-        // it stops vanilla talk and, when awake, looks at the player. A reply line takes over from there.
+        // it stops vanilla talk. A reply line takes over from there.
         // An NPC addressed earlier and still waiting is released.
         static void giveAttention(RE::Actor& argListener, const std::string& argChainId);
 
