@@ -277,6 +277,17 @@ namespace chim {
         static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
             std::vector<std::string> argRoles, std::string argPayloadJson);
 
+        // Longest details CHIM_Functions.requestExtensionComment accepts; the server takes at most 2 KiB.
+        static constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
+
+        // CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson): asks speaker for one unprompted
+        // line about a server extension's event (dialogue.extension_comment). eventType is ext.<extension id>.<name>;
+        // detailsJson is a small JSON object ("" for none) the extension reads to write the prompt. The line follows
+        // the automatic comment rules (DialogueRequests::requestExtensionComment) on the game thread. True when the
+        // attempt was queued for the game thread; false, and logged, when an argument is invalid or no game is
+        // ready. The attempt can still be skipped there or by the server.
+        static bool requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson);
+
         // CHIM_Functions.setMouthBusy(npc, busy): another mod says npc's mouth is in use (or free again), so
         // its AI lines wait for it (MouthBusy). Marks end with the load. Safe from any thread.
         static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);

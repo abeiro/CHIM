@@ -70,6 +70,14 @@ namespace chim {
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
+        // Game thread: asks argSpeaker for one line about a server extension's event (dialogue.extension_comment,
+        // argEvent ext.<id>.<name>, argDetails a small JSON object). The extension writes the prompt on the server.
+        // The speaker must pass the idle speaker rules and the line takes the automatic comment's single place with
+        // the same priority rules as a bored line, so its reply, playback checks and cancellation are the companion
+        // comment's. Returns true only when the request was queued; nothing is retried or given to another NPC.
+        static bool requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+            nlohmann::json argDetails);
+
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
         // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one

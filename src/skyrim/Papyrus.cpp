@@ -21,6 +21,7 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
@@ -525,6 +526,7 @@ namespace chim {
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
         // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
         argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME, requestExtensionComment, false);
         argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
         argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
         argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
@@ -1188,6 +1190,49 @@ namespace chim {
                 }
             }
             ContextEvents::sendExternal(type, characters, std::move(payload));
+        });
+        return true;
+    }
+
+    bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
+        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            return false;
+        }
+        if (!argSpeaker || argSpeaker->IsPlayerRef()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=speaker", argEventType);
+            return false;
+        }
+        if (argDetailsJson.size() > MAX_COMMENT_DETAILS_BYTES) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_size bytes={}", argEventType, argDetailsJson.size());
+            return false;
+        }
+        auto details = argDetailsJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(papyrusJson(argDetailsJson), nullptr, false);
+        if (details.is_discarded() || !details.is_object()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_not_object", argEventType);
+            return false;
+        }
+        details = lowercaseKeys(std::move(details));
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        if (!session) {
+            spdlog::info("papyrus_extension_comment_refused event_type={} reason=load_not_ready", argEventType);
+            return false;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=no_task_interface", argEventType);
+            return false;
+        }
+        GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker),
+                                 details = std::move(details)]() mutable {
+            auto* speaker = admitProofForm<RE::Actor>(form);
+            if (!speaker) {
+                spdlog::info("extension_comment_skipped event={} reason=speaker_gone", type);
+                return;
+            }
+            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details));
         });
         return true;
     }

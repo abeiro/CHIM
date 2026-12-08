@@ -131,6 +131,12 @@ function letterCourierFailed(String token, String reason) Global Native
 ; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
 ; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
 bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+; Asks speaker for one unprompted line about a CHIM server extension's event ("ext.<extension id>.<name>").
+; The extension writes the prompt on the server from detailsJson (a small JSON object, "" for none).
+; The line follows the automatic comment rules: nothing while the player talks, another line plays or
+; a fight goes on, and the speaker must be a registered NPC near the player. True when the attempt was
+; queued; the game or the server may still skip it.
+bool function requestExtensionComment(String eventType, Actor speaker, String detailsJson) Global Native
 ; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
 ; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
 ; skipped after that. Marks end when another save is loaded.
