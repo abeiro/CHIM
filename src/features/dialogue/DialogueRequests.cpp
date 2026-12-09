@@ -1557,6 +1557,7 @@ namespace chim {
         EndConversation::get().trackTurn(chainId, body.contains(EndConversation::CAPABILITY) ? endConversationGeneration : std::nullopt);
         if (directPlayerLine) {
             DialogueActions::get().noteDirectLine(chainId, "superseded");
+            DialogueActions::get().freezeInspectCandidates(chainId, body.value("actors", nlohmann::json::object()));
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
             PluginDialogue::get().noteDirectLine(chainId,
                 body.contains(DialoguePluginAction::REQUEST_FIELD) ? dialoguePluginActionsGeneration : std::nullopt, "superseded");
@@ -2460,7 +2461,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
-        CheatConsole::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt, "player_cancel");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
@@ -2507,7 +2508,7 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
-        CheatConsole::get().noteDirectLine({}, std::nullopt);
+        CheatConsole::get().noteDirectLine({}, std::nullopt, "push_to_talk");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
         PayBounty::get().noteDirectLine({}, std::nullopt);
