@@ -39,6 +39,7 @@
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
@@ -435,6 +436,26 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient and the captured amount are checked again on the game thread.
                 GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == ComeCloser::MOVE_ACTION) {
+            const auto move = result.find(ComeCloser::MOVE_RESULT_FIELD);
+            if (move != result.end() && move->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The frozen target and the listener are checked again on the game thread before the walk.
+                ComeCloser::get().onMoveAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == FollowPace::ACTION) {
+            const auto pace = result.find(FollowPace::RESULT_FIELD);
+            if (pace != result.end() && pace->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The order and the offered pace are checked again on the game thread before the package changes.
+                FollowPace::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
