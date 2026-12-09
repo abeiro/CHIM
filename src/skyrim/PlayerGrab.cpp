@@ -70,11 +70,34 @@ namespace chim {
         spdlog::info("vr_hands_connected source=higgs build={}", api->buildNumber());
     }
 
+    RE::NiPointer<RE::TESObjectREFR> PlayerGrab::grabKeyRef() {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return {};
+        }
+        if (REL::Module::IsVR()) {
+            return player->GetGrabbedRef();
+        }
+        // Skyrim 1.7.99 grew PlayerCharacter by 8 bytes ahead of grabbedObject, and the pinned CommonLib only knows
+        // 0x8C8 and 0x8D0. There its GetGrabbedRef reads the grab spring count, and because it resolves the handle
+        // through a mutable reference the engine also clears that count, so the held object freezes in mid-air.
+        // The handle is copied before it is resolved, so this read can never write to the player.
+        constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);
+        const auto version = REL::Module::get().version();
+        std::ptrdiff_t offset = 0x8C8;
+        if (version >= RUNTIME_SSE_1_7_99) {
+            offset = 0x8D8;
+        } else if (version >= SKSE::RUNTIME_SSE_1_6_629) {
+            offset = 0x8D0;
+        }
+        const RE::ObjectRefHandle handle = REL::RelocateMember<RE::ObjectRefHandle>(player, offset);
+        return handle.get();
+    }
+
     PlayerGrab::Held PlayerGrab::held() {
         // SE/AE: the engine's own grab-key hold. VR: whatever HIGGS has in either hand.
         if (!REL::Module::IsVR()) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            return player ? Held{player->GetGrabbedRef(), Hand::FLAT} : Held{};
+            return Held{grabKeyRef(), Hand::FLAT};
         }
         auto* api = higgs.load();
         if (!api) {

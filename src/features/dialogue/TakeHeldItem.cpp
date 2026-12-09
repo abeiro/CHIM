@@ -442,9 +442,9 @@ namespace chim {
             return;
         }
         // EndGrabObject is compiled out of a VR-enabled CommonLib build; this is what it does on SE/AE.
-        // That build also empties PLAYER_RUNTIME_DATA, so grabType is read by offset as GetGrabbedRef does.
-        // VR never gets here with the item held: it waited above, and GetGrabbedRef is null there.
-        if (!REL::Module::IsVR() && player->GetGrabbedRef().get() == item &&
+        // That build also empties PLAYER_RUNTIME_DATA, so grabType is read by offset as PlayerGrab::grabKeyRef does.
+        // VR never gets here with the item held: it waited above, and the grab key holds nothing there.
+        if (!REL::Module::IsVR() && PlayerGrab::grabKeyRef().get() == item &&
             REL::RelocateMemberIfNewer<SKSE::stl::enumeration<RE::PlayerCharacter::GrabbingType, std::uint32_t>>(
                 SKSE::RUNTIME_SSE_1_6_629, player, 0xAF4, 0xAFC) == RE::PlayerCharacter::GrabbingType::kNormal) {
             player->DestroyMouseSprings();
