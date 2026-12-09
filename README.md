@@ -30,6 +30,7 @@ own windows.
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
+- What the NPC is doing, who is around and how the player looks, sent with every request that asks an NPC to speak: [docs/design/scene-observation.md](docs/design/scene-observation.md).
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Two-step inspect, look-around, own-inventory check, companion-order outcomes, and the optional Add Bounty or Pay Bounty comment, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).

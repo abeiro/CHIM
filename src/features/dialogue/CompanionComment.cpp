@@ -9,6 +9,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -302,6 +303,24 @@ namespace chim {
                 if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
                     body["npc_perception"] = std::move(*perception);
                 }
+            }
+            // The scene the comment is made in. A rostered comment has no speaker yet, so every candidate is described
+            // and the server uses the one it picks.
+            std::vector<RE::NiPointer<RE::Actor>> held;
+            if (comment->roster.empty()) {
+                held.push_back(comment->speaker.get());
+            }
+            for (const auto& member : comment->roster) {
+                held.push_back(member.handle.get());
+            }
+            std::vector<RE::Actor*> speakers;
+            for (const auto& actor : held) {
+                if (actor) {
+                    speakers.push_back(actor.get());
+                }
+            }
+            if (auto scene = SceneObservation::forUnpromptedLine(speakers); !scene.is_null()) {
+                body[SceneObservation::FIELD] = std::move(scene);
             }
             if (comment->details.is_object() && !comment->details.empty()) {
                 body["details"] = comment->details;
