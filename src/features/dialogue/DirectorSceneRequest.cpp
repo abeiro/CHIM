@@ -776,6 +776,76 @@ namespace chim {
         return group.size() >= MIN_ACTORS && group.size() <= MAX_ACTORS;
     }
 
+    namespace {
+        // Holds argScene as the one pending scene and posts argBody. An automatic scene reports refusals to the log, not the chat.
+        bool queueScene(PendingScene scene, nlohmann::json body, const LoadSession& argSession, std::size_t argActors, bool argAutomatic) {
+            const auto chainId = scene.chainId;
+            const auto capabilityGeneration = scene.capability;
+            const auto fence = scene.fence;
+            const auto connection = scene.connection;
+            {
+                std::lock_guard lock(mutex);
+                pending = std::move(scene);
+            }
+            const auto onAnswer = [session = argSession, chainId, automatic = argAutomatic](const ApiResponse& argResponse) {
+                if (argResponse.withdrawn) {
+                    return;
+                }
+                bool rejected = false;
+                std::string problem = "The Director scene could not be sent.";
+                {
+                    std::lock_guard lock(mutex);
+                    if (!pending || pending->chainId != chainId) {
+                        return;
+                    }
+                    if (argResponse.status == 202) {
+                        spdlog::info("director_scene_queued chain={}", chainId);
+                        return;
+                    }
+                    pending.reset();
+                    rejected = true;
+                    if (argResponse.status == 404) {
+                        problem = "Update the server to use a Director scene.";
+                    } else if (argResponse.status == 409 && argResponse.body.is_object()) {
+                        const auto error = argResponse.body.find("error");
+                        if (error != argResponse.body.end() && error->is_string()) {
+                            problem = Text::limit(error->get<std::string>(), 200);
+                        }
+                    }
+                }
+                if (rejected) {
+                    RoomRental::get().releaseScenes(chainId);
+                    if (automatic) {
+                        spdlog::info("director_moment_scene_refused chain={} status={}", chainId, argResponse.status);
+                    } else {
+                        tell(session, problem);
+                    }
+                }
+            };
+            const auto canSend = [capabilityGeneration, fence, connection, session = argSession]() {
+                return ServerHandshake::get().directorSceneGeneration() == capabilityGeneration && DirectorScenePlayback::get().dialogueFence() == fence &&
+                    ServerSocket::get().connectionEpoch() == connection && LoadEpoch::matches(session);
+            };
+            if (!ApiClient::get().post(DirectorSceneRequest::REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
+                {
+                    std::lock_guard lock(mutex);
+                    if (pending && pending->chainId == chainId) {
+                        pending.reset();
+                    }
+                }
+                RoomRental::get().releaseScenes(chainId);
+                if (argAutomatic) {
+                    spdlog::info("director_moment_scene_not_queued chain={}", chainId);
+                } else {
+                    tell(argSession, "The server queue is full. Try Direct again.");
+                }
+                return false;
+            }
+            spdlog::info("director_scene_request chain={} actors={} automatic={}", chainId, argActors, argAutomatic);
+            return true;
+        }
+    }
+
     bool DirectorSceneRequest::send(const std::string& argText, const LoadSession& argSession) {
         // The caller has already reset dialogue, so the fence read here is the one this request must keep.
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
@@ -877,62 +947,63 @@ namespace chim {
             tell(argSession, "The Director scene is too large to send.");
             return false;
         }
-        const auto chainId = scene.chainId;
-        const auto capabilityGeneration = scene.capability;
-        const auto fence = scene.fence;
-        const auto connection = scene.connection;
-        {
-            std::lock_guard lock(mutex);
-            pending = std::move(scene);
-        }
-        const auto onAnswer = [session = argSession, chainId](const ApiResponse& argResponse) {
-            if (argResponse.withdrawn) {
-                return;
-            }
-            bool rejected = false;
-            std::string problem = "The Director scene could not be sent.";
-            {
-                std::lock_guard lock(mutex);
-                if (!pending || pending->chainId != chainId) {
-                    return;
-                }
-                if (argResponse.status == 202) {
-                    spdlog::info("director_scene_queued chain={}", chainId);
-                    return;
-                }
-                pending.reset();
-                rejected = true;
-                if (argResponse.status == 404) {
-                    problem = "Update the server to use a Director scene.";
-                } else if (argResponse.status == 409 && argResponse.body.is_object()) {
-                    const auto error = argResponse.body.find("error");
-                    if (error != argResponse.body.end() && error->is_string()) {
-                        problem = Text::limit(error->get<std::string>(), 200);
-                    }
-                }
-            }
-            if (rejected) {
-                RoomRental::get().releaseScenes(chainId);
-                tell(session, problem);
-            }
-        };
-        const auto canSend = [capabilityGeneration, fence, connection, session = argSession]() {
-            return ServerHandshake::get().directorSceneGeneration() == capabilityGeneration && DirectorScenePlayback::get().dialogueFence() == fence &&
-                ServerSocket::get().connectionEpoch() == connection && LoadEpoch::matches(session);
-        };
-        if (!ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
-            {
-                std::lock_guard lock(mutex);
-                if (pending && pending->chainId == chainId) {
-                    pending.reset();
-                }
-            }
-            RoomRental::get().releaseScenes(chainId);
-            tell(argSession, "The server queue is full. Try Direct again.");
+        return queueScene(std::move(scene), std::move(body), argSession, group.size(), false);
+    }
+
+    bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession) {
+        // An automatic scene: the server stored the direction and the cast, so the request carries neither text nor offers,
+        // and every refusal is logged instead of told to the player.
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || argMomentId.empty() || argMomentId.size() > 64) {
             return false;
         }
-        spdlog::info("director_scene_request chain={} actors={}", chainId, group.size());
-        return true;
+        const auto capability = ServerHandshake::get().directorSceneGeneration();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!capability || !player || argRoster.empty() || argRoster.size() > MAX_ACTORS) {
+            spdlog::info("director_moment_scene_skipped moment={} reason=not_eligible", argMomentId);
+            return false;
+        }
+        {
+            std::lock_guard lock(mutex);
+            // A scene the player asked for, or another automatic one, is still being planned.
+            if (pending && !pending->admitted) {
+                spdlog::info("director_moment_scene_skipped moment={} reason=scene_pending", argMomentId);
+                return false;
+            }
+        }
+        PendingScene scene;
+        scene.chainId = Uuid::random();
+        scene.session = argSession;
+        scene.connection = ServerSocket::get().connectionEpoch();
+        scene.fence = DirectorScenePlayback::get().dialogueFence();
+        scene.capability = *capability;
+        scene.gamets = SaveState::currentGamets();
+        scene.player.formId = SpeechLine::PLAYER_ID;
+        scene.player.nativeHandle = player->GetHandle().native_handle();
+        scene.player.rid = ReferenceResolver::toRid(SpeechLine::PLAYER_ID);
+        scene.player.characterId = 0;
+        if (scene.connection == 0 || scene.player.nativeHandle == 0 || !current(scene)) {
+            return false;
+        }
+        nlohmann::json roster = nlohmann::json::array();
+        for (const auto& member : argRoster) {
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(member.formId);
+            if (!actor || actor->GetHandle().native_handle() != member.nativeHandle || actor->IsDead() || member.characterId <= 0) {
+                spdlog::info("director_moment_scene_skipped moment={} reason=actor_gone rid={}", argMomentId, member.rid);
+                return false;
+            }
+            CapturedActor capturedActor;
+            capturedActor.actor.formId = member.formId;
+            capturedActor.actor.nativeHandle = member.nativeHandle;
+            capturedActor.actor.rid = member.rid;
+            capturedActor.actor.characterId = member.characterId;
+            scene.roster.push_back(std::move(capturedActor));
+            roster.push_back(rosterRow(scene.roster.back(), nlohmann::json::object()));
+        }
+        nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
+            {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"moment_id", argMomentId},
+            {"roster", std::move(roster)}};
+        const auto actors = argRoster.size();
+        return queueScene(std::move(scene), std::move(body), argSession, actors, true);
     }
 
     void DirectorSceneRequest::onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload) {
