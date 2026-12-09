@@ -16,6 +16,7 @@
  *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save custom location here
  *   {"action": "update_place", "location_id", "name", "tags", "description"}       Save changes, with the place ID as text
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
+ *   {"action": "stop_ai_quests"}    Stop all AI quests, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
@@ -29,13 +30,15 @@
  *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "tags", "description", "parent", "hold",
  *      "bgl_place", "count", "limit", "message"}
  *     the named place at the player's spot and the last answer
+ *   window.chim4UtilitiesSetQuestStop(json)
+ *     {"busy", "message"}  a stop of every AI quest on its way, and the last answer
  * Everything the plugin sends is shown as plain text, never as markup.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 8;
+    window.chim4UtilitiesVersion = 9;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -54,6 +57,7 @@
         if (data.opening !== opening) {
             // A new opening may follow a load: a removal asked for in the last one is not carried over.
             disarmRemove(false);
+            disarmQuestStop(false);
         }
         opening = data.opening;
     };
@@ -110,11 +114,23 @@
     // A mouse button is down; pressKeepsQuestion is true when it started in the question's own area.
     var pointerPressed = false;
     var pressKeepsQuestion = false;
+    var pressKeepsQuestStop = false;
     // The question's own area: the Saved place here label, Rename and Remove, the place and the status line.
     var placeReadback = placeStatus.parentNode;
     var REMOVE_LABEL = 'Remove';
     var REMOVE_CONFIRM_LABEL = 'Confirm remove';
     var REMOVE_CONFIRM_DELAY_MS = 400;
+    var questStopButton = document.getElementById('quests-stop');
+    var questStopStatus = document.getElementById('quests-status');
+    var questStopCard = questStopButton.parentNode;
+    var QUEST_STOP_LABEL = 'Stop all AI quests';
+    var QUEST_STOP_CONFIRM_LABEL = 'Confirm stop';
+    var QUEST_STOP_IDLE = 'Stops every AI quest of this playthrough.';
+    // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
+    // question waits for its second press; when it was asked, so a double click is not an answer.
+    var questStopArmed = false;
+    var questStopArmedAt = 0;
+    var statusBeforeQuestStop = '';
 
     // The compact help beside the control; help_tip.js is missing only in a broken install.
     var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
@@ -228,6 +244,67 @@
             placeStatus.textContent = statusBeforeRemove;
         }
     }
+
+    // Drops a stop that waits for its second press and gives the button its usual label back.
+    // restoreStatus puts back the status line the question replaced; a new state brings its own.
+    function disarmQuestStop(restoreStatus) {
+        if (!questStopArmed) {
+            return;
+        }
+        questStopArmed = false;
+        questStopButton.textContent = QUEST_STOP_LABEL;
+        if (restoreStatus) {
+            questStopStatus.textContent = statusBeforeQuestStop;
+        }
+    }
+
+    // Shows whether a stop is on its way and the server's last answer.
+    window.chim4UtilitiesSetQuestStop = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        disarmQuestStop(false);
+        questStopStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : QUEST_STOP_IDLE;
+        questStopButton.disabled = state.busy === true;
+    };
+
+    // The first press only asks, in the status line; the stop is sent on a second press after a moment.
+    questStopButton.addEventListener('click', function () {
+        if (questStopButton.disabled) {
+            disarmQuestStop(true);
+            return;
+        }
+        if (!questStopArmed) {
+            questStopArmed = true;
+            questStopArmedAt = Date.now();
+            statusBeforeQuestStop = questStopStatus.textContent;
+            questStopButton.textContent = QUEST_STOP_CONFIRM_LABEL;
+            questStopStatus.textContent = 'Stop every AI quest of this playthrough? Their NPCs and placed objects are removed. Press '
+                + QUEST_STOP_CONFIRM_LABEL + ' to stop them, or use any other control to keep them.';
+            if (typeof questStopStatus.scrollIntoView === 'function') {
+                questStopStatus.scrollIntoView({block: 'nearest'});
+            }
+            return;
+        }
+        if (Date.now() - questStopArmedAt < REMOVE_CONFIRM_DELAY_MS) {
+            return;
+        }
+        disarmQuestStop(false);
+        sendCommand({action: 'stop_ai_quests'});
+    });
+
+    // A held Enter or Space repeats its key press: only the first press counts, so the answer needs a new press.
+    questStopButton.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.keyCode === 13 || event.key === ' ' || event.keyCode === 32) && event.repeat === true) {
+            event.preventDefault();
+        }
+    });
 
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
     window.chim4UtilitiesSetVoiceExport = function (json) {
@@ -480,6 +557,7 @@
 
     closeButton.addEventListener('click', function () {
         disarmRemove(true);
+        disarmQuestStop(true);
         sendCommand({action: 'close'});
     });
 
@@ -509,6 +587,9 @@
         if (event.target !== placeRemoveButton && !pointerPressed) {
             disarmRemove(true);
         }
+        if (event.target !== questStopButton && !pointerPressed) {
+            disarmQuestStop(true);
+        }
         if (!helpFooter.contains(event.target)) {
             focusedControl = event.target;
             showHelpFor(event.target);
@@ -533,11 +614,15 @@
     document.addEventListener('mousedown', function (event) {
         pointerPressed = true;
         pressKeepsQuestion = placeReadback.contains(event.target) && !placeRenameButton.contains(event.target);
+        pressKeepsQuestStop = questStopCard.contains(event.target);
     }, true);
 
     document.addEventListener('mouseup', function () {
         if (pointerPressed && !pressKeepsQuestion) {
             disarmRemove(true);
+        }
+        if (pointerPressed && !pressKeepsQuestStop) {
+            disarmQuestStop(true);
         }
         pointerPressed = false;
     }, true);
@@ -552,6 +637,7 @@
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             disarmRemove(true);
+            disarmQuestStop(true);
             sendCommand({action: 'close'});
             return;
         }
