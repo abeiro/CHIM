@@ -155,6 +155,13 @@ and `count`, taken from stacks the purchase stack read will give. Gold is not a 
 the flag and both lists. They are removed before the POST if the generation changed
 (`give_item_to_dropped reason=server_capability_changed`). No other request carries them.
 
+The same direct line carries `"npc_tasks": 1` only when the health answer has
+`server.capabilities.npc_tasks` as the JSON boolean `true`, that answer's generation is the same
+live generation as `action_receipts`, the line carries `action_receipts`, and the listener is the
+registered managed NPC of this load. There is no list: the server reads the NPC's own open
+reminders. The flag is removed before the POST if either generation changed
+(`npc_tasks_dropped reason=server_capability_changed`). No other request carries it.
+
 The same direct line carries `"follow_actor": 1` only when that health answer has
 `server.capabilities.follow_actor` as the JSON boolean `true`, that answer is still the live
 generation, and the line already carries `companion_orders`. The flag is that integer `1`. The
@@ -214,6 +221,7 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `arrest_player`: see below. It names the captured crime faction and the last NPC reply. The player then submits or resists.
 - `give_gold_to`: see below. It names one exposed recipient and the captured amount. The game gives that gold.
 - `give_item_to`: see below. It names one exposed recipient, one exposed base and the captured count. The game gives that stack. Gold is not a choice.
+- `create_task`, `resolve_task`: see below. Nothing runs in the game. The plugin confirms the message so the server can write the task.
 - `follow_actor`: see below. It names one exposed target. The NPC follows the selected actor. Selecting the player uses the existing Follow Player route.
 - `move_to`: see below. It names one exposed target, never the player. The NPC walks over to that actor and stops.
 - `set_pace`: see below. It names one offered pace. The NPC's own follow order package walks, jogs or runs.
@@ -1065,6 +1073,31 @@ Not verified in game. The distant walk needs the same compiled `GiveGoldApproach
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.
 
+## NPC tasks
+
+```json
+"result": {"kind": "npc_action", "action": "create_task", "owner_rid": "0001A694", "character_id": 42,
+           "create_task": {"task_id": "<uuid>", "text": "Meet the player at the Bannered Mare tonight."}}
+"result": {"kind": "npc_action", "action": "resolve_task", "owner_rid": "0001A694", "character_id": 42,
+           "resolve_task": {"task_id": "<uuid>", "revision": 1, "outcome": "done", "text": "…"}}
+```
+
+`create_task` must be exactly `task_id` and `text`. `resolve_task` must be exactly `task_id`,
+`revision`, `outcome` and `text`. `task_id` is a lower-case UUID. `text` is 1 to 200 characters
+(UTF-8 code points) and not only spaces. `revision` is a JSON integer above zero. `outcome` is
+`done` or `dropped`. Any other shape is `refused` / `binding_mismatch`.
+
+The server always marks these messages with `action_receipt: 1`. A message without it is logged
+(`npc_task_ignored reason=no_receipt`) and ignored: nothing can confirm it, so the server writes
+nothing. Nothing runs in the game. When the message's chain is still the plugin's active direct
+line, on the same connection and load, and the owner and character are the ones recorded for that
+line, the game thread checks the line once more, shows one short notice (`Lydia will remember: …`,
+`Lydia: done - …` or `Lydia drops: …`, with the text cut to 120 bytes) and reports
+`applied` / `task_confirmed`. Otherwise it is `cancelled` / `superseded`. A load discards the report.
+The server writes the task only after that first `task_confirmed` receipt.
+
+Not tested in game.
+
 ## Take held item
 
 While the player holds a loose world object with the grab key (Z), a direct line to a managed NPC
@@ -1378,6 +1411,7 @@ Reported only for something the plugin actually observed:
 | `bounty_added` | After `ModCrimeGold`, a fresh read of that same faction showed the selected pool and the total higher by the amount, and the other pool unchanged | Gold was paid, the player was arrested, another faction changed, a mismatched pool was corrected, or the optional comment was sent or spoken. |
 | `bounty_paid` | After `PlayerPayCrimeGold(true, false)`, both pools and the total read 0 and the player's Gold001 count fell by the quoted amount | Stolen items were removed, the player was arrested, a mismatched gold change was corrected, or the optional comment was sent or spoken. |
 | `gold_transferred` | After one Gold001 move, the giver's inventory gold fell by the captured amount and the recipient's rose by that same amount | A message box, a walk, or a partial stack that was repaired |
+| `task_confirmed` | A `create_task` or `resolve_task` message still belonged to the active direct line, connection and load, and its notice was shown | Anything in the game changed. The server writes the task from this receipt. |
 | `item_transferred` | After one plain-item move, the giver's stack fell by the captured amount and the recipient's rose by that same amount, with lists, flags and owner unchanged | A walk, a gold move, a second move, or a partial stack that was repaired |
 | `jailed` | After `SendPlayerToJail(true, true)`, the player moved into the cell of the captured faction's exact jail marker | Inventory was confiscated, the bounty was cleared, or a queued jail flag by itself. |
 | `resisted` | After `SetPlayerEnemy(true)` and `StartCombat`, the faction's player-enemy flag is set and that guard's combat target is the player, and at least one of those was new | A Papyrus dispatch, hostility without that combat pair, or combat that was already running. |
@@ -1388,11 +1422,11 @@ A release that is still pending is not `applied` yet. A Sit order's later seat r
 
 ### refused
 
-The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Give item uses `binding_mismatch` when `give_item_to` is not exactly `recipient_rid`, `base_rid` and `amount` for one exposed row, and `item_absent` when that base or its plain stack is no longer safe. It does not add a confirmation. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`. Training uses `actors_unavailable` when the managed trainer is not usable, `binding_mismatch` when `training` is not the JSON boolean `true` or the result carries any other field, and `pending` or `menu_busy` from the shared menu open. It does not use `out_of_reach` or `throttled`.
+The action did not change the game. Codes: `actors_unavailable` (the inspect actors were not usable before the helper started, a follow-up named another NPC, the look-around or inventory NPC was not the managed agent, loaded, alive and out of combat, the sheathe actor was not that managed loaded actor, the come-closer actor was not that managed loaded actor, or the forgive guard or player was not usable, or the add-bounty guard or player was not usable, or the pay-bounty guard, player or Gold001 form was not usable), `binding_mismatch` (the order did not match the open offer, an inspect message had no inspect object, `inspect_surroundings`, `check_inventory`, `end_conversation`, `sheathe_weapon` or `come_closer` was not the JSON boolean `true`, `forgive_crime` was not exactly `faction_rid` and `faction_plugin`, `add_bounty` was not exactly the five transported fields with a matching crime row, `pay_bounty` was not exactly `faction_rid`, `faction_plugin` and `amount` for the captured total with the bound last reply as `closing_message_id`, or the sheathe, come-closer, forgive, add-bounty, or pay-bounty actor or faction was not the captured offer), `movement_held` (Inspect or Come Closer already holds that actor's offset), `sit_unsupported`, `no_matching_offer`, `no_order` (Release while that NPC held no order), `cleanup_pending`, `actor_unavailable`, `actor_not_eligible` (a sheathe actor was loaded but was not a drawn, awake, conscious active follower, or a sheathe was already waiting on its event, or a come-closer actor was loaded but asleep, dead or in combat, or the forgive guard's live faction or positive total was no longer the captured one, or the add-bounty guard's live faction, known total, or pool sum was no longer the captured one, or the pay-bounty guard's live faction, positive debt, or Gold001 count was no longer the captured quote), `no_free_order_slot`, `in_other_order_slot`. Add bounty can also return `bounty_overflow` (the selected pool or the sum of both pools would not fit in a signed 32-bit value, so no gold was added). Equip Gear can also return `ambiguous_stack`, `item_absent`, `item_unequippable`, `quest_item`, `item_unverified`, or `already_equipped`. Give item uses `binding_mismatch` when `give_item_to` is not exactly `recipient_rid`, `base_rid` and `amount` for one exposed row, and `item_absent` when that base or its plain stack is no longer safe. It does not add a confirmation. NPC tasks use `binding_mismatch` for a wrong `create_task` or `resolve_task` shape. Open inventory and accept gift can also return `out_of_reach` (straight distance above 1000; 1000 remains allowed), `throttled` (the shared 2.5 second stamp was not moved), `pending` (a menu watch is already unconfirmed), and `menu_busy` (an item menu, the console or a load is open). `open_inventory` or `accept_gift` not being the JSON boolean `true` is `binding_mismatch`. Training uses `actors_unavailable` when the managed trainer is not usable, `binding_mismatch` when `training` is not the JSON boolean `true` or the result carries any other field, and `pending` or `menu_busy` from the shared menu open. It does not use `out_of_reach` or `throttled`.
 
 ### cancelled
 
-The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game, or before a direct inspect, look-around or inventory read started). A direct inspect already walking when a new direct line, a player cancel or push-to-talk arrives is dropped (`DialogueActions::noteDirectLine`): its walk is released, it posts no follow-up observation, and its unsent receipt is `cancelled` with `superseded`, `player_cancel` or `push_to_talk`. Director scene inspects are not affected. `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
+The action was dropped before it was applied. Codes: `cancelled`, `stale` (the cancellation fence moved), `new_line`, `player_cancel`, `push_to_talk`, `player_reset`, `replaced` (a newer inspect, a look-around, or a check of that NPC's own inventory took the pending one), `superseded` (the direct line, its capability generation, a reconnect, or a player cancel moved on before forgive, add bounty, pay bounty, sheathe, open inventory, accept gift or training changed the game, before an NPC task notice was shown, or before a direct inspect, look-around or inventory read started). A direct inspect already walking when a new direct line, a player cancel or push-to-talk arrives is dropped (`DialogueActions::noteDirectLine`): its walk is released, it posts no follow-up observation, and its unsent receipt is `cancelled` with `superseded`, `player_cancel` or `push_to_talk`. Director scene inspects are not affected. `cancelled` is also the pay-bounty result when `SpeakerManager`'s stop generation changed after the offer, which is `stopAll()` or a microphone hold. A disconnect or a load uses the drop above instead of `cancelled`.
 
 ### expired
 

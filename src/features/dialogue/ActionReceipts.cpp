@@ -135,6 +135,7 @@ namespace chim {
                 "unobservable",
                 "gold_transferred",
                 "item_transferred",
+                "task_confirmed",
                 "permission",
                 "scene_described",
                 "plugin_succeeded",
