@@ -354,6 +354,7 @@ namespace {
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
         {"Dialogue.RechatOffWhileSneaking", [](const chim::Config& argConfig) { return argConfig.rechatOffWhileSneaking; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
+        {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
 

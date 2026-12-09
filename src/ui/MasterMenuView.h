@@ -21,7 +21,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "8";
+        static constexpr auto PAGE_VERSION = "9";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
@@ -54,7 +54,7 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
-        // "npcViewProfile" | "close" | another window or display, "opening"}. argOriginEpoch is
+        // "close" | another window or display, "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -62,8 +62,7 @@ namespace chim {
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
-        // Tells the page its opening, whether the Recent Context, the Status Bar, the MiniHUD and
-        // Terminator View are shown, whether Terminator View unfolds Profile & LLMs, and the plugin
+        // Tells the page its opening, whether the Recent Context and the Info HUD are on, and the plugin
         // version for the footer.
         static void sendState();
 

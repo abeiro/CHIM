@@ -89,6 +89,10 @@ namespace chim {
         // [Menu] ToggleKey: opens or closes the CHIM menu during play (0 = no key; the chat and Utilities
         // titles still open it).
         float menuToggleKey = 0.0f;
+        // [Menu] ShowInfoHud: whether the passive Info HUD (target, server link, voice, open mic, LLM mode and
+        // profile) is shown when a game is loaded. Off by default; the CHIM menu switch still turns it on or off
+        // until the game is closed.
+        bool menuShowInfoHud = false;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog

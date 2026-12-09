@@ -1,10 +1,11 @@
-// The two passive CHIM status displays, PrismaUI web views laid out like the original CHIM overlay
-// card (Data/PrismaUI/views/CHIM4/overlay.html) and mini HUD (status_hud.html). Both show the same
-// facts: the actor under the crosshair with its registration in this load, whether the server link
-// is up, whether a voice line is playing, the active LLM mode and the targeted NPC's profile. The
-// last two come from the server, read by native code only when a display is shown, comes back from
-// behind a menu or the registered target changes. Neither view ever takes focus, sends a command or
-// reads the server itself. See docs/design/prisma-overlays.md.
+// The passive CHIM Info HUD, a PrismaUI web view (Data/PrismaUI/views/CHIM4/status_hud.html) that
+// merges the old Status bar card and MiniHUD. It shows the actor under the crosshair with its
+// registration in this load, whether the server link is up, whether a voice line is playing, open
+// mic's state, the active LLM mode and the targeted NPC's profile. The last two come from the
+// server, read by native code only when the HUD is shown, comes back from behind a menu or the
+// registered target changes. The view never takes focus, sends a command or reads the server
+// itself. [Menu] ShowInfoHud decides whether it is on when the game starts; the CHIM menu switch
+// turns it on or off until the game is closed. See docs/design/prisma-overlays.md.
 
 #pragma once
 
@@ -17,16 +18,15 @@
 #include <string>
 
 namespace chim {
-    // Owns both displays. Every public method except onGameMenuChanged() runs on the game's main
+    // Owns the Info HUD. Every public method except onGameMenuChanged() runs on the game's main
     // thread; PrismaUI callbacks, which arrive on PrismaUI's own thread, are moved to the game thread
     // before they act.
     class StatusHudView {
     public:
-        static constexpr auto OVERLAY_PATH = "CHIM4/overlay.html";
         static constexpr auto STATUS_PATH = "CHIM4/status_hud.html";
-        // Each page script sets its own version global; a page that answers another version is never shown.
-        static constexpr auto PAGE_VERSION = "4";
-        // The game is read, and a changed state pushed, at most twice per second while a display is shown.
+        // The page script sets its version global; a page that answers another version is never shown.
+        static constexpr auto PAGE_VERSION = "5";
+        // The game is read, and a changed state pushed, at most twice per second while the HUD is shown.
         static constexpr auto POLL_INTERVAL = std::chrono::milliseconds(500);
         // The server is read at most this often, and only for the events above; never by the poll alone.
         static constexpr auto SERVER_READ_INTERVAL = std::chrono::seconds(2);
@@ -36,37 +36,38 @@ namespace chim {
         // The setting CHIM Actions shows as LLM Profiles, read through the same route.
         static constexpr auto MODE_KEY = "llm.conversation_mode";
 
-        // Creates both hidden views. Called once at kDataLoaded, after MasterMenuView::init().
+        // Creates the hidden view. Called once at kDataLoaded, after MasterMenuView::init(). The HUD
+        // starts on when [Menu] ShowInfoHud is set and is then shown once a game is loaded.
         static void init();
 
-        // Master menu buttons: close the menu, then show or hide one display. The two show the same
-        // facts, so showing one hides the other; a display that cannot be shown tells the player why.
-        static void toggleOverlayFromMenu();
-        static void toggleStatusFromMenu();
+        // The CHIM menu's Info HUD switch: closes the menu, then turns the HUD off, or on. Turning it on
+        // when it cannot be shown now tells the player why and leaves it off.
+        static void toggleFromMenu();
 
-        // What the master menu may show as each button's pressed state.
-        static bool isOverlayVisible() { return overlay.shown; }
-        static bool isStatusVisible() { return status.shown; }
+        // What the CHIM menu shows as the switch's state: whether the player wants the HUD on.
+        static bool isEnabled() { return enabled; }
 
-        // Hides both displays and clears what they showed.
+        // Hides the HUD and clears what it showed. The player's choice stays, so the next load shows
+        // it again.
         static void closeAll();
 
         // A load or revert: nothing of the earlier game stays on screen.
         static void onGameEnding() { closeAll(); }
 
-        // Called after each player update. Costs two flag reads while nothing is shown; otherwise it
-        // reads the game at most every POLL_INTERVAL and pushes only a state that changed.
+        // Called after each player update. Costs one flag read while the HUD is off; otherwise it reads
+        // the game at most every POLL_INTERVAL, shows the HUD in a newly loaded game and pushes only a
+        // state that changed.
         static void poll(RE::PlayerCharacter& argPlayer);
 
         // Any thread, from the one existing menu listener: a game menu opened or closed. The player
-        // update stops while the game is paused, so this is what hides the displays behind a pausing
-        // menu and brings them back at once afterwards.
+        // update stops while the game is paused, so this is what hides the HUD behind a pausing menu
+        // and brings it back at once afterwards.
         static void onGameMenuChanged();
 
     private:
         using Clock = std::chrono::steady_clock;
 
-        // One of the two views with its page state. Game thread only, except latestPage.
+        // The view with its page state. Game thread only, except latestPage.
         struct Panel {
             // Short name used in logs, in the page check answer and in notices.
             const char* name = "";
@@ -88,7 +89,7 @@ namespace chim {
             std::string lastSent;
         };
 
-        // Creates one hidden view below the CHIM windows. argOnPageLoaded is that panel's own PrismaUI
+        // Creates the hidden view below the CHIM windows. argOnPageLoaded is the panel's own PrismaUI
         // callback, because PrismaUI's callback cannot carry data.
         static void createPanel(Panel& argPanel, const char* argPath, void (*argOnPageLoaded)(std::uint64_t argView));
 
@@ -99,19 +100,20 @@ namespace chim {
         // The page of argPanel was loaded or reloaded: hides it and asks the new page for its version.
         static void onDomReady(Panel& argPanel, std::uint64_t argGeneration);
 
-        // The answer "<name>/<version>/<page load>" of a page check; only the newest load of a panel
-        // with PAGE_VERSION makes that panel usable.
+        // The answer "<name>/<version>/<page load>" of a page check; only the newest load of the panel
+        // with PAGE_VERSION makes it usable.
         static void onPageChecked(const std::string& argAnswer);
 
-        // Shows a hidden argPanel or hides a shown one, after the master menu gave its focus up.
-        static void toggle(Panel& argPanel);
+        // Shows the HUD in the loaded game. Returns false, showing nothing, while the view, its page or
+        // a loaded game is missing or a game menu covers the game.
+        static bool show();
 
         // Tells the page of argPanel to clear what it showed and hides the view.
         static void hide(Panel& argPanel);
 
-        // Reads the local facts once, adds the last server answers, and brings every shown panel up to
-        // date. A game menu or a pause masks the panels: they are hidden and cleared until the game is
-        // played again, and their return asks for a fresh server read.
+        // Reads the local facts once, adds the last server answers, and brings the shown HUD up to date.
+        // A game menu or a pause masks it: it is hidden and cleared until the game is played again, and
+        // its return asks for a fresh server read.
         static void refresh();
 
         // Sends argFacts (a JSON object, or empty to clear the page) to argPanel, only when they
@@ -121,7 +123,7 @@ namespace chim {
         // Starts one read of the LLM mode and, for argCharacter above 0, of that NPC's profile name,
         // unless one is still running or the last started less than SERVER_READ_INTERVAL ago. The
         // answers are taken on the game thread, and only while they still belong to the newest read,
-        // the same load and a shown display; the next refresh() shows them.
+        // the same load and a shown HUD; the next refresh() shows them.
         static void readServer(std::int64_t argCharacter);
 
         // What the server said last, game thread only. character is the NPC the profile belongs to.
@@ -133,9 +135,10 @@ namespace chim {
         };
 
         static inline void* prisma = nullptr;
-        static inline Panel overlay{"overlay", "CHIM Status", "chim4OverlayVersion", "chim4OverlaySetState"};
-        static inline Panel status{"status_hud", "The CHIM mini HUD", "chim4StatusHudVersion", "chim4StatusHudSetState"};
-        // The load both displays belong to; a registration of any other load is never shown.
+        static inline Panel status{"status_hud", "The CHIM Info HUD", "chim4StatusHudVersion", "chim4StatusHudSetState"};
+        // Whether the player wants the HUD: [Menu] ShowInfoHud at startup, then the CHIM menu switch.
+        static inline bool enabled = false;
+        // The load the HUD belongs to; a registration of any other load is never shown.
         static inline LoadSession session;
         static inline Clock::time_point nextPoll;
         static inline ServerFacts serverFacts;

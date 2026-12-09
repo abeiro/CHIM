@@ -337,6 +337,8 @@ namespace chim {
                 config.chatShowRecentContext = flag(value);
             } else if (section == "chat" && key == "contextkey") {
                 number(key, value, 0.0f, 255.0f, config.chatContextKey);
+            } else if (section == "menu" && key == "showinfohud") {
+                config.menuShowInfoHud = flag(value);
             } else if (section == "menu" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.menuToggleKey);
             } else if (section == "utilities" && key == "togglekey") {

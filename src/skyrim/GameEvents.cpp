@@ -97,7 +97,6 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/BackgroundLifeView.h"
-#include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
@@ -628,7 +627,6 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 BackgroundLifeView::init();
-                NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
@@ -655,7 +653,6 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
-                            NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
