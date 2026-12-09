@@ -74,7 +74,9 @@ namespace chim {
         // payBounty is server.capabilities.pay_bounty, JSON true on its own.
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
+        // npcTasks is server.capabilities.npc_tasks, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
+        // combatActions is server.capabilities.combat_actions, JSON true on its own (attack, brawl, surrender).
         // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // hireCarriage is server.capabilities.hire_carriage, JSON true on its own.
@@ -113,6 +115,9 @@ namespace chim {
             bool        cheatConsole = false;
             // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
             bool        takeHeldItem = false;
+            // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
+            // narrator.action.
+            bool        narratorActions = false;
             // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
             bool        pickUpItem = false;
             // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
@@ -159,7 +164,9 @@ namespace chim {
             bool        arrestPlayer = false;
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
+            bool        npcTasks = false;
             bool        followActor = false;
+            bool        combatActions = false;
             bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
@@ -306,6 +313,9 @@ namespace chim {
 
         // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
         std::optional<std::uint64_t> cheatConsoleGeneration() const;
+
+        // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
+        std::optional<std::uint64_t> narratorActionsGeneration() const;
 
         // Any thread: the current generation while this connection reports take_held_item as JSON true, else nothing.
         // A direct line asks before it sets take_held_item and again right before the request is written.
@@ -483,9 +493,19 @@ namespace chim {
         std::optional<std::uint64_t> giveItemToGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.npc_tasks as JSON true, else nothing. A direct line asks before
+        // it sets npc_tasks and again right before the request is written.
+        std::optional<std::uint64_t> npcTasksGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.follow_actor as JSON true, else nothing. A direct line asks before
         // it sets follow_actor and again right before the request is written.
         std::optional<std::uint64_t> followActorGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.combat_actions as JSON true, else nothing. A direct line asks before it
+        // sets attack, brawl or surrender, and a combat dialogue.action is checked against it again.
+        std::optional<std::uint64_t> combatActionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it

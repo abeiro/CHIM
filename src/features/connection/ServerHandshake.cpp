@@ -140,6 +140,9 @@ namespace chim {
             // The held item is sent, and take_held_item offered, only to a server that says it takes them.
             const auto takeHeldItem = capabilities->find("take_held_item");
             result.takeHeldItem = takeHeldItem != capabilities->end() && takeHeldItem->is_boolean() && takeHeldItem->get<bool>();
+            // Typed narrator actions are offered only to a server that says it takes them.
+            const auto narratorActions = capabilities->find("narrator_actions");
+            result.narratorActions = narratorActions != capabilities->end() && narratorActions->is_boolean() && narratorActions->get<bool>();
             // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
             const auto pickUpItem = capabilities->find("pick_up_item");
             result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
@@ -226,8 +229,12 @@ namespace chim {
             result.giveGoldTo = giveGold != capabilities->end() && giveGold->is_boolean() && giveGold->get<bool>();
             const auto giveItem = capabilities->find("give_item_to");
             result.giveItemTo = giveItem != capabilities->end() && giveItem->is_boolean() && giveItem->get<bool>();
+            const auto npcTasks = capabilities->find("npc_tasks");
+            result.npcTasks = npcTasks != capabilities->end() && npcTasks->is_boolean() && npcTasks->get<bool>();
             const auto followActor = capabilities->find("follow_actor");
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
+            const auto combatActions = capabilities->find("combat_actions");
+            result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
@@ -674,6 +681,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::narratorActionsGeneration() const {
+        // The same connection rule as cheatConsoleGeneration(), for the typed narrator actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.narratorActions) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::takeHeldItemGeneration() const {
         // The same connection rule as cheatConsoleGeneration(), for take_held_item alone.
         std::lock_guard lock(stateMutex);
@@ -1057,10 +1073,28 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::npcTasksGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for npc_tasks alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.npcTasks) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::followActorGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for follow_actor alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.followActor) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::combatActionsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for combat_actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.combatActions) {
             return std::nullopt;
         }
         return generation;
@@ -1244,7 +1278,9 @@ namespace chim {
             && logged.payBounty == argResult.payBounty
             && logged.giveGoldTo == argResult.giveGoldTo
             && logged.giveItemTo == argResult.giveItemTo
+            && logged.npcTasks == argResult.npcTasks
             && logged.followActor == argResult.followActor
+            && logged.combatActions == argResult.combatActions
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
@@ -1267,6 +1303,7 @@ namespace chim {
             && logged.narratorTriggers == argResult.narratorTriggers
             && logged.narratorBooks == argResult.narratorBooks
             && logged.narratorPromptTexts == argResult.narratorPromptTexts
+            && logged.narratorActions == argResult.narratorActions
             && logged.distroAssistant == argResult.distroAssistant
             && logged.assistantName == argResult.assistantName) {
             return;
@@ -1278,20 +1315,20 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
-                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
+                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} "
                              "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
+                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.npcTasks, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
                     argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
-                    argResult.narratorPromptTexts, argResult.distroAssistant, !argResult.assistantName.empty());
+                    argResult.narratorPromptTexts, argResult.narratorActions, argResult.distroAssistant, !argResult.assistantName.empty());
                 spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
                     argResult.setPace);
                 break;

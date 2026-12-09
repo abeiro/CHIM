@@ -20,10 +20,12 @@
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/CheatConsole.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
@@ -36,6 +38,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -201,6 +204,10 @@ namespace chim {
             ArrestPlayer::get().onPlayerUpdate();
             // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
             CheatConsole::get().onPlayerUpdate();
+            // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
+            CombatActions::get().onPlayerUpdate();
+            // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
+            NarratorActions::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -482,6 +489,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CombatActions::get().clear();
             FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
@@ -521,6 +529,7 @@ namespace chim {
             DialogueResults::onMessageAvailable(argMessage);
             NarratorDialogue::onMessageAvailable(argMessage);
             AssistantDialogue::onMessageAvailable(argMessage);
+            NarratorActions::onMessageAvailable(argMessage);
             return;
         }
         if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
@@ -697,6 +706,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -710,12 +720,14 @@ namespace chim {
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 CheatConsole::get().clear();
+                NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
+                NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
                 OpenInventory::get().clear();
@@ -746,6 +758,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -759,12 +772,14 @@ namespace chim {
                 ConsumeItem::get().clear();
                 Toast::get().clear();
                 CheatConsole::get().clear();
+                NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
                 PayBounty::get().clear();
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
+                NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
                 OpenInventory::get().clear();

@@ -23,6 +23,7 @@ namespace chim {
         std::string chainId;
         LoadSession session;
         std::string ownerRid;
+        // 0 for a narrator action, which has no NPC; its report sends character_id null.
         std::int64_t characterId = 0;
         std::string action;
         // invalidate() value when this report was created. A later load or disconnect does not match.
@@ -36,6 +37,9 @@ namespace chim {
         // dialogue.request flag. The server's mark on one action message is action_receipt, integer 1.
         static constexpr auto CAPABILITY = "action_receipts";
         static constexpr auto PATH = "/api/v1/dialogue/action-receipt";
+        // result.kind of a narrator.action and the owner it names: the player, who receives the effect.
+        static constexpr auto NARRATOR_KIND = "narrator_action";
+        static constexpr auto PLAYER_RID = "00000014";
 
         enum class Outcome : std::uint8_t { APPLIED, REFUSED, CANCELLED, EXPIRED, FAILED, UNKNOWN };
 

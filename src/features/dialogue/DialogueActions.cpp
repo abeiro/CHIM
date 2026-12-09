@@ -31,6 +31,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -38,6 +39,7 @@
 #include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/orders/FollowActor.h"
 #include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -441,6 +443,16 @@ namespace chim {
             }
             return;
         }
+        if (CombatActions::isCombat(action)) {
+            const auto combat = result.find(action);
+            if (combat != result.end() && combat->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The player confirms first. The captured actor and target are checked again on the game thread.
+                CombatActions::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
         if (action == ComeCloser::MOVE_ACTION) {
             const auto move = result.find(ComeCloser::MOVE_RESULT_FIELD);
             if (move != result.end() && move->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
@@ -476,6 +488,15 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient, base and amount are checked again on the game thread.
                 GiveItemTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION) {
+            // Nothing runs in the game. NpcTasks checks the shape and ignores a message without a receipt.
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                NpcTasks::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -1307,6 +1328,8 @@ namespace chim {
                 entry = pending.erase(entry);
             }
         }
+        // A combat question or a confirmed combat action still waiting for the dialog is hard-cancelled too.
+        CombatActions::get().cancelOtherLines(argChainId, argReason);
         for (auto& action : ended) {
             releaseInspectApproach(action.npcId, action.helperToken);
             if (!action.receipt) {

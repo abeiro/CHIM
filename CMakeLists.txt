@@ -186,6 +186,7 @@ add_commonlibsse_plugin(
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/dialogue/CombatActions.cpp src/features/dialogue/CombatActions.h
 		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
@@ -247,6 +248,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
 		src/features/dialogue/GiveGoldTo.cpp src/features/dialogue/GiveGoldTo.h
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
+		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
 		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
 		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
@@ -313,7 +315,8 @@ target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
 target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
-	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h)
+	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
+	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
 target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
