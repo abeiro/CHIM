@@ -140,6 +140,14 @@ attenuation) and `_bfa_dialogue`.
    extensions), and the player's own line names it again as its listener when it begins; both turn it
    through `HeadTracking`. The NPC's first line takes over. If no line of it begins within 30 seconds, or
    the player then speaks to another NPC, its look-at is released.
+6. The NPC the player addresses drops its vanilla chatter as soon as the words are sent
+   (`ConversationManners`, `VanillaVoiceMute::hold`), before the server answers. A reply line takes over;
+   a refusal, cancel, disconnect or 45 seconds without a reply gives the voice back.
+7. Entering combat finishes the sentence being heard, drops the lines waiting after it and cancels what is
+   still on its way (`[Dialogue] CancelOnPlayerCombat`, default 1). Combat barks and post-combat comments
+   are not affected.
+8. `SpeakerEligibility` is the one test of who may speak: an unconscious or dead NPC says no queued line,
+   and a sleeping or in-scene NPC never starts a comment of its own.
 
 ## Former open questions
 

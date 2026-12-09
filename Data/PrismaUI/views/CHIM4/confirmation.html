@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment or
-     Submit/Resist/Cancel for an arrest or Keep/Delete/Later for an archived save rollback.
+<!-- The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment,
+     Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback or Run/Cancel for a
+     Cheat Mode console command.
      Native code supplies the question and its kind and owns open and close. -->
 <html lang="en">
 <head>
@@ -36,6 +37,8 @@
                         aria-label="Keep as another timeline" hidden>Keep</button>
                 <button id="confirmation-allow" class="confirmation-button confirmation-button-accept" type="button"
                         aria-label="Allow the narrator action" hidden>Allow</button>
+                <button id="confirmation-run" class="confirmation-button confirmation-button-accept" type="button"
+                        aria-label="Run the console command" hidden>Run</button>
             </div>
         </div>
     </div>

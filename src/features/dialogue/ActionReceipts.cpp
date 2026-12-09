@@ -162,6 +162,10 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Cheat Mode console command (confirm first) and the inspect target checks.
+                "command_run",
+                "command_refused",
+                "confirm_unavailable",
                 // Typed narrator actions (NarratorActions).
                 "item_spawned",
                 "gold_given",
@@ -171,7 +175,6 @@ namespace chim {
                 "amount_invalid",
                 "marker_unavailable",
                 "marker_undiscovered",
-                "confirm_unavailable",
                 "reply_cancelled",
                 // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
                 "pace_set",

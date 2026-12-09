@@ -17,6 +17,8 @@
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/KillDetails.h"
+#include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
@@ -39,6 +41,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/PluginDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/OpenMic.h"
@@ -163,6 +166,8 @@ namespace chim {
                 // After push-to-talk, so a key press in the same update wins over open mic.
                 OpenMic::get().onInputPoll();
             }
+            // Before the comment and bark polls, so a bark asked for in this fight is queued behind the cancel.
+            ConversationManners::onPlayerUpdate(*argPlayer);
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
                 DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
@@ -175,6 +180,8 @@ namespace chim {
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
+            // Reanimations that began or ended are noticed here; it returns at once between its checks.
+            Reanimations::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
             ComeCloser::get().onPlayerUpdate(*argPlayer);
@@ -192,6 +199,8 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
+            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
+            CheatConsole::get().onPlayerUpdate();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -481,6 +490,9 @@ namespace chim {
             HireCarriage::get().cancel("cancelled");
             MakeFollower::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
+            }
             PushToTalk::get().cancel("disconnect");
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -662,6 +674,7 @@ namespace chim {
                     if (session) {
                         ActionEvents::onLoadReady(*session);
                     }
+                    Reanimations::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
@@ -1076,6 +1089,9 @@ namespace chim {
                 }
             }
         });
+        // The newest hits tell what brought a dying actor down; reanimation magic raises it again.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) { KillDetails::onHit(argEvent); });
+        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) { Reanimations::get().onEffectApplied(argEvent); });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
@@ -1271,7 +1287,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=21");
+        spdlog::info("script_events_registered count=23");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first

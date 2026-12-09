@@ -1,10 +1,14 @@
-// Decides when an ordinary Background Life drive or slot list names one load-scoped assignment.
-// The game thread checks this before it changes a slot. Nothing here touches the engine.
+// Decides when an ordinary Background Life drive or slot list names one load-scoped assignment, and checks the
+// playthrough and load session every Background Life write (bgl.drive, bgl.release, bgl.arrive, bgl.transfer) must
+// name. The game thread checks this before it changes a slot or an inventory. Nothing here touches the engine.
 
 #pragma once
 
+#include "core/LoadEpoch.h"
+
 #include <nlohmann/json.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -31,6 +35,12 @@ namespace chim {
             std::string mode;
             std::string targetRid;
         };
+
+        // The load check of a Background Life write. Ready: playthrough_id and session_id are lowercase UUIDs naming
+        // argCurrent. Missing: either is absent. Invalid: either is not a lowercase UUID. Mismatch: another
+        // playthrough or load, or no game loaded.
+        enum class LoadCheck { Ready, Missing, Invalid, Mismatch };
+        static LoadCheck checkLoad(const nlohmann::json& argParams, const std::optional<LoadSession>& argCurrent);
 
         // Reads playthrough_id, session_id and assignment_id. A call with none of them is Absent.
         static Presence readDrive(const nlohmann::json& argParams, Identity& argIdentity);

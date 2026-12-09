@@ -496,6 +496,17 @@ namespace chim {
             cancelDropped(dropped, argReason);
         }
 
+        // True for a reply the player did not ask for: a welcome, or a random, bored or quest line.
+        bool automaticLine(const PendingReply& argReply) {
+            return argReply.welcome || !argReply.trigger.empty();
+        }
+
+        // Any thread: true while argReply still holds the single pending slot.
+        bool stillPending(const PendingReply& argReply) {
+            std::lock_guard lock(pendingMutex);
+            return pending && pending->id == argReply.id && pending->operation.session == argReply.operation.session;
+        }
+
         // Any thread, never under pendingMutex: true when argReply holds no NPC reservation, or when its exact
         // reservation was released while still current and before any NPC was chosen. The first caller releases
         // it; every later caller reads that same answer. False is final: the narrator reply must not play.
@@ -685,6 +696,10 @@ namespace chim {
         void present(const PendingReply& argReply, const ApiResponse& argResponse) {
             const auto& operation = argReply.operation;
             if (!ChatView::narratorAdmissionCurrent(argReply.admission)) {
+                return;
+            }
+            // An automatic reply dropped while it was being fetched is not spoken.
+            if (automaticLine(argReply) && !stillPending(argReply)) {
                 return;
             }
             if (argResponse.status != 200 || !matches(argResponse.body, operation, argReply.id)) {
@@ -1814,6 +1829,23 @@ namespace chim {
                 discardReply(reply->operation, reply->id);
             }
         }, epoch);
+    }
+
+    void NarratorDialogue::dropPendingAutomatic(const char* argReason) {
+        // Only lines nobody asked for. One already handed to the speaker is the speaker's to finish or drop.
+        std::optional<PendingReply> dropped;
+        {
+            std::lock_guard lock(pendingMutex);
+            if (!pending || !automaticLine(*pending)) {
+                return;
+            }
+            dropped = std::move(pending);
+            pending.reset();
+        }
+        noteTriggerEnded(*dropped, false);
+        NarratorCheckpoint::finish(dropped->operation);
+        cancelDropped(dropped, argReason);
+        spdlog::info("narrator_automatic_dropped reason={}", argReason);
     }
 
     void NarratorDialogue::cancel(const LoadSession& argSession, const char* argReason) {
