@@ -70,6 +70,12 @@ namespace chim {
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
+        // Game thread. The nearest idle speakers (idleSpeaker, not fighting) for an automatic director moment in
+        // argSession, nearest first, at most argLimit. Empty, with argSkip naming why, whenever an idle comment
+        // would be refused now: push-to-talk, an owned automatic comment, combat, blocked input, a busy speaker
+        // or a pending narrator reply.
+        static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
+
         // Most NPCs one quest comment may offer, the same limit the server's speaker choice accepts.
         static constexpr std::size_t MAX_QUEST_COMMENT_CANDIDATES = 16;
 

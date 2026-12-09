@@ -14,6 +14,7 @@
 #include "features/context/ActionEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/dialogue/DirectorMoment.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -190,6 +191,9 @@ namespace chim {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
                 DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
             }
+            // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
+            // advertises director_moment and the world has stayed quiet.
+            DirectorMoment::poll(idle);
             StatusHudView::poll(*argPlayer);
         }
 
