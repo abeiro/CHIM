@@ -132,9 +132,12 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
 - Each opening has a number. For purchase and payment, the page echoes it with
   `{"opening", "answer": "buy" | "give" | "cancel"}`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `5` (`window.chim4ConfirmationVersion`,
+  "rollback" | "console", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `6` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
+- A Cheat Mode console question (`kind: "console"`, `ConfirmationView::openConsole`) shows the NPC and the exact
+  command in a fixed-width face with Cancel and Run; the page answers `"run"` or `"cancel"`. Run is ignored for
+  the first 400 ms like the other effectful buttons. See `CheatConsole` in [dialogue-actions.md](dialogue-actions.md).
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.

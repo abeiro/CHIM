@@ -60,6 +60,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace chim {
     // Receives dialogue.action messages and runs the actions that finish in the game.
@@ -120,6 +121,15 @@ namespace chim {
         // requested, and an unsent receipt reports cancelled with argReason. Later direct inspect, look
         // around and inventory messages of another chain are refused. Director scene actions are left alone.
         void noteDirectLine(const std::string& argChainId, const char* argReason);
+
+        // Game thread, right after noteDirectLine for a direct line: freezes the actors that line sent (the player,
+        // actors.present, actors.companions and actors.nearby) as the only targets a direct inspect of argChainId may
+        // name. A cancel, another chain or a load empties the list.
+        void freezeInspectCandidates(const std::string& argChainId, const nlohmann::json& argActors);
+
+        // Farthest a direct inspect target may be from the NPC, in game units (about 117 m), whatever the
+        // [Context] distances say. The target must also be within the scan distance of the player.
+        static constexpr float MAX_INSPECT_DISTANCE = 8192.0f;
 
         // Game thread. Rechecks the named NPC and the frozen target, then starts inspect for a scene line.
         // argReceipt is the report on that fetched action, when the server asked for one. True once this call owns that report.
@@ -200,6 +210,9 @@ namespace chim {
         std::unordered_map<std::string, Pending> pending;
         // The chain of the latest direct player line; empty after a cancel. Unset until a line is noted.
         std::optional<std::string> activeChain;
+        // The actors the latest direct line sent, and its chain. A direct inspect may name only one of them.
+        std::string candidateChain;
+        std::unordered_set<std::string> inspectCandidates;
         std::condition_variable_any wake;
         std::jthread expiryWorker;
     };

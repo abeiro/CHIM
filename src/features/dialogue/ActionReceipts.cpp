@@ -163,6 +163,10 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Cheat Mode console command (confirm first) and the inspect target checks.
+                "command_run",
+                "command_refused",
+                "confirm_unavailable",
                 // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
                 "pace_set",
                 "no_follow_order",

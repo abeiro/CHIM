@@ -49,8 +49,8 @@ participant reacting to a new scene. The extension writes the prompt on the serv
 - On the game thread the line takes the single automatic comment place with a bored line's
   priority rules. It is skipped while push-to-talk, a fight, a speaking NPC, a narrator reply or
   another comment is going on. It is also skipped when `speaker` is not a registered NPC near the
-  player, or when the server does not report `extension_comments`. Skips are logged as
-  `extension_comment_skipped`.
+  player, or is unconscious, asleep or in a game scene, or when the server does not report
+  `extension_comments`. Skips are logged as `extension_comment_skipped`.
 - The server can still skip it: no prompt from the extension, the unprompted-speech gap or other
   live dialogue. An admitted line is voiced and played like a companion comment.
 - Returns true when the attempt was queued. False (logged as `papyrus_extension_comment_refused`)

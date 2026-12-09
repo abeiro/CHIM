@@ -1,4 +1,4 @@
-// Purchase, payment, arrest and rollback confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// Purchase, payment, arrest, rollback and console confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/ConfirmationView.h"
@@ -60,12 +60,22 @@ namespace chim {
             }
         }
 
+        // The one answer that accepts a purchase, a payment or a console question.
+        const char* acceptWord(ConfirmationView::Kind argKind) {
+            switch (argKind) {
+                case ConfirmationView::Kind::PAYMENT: return "give";
+                case ConfirmationView::Kind::CONSOLE: return "run";
+                default: return "buy";
+            }
+        }
+
         // Kind name shared by the page state and the log.
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
+                case ConfirmationView::Kind::CONSOLE: return "console";
                 default: return "purchase";
             }
         }
@@ -162,6 +172,15 @@ namespace chim {
     bool ConfirmationView::openPayment(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
         // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
         if (!show(Kind::PAYMENT, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openConsole(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (!show(Kind::CONSOLE, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
             return false;
         }
         onAnswered = argOnAnswer;
@@ -356,13 +375,14 @@ namespace chim {
             case Kind::ARREST: known = choice == "submit" || choice == "resist" || choice == "dismiss"; break;
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
             case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
+            case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
         if (!known) {
             spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
             return;
         }
-        // Buy, Give Gold, Submit, Resist, Keep and Delete count only from a dialog that was clicked in its own game and still
+        // Buy, Give Gold, Submit, Resist, Keep, Delete and Run count only from a dialog that was clicked in its own game and still
         // owns the screen now, with no game menu opened over it since open(); anything else is a
         // Cancel or a Dismiss. The screen is checked before retire() gives the focus back.
         const bool effective = choice != "cancel" && choice != "dismiss" && argOriginEpoch == openEpoch && ownsScreen();
@@ -385,8 +405,8 @@ namespace chim {
             return;
         }
         if (answeredKind != Kind::ARREST) {
-            // A purchase accepts only Buy and a payment only Give Gold; both report to onAnswered.
-            const bool accepted = effective && choice == (answeredKind == Kind::PAYMENT ? "give" : "buy");
+            // A purchase accepts only Buy, a payment only Give Gold and a console question only Run; all report to onAnswered.
+            const bool accepted = effective && choice == acceptWord(answeredKind);
             spdlog::info("confirmation_answered token={} kind={} answer={} accepted={}", answeredToken, kindName(answeredKind), choice,
                 accepted);
             retire();
