@@ -6,11 +6,15 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 namespace chim {
     // Owns the playthrough ID, the load session and the save timeline messages. Every method runs on
@@ -30,6 +34,16 @@ namespace chim {
         // The last local epoch. Reaching it withdraws the old game's work like any new epoch, but no
         // game is played in it: no session starts and ready stays off for the rest of the process.
         static constexpr std::uint64_t TERMINAL_EPOCH = std::numeric_limits<std::uint64_t>::max();
+        // Byte limits of the optional player object on save/created and save/loaded (the server
+        // contract). Longer text is cut on a UTF-8 character boundary.
+        static constexpr std::size_t PLAYER_NAME_BYTES = 64;
+        static constexpr std::size_t PLAYER_RACE_BYTES = 64;
+        static constexpr std::size_t PLAYER_LOCATION_BYTES = 128;
+        static constexpr std::size_t SAVE_FILE_BYTES = 256;
+        static constexpr std::uint16_t PLAYER_LEVEL_MAX = 1000;
+        // Saves without a stored playthrough ID that keep the UUID first given to them in this game
+        // session. Past this many, further such saves get a new UUID on every load as before.
+        static constexpr std::size_t UNRECORDED_SAVE_LIMIT = 512;
 
         // Registers the co-save callbacks. Must be called from the plugin entry point. Returns false
         // when SKSE offers no serialization interface; the playthrough ID then lasts one session.
@@ -48,12 +62,21 @@ namespace chim {
         // starts keep the same epoch. Once TERMINAL_EPOCH was reached, it only ends readiness.
         static void invalidate(const char* argReason);
 
+        // kSaveGame: the SKSE name of the save about to be written (argData, argLength bytes, not
+        // terminated). onSave sends it as player.save_file and then forgets it.
+        static void noteSaveFile(const void* argData, std::uint32_t argLength);
+
+        // kPreLoadGame: the SKSE name of the save about to be loaded. onGameLoaded sends it as
+        // player.save_file and uses it to keep one UUID for a save that has no stored playthrough ID.
+        static void noteLoadFile(const void* argData, std::uint32_t argLength);
+
         // kNewGame: creates a new playthrough ID, queues save/created and starts a new session.
         static void onNewGame();
 
         // kPostLoadGame (successful load): queues save/loaded with the gamets stored in the save and
         // starts a new session, even for a reload of the same save. A save made before this feature
-        // gets a new playthrough ID and the current game time.
+        // gets a new playthrough ID and the current game time; loading that same save file again in
+        // this game session reuses the ID it was given the first time.
         static void onGameLoaded();
 
         // True while a session is ready. Requests that place data on the timeline wait for it; work
@@ -81,9 +104,16 @@ namespace chim {
         // with argGamets, publishes the new session as ready and runs the ready handler.
         static void activate(bool argNewGame, std::int64_t argGamets);
 
-        // Queues argPath with {type, playthrough_id, gamets, session_id}. argSessionId is left out when
-        // empty; argOriginEpoch, when not 0, withdraws the request if a newer load starts first.
-        static void post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch);
+        // Queues argPath with {type, playthrough_id, gamets, session_id, player}. argSessionId is left
+        // out when empty, and argPlayer when it is empty; argOriginEpoch, when not 0, withdraws the
+        // request if a newer load starts first. A successful activating save/loaded shows
+        // "Continuing <name>" in the game.
+        static void post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch,
+            nlohmann::json argPlayer);
+
+        // Game thread. The player object of the contract: name, race display name, level, current
+        // location display name and argSaveFile. A key whose value cannot be read is left out.
+        static nlohmann::json readPlayer(const std::string& argSaveFile);
 
         static inline std::string  currentPlaythroughId;
         // gamets read from the loaded save's co-save; -1 when the save had none.
@@ -92,6 +122,13 @@ namespace chim {
         static inline bool         epochUnused = false;
         // Set once invalidate() reached TERMINAL_EPOCH; never cleared.
         static inline bool         epochExhausted = false;
+        // SKSE names of the save being written (kSaveGame until onSave) and being loaded
+        // (kPreLoadGame until the next load); empty when unknown.
+        static inline std::string  pendingSaveFile;
+        static inline std::string  loadingSaveFile;
+        // Save file name -> the UUID given to it when it was loaded without a stored playthrough ID in
+        // this game session. Kept in memory only.
+        static inline std::unordered_map<std::string, std::string> unrecordedSaves;
         static inline std::function<void()> readyHandler;
         static inline std::function<void()> endingHandler;
     };

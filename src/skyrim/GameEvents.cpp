@@ -696,9 +696,15 @@ namespace chim {
                     InteractPower::get().onLoadReady();
                 });
                 break;
+            case SKSE::MessagingInterface::kSaveGame:
+                // The save's name, sent with its save/created as player.save_file.
+                SaveState::noteSaveFile(argMessage->data, argMessage->dataLen);
+                break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 // Before anything else: readiness and the session end and a new local epoch starts, so
-                // queued work and late answers of the old game are dropped from here on.
+                // queued work and late answers of the old game are dropped from here on. The save's
+                // name is noted first for save/loaded and for the playthrough ID of a save without one.
+                SaveState::noteLoadFile(argMessage->data, argMessage->dataLen);
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
                 InteractCompositions::get().onGameEnding();
