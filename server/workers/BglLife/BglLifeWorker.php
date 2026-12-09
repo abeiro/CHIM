@@ -2096,7 +2096,9 @@ final class BglLifeWorker implements WorkerInterface
     {
         $lines = ["# Where {$name} could go"];
         $lines[] = $input['destinations'] === [] ? "No other place is known now."
-            : "Places {$name} knows the way to:\n" . implode("\n", array_map(static fn (array $place): string => "- {$place['name']}", $input['destinations']));
+            : "Places {$name} knows the way to (where each is, and how long the walk takes from here):\n" . implode("\n", array_map(
+                static fn (array $place): string => "- {$place['name']}" . (($place['detail'] ?? null) === null ? '' : " ({$place['detail']})"),
+                $input['destinations']));
         $state = $input['drive_state'];
         if (($state['action'] ?? null) === BglDrive::TRAVEL) {
             $lines[] = "{$name} is on the way " . (empty($state['args']['return_home']) ? 'to ' : 'home to ') . "{$state['args']['place']}, since "
