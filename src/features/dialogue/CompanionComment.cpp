@@ -37,6 +37,9 @@ namespace chim {
         constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         // How long a game event waits for a quiet moment before it is dropped without a comment.
         constexpr auto EVENT_HOLD = std::chrono::seconds(90);
+        // A notable kill waits longer, as the fight it happened in may go on for a while.
+        constexpr auto MIGHTY_HOLD = std::chrono::seconds(300);
+        constexpr std::string_view MIGHTY_KILL = "mighty_kill";
         // Most game events held at once, and most NPCs offered to a server that picks the speaker.
         constexpr std::size_t MAX_HELD_EVENTS = 3;
         constexpr std::size_t MAX_EVENT_CANDIDATES = 8;
@@ -142,7 +145,7 @@ namespace chim {
 
         // Lower is more important; the order the server's catalog uses.
         int eventRank(std::string_view argEvent) {
-            static constexpr std::pair<std::string_view, int> RANKS[] = {{"shout_learned", 2}, {"dragon_soul", 3},
+            static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
                 {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
             for (const auto& [event, rank] : RANKS) {
@@ -372,6 +375,14 @@ namespace chim {
                 return rankA != rankB ? rankA < rankB : a.noted > b.noted;
             });
             const HeldEvent held = *best;
+            // The remark on a notable kill waits for the followers' fight to end too, or it would be cut off at once.
+            if (held.event == MIGHTY_KILL && std::any_of(process->highActorHandles.begin(), process->highActorHandles.end(),
+                    [&argPlayer](const auto& handle) {
+                        const auto companion = handle.get();
+                        return companion && nearbyCompanion(argPlayer, *companion) && fighting(*companion);
+                    })) {
+                return;
+            }
             const auto bestIndex = static_cast<std::size_t>(best - heldEvents.begin());
             const bool overheard = held.event == "overheard_conversation";
             const bool offer = handshake.eventCommentCandidates();
@@ -489,7 +500,7 @@ namespace chim {
         // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
         heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
-            now + EVENT_HOLD, event == "location_entered" ? locationGeneration : 0});
+            now + (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD), event == "location_entered" ? locationGeneration : 0});
         if (heldEvents.size() > MAX_HELD_EVENTS) {
             // The least important goes first; between equals, the oldest.
             const auto worst = std::max_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {
@@ -745,6 +756,15 @@ namespace chim {
         encounter.tracking = false;
         encounter.quietSince.reset();
         auto companions = std::move(encounter.companions);
+        // A notable kill in this fight gets its own remark in place of the ordinary one, which would otherwise take the
+        // single automatic line just before it.
+        const auto& handshake = ServerHandshake::get();
+        if (handshake.eventComments() && handshake.eventCommentType(MIGHTY_KILL) &&
+            std::any_of(heldEvents.begin(), heldEvents.end(),
+                [epoch](const HeldEvent& held) { return held.epoch == epoch && held.event == MIGHTY_KILL; })) {
+            spdlog::info("companion_comment_skipped reason=mighty_kill");
+            return;
+        }
         const auto session = LoadEpoch::sessionOf(epoch);
         auto& ptt = PushToTalk::get();
         {
