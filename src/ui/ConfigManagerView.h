@@ -41,7 +41,7 @@ namespace chim {
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "8";
+        static constexpr auto PAGE_VERSION = "9";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -81,6 +81,11 @@ namespace chim {
         static void init();
         // Opens the window in place of the CHIM menu, which must give up its own focus first.
         static void openFromMenu();
+        // [Npcs] EditKey, game thread: opens the window straight on the NPC editor of the NPC under the
+        // crosshair, or of the NPC last spoken to when the crosshair is on no actor. The NPC must be one
+        // the server manages in this load; otherwise the player is told why and nothing opens. Esc or
+        // the editor's close button then closes the whole window, asking first about unsaved edits.
+        static void openNpcEditorFromKey();
         // A load or new game closes the window, withdraws a save not yet sent and retires every answer.
         static void onGameEnding();
         // True while the window is shown and owns the keyboard (game thread).

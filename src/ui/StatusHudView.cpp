@@ -1,10 +1,11 @@
-// CHIM status displays. See StatusHudView.h. Built like the other views: the PrismaUI SDK header
+// CHIM Info HUD. See StatusHudView.h. Built like the other views: the PrismaUI SDK header
 // needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/StatusHudView.h"
 
 #include "audio/AudioManager.h"
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "core/Text.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/references/ReferenceResolver.h"
@@ -22,7 +23,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <initializer_list>
 #include <string_view>
 
 namespace chim {
@@ -70,14 +70,16 @@ namespace chim {
     }
 
     void StatusHudView::init() {
-        // Without PrismaUI neither display exists, and the master menu that offers them does not either.
+        // Without PrismaUI the HUD does not exist, and the master menu that offers it does not either.
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
             spdlog::warn("status_hud_disabled reason=prisma_missing");
             return;
         }
-        createPanel(overlay, OVERLAY_PATH, [](PrismaView) { onPageLoaded(overlay); });
         createPanel(status, STATUS_PATH, [](PrismaView) { onPageLoaded(status); });
+        // Shown by poll() once a game is loaded and the page answered its version.
+        enabled = Config::get().menuShowInfoHud;
+        spdlog::info("info_hud_startup enabled={}", enabled);
     }
 
     void StatusHudView::createPanel(Panel& argPanel, const char* argPath, void (*argOnPageLoaded)(std::uint64_t argView)) {
@@ -101,8 +103,8 @@ namespace chim {
     }
 
     void StatusHudView::onDomReady(Panel& argPanel, std::uint64_t argGeneration) {
-        // Only the newest reported load is taken in. A display left on a reloaded page is hidden, not
-        // shown again by itself: the new page starts empty and the player turns it on from the menu.
+        // Only the newest reported load is taken in. A HUD left on a reloaded page is hidden; while the
+        // player keeps it on, poll() shows it again once the new page answered its version.
         if (!argPanel.view || argGeneration <= argPanel.page || argGeneration != argPanel.latestPage.load()) {
             return;
         }
@@ -119,73 +121,66 @@ namespace chim {
 
     void StatusHudView::onPageChecked(const std::string& argAnswer) {
         // The result may come back as plain text or as a JSON string. An answer of a replaced page or
-        // of another version matches nothing, and that panel stays unusable.
+        // of another version matches nothing, and the HUD stays unusable.
         std::string_view answer = argAnswer;
         if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
             answer = answer.substr(1, answer.size() - 2);
         }
-        for (auto* panel : {&overlay, &status}) {
-            const auto prefix = std::string(panel->name) + "/";
-            if (!answer.starts_with(prefix)) {
-                continue;
-            }
-            const auto expected = prefix + PAGE_VERSION + "/" + std::to_string(panel->page);
-            if (panel->page == panel->latestPage.load() && answer == expected) {
-                panel->compatible = true;
-            } else if (panel->page == panel->latestPage.load()) {
-                spdlog::error("status_hud_disabled panel={} reason=page_version_mismatch expected={} found={}", panel->name, expected, argAnswer);
-            }
+        const auto prefix = std::string(status.name) + "/";
+        if (!answer.starts_with(prefix) || status.page != status.latestPage.load()) {
+            return;
+        }
+        const auto expected = prefix + PAGE_VERSION + "/" + std::to_string(status.page);
+        if (answer == expected) {
+            status.compatible = true;
+        } else {
+            spdlog::error("status_hud_disabled panel={} reason=page_version_mismatch expected={} found={}", status.name, expected, argAnswer);
         }
     }
 
-    void StatusHudView::toggleOverlayFromMenu() {
-        // The card and the mini HUD show the same facts, so only one is on at a time; see toggle().
-        toggle(overlay);
-    }
-
-    void StatusHudView::toggleStatusFromMenu() {
-        // The card and the mini HUD show the same facts, so only one is on at a time; see toggle().
-        toggle(status);
-    }
-
-    void StatusHudView::toggle(Panel& argPanel) {
+    void StatusHudView::toggleFromMenu() {
         // The menu's own focus is the proof that the player asked. Nothing is focused in its place:
-        // the display is passive, and the game simply goes on.
+        // the HUD is passive, and the game simply goes on. The choice lasts until the game is closed.
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
-        if (argPanel.shown) {
-            hide(argPanel);
+        if (enabled) {
+            enabled = false;
+            hide(status);
             nextPoll = {};
             return;
         }
-        const auto load = LoadEpoch::sessionOf(LoadEpoch::ready());
-        if (!prisma || !argPanel.view || !argPanel.compatible || argPanel.page != argPanel.latestPage.load() || !load ||
-            ViewSupport::isGameMenuBlocking()) {
-            RE::DebugNotification((std::string(argPanel.title) + " is unavailable.").c_str(), nullptr, false);
+        if (!show()) {
+            RE::DebugNotification((std::string(status.title) + " is unavailable.").c_str(), nullptr, false);
             return;
         }
-        // A display still on from an earlier load is closed before this load's session is taken.
+        enabled = true;
+    }
+
+    bool StatusHudView::show() {
+        const auto load = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!prisma || !status.view || !status.compatible || status.page != status.latestPage.load() || !load ||
+            ViewSupport::isGameMenuBlocking()) {
+            return false;
+        }
+        // A HUD still on from an earlier load is closed before this load's session is taken.
         if (session != *load) {
             closeAll();
             session = *load;
         }
-        // The other display shows the same facts, so it is turned off rather than shown beside this one.
-        auto& other = &argPanel == &overlay ? status : overlay;
-        hide(other);
         // It starts masked, so the first refresh fills the page before the view is shown and asks the
         // server for the mode and profile once.
-        ++argPanel.opening;
-        argPanel.shown = true;
-        argPanel.masked = true;
-        argPanel.lastSent.clear();
+        ++status.opening;
+        status.shown = true;
+        status.masked = true;
+        status.lastSent.clear();
         refresh();
         nextPoll = {};
+        return true;
     }
 
     void StatusHudView::closeAll() {
-        // Also the load and revert path, so it never assumes a display is shown.
-        hide(overlay);
+        // Also the load and revert path, so it never assumes the HUD is shown. enabled is kept.
         hide(status);
         session = {};
         // A read still on its way belongs to the closed showing; its answer is dropped.
@@ -199,7 +194,7 @@ namespace chim {
     void StatusHudView::poll(RE::PlayerCharacter&) {
         // The player update is the only clock: no timer, thread or event listener is added. The
         // argument is the caller's proof that this is the player update on the game thread.
-        if (!overlay.shown && !status.shown) {
+        if (!enabled) {
             return;
         }
         const auto now = Clock::now();
@@ -207,6 +202,11 @@ namespace chim {
             return;
         }
         nextPoll = now + POLL_INTERVAL;
+        // On but not shown: a new load, a reloaded page or a menu at the last try. Tried again each poll.
+        if (!status.shown) {
+            show();
+            return;
+        }
         if (!LoadEpoch::matches(session)) {
             closeAll();
             return;
@@ -217,7 +217,7 @@ namespace chim {
     void StatusHudView::onGameMenuChanged() {
         // The menu listener may run on a UI thread, so nothing is read here; the game thread decides.
         ViewSupport::onGameThread([]() {
-            if ((overlay.shown || status.shown) && LoadEpoch::matches(session)) {
+            if (status.shown && LoadEpoch::matches(session)) {
                 refresh();
             }
         });
@@ -251,24 +251,17 @@ namespace chim {
             facts["mode"] = serverFacts.mode.empty() ? nlohmann::json() : nlohmann::json(serverFacts.mode);
             facts["profile"] = character > 0 && serverFacts.profileKnown ? nlohmann::json(serverFacts.profile) : nlohmann::json();
         }
-        for (auto* panel : {&overlay, &status}) {
-            if (!panel->shown) {
-                continue;
-            }
-            if (masked) {
-                if (!panel->masked) {
-                    push(*panel, {});
-                    api(prisma)->Hide(panel->view);
-                    panel->masked = true;
-                }
-                continue;
-            }
+        if (status.shown && masked && !status.masked) {
+            push(status, {});
+            api(prisma)->Hide(status.view);
+            status.masked = true;
+        } else if (status.shown && !masked) {
             // A game name that is not valid UTF-8 is sent with replacement characters instead of
             // failing the whole state.
-            push(*panel, facts.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-            if (panel->masked) {
-                api(prisma)->Show(panel->view);
-                panel->masked = false;
+            push(status, facts.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            if (status.masked) {
+                api(prisma)->Show(status.view);
+                status.masked = false;
                 // Back from behind a menu, such as CHIM Actions where the mode may have changed.
                 readWanted = true;
             }

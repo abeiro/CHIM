@@ -299,7 +299,6 @@ add_commonlibsse_plugin(
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
-		src/ui/NpcView.cpp src/ui/NpcView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h

@@ -25,6 +25,7 @@ namespace chim {
         OpenMic,          // [Voice] OpenMicKey
         Soulgaze,         // [Soulgaze] Key
         Interact,         // [Interact] Key
+        NpcEdit,          // [Npcs] EditKey
         Count
     };
 
@@ -89,6 +90,10 @@ namespace chim {
         // [Menu] ToggleKey: opens or closes the CHIM menu during play (0 = no key; the chat and Utilities
         // titles still open it).
         float menuToggleKey = 0.0f;
+        // [Menu] ShowInfoHud: whether the passive Info HUD (target, server link, voice, open mic, LLM mode and
+        // profile) is shown when a game is loaded. Off by default; the CHIM menu switch still turns it on or off
+        // until the game is closed.
+        bool menuShowInfoHud = false;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
@@ -99,6 +104,10 @@ namespace chim {
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
+        // [Npcs] EditKey: opens CHIM Settings straight on the NPC editor (bio, roleplay texts, voice, profile and
+        // per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when none is (0 = no key,
+        // the default). It must differ from every other CHIM key.
+        float npcEditKey = 0.0f;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";

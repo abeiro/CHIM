@@ -197,6 +197,7 @@ function ShowControls()
 	AddKey("Activate NPC", "Npcs.ActivateKey", "Makes the actor under the crosshair AI-driven.")
 	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
 	AddKey("Interact", "Interact.Key", "Opens Interact on what the crosshair points at, like the Interact power.")
+	AddKey("Edit NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
 endFunction
 
 ; How AI voice lines are played and recorded.
@@ -235,6 +236,7 @@ function ShowDialogue()
 	SetCursorPosition(1)
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
+	AddFlag("Info HUD at Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
 endFunction
 
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.

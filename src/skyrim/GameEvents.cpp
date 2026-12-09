@@ -98,7 +98,6 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/BackgroundLifeView.h"
-#include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
@@ -358,6 +357,12 @@ namespace chim {
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
                 RE::DebugNotification(notice.c_str(), nullptr, false);
             }
+        }
+
+        // [Npcs] EditKey on the game thread: CHIM Settings opens on the NPC editor of the crosshair NPC, or of
+        // the NPC last spoken to; the view makes its own checks and tells the player when it cannot.
+        void editNpcFromKey() {
+            ConfigManagerView::openNpcEditorFromKey();
         }
 
         // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
@@ -629,7 +634,6 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 BackgroundLifeView::init();
-                NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
@@ -656,7 +660,6 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
-                            NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
@@ -996,7 +999,12 @@ namespace chim {
         if (input) {
             addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
-        spdlog::info("npc_keys_registered activate={} reset={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset), input != nullptr);
+        // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
+        }
+        spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
+            Config::key(Hotkey::NpcEdit), input != nullptr);
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
