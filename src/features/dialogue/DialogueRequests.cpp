@@ -22,6 +22,8 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/bgl/TravelDestinations.h"
+#include "features/orders/FollowPace.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -1291,6 +1293,11 @@ namespace chim {
         // and only for a loaded, awake, managed listener who is not in combat. The same generation is
         // required again immediately before the POST is written.
         const auto comeCloserGeneration = directPlayerLine ? ServerHandshake::get().comeCloserGeneration() : std::nullopt;
+        // Move to, set pace and travel to follow the same rule, each with its own capability. The same generation is
+        // required again immediately before the POST is written.
+        const auto moveToGeneration = directPlayerLine ? ServerHandshake::get().moveToGeneration() : std::nullopt;
+        const auto setPaceGeneration = directPlayerLine ? ServerHandshake::get().setPaceGeneration() : std::nullopt;
+        const auto travelToGeneration = directPlayerLine ? ServerHandshake::get().travelToGeneration() : std::nullopt;
         // Equipping is offered only while this connection's health answer still has the capability,
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
@@ -1378,6 +1385,27 @@ namespace chim {
         }
         if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
             body[ComeCloser::CAPABILITY] = 1;
+        }
+        if (moveToGeneration) {
+            nlohmann::json targets = nlohmann::json::array();
+            if (ComeCloser::get().offerMove(*argListener, argSession, chainId, *moveToGeneration, targets)) {
+                body[ComeCloser::MOVE_CAPABILITY] = 1;
+                body[ComeCloser::MOVE_TARGETS] = std::move(targets);
+            }
+        }
+        if (setPaceGeneration) {
+            nlohmann::json paces = nlohmann::json::array();
+            if (FollowPace::get().offer(*argListener, argSession, chainId, *setPaceGeneration, paces)) {
+                body[FollowPace::CAPABILITY] = 1;
+                body[FollowPace::OPTIONS] = std::move(paces);
+            }
+        }
+        if (travelToGeneration) {
+            nlohmann::json places = nlohmann::json::array();
+            if (TravelDestinations::collect(*argListener, places)) {
+                body[TravelDestinations::CAPABILITY] = 1;
+                body[TravelDestinations::DESTINATIONS] = std::move(places);
+            }
         }
         if (giveGoldGeneration) {
             nlohmann::json recipients = nlohmann::json::array();
@@ -1528,7 +1556,9 @@ namespace chim {
                 body.contains(OpenInventory::OPEN_CAPABILITY) ? openInventoryGeneration : std::nullopt,
                 body.contains(OpenInventory::GIFT_CAPABILITY) ? acceptGiftGeneration : std::nullopt);
             Training::get().noteDirectLine(chainId, body.contains(Training::CAPABILITY) ? trainingGeneration : std::nullopt);
-            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
+            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt,
+                body.contains(ComeCloser::MOVE_CAPABILITY) ? moveToGeneration : std::nullopt);
+            FollowPace::get().noteDirectLine(chainId, body.contains(FollowPace::CAPABILITY) ? setPaceGeneration : std::nullopt);
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
             NpcTasks::get().noteDirectLine(chainId, body.contains(NpcTasks::CAPABILITY) ? npcTasksGeneration : std::nullopt);
@@ -1740,7 +1770,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
+            moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1750,7 +1780,8 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
+                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1836,6 +1867,27 @@ namespace chim {
                 if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
                     if (argBody.erase(ComeCloser::CAPABILITY) > 0) {
                         spdlog::info("come_closer_dropped reason=server_capability_changed");
+                    }
+                }
+                if (moveToGeneration && ServerHandshake::get().moveToGeneration() != moveToGeneration) {
+                    const bool hadFlag = argBody.erase(ComeCloser::MOVE_CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(ComeCloser::MOVE_TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        spdlog::info("move_to_dropped reason=server_capability_changed");
+                    }
+                }
+                if (setPaceGeneration && ServerHandshake::get().setPaceGeneration() != setPaceGeneration) {
+                    const bool hadFlag = argBody.erase(FollowPace::CAPABILITY) > 0;
+                    const bool hadOptions = argBody.erase(FollowPace::OPTIONS) > 0;
+                    if (hadFlag || hadOptions) {
+                        spdlog::info("set_pace_dropped reason=server_capability_changed");
+                    }
+                }
+                if (travelToGeneration && ServerHandshake::get().travelToGeneration() != travelToGeneration) {
+                    const bool hadFlag = argBody.erase(TravelDestinations::CAPABILITY) > 0;
+                    const bool hadPlaces = argBody.erase(TravelDestinations::DESTINATIONS) > 0;
+                    if (hadFlag || hadPlaces) {
+                        spdlog::info("travel_to_dropped reason=server_capability_changed");
                     }
                 }
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
@@ -2006,6 +2058,7 @@ namespace chim {
                 OpenInventory::get().withdrawOffer(chainId);
                 Training::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
+                FollowPace::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
@@ -2055,6 +2108,7 @@ namespace chim {
             OpenInventory::get().withdrawOffer(chainId);
             Training::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
+            FollowPace::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
@@ -2398,6 +2452,7 @@ namespace chim {
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
@@ -2444,6 +2499,7 @@ namespace chim {
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);

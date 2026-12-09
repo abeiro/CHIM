@@ -163,6 +163,11 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
+                "pace_set",
+                "no_follow_order",
+                "unchanged",
+                "records_missing",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {

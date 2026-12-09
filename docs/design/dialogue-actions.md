@@ -170,6 +170,13 @@ same line then carries `follow_actor_targets`: the player and up to 32 loaded hi
 before the POST if the generation changed (`follow_actor_dropped reason=server_capability_changed`).
 No other request carries them. A plugin without the follow-actor package lists only the player.
 
+The same direct line carries `"move_to": 1` with `move_to_targets`, `"set_pace": 1` with
+`set_pace_options`, and `"travel_to": 1` with `travel_to_destinations` under the same rule, each
+only while its own health capability (`move_to`, `set_pace`, `travel_to`) is the JSON boolean
+`true` on the live generation. Each pair is removed before the POST if the generation changed
+(`move_to_dropped`, `set_pace_dropped`, `travel_to_dropped`, reason `server_capability_changed`).
+See Move to, Set pace and Travel to below.
+
 ## dialogue.action
 
 Its `message_available` frame has `message_type: "dialogue.action"`. The plugin fetches it like a
@@ -216,6 +223,8 @@ hands any payload of type `dialogue.action` to `DialogueActions::onMessage()`:
 - `give_item_to`: see below. It names one exposed recipient, one exposed base and the captured count. The game gives that stack. Gold is not a choice.
 - `create_task`, `resolve_task`: see below. Nothing runs in the game. The plugin confirms the message so the server can write the task.
 - `follow_actor`: see below. It names one exposed target. The NPC follows the selected actor. Selecting the player uses the existing Follow Player route.
+- `move_to`: see below. It names one exposed target, never the player. The NPC walks over to that actor and stops.
+- `set_pace`: see below. It names one offered pace. The NPC's own follow order package walks, jogs or runs.
 
 ## Inspect
 
@@ -1231,6 +1240,75 @@ Choosing the player uses the existing Follow Player package and keeps the Target
 An older plugin with no follow-actor package refuses another actor (`follow_actor_unsupported`)
 and can still follow the player. `order_bound` means the slot took the order.
 `already_following` means the NPC was already following that actor. A load or disconnect drops a report that has not been sent.
+
+## Move to
+
+```json
+{ "action": "move_to", "move_to": { "target_rid": "0001A695" } }
+```
+
+Offered with `move_to: 1` and `move_to_targets` on a direct line while this connection's health has
+`server.capabilities.move_to: true`. The targets come from the same nearby scan as `follow_actor`
+(loaded actors within 1024 units of the listener), without the player: walking to the player is
+Come closer. Each row is exactly `{rid, name, player, distance}` with `player: false`.
+
+`move_to` has exactly `target_rid`, and it must be one row the line exposed. The walk is Come
+closer's walk with that actor as the target: the same listener gate, the same shared
+`ActorApproach` slot (Inspect, Give Gold, Give Item and Take Held Item use it too), the same
+`CHIM_Helpers.ComeCloser` helper and the same distances. `applied` / `arrived` requires a fresh
+read within 512 units of the target. A target that is no longer the same loaded, living actor, or
+is beyond 1024 units when the walk starts, is `refused` / `target_unavailable`. Other reasons are
+Come closer's: `out_of_reach`, `interrupted`, `actors_unavailable`, `movement_held`,
+`actor_not_eligible`, `binding_mismatch`, `helper_unavailable`, and `cancelled` / `superseded` or
+`replaced`. On arrival the NPC gets a CHIM Wait order where it stopped, as Come closer does. Come closer's seated-NPC Follow route goes to the player, so move_to does not use it: a seated NPC uses the Papyrus walk.
+
+A new line, Reply cancelled and push-to-talk end the walk through `ComeCloser::noteDirectLine`, which
+releases the offset it owns and reports `cancelled` / `superseded`. Nothing follows it: no observe
+and no new reply. Not verified in game.
+
+## Set pace
+
+```json
+{ "action": "set_pace", "set_pace": { "pace": "run" } }
+```
+
+Offered with `set_pace: 1` and `set_pace_options` only while the listener holds an applied CHIM
+Follow or Follow Actor order with nothing pending on its slot. The options are the paces other than
+the current one, from `walk`, `jog`, `run` and `default` (the package as generated). An active
+follower on its own follower package holds no CHIM order, so it is never offered.
+
+`set_pace` has exactly `pace`, one of the offered options. On the game thread `FollowPace` checks
+the line, the connection and the load again, then `CompanionOrders::setFollowPace` changes the
+preferred speed (`kPreferredSpeed` and `maxSpeed`) of that order slot's own Follow and Follow Actor
+packages only. Each slot has its own copies, so no other NPC and no shared or vanilla package is
+touched, and no alias or alias flag is changed (actor alias FNAM `0x00040002` stays as it is).
+`OrderQuest::resetPace` restores the generated flags and speed on every release, on a new order
+and on a world change, so a pace never outlives its order. The record check at data load requires
+those flags to be generated as zero, which is what makes the reset exact.
+
+Receipts: `applied` / `pace_set`; `refused` / `unchanged`, `no_follow_order` (the order ended or
+changed), `actors_unavailable`, `binding_mismatch`, `records_missing`; `cancelled` / `superseded`
+when a newer line, a cancel or a lost connection came first. `noteDirectLine` drops the offer on
+every new line and on Reply cancelled or push-to-talk. Not verified in game.
+
+## Travel to
+
+```json
+"travel_to": 1,
+"travel_to_destinations": [{"rid": "0001A26F", "name": "Riverwood", "distance": 9120}]
+```
+
+Sent while health has `server.capabilities.travel_to: true`. `TravelDestinations` lists at most 25
+locations whose world map marker the player has discovered (it can be fast travelled to) and whose
+marker is in the worldspace the listener stands in, nearest first, leaving out one within 4096
+units. An interior listener lists none. `rid` is the location's runtime FormID.
+
+No `dialogue.action` follows. The server keeps the places its location catalog knows, lets the model
+choose one of them, and drives the NPC there through Background Life with
+`bgl.drive.for_dialogue`, as Return home does (see bgl-drive.md). The usual drive refusals apply,
+`player_teammate` among them: a follower follows the player, not Background Life. The server claims
+the drive only after the reply's closing line has played, so a cancelled reply never starts it.
+The outcome is the drive's history row on the server, not an action receipt. Not verified in game.
 
 ## Action receipts
 
