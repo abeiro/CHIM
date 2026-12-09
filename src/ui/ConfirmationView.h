@@ -1,8 +1,8 @@
 // The one CHIM confirmation dialog, a PrismaUI web view styled like the original CHIM confirmation
 // (Data/PrismaUI/views/CHIM4/confirmation.html). It asks Buy/Cancel for a confirmed purchase,
 // Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest,
-// Keep/Delete/Later for an archived save rollback, Run/Cancel for a Cheat Mode console command, or Allow/Cancel for a
-// typed narrator action. It only asks: it reads no inventory, crime or jail state and
+// Keep/Delete/Later for an archived save rollback, Run/Cancel for a Cheat Mode console command, Confirm/Cancel for an
+// NPC action (attack, brawl, surrender), or Allow/Cancel for a typed narrator action. It only asks: it reads no inventory, crime or jail state and
 // changes nothing. Each caller decides what the answer means and keeps its own fallback for every case
 // this view refuses. See docs/design/prisma-overlays.md.
 
@@ -25,19 +25,19 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "7";
+        static constexpr auto PAGE_VERSION = "8";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
 
         // Receives the one answer of an opening, after the dialog gave its focus back. Called on the
         // game thread with the token and load epoch given to open() or openPayment(); argAccepted is
-        // true only for Buy, Give Gold, Run or Allow.
+        // true only for Buy, Give Gold, Run, Confirm or Allow.
         using AnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, NARRATOR };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR };
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
@@ -75,6 +75,12 @@ namespace chim {
         // and every closing below apply to this opening as to a purchase. The token shares one space
         // with the purchase and payment tokens: a caller's token must not be one another caller may also pass.
         static bool openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer);
+
+        // Shows argMessage with Confirm and Cancel for an NPC action the player must allow first, refusing
+        // in exactly the cases open() does; false then means the caller cancels the action. Cancel has the
+        // focus; Cancel, Escape and the close control answer argAccepted false. isAnswerable() and close()
+        // take Kind::ACTION, so an action token never matches another caller's opening.
+        static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
         // Shows argMessage with Later, Delete and Keep, refusing in exactly the cases open() does; false
         // then means the caller uses the game's message box. Later has the focus. isAnswerable() and

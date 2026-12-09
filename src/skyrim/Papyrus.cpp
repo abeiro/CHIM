@@ -29,6 +29,7 @@
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/interact/PluginActions.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/speech/BFA_API.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
@@ -485,6 +486,7 @@ namespace chim {
         argVm->RegisterFunction("beginApproachClear", SCRIPT_NAME, beginApproachClear, false);
         argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
+        argVm->RegisterFunction("notifyCombatAction", SCRIPT_NAME, notifyCombatAction, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
@@ -699,6 +701,21 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNote), RE::BSFixedString(argTitle), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterNoteToCourier", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=LetterNoteToCourier", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken) {
+        // The helper changes the game and calls notifyCombatAction. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argFunction || !argNpc || !argTarget || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, argFunction, args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function={}", HELPERS_SCRIPT, argFunction);
             return false;
         }
         return true;
@@ -1004,6 +1021,13 @@ namespace chim {
         // Arrival is decided from the distance read in ComeCloser, not from this string alone.
         runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
             ComeCloser::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
+        });
+    }
+
+    void Papyrus::notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // The receipt is decided by CombatActions from the token it issued. A changed actor reports no outcome.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool) {
+            CombatActions::get().onHelperResult(actor, token, reason);
         });
     }
 

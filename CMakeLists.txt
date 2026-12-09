@@ -186,6 +186,7 @@ add_commonlibsse_plugin(
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/dialogue/CombatActions.cpp src/features/dialogue/CombatActions.h
 		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h

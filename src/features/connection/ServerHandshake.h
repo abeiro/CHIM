@@ -76,6 +76,7 @@ namespace chim {
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
         // npcTasks is server.capabilities.npc_tasks, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
+        // combatActions is server.capabilities.combat_actions, JSON true on its own (attack, brawl, surrender).
         // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // hireCarriage is server.capabilities.hire_carriage, JSON true on its own.
@@ -165,6 +166,7 @@ namespace chim {
             bool        giveItemTo = false;
             bool        npcTasks = false;
             bool        followActor = false;
+            bool        combatActions = false;
             bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
@@ -488,6 +490,11 @@ namespace chim {
         // server.capabilities.follow_actor as JSON true, else nothing. A direct line asks before
         // it sets follow_actor and again right before the request is written.
         std::optional<std::uint64_t> followActorGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.combat_actions as JSON true, else nothing. A direct line asks before it
+        // sets attack, brawl or surrender, and a combat dialogue.action is checked against it again.
+        std::optional<std::uint64_t> combatActionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it

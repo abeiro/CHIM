@@ -56,6 +56,11 @@ namespace chim {
         // be queued.
         static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.<argFunction>(npc, target, token) for a confirmed combat action:
+        // CombatAttack, CombatBrawl or CombatSurrender. Each helper calls notifyCombatAction once with what it
+        // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.
+        static bool combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.GiveGoldApproach(npc, recipient, token). The helper walks
         // npc toward the recipient when they are farther than 512, and reports the measured result.
         // Give gold and give item both use this helper. Returns false when it could not be queued.
@@ -164,6 +169,9 @@ namespace chim {
 
         // CHIM_Functions.notifyComeCloser: the come-closer helper finished. Arrival is measured in C++.
         static void notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // CHIM_Functions.notifyCombatAction: a combat helper reports what it observed.
+        static void notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
         // Lets a suspended Come Closer helper stop when the line or connection changed.
         static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);

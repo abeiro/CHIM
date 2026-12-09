@@ -41,6 +41,7 @@
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -1503,6 +1504,12 @@ namespace chim {
                 body[CompanionOrders::SLEEP_CAPABILITY] = 1;
             }
         }
+        // Attack, brawl and surrender are offered only on the original direct line with action receipts, while this
+        // connection still advertises combat_actions. The same generation is required again before the POST.
+        const auto combatActionsGeneration = directPlayerLine && actionReceiptsGeneration ? ServerHandshake::get().combatActionsGeneration() : std::nullopt;
+        if (combatActionsGeneration && combatActionsGeneration == actionReceiptsGeneration) {
+            CombatActions::get().offer(*argListener, argSession, chainId, *combatActionsGeneration, body);
+        }
         if (followActorGeneration && body.contains(CompanionOrders::CAPABILITY)) {
             nlohmann::json targets = nlohmann::json::array();
             if (FollowActor::get().offer(*argListener, argSession, chainId, *followActorGeneration, CompanionOrders::get().supportsFollowActor(),
@@ -1583,6 +1590,9 @@ namespace chim {
             TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
             PickUpItem::get().noteDirectLine(chainId, body.contains(PickUpItem::CAPABILITY) ? pickUpItemGeneration : std::nullopt);
             FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
+            CombatActions::get().noteDirectLine(chainId,
+                body.contains(CombatActions::ATTACK) || body.contains(CombatActions::BRAWL) || body.contains(CombatActions::SURRENDER)
+                    ? ServerHandshake::get().combatActionsGeneration() : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
@@ -1803,7 +1813,7 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
                                travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
@@ -1999,6 +2009,16 @@ namespace chim {
                 if ((carriageLost || ferryLost) && !argBody.contains(HireCarriage::CAPABILITY) && !argBody.contains(HireCarriage::FERRY_CAPABILITY)) {
                     HireCarriage::get().withdrawOffer(chainId);
                 }
+                if (combatActionsGeneration && ServerHandshake::get().combatActionsGeneration() != combatActionsGeneration) {
+                    bool hadAny = false;
+                    for (const char* key : {CombatActions::ATTACK, CombatActions::BRAWL, CombatActions::SURRENDER, CombatActions::TARGETS}) {
+                        hadAny = argBody.erase(key) > 0 || hadAny;
+                    }
+                    if (hadAny) {
+                        CombatActions::get().withdrawOffer(chainId);
+                        spdlog::info("combat_actions_dropped reason=server_capability_changed");
+                    }
+                }
                 if (followActorGeneration && ServerHandshake::get().followActorGeneration() != followActorGeneration) {
                     const bool hadFlag = argBody.erase(FollowActor::CAPABILITY) > 0;
                     const bool hadTargets = argBody.erase(FollowActor::TARGETS) > 0;
@@ -2094,6 +2114,7 @@ namespace chim {
                 TakeHeldItem::get().withdrawOffer(chainId);
                 PickUpItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
+                CombatActions::get().withdrawOffer(chainId);
                 CastSpellCapture::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -2148,6 +2169,7 @@ namespace chim {
             TakeHeldItem::get().withdrawOffer(chainId);
             PickUpItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
+            CombatActions::get().withdrawOffer(chainId);
             CastSpellCapture::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -2494,6 +2516,7 @@ namespace chim {
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
+        CombatActions::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
@@ -2543,6 +2566,7 @@ namespace chim {
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
+        CombatActions::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");
