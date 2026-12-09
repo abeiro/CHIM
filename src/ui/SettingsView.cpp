@@ -9,6 +9,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/Text.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -247,8 +248,8 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
         } else if (!openingListener) {
             soulgazeProblem = nobody;
         }
@@ -572,15 +573,16 @@ namespace chim {
             }
         }
         // The game runs again. Whoever would answer now is compared with the NPC of the opening:
-        // Soulgaze needs that very actor. The chat keeps its own choice when the narrator is
-        // addressed, when the menu found nobody or when nobody would answer now; only another actor
-        // than the one the menu was opened for is refused.
+        // Soulgaze needs that very actor. The chat keeps its own choice when the narrator or the
+        // assistant is addressed, when the menu found nobody or when nobody would answer now; only
+        // another actor than the one the menu was opened for is refused.
         // Capture Visual Description is of the place, so it needs no NPC and nobody is compared.
         const bool isPlace = !argToChat && handoffCapture == ManualCapture::Subject::Place;
         std::string problem;
         const auto current = DialogueRequests::prepareTarget(problem);
         const bool isSame = argListener && current && isSameListener(*argListener, *current);
-        const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : (!isSame && !isPlace);
+        const bool npcAddressed = !NarratorDialogue::isTarget(argSession) && !AssistantDialogue::isTarget(argSession);
+        const bool isChanged = argToChat ? (argListener && current && !isSame && npcAddressed) : (!isSame && !isPlace);
         handoff.fetch_add(1);
         if (isChanged) {
             spdlog::info("{}_handoff_dropped to={} reason=target_changed listener={:08X}", argFrom, name,

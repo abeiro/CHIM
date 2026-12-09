@@ -21,14 +21,14 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "8";
+        static constexpr auto PAGE_VERSION = "9";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Longest command the page may send; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
-        static void init(std::uint32_t argToggleKey);
+        static void init();
 
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
@@ -54,7 +54,7 @@ namespace chim {
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
-        // "npcViewProfile" | "close" | another window or display, "opening"}. argOriginEpoch is
+        // "close" | another window or display, "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -62,8 +62,7 @@ namespace chim {
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
-        // Tells the page its opening, whether the Recent Context, the Status Bar, the MiniHUD and
-        // Terminator View are shown, whether Terminator View unfolds Profile & LLMs, and the plugin
+        // Tells the page its opening, whether the Recent Context and the Info HUD are on, and the plugin
         // version for the footer.
         static void sendState();
 
@@ -83,6 +82,5 @@ namespace chim {
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
         // [Menu] ToggleKey as DirectInput code; 0 when no key is set.
-        static inline std::uint32_t toggleKey = 0;
     };
 }

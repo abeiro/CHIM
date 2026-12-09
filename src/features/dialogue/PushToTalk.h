@@ -111,6 +111,9 @@ namespace chim {
             RE::FormID                cell = 0;
             // The open mic utterance this take uploads; 0 for a key-held take.
             std::uint64_t             openMic = 0;
+            // Set for a take spoken to the in-game assistant: the load it was pressed in. Its text is sent as an
+            // assistant turn, never to an NPC, and target stays empty.
+            std::optional<LoadSession> assistant;
         };
 
         struct QueuedPress {

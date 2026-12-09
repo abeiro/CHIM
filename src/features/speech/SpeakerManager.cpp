@@ -868,10 +868,11 @@ namespace chim {
                 const auto speakerId = argLine.speakerId;
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
-                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
+                const auto gameLine = argLine.gameLine;
+                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, handle = argLine.commentSpeaker]() {
                     releaseLineActors(speakerId, listenerId);
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
+                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine);
                     }
                 });
             }
@@ -1106,7 +1107,8 @@ namespace chim {
         // Close the mouth, hand the face back to the engine and take the line's subtitle off the screen.
         const auto speakerId = argLine.speakerId;
         const auto listenerId = argLine.listenerId;
-        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, handle = argLine.commentSpeaker]() {
+        const auto gameLine = argLine.gameLine;
+        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, handle = argLine.commentSpeaker]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
@@ -1115,7 +1117,7 @@ namespace chim {
             FacialAnimation::end(*facial, !aborted);
             releaseLineActors(speakerId, listenerId);
             if (ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                clearSpeaker(speakerId, moveMouth);
+                clearSpeaker(speakerId, moveMouth, gameLine);
             }
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
@@ -1203,7 +1205,7 @@ namespace chim {
         return argOriginEpoch == 0 || LoadEpoch::current() == argOriginEpoch;
     }
 
-    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth) {
+    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine) {
         // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
         auto* actor = speakerActor(argSpeakerId);
         if (!actor) {
@@ -1212,7 +1214,7 @@ namespace chim {
         Subtitles::clear(actor);
         // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
         // other mods the line stopped: the head tracking is released later by HeadTracking.
-        if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
+        if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine) {
             Papyrus::endDialogue(actor);
         }
         if (argMoveMouth) {
@@ -1384,7 +1386,7 @@ namespace chim {
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }
-        if (!argLine.onPresentation) {
+        if (!argLine.onPresentation && !argLine.gameLine) {
             // Narration stays on the centered voice. Its subtitle above goes through the player actor, but the game's
             // subtitles show no speaker name, so only the Recent Context line names a speaker.
             std::string author;
@@ -1398,11 +1400,14 @@ namespace chim {
 
         // The vanilla voice stays silent until the line's cleanup task gives it back.
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
-            VanillaVoiceMute::mute(actor);
-            // The NPC spoken to is silenced too, so it does not bark a vanilla line while it is addressed.
-            if (argLine.listenerId != argLine.speakerId && argLine.listenerId != SpeechLine::NARRATOR_ID &&
-                argLine.listenerId != SpeechLine::PLAYER_ID) {
-                VanillaVoiceMute::mute(RE::TESForm::LookupByID<RE::Actor>(argLine.listenerId));
+            // A game line keeps its vanilla voice untouched: muting would stop the very line being voiced.
+            if (!argLine.gameLine) {
+                VanillaVoiceMute::mute(actor);
+                // The NPC spoken to is silenced too, so it does not bark a vanilla line while it is addressed.
+                if (argLine.listenerId != argLine.speakerId && argLine.listenerId != SpeechLine::NARRATOR_ID &&
+                    argLine.listenerId != SpeechLine::PLAYER_ID) {
+                    VanillaVoiceMute::mute(RE::TESForm::LookupByID<RE::Actor>(argLine.listenerId));
+                }
             }
             // Every NPC line tells other mods it started. Speaker and listener turn to each other only when
             // the target changed, so a reply of several lines keeps the head still. Without a listener (0),
@@ -1411,7 +1416,10 @@ namespace chim {
             if (!listener || listener == actor) {
                 listener = RE::PlayerCharacter::GetSingleton();
             }
-            Papyrus::fakeDialogueWith(actor, listener);
+            // The game is already running the dialogue of a game line.
+            if (!argLine.gameLine) {
+                Papyrus::fakeDialogueWith(actor, listener);
+            }
             HeadTracking::lookAt(actor, listener);
             HeadTracking::lookAt(listener, actor);
             // The line's head tracking now owns both actors; a PlayerAttention hold on either is dropped.

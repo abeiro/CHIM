@@ -1,5 +1,12 @@
 # CHIM status displays and the purchase dialog
 
+> **Update (Info HUD):** the status card (`overlay`) and the mini HUD (`status_hud`) below are now one
+> passive **Info HUD**, drawn by `status_hud.html` and owned by `StatusHudView`. It shows every fact
+> either display showed (target and registration, server link, voice, open mic, LLM mode, profile),
+> has one CHIM menu switch and starts on when `[Menu] ShowInfoHud=1`. `overlay.*` was removed, and
+> so was Terminator View (`aiview.*`, `NpcView`). The sections below describe the earlier two-display
+> design and are kept as history.
+
 Four menus of the original CHIM were reviewed for CHIM 4: the status card (`overlay`), the mini
 HUD (`status_hud`), the confirmation dialog (`confirmation`) and the item interaction window
 (`item_interaction`). Three are implemented with what CHIM 4 really knows; one is not offered.

@@ -68,11 +68,13 @@
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
+#include "features/speech/SilentLineVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -98,7 +100,6 @@
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/BackgroundLifeView.h"
-#include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
@@ -227,6 +228,8 @@ namespace chim {
             NarratorDialogue::pollAuthoredSync();
             // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
             NarratorDialogue::pollBook();
+            // An assistant turn past its deadline is dropped and cancelled here; it returns at once when none is pending.
+            AssistantDialogue::poll();
             // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
             DialogueResults::pollNarratorWait();
             // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
@@ -310,14 +313,19 @@ namespace chim {
 
         // An input sink for one NPC key. The engine's input thread is not assumed to be the game thread:
         // the key-down is only matched and logged here, and argAction runs as a game-thread task.
-        void addNpcKeySink(RE::BSInputDeviceManager& argInput, std::uint32_t argKey, const char* argKeyName, void (*argAction)()) {
+        // The key is read on every batch, so a key the MCM changes or binds applies at once.
+        void addNpcKeySink(RE::BSInputDeviceManager& argInput, Hotkey argKey, const char* argKeyName, void (*argAction)()) {
             argInput.AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([argKey, argKeyName, argAction](RE::InputEvent* const& argEvents) {
+                const auto code = Config::key(argKey);
+                if (code == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != argKey) {
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != code) {
                         continue;
                     }
-                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, argKey, ActorCondition::onMainThread());
+                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, code, ActorCondition::onMainThread());
                     auto* tasks = SKSE::GetTaskInterface();
                     if (!tasks) {
                         spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
@@ -360,17 +368,26 @@ namespace chim {
             }
         }
 
+        // [Npcs] EditKey on the game thread: CHIM Settings opens on the NPC editor of the crosshair NPC, or of
+        // the NPC last spoken to; the view makes its own checks and tells the player when it cannot.
+        void editNpcFromKey() {
+            ConfigManagerView::openNpcEditorFromKey();
+        }
+
         // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
         constexpr float OPEN_MIC_CALIBRATE_HOLD_SECONDS = 1.5f;
 
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
+        // The keys are read on every batch, so keys the MCM changes apply at once. The open mic key counts
+        // only while open mic is installed.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey, std::uint32_t argOpenMicKey) :
-                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey), openMicKey(argOpenMicKey) {}
-
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                const auto talkKey = Config::key(Hotkey::PushToTalk);
+                const auto chatKey = Config::key(Hotkey::ChatToggle);
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                const auto openMicKey = OpenMic::get().installed() ? Config::key(Hotkey::OpenMic) : 0;
                 auto& ptt = PushToTalk::get();
                 bool deferDelivery = false;
                 std::optional<bool> actorThread;
@@ -450,12 +467,6 @@ namespace chim {
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
-
-        private:
-            std::uint32_t talkKey;
-            std::uint32_t chatKey;
-            std::uint32_t visionKey;
-            std::uint32_t openMicKey;
         };
     }
 
@@ -511,6 +522,7 @@ namespace chim {
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
+                AssistantDialogue::cancel(*session, "disconnect");
             }
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
@@ -533,6 +545,7 @@ namespace chim {
         if (argMessage.value("type", nlohmann::json()) == "message_available") {
             DialogueResults::onMessageAvailable(argMessage);
             NarratorDialogue::onMessageAvailable(argMessage);
+            AssistantDialogue::onMessageAvailable(argMessage);
             NarratorActions::onMessageAvailable(argMessage);
             return;
         }
@@ -600,7 +613,6 @@ namespace chim {
                 // connection. A typed line carries the session of the epoch the chat captured before its
                 // game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
-                    static_cast<std::uint32_t>(Config::get().chatToggleKey),
                     [](const std::string& argText, std::uint64_t argOriginEpoch, bool argDirector) {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("typed_line");
@@ -619,8 +631,9 @@ namespace chim {
                         HireCarriage::get().cancel("player_cancel");
                         MakeFollower::get().cancel("player_cancel");
                         CombatBark::get().invalidate("player_cancel");
+                        // NPC replies are left alone while the narrator or the assistant is the target, as before.
                         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-                        if (!session || !NarratorDialogue::isTarget(*session)) {
+                        if (!session || (!NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session))) {
                             DialogueRequests::cancelReplies();
                         }
                     },
@@ -631,10 +644,9 @@ namespace chim {
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
-                MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
+                MasterMenuView::init();
                 HistoryView::init();
                 BackgroundLifeView::init();
-                NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
@@ -648,6 +660,8 @@ namespace chim {
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
                     InteractCompositions::get().onGameEnding();
+                    // An assistant turn of the ended game is cancelled on the server and never plays.
+                    AssistantDialogue::onGameEnding();
                     RoomRental::get().onGameEnding();
                     HireCarriage::get().clear();
                     MakeFollower::get().clear();
@@ -659,7 +673,6 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
-                            NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
@@ -699,9 +712,15 @@ namespace chim {
                     InteractPower::get().onLoadReady();
                 });
                 break;
+            case SKSE::MessagingInterface::kSaveGame:
+                // The save's name, sent with its save/created as player.save_file.
+                SaveState::noteSaveFile(argMessage->data, argMessage->dataLen);
+                break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 // Before anything else: readiness and the session end and a new local epoch starts, so
-                // queued work and late answers of the old game are dropped from here on.
+                // queued work and late answers of the old game are dropped from here on. The save's
+                // name is noted first for save/loaded and for the playthrough ID of a save without one.
+                SaveState::noteLoadFile(argMessage->data, argMessage->dataLen);
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
                 InteractCompositions::get().onGameEnding();
@@ -850,7 +869,7 @@ namespace chim {
                 argState.limit, argState.message});
         });
         UtilitiesView::init(
-            static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
+            []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
             [showProgress, showLocations, showMapTiles]() {
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
@@ -907,7 +926,11 @@ namespace chim {
                     // A pending private narrator reply belongs to the place it was asked in; the scene is read on
                     // the game thread, since this event may arrive off it.
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
-                        GameTask::add(tasks, []() { NarratorDialogue::onPlayerCellChanged(); });
+                        GameTask::add(tasks, []() {
+                            NarratorDialogue::onPlayerCellChanged();
+                            // An assistant answer belongs to the place it was asked in, like a narrator reply.
+                            AssistantDialogue::onPlayerCellChanged();
+                        });
                     }
                 }));
         }
@@ -961,6 +984,9 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 MenuVoice::get().onTopicEnded();
             }
+            // A game line without a voice file may be voiced with the NPC's own CHIM voice.
+            SilentLineVoice::get().onTopicInfo(topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID,
+                argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
@@ -972,27 +998,35 @@ namespace chim {
             QuestMemory::markJournalStale();
         });
 
+        // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
+        // a key while the game runs; each sink reads its key on every batch of input events.
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
-        const auto activateKey = static_cast<std::uint32_t>(Config::get().npcActivateKey);
-        auto*      input = RE::BSInputDeviceManager::GetSingleton();
-        if (activateKey != 0 && input) {
-            addNpcKeySink(*input, activateKey, "activate", activateCrosshairActor);
+        auto* input = RE::BSInputDeviceManager::GetSingleton();
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }
 
         // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
         // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
         // run again.
-        const auto resetKey = static_cast<std::uint32_t>(Config::get().npcResetKey);
-        if (resetKey != 0 && input) {
-            addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
-        spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
+        // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
+        }
+        spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
+            Config::key(Hotkey::NpcEdit), input != nullptr);
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
-        const auto interactKey = static_cast<std::uint32_t>(Config::get().interactKey);
-        if (interactKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([interactKey](RE::InputEvent* const& argEvents) {
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto interactKey = Config::key(Hotkey::Interact);
+                if (interactKey == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == interactKey) {
@@ -1001,19 +1035,20 @@ namespace chim {
                 }
             }));
         }
-        spdlog::info("interact_key_registered key={} input={}", interactKey, input != nullptr);
+        spdlog::info("interact_key_registered key={} input={}", Config::key(Hotkey::Interact), input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
-        const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
-        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (input) {
-            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey,
-                OpenMic::get().installed() ? static_cast<std::uint32_t>(Config::get().voice.openMicKey) : 0));
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink());
         }
 
-        if (visionKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                if (visionKey == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     // Press, hold and release go to SoulgazeKey: tap, double-tap and hold, or a plain press with
@@ -1067,9 +1102,11 @@ namespace chim {
                     MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
                     MenuVoice::get().onMenuOpened();
+                    SilentLineVoice::get().onMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
                     MenuVoice::get().onMenuClosed();
+                    SilentLineVoice::get().onMenuClosed();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {

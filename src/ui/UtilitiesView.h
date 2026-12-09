@@ -93,7 +93,7 @@ namespace chim {
 
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key).
         // Called once at kDataLoaded. argOnOpen runs each time the window opens, to refresh what it shows.
-        static void init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen);
+        static void init(ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen);
 
         // Game-thread visibility check used by window capture.
         static bool isVisible() { return isOpen; }
@@ -149,7 +149,6 @@ namespace chim {
         static inline std::uint64_t     domGeneration = 0;
         static inline std::uint64_t     openingSequence = 0;
         static inline std::uint64_t     openEpoch = 0;
-        static inline std::uint32_t     toggleKey = 0;
         static inline ActionHandler     onExportVoices;
         static inline ActionHandler     onStopVoices;
         static inline ActionHandler     onExportLocations;

@@ -13,9 +13,11 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/Crosshair.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -28,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -565,6 +568,73 @@ namespace chim {
         readGlobals();
     }
 
+    void ConfigManagerView::openNpcEditorFromKey() {
+        // The same gates as the menu's Settings button, but without a menu to take the focus from: any
+        // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
+        auto* ui = RE::UI::GetSingleton();
+        if (isOpen) {
+            return;
+        }
+        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+            spdlog::info("npc_editor_key_ignored reason=unavailable");
+            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            return;
+        }
+        const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!current) {
+            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            return;
+        }
+        // The crosshair actor first; with nobody there, the NPC the player spoke to last.
+        const auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto target = Crosshair::target(pick);
+        auto* actor = target ? target->As<RE::Actor>() : nullptr;
+        const char* source = "crosshair";
+        if (!actor || actor->IsPlayerRef()) {
+            const auto last = ConversationManners::lastListener();
+            actor = last != 0 ? RE::TESForm::LookupByID<RE::Actor>(last) : nullptr;
+            source = "last_listener";
+        }
+        if (!actor || actor->IsDeleted() || actor->IsPlayerRef()) {
+            spdlog::info("npc_editor_key_ignored reason=no_npc");
+            RE::DebugNotification("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
+            return;
+        }
+        // Only an NPC the server manages in this load has a record to edit; the record checks are those
+        // of the Info HUD's profile read.
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(actor->GetFormID()));
+        const bool isManaged = agent && agent->state == Agent::State::MANAGED && agent->sessionId == current->sessionId &&
+            agent->characterId > 0 && agent->characterId <= MAX_RECORD_ID &&
+            !(ReferenceResolver::isRuntimeForm(actor->GetFormID()) && agent->name != Text::from(actor->GetDisplayFullName()));
+        if (!isManaged) {
+            spdlog::info("npc_editor_key_ignored reason=not_registered actor={:08X} source={}", actor->GetFormID(), source);
+            const auto notice = "CHIM: " + Text::from(actor->GetDisplayFullName()) + " is not registered with the CHIM server yet.";
+            RE::DebugNotification(notice.c_str(), nullptr, false);
+            return;
+        }
+        const auto characterId = agent->characterId;
+        spdlog::info("npc_editor_key_open actor={:08X} character={} source={}", actor->GetFormID(), characterId, source);
+        session = *current;
+        OpenMic::get().requestDeviceList();
+        ++opening;
+        ++request;
+        isOpen = true;
+        // The page opens the editor itself when the first state of an opening is a read of one NPC.
+        reading = "npc";
+        readingId = characterId;
+        loaded = {};
+        admission.fetch_add(1);
+        sendState("loading");
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            spdlog::warn("config_manager_open_failed reason=focus_refused");
+            return;
+        }
+        readNpc(characterId);
+    }
+
     void ConfigManagerView::onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch) {
         // Commands are data from the page. Close stays possible during a load; reading and saving
         // need the game the window was opened in and the window's own keyboard focus.
@@ -989,6 +1059,13 @@ namespace chim {
                         reconcile(loaded.owner);
                         // Whether the NPC is in this game for Visit and Teleport, and has a place to return to.
                         auto* actor = editorActor(argId);
+                        // Gender, race and reference come from the game, as Terminator View showed them: the
+                        // server does not keep them with the NPC. Empty when the NPC is not placed in this game.
+                        const auto* base = actor ? actor->GetActorBase() : nullptr;
+                        const auto* race = actor ? actor->GetRace() : nullptr;
+                        shown["gender"] = base ? (base->IsFemale() ? "Female" : "Male") : "";
+                        shown["race"] = race ? Text::limit(Text::from(race->GetFullName()), MAX_LABEL_LENGTH) : std::string();
+                        shown["refId"] = actor ? std::format("{:08X}", actor->GetFormID()) : std::string();
                         const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                             {"travel", travel},

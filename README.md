@@ -21,9 +21,8 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard), or with
 `[Menu] ToggleKey` in `chim.ini` (unbound by default). It offers Chat, the passive Context Window
-switch, Conversation History, Terminator View, Server Home, Request Logs, the Status Bar and MiniHUD
-switches (each shows On or Off), the Profile & LLMs switch that folds that group of Terminator View
-without leaving the menu, CHIM Actions, Interact, Settings and, under Tools, Utilities, and shows
+switch, Conversation History, Server Home, Request Logs, the Info HUD switch (On or Off; `[Menu]
+ShowInfoHud` turns it on at startup), CHIM Actions, Interact, Settings and, under Tools, Utilities, and shows
 the plugin version in its footer. A compact tip beside the control under the mouse or with keyboard
 focus repeats the footer help in the CHIM menu, Utilities and CHIM Actions. Escape closes to gameplay. `[Chat] ContextKey` (unbound by default)
 shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
@@ -55,6 +54,16 @@ game. `save/created` and `save/loaded` are plain messages sent in order with `ty
 plugin never waits for them, reads them back or resends them. A save message that is lost (server
 down, an error answer or a full queue) is not replayed, so the server's timeline can stay behind the
 game until a later save or load is delivered; the plugin adds no wait or retry for this.
+
+Every save and every load also sends an optional `player` object: the character's `name`, the race
+display name (`race`), `level`, the current location's display name (`location`) and the SKSE save
+name (`save_file`). Text is cut to 64, 64, 128 and 256 bytes on a UTF-8 boundary, and a value that
+cannot be read is left out. The `save/created` sent at the start of a new game has none, because the
+character is only named in character creation; the first save after that carries it. After a
+successful `save/loaded` the game shows "Continuing <name>" ("your game" when the name is unknown).
+A save made before playthrough IDs existed gets a new ID when it loads; loading the same save file
+again in the same game session reuses that ID (`playthrough_reused` in the log), so one old save does
+not become several playthroughs.
 
 When relationship checkpoints are available, `save/loaded` also carries the co-save's
 `relationship_checkpoint` record (version 1) and, beside it, `relationship_retention: true`. The

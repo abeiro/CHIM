@@ -7,6 +7,7 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/SmartWait.h"
@@ -363,31 +364,26 @@ namespace chim {
         };
     }
 
-    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
-        // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
-        toggleKey = argToggleKey;
+    void ChatView::init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
+        // The key sinks are registered even without PrismaUI, so the key can say why nothing opens, and even
+        // without a key, since the MCM can bind [Chat] ToggleKey and ContextKey while the game runs.
         // The first page check applies a hidden viewer, so the setting needs no page call here.
         contextVisible = Config::get().chatShowRecentContext;
         onSubmit = std::move(argOnSubmit);
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
         onOpen = std::move(argOnOpen);
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggle();
-                }
-            });
-        }
-        // Config already let this key give way to every other CHIM key, so it never shares one.
-        contextKey = static_cast<std::uint32_t>(Config::get().chatContextKey);
-        if (contextKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == contextKey) {
-                    toggleContextFromKey();
-                }
-            });
-        }
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::ChatToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
+        // Config lets no two CHIM keys share a code, so this key never also opens the chat.
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto contextKey = Config::key(Hotkey::ChatContext); contextKey != 0 && argKey == contextKey) {
+                toggleContextFromKey();
+            }
+        });
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -445,7 +441,7 @@ namespace chim {
         } else {
             spdlog::warn("narrator_admission_disabled reason=foreground_hook_start");
         }
-        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::ChatToggle));
     }
 
     // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
@@ -775,10 +771,11 @@ namespace chim {
         if (session && argMode == OpenMode::NARRATOR) {
             refusal = narratorUnready(*session);
             if (!refusal && !NarratorDialogue::isTarget(*session)) {
-                switchTarget(*session, true, {});
+                switchTarget(*session, TalkTarget::NARRATOR, {});
             }
-        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) && NarratorDialogue::isTarget(*session)) {
-            switchTarget(*session, false, {});
+        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) &&
+                   (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
+            switchTarget(*session, TalkTarget::NPC, {});
         }
         directPending = argMode == OpenMode::DIRECTOR;
         open();
@@ -797,6 +794,7 @@ namespace chim {
         }
         if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
             NarratorDialogue::cancel(*session);
+            AssistantDialogue::cancel(*session, "player_cancel");
         }
         if (onCancel) {
             onCancel();
@@ -813,13 +811,16 @@ namespace chim {
         return view->narratorId.empty() ? "Create or select a ready narrator first." : nullptr;
     }
 
-    void ChatView::switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject) {
+    void ChatView::switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject) {
         // A take recorded for the old target must not be sent to the new one.
         PushToTalk::get().cancel("chat_target_changed");
-        if (!argNarrator) {
+        const bool narrator = argTarget == TalkTarget::NARRATOR;
+        if (!narrator) {
             NarratorDialogue::cancel(argSession);
         }
-        NarratorDialogue::setTarget(argSession, argNarrator, argObject);
+        // The assistant is cleared before the narrator is set, so the two are never addressed together.
+        AssistantDialogue::setTarget(argSession, argTarget == TalkTarget::ASSISTANT);
+        NarratorDialogue::setTarget(argSession, narrator, argObject);
     }
 
     void ChatView::onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
@@ -863,7 +864,7 @@ namespace chim {
             return;
         }
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
-        if (session && NarratorDialogue::isTarget(*session)) {
+        if (session && (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
             setStatus("Continue Speaking is for the NPCs. Choose Talk to NPCs first.");
             return;
         }
@@ -1110,8 +1111,8 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
         }
         // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
         const auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1182,10 +1183,28 @@ namespace chim {
                 NarratorDialogue::onLoad(*session);
             }
         }
+        // The in-game assistant is offered only while the server reports it; its tile and toggle stay hidden
+        // otherwise, and a target left from a connection that no longer offers it goes back to the NPCs. The
+        // generic label stands in only while the server sends no name; it is never spoken or credited.
+        bool assistantAddressed = false;
+        if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            const bool offered = AssistantDialogue::available();
+            if (!offered && AssistantDialogue::isTarget(*session)) {
+                switchTarget(*session, TalkTarget::NPC, {});
+            }
+            assistantAddressed = offered && AssistantDialogue::isTarget(*session);
+            const auto name = AssistantDialogue::name();
+            target["assistant"] = {{"offered", offered}, {"active", assistantAddressed}, {"name", Text::limit(name, MAX_LABEL_LENGTH)}};
+            if (assistantAddressed) {
+                target["name"] = name.empty() ? std::string(AssistantDialogue::INTERNAL_LABEL) : Text::limit(name, MAX_LABEL_LENGTH);
+            }
+        }
+        // Neither the narrator nor the assistant is an NPC, so the NPC menus below treat both alike.
+        const bool privateAddressed = narratorAddressed || assistantAddressed;
         // Hypnosis is for the same NPC as the Profile menu, never the narrator.
         target["hypnosis"] = ChatHypnosis::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); },
             domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
-            soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
         // A web edit outcome that arrived while the chat was closed replaces any older status once.
         if (!webOutcome.empty()) {
@@ -1201,7 +1220,7 @@ namespace chim {
         // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
         ChatProfilePanel::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); }, domPageId, openingSequence,
             LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
-            soulgazeListener ? soulgazeListener->listenerName : std::string(), narratorAddressed);
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
         openingObjectReason.clear();
@@ -1322,6 +1341,21 @@ namespace chim {
             // The Profile menu and Add BGL button: handled, refused or ignored there.
         } else if (ChatHypnosis::onCommand(action, command, token, argOriginEpoch)) {
             // Hypnosis and its Undo: handled, refused or ignored there.
+        } else if (action == "assistantTarget") {
+            // "assistant" addresses the in-game assistant and "npc" the NPCs again; the chat then closes, as after
+            // choosing the narrator. Anything else, another game or a server without the assistant changes nothing.
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            const auto choice = readText("target");
+            if (!ActorCondition::onMainThread() || token != argOriginEpoch || !session || (choice != "assistant" && choice != "npc")) {
+                spdlog::info("chat_command_ignored action=assistantTarget reason=bad_request");
+                return;
+            }
+            if (choice == "assistant" && !AssistantDialogue::available()) {
+                setStatus("This CHIM server does not offer the assistant.");
+                return;
+            }
+            switchTarget(*session, choice == "assistant" ? TalkTarget::ASSISTANT : TalkTarget::NPC, {});
+            close();
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
@@ -1364,7 +1398,7 @@ namespace chim {
                     setStatus("Create or select a ready narrator first.");
                     return;
                 }
-                switchTarget(*session, narrator, object);
+                switchTarget(*session, narrator ? TalkTarget::NARRATOR : TalkTarget::NPC, object);
                 if (!object.empty()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, view->token);
                 }
@@ -1626,7 +1660,8 @@ namespace chim {
                 const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
                 const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
                 // Auto Chat (the mode or a ** line) marks this one NPC line; a line that is not sent clears the mark.
-                const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session);
+                const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session) &&
+                                      !AssistantDialogue::isTarget(*session);
                 // Without the server's capability the line is not sent at all: it stays in the box with a status, so a
                 // typed instruction is never spoken as the player's words.
                 const bool autoChatRefused = autoChat && !ServerHandshake::get().autoChat();
@@ -1637,7 +1672,8 @@ namespace chim {
                     if (speechShortcut) {
                         PlayerLineDelivery::setSpeechMode(previousSpeech);
                     }
-                } else if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+                } else if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session) && onSubmit &&
+                           onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
@@ -1649,6 +1685,20 @@ namespace chim {
                 }
                 if (outcome != "accepted") {
                     PlayerLineDelivery::setAutoChat(false);
+                }
+                // A line for the in-game assistant: typed while it is the target, or a ? line, which also makes it
+                // the target, as choosing it does. It never reaches the NPCs or the narrator.
+                if (outcome != "accepted" && !argDirector && argTarget == "assistant" && ActorCondition::onMainThread()) {
+                    if (AssistantDialogue::available() && !AssistantDialogue::isTarget(*session)) {
+                        switchTarget(*session, TalkTarget::ASSISTANT, {});
+                    }
+                    PushToTalk::get().cancel("typed_assistant_line");
+                    std::string assistantRefusal;
+                    if (AssistantDialogue::send(*session, text, "typed", assistantRefusal)) {
+                        outcome = "accepted";
+                    } else {
+                        refusal = assistantRefusal;
+                    }
                 }
                 if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);

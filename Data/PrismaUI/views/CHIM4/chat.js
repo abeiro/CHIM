@@ -203,6 +203,14 @@
  * "narrator", "checkpoint", "token", "opening"}. The chat closes once the retire is queued; the next opening shows the
  * manifest without that entry. The transcript is labelled with the narrator whose history it is. Approving a web edit
  * keeps the chat open: the status line says the edit is applying, then gives the outcome.
+ * In-game assistant (page version 36): chim4ChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
+ * one the server configured, or "" when it sent none. Only with "offered" true does the page show the Assistant mode
+ * tile and the "Talk to <name>" toggle, and read "?text" as a line for the assistant. The toggle and the tile send
+ * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and closes the
+ * chat, as Talk to narrator does. While "active" is true the draft target is "assistant" and a send carries "target":
+ * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
+ * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
+ * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
  */
 (function () {
     'use strict';
@@ -215,7 +223,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 35;
+    window.chim4ChatVersion = 36;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -268,7 +276,12 @@
     var modeSelector = tileSelector('mode', 'chatmode');
     var continueButton = document.getElementById('chat-continue');
     // The Mode badge's colour for each mode that can be in use. Event Inject only opens the Scene Note, so it is never shown.
-    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis', smart_wait: 'director'};
+    var MODE_BADGES = {standard: 'standard', narrator: 'narrator', assistant: 'narrator', director: 'director', inject_chat: 'director', cheat: 'cheat', auto_chat: 'autochat', hypnosis: 'hypnosis', smart_wait: 'director'};
+    // The in-game assistant (page version 36): whether the server offers it, whether it is the target, and the name the
+    // server configured ('' when none). The toggle and the mode tile stay hidden unless it is offered.
+    var assistantState = {offered: false, active: false, name: ''};
+    var assistantBlock = document.getElementById('assistant-block');
+    var assistantTarget = document.getElementById('assistant-target');
     // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
     // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
     var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
@@ -615,6 +628,8 @@
             input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
         } else if (cheatMode && draftTarget === 'npc') {
             input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything. Enter sends.';
+        } else if (draftTarget === 'assistant') {
+            input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
             input.placeholder = 'Say something to ' + (targetLabel || 'the narrator') + '. Enter sends, Shift+Enter adds a line.';
         }
@@ -636,6 +651,8 @@
         var mode = 'standard';
         if (smartWait) {
             mode = 'smart_wait';
+        } else if (draftTarget === 'assistant') {
+            mode = 'assistant';
         } else if (draftTarget !== 'npc') {
             mode = 'narrator';
         } else if (directArmed) {
@@ -651,6 +668,10 @@
         }
         showTileChoice(modeSelector, mode, MODE_BADGES[mode]);
         modeSelector.tiles.forEach(function (tile) {
+            if (tile.dataset.chatmode === 'assistant') {
+                tile.hidden = !assistantState.offered;
+                tile.disabled = !assistantState.offered;
+            }
             if (tile.dataset.chatmode === 'auto_chat') {
                 tile.disabled = !autoChatAvailable;
                 tile.title = autoChatAvailable
@@ -681,12 +702,18 @@
             return;
         }
         if (mode === 'narrator') {
-            if (draftTarget === 'npc') {
+            if (draftTarget === 'npc' || draftTarget === 'assistant') {
                 if (narratorTarget.disabled || !narratorState || narratorState.active) {
                     showStatus('No private narrator is ready. Choose one under Private narrator first.');
                 } else {
                     narratorCommand('narratorTarget', {target: 'narrator'});
                 }
+            }
+            return;
+        }
+        if (mode === 'assistant') {
+            if (draftTarget !== 'assistant') {
+                assistantCommand('assistant');
             }
             return;
         }
@@ -1035,6 +1062,35 @@
         if (sendCommand(command) !== 'sent') {
             showStatus('The narrator action did not reach CHIM.');
         }
+    }
+
+    // Asks the plugin to address the in-game assistant ('assistant') or the NPCs again ('npc'). The plugin checks that
+    // the server still offers the assistant and closes the chat once it switched.
+    function assistantCommand(choice) {
+        if (draftToken === '') {
+            showStatus('Load a game before asking the assistant.');
+            return;
+        }
+        if (choice === 'assistant' && !assistantState.offered) {
+            showStatus('This CHIM server does not offer the assistant.');
+            return;
+        }
+        if (sendCommand({action: 'assistantTarget', target: choice, token: draftToken, opening: opening}) !== 'sent') {
+            showStatus('The assistant choice did not reach CHIM.');
+        }
+    }
+
+    // Shows what the plugin says about the in-game assistant for this opening: offered or not, addressed or not, and
+    // the name the server configured. Without a name the toggle describes it instead of naming it.
+    function showAssistant(data) {
+        var value = data && typeof data === 'object' ? data : {};
+        assistantState = {
+            offered: value.offered === true,
+            active: value.offered === true && value.active === true,
+            name: typeof value.name === 'string' ? value.name : ''
+        };
+        assistantBlock.hidden = !assistantState.offered;
+        assistantTarget.textContent = assistantState.active ? 'Talk to NPCs' : 'Talk to ' + (assistantState.name || 'the assistant');
     }
 
     // A definition bound to one object in the world; it can be addressed but never selected.
@@ -1737,6 +1793,9 @@
     narratorTarget.addEventListener('click', function () {
         narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
     });
+    assistantTarget.addEventListener('click', function () {
+        assistantCommand(draftTarget === 'assistant' ? 'npc' : 'assistant');
+    });
     narratorComment.addEventListener('click', function () {
         var selected = narratorState && narratorState.definitions[narratorState.selected];
         if (selected) {
@@ -2361,7 +2420,9 @@
         }
         var following = chat.hidden || log.scrollHeight - log.scrollTop - log.clientHeight < 24;
         var row = document.createElement('div');
-        row.className = 'story-entry ' + (line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system');
+        // An assistant answer looks like a system line, keeps its own class and is never offered for deletion.
+        var rowKind = line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system';
+        row.className = 'story-entry ' + rowKind + (line.kind === 'assistant' ? ' assistant' : '');
         var time = document.createElement('span');
         time.className = 'story-entry-time';
         // Hours and minutes only. Lines that arrive in the same minute show the stamp once, on the first.
@@ -2471,7 +2532,11 @@
         setContextPlacement(true);
         var token = data.token;
         var currentTarget = 'npc';
-        if (data.narrator && data.narrator.active) {
+        // The assistant is shown before the narrator data, so the Mode badge and the toggle agree from the start.
+        showAssistant(data.assistant);
+        if (assistantState.active) {
+            currentTarget = 'assistant';
+        } else if (data.narrator && data.narrator.active) {
             // An addressed object answers instead of the selected narrator, which stays selected.
             var activeId = typeof data.narrator.object === 'string' && data.narrator.object !== '' ? data.narrator.object : data.narrator.selected;
             var narrator = typeof activeId === 'string' ? data.narrator.definitions[activeId] : null;
@@ -2661,7 +2726,8 @@
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
     // private narrator, >text gives a Director instruction, #text is one Cheat Mode line and **text is an Auto
-    // Chat instruction. Any other symbol, and a prefix with nothing after it, stays plain text.
+    // Chat instruction. ?text asks the in-game assistant (page version 36); submitLine keeps it plain text while the
+    // server does not offer the assistant. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
         // A line with another ** after it (Markdown bold such as "**Hello** there") stays plain text.
@@ -2705,6 +2771,9 @@
         if (text.charAt(0) === '#') {
             return {kind: 'cheat', text: rest};
         }
+        if (text.charAt(0) === '?') {
+            return {kind: 'assistant', text: rest};
+        }
         return null;
     }
 
@@ -2729,7 +2798,7 @@
             return true;
         }
         if (shortcut.kind === 'narrator') {
-            if (draftTarget !== 'npc') {
+            if (draftTarget !== 'npc' && draftTarget !== 'assistant') {
                 // Already talking to the narrator: the line is sent as it is, without the @.
                 return false;
             }
@@ -2760,7 +2829,14 @@
             submitSmartWait(text);
             return;
         }
-        if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
+        // Who the line goes to: the draft target, or the in-game assistant for a ?text line. A ? line is read even while
+        // nobody nearby would hear an NPC line, and the plugin keeps the assistant as the target afterwards.
+        var lineTarget = draftTarget;
+        var assistantShortcut = !pending && kind === 'send' && assistantState.offered ? readShortcut(text) : null;
+        if (assistantShortcut && assistantShortcut.kind === 'assistant') {
+            text = assistantShortcut.text;
+            lineTarget = 'assistant';
+        } else if (!pending && !nobodyListening && (kind === 'send' || kind === 'direct')) {
             var shortcut = readShortcut(text);
             if (shortcut && routeShortcut(shortcut)) {
                 return;
@@ -2790,6 +2866,11 @@
                     text = input.value.replace(/[\r\n]+/g, ' ').trim();
                     shortcut = null;
                 }
+                if (shortcut && shortcut.kind === 'assistant') {
+                    // The assistant is not offered here, or this is Direct, so ? is kept as typed.
+                    text = input.value.replace(/[\r\n]+/g, ' ').trim();
+                    shortcut = null;
+                }
             }
         }
         if (pending) {
@@ -2798,25 +2879,25 @@
             } else {
                 showStatus('Still waiting for the game to take your last line. Reopen the chat to check.');
             }
-        } else if (nobodyListening) {
+        } else if (nobodyListening && lineTarget !== 'assistant') {
             showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
         } else if (kind === 'direct' && directButton.disabled) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
-            var command = {action: kind, target: draftTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
+            var command = {action: kind, target: lineTarget, text: text, token: sent.token, page: pageId, request: sent.request, opening: opening};
             if (shortcut && shortcut.kind === 'speech') {
                 command.speech = shortcut.speech;
             }
             // Cheat Mode, chosen or for this "#" line, goes only with an ordinary line to the NPCs.
             var cheatLine = (shortcut && shortcut.kind === 'cheat') || (cheatMode && (!shortcut || shortcut.kind === 'speech'));
-            if (cheatLine && kind === 'send' && draftTarget === 'npc') {
+            if (cheatLine && kind === 'send' && lineTarget === 'npc') {
                 command.compliance = 'obey';
             }
             // Auto Chat: a ** line, or any line to the NPCs while the mode is chosen (a % or !! line included).
             var lineAutoChat = shortcut ? shortcut.kind === 'autoChat' || (autoChat && shortcut.kind === 'speech') : autoChat;
-            if (lineAutoChat && autoChatAvailable && kind === 'send' && draftTarget === 'npc') {
+            if (lineAutoChat && autoChatAvailable && kind === 'send' && lineTarget === 'npc') {
                 command.autoChat = '1';
             }
             var result = sendCommand(command);
