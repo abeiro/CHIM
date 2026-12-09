@@ -8,6 +8,7 @@
 #include "features/actions/CastSpellReceipt.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
 #include "core/Text.h"
@@ -371,12 +372,9 @@ namespace chim {
             return;
         }
         if (action == CheatConsole::ACTION) {
-            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the command runs once.
-            CheatConsole::get().onAction(argMessageId, *session, argPayload);
-            if (receipt) {
-                // The server does not mark this action; a stray mark is not answered.
-                spdlog::info("cheat_console_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
-            }
+            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the player confirms
+            // the exact command before it runs once. The receipt follows the player's answer.
+            CheatConsole::get().onAction(argMessageId, *session, argPayload, receipt);
             return;
         }
         if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
@@ -657,6 +655,35 @@ namespace chim {
             spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=actors_unavailable", argMessageId);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        // A direct inspect may name only an actor its own line sent. A scene line already checked its frozen actor.
+        if (!argScene) {
+            bool offered = false;
+            {
+                std::lock_guard lock(mutex);
+                offered = candidateChain == argChainId && inspectCandidates.contains(ReferenceResolver::toRid(*targetId));
+            }
+            if (!offered) {
+                spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=target_unavailable target={:08X}", argMessageId, *targetId);
+                if (argReceipt) {
+                    ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "target_unavailable");
+                }
+                return;
+            }
+        }
+        // The target must share the NPC's cell or worldspace and stay within a sane walk, and, unless it is the
+        // player, within the distance the line scanned around the player.
+        const auto gap = ActorApproach::distance(npc, target);
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto scan = std::max(Config::get().listenDistance, Config::get().nearbyDistance) + ActorApproach::ARRIVED_DISTANCE;
+        const auto fromPlayer = target->IsPlayerRef() ? 0.0f : ActorApproach::distance(player, target);
+        if (gap < 0.0f || gap > MAX_INSPECT_DISTANCE || fromPlayer < 0.0f || fromPlayer > scan) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=out_of_reach gap={:.0f} from_player={:.0f}", argMessageId, gap,
+                fromPlayer);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "out_of_reach");
             }
             return;
         }
@@ -1275,6 +1302,10 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             activeChain = argChainId;
+            if (argChainId.empty() || candidateChain != argChainId) {
+                candidateChain.clear();
+                inspectCandidates.clear();
+            }
             for (auto entry = pending.begin(); entry != pending.end();) {
                 if (entry->second.scene || entry->second.chainId == argChainId) {
                     ++entry;
@@ -1302,6 +1333,36 @@ namespace chim {
         }
     }
 
+    namespace {
+        // The player's reference, the speaker of every direct line.
+        constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+    }
+
+    void DialogueActions::freezeInspectCandidates(const std::string& argChainId, const nlohmann::json& argActors) {
+        // The same lists the server builds its inspect choices from. The player is always the speaker of a direct line.
+        std::unordered_set<std::string> frozen{ReferenceResolver::toRid(PLAYER_FORM_ID)};
+        if (argActors.is_object()) {
+            for (const char* list : {"present", "companions", "nearby"}) {
+                const auto found = argActors.find(list);
+                if (found == argActors.end() || !found->is_array()) {
+                    continue;
+                }
+                for (const auto& row : *found) {
+                    const auto rid = row.is_object() ? row.find("rid") : row.end();
+                    if (row.is_object() && rid != row.end() && rid->is_string()) {
+                        frozen.insert(rid->get<std::string>());
+                    }
+                }
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (argChainId.empty() || !activeChain || *activeChain != argChainId) {
+            return;
+        }
+        candidateChain = argChainId;
+        inspectCandidates = std::move(frozen);
+    }
+
     bool DialogueActions::directChainCurrent(std::int64_t argMessageId, const char* argAction, const std::string& argChainId,
         std::optional<ActionReceipt>& argReceipt) {
         {
@@ -1326,6 +1387,8 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             activeChain.reset();
+            candidateChain.clear();
+            inspectCandidates.clear();
             for (auto& entry : pending) {
                 if (auto receipt = takeReceipt(entry.second)) {
                     dropped.push_back(std::move(*receipt));

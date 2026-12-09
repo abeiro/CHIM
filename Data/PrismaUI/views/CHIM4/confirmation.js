@@ -1,16 +1,16 @@
 /* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment,
-   Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback, or Confirm/Cancel
-   for an NPC action. Native code pushes the question and its kind in; the page sends back one answer per
+   Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback, Run/Cancel for a
+   Cheat Mode console command, or Confirm/Cancel for an NPC action. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 6;
+    window.chim4ConfirmationVersion = 7;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
     var MAX_MESSAGE_LENGTH = 1024;
     // A click or key that was already on its way when the dialog appeared must not buy, give, submit,
-    // resist, keep or delete anything.
+    // resist, keep, delete or run anything.
     var ARM_DELAY_MS = 400;
 
     var root = document.getElementById('chim-confirmation');
@@ -23,6 +23,7 @@
     var resistButton = document.getElementById('confirmation-resist');
     var keepButton = document.getElementById('confirmation-keep');
     var deleteButton = document.getElementById('confirmation-delete');
+    var runButton = document.getElementById('confirmation-run');
     var confirmButton = document.getElementById('confirmation-confirm');
     var closeButton = document.getElementById('confirmation-close');
 
@@ -65,6 +66,14 @@
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
         },
+        console: {
+            title: 'Console command',
+            closeLabel: 'Do not run',
+            dismiss: 'cancel',
+            shown: [runButton],
+            controls: [cancelButton, runButton, closeButton],
+            effectful: {run: true}
+        },
         action: {
             title: 'Confirm action',
             closeLabel: 'Cancel',
@@ -74,7 +83,7 @@
             effectful: {confirm: true}
         }
     };
-    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton, confirmButton];
+    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton, runButton, confirmButton];
 
     var opening = '', active = false, openedAt = 0, kind = KINDS.purchase;
 
@@ -115,7 +124,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "action", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -148,6 +157,7 @@
     resistButton.addEventListener('click', function () { answer('resist'); });
     keepButton.addEventListener('click', function () { answer('keep'); });
     deleteButton.addEventListener('click', function () { answer('delete'); });
+    runButton.addEventListener('click', function () { answer('run'); });
     confirmButton.addEventListener('click', function () { answer('confirm'); });
 
     // A click beside the panel must not take the keyboard away from the buttons.

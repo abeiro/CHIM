@@ -170,6 +170,10 @@ namespace chim {
                 "already_in_combat",
                 "not_in_combat",
                 "confirmation_unavailable",
+                // Cheat Mode console command (confirm first) and the inspect target checks.
+                "command_run",
+                "command_refused",
+                "confirm_unavailable",
                 // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
                 "pace_set",
                 "no_follow_order",

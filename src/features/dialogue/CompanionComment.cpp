@@ -9,6 +9,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
@@ -17,6 +18,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include <cmath>
 #include <map>
 #include <thread>
@@ -36,6 +38,9 @@ namespace chim {
         constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
         // How long a game event waits for a quiet moment before it is dropped without a comment.
         constexpr auto EVENT_HOLD = std::chrono::seconds(90);
+        // A notable kill waits longer, as the fight it happened in may go on for a while.
+        constexpr auto MIGHTY_HOLD = std::chrono::seconds(300);
+        constexpr std::string_view MIGHTY_KILL = "mighty_kill";
         // Most game events held at once, and most NPCs offered to a server that picks the speaker.
         constexpr std::size_t MAX_HELD_EVENTS = 3;
         constexpr std::size_t MAX_EVENT_CANDIDATES = 8;
@@ -141,7 +146,7 @@ namespace chim {
 
         // Lower is more important; the order the server's catalog uses.
         int eventRank(std::string_view argEvent) {
-            static constexpr std::pair<std::string_view, int> RANKS[] = {{"shout_learned", 2}, {"dragon_soul", 3},
+            static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
                 {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
             for (const auto& [event, rank] : RANKS) {
@@ -222,7 +227,8 @@ namespace chim {
                 }
             } else if (comment.roster.empty()) {
                 const auto actor = comment.speaker.get();
-                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor)) {
+                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor) ||
+                    !SpeakerEligibility::mayVolunteer(*actor)) {
                     return false;
                 }
                 const auto registered = AgentRegistry::get().find(comment.rid);
@@ -298,6 +304,24 @@ namespace chim {
                     body["npc_perception"] = std::move(*perception);
                 }
             }
+            // The scene the comment is made in. A rostered comment has no speaker yet, so every candidate is described
+            // and the server uses the one it picks.
+            std::vector<RE::NiPointer<RE::Actor>> held;
+            if (comment->roster.empty()) {
+                held.push_back(comment->speaker.get());
+            }
+            for (const auto& member : comment->roster) {
+                held.push_back(member.handle.get());
+            }
+            std::vector<RE::Actor*> speakers;
+            for (const auto& actor : held) {
+                if (actor) {
+                    speakers.push_back(actor.get());
+                }
+            }
+            if (auto scene = SceneObservation::forUnpromptedLine(speakers); !scene.is_null()) {
+                body[SceneObservation::FIELD] = std::move(scene);
+            }
             if (comment->details.is_object() && !comment->details.empty()) {
                 body["details"] = comment->details;
             }
@@ -370,6 +394,14 @@ namespace chim {
                 return rankA != rankB ? rankA < rankB : a.noted > b.noted;
             });
             const HeldEvent held = *best;
+            // The remark on a notable kill waits for the followers' fight to end too, or it would be cut off at once.
+            if (held.event == MIGHTY_KILL && std::any_of(process->highActorHandles.begin(), process->highActorHandles.end(),
+                    [&argPlayer](const auto& handle) {
+                        const auto companion = handle.get();
+                        return companion && nearbyCompanion(argPlayer, *companion) && fighting(*companion);
+                    })) {
+                return;
+            }
             const auto bestIndex = static_cast<std::size_t>(best - heldEvents.begin());
             const bool overheard = held.event == "overheard_conversation";
             const bool offer = handshake.eventCommentCandidates();
@@ -487,7 +519,7 @@ namespace chim {
         // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
         heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
-            now + EVENT_HOLD, event == "location_entered" ? locationGeneration : 0});
+            now + (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD), event == "location_entered" ? locationGeneration : 0});
         if (heldEvents.size() > MAX_HELD_EVENTS) {
             // The least important goes first; between equals, the oldest.
             const auto worst = std::max_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {
@@ -497,6 +529,17 @@ namespace chim {
             spdlog::info("event_comment_skipped event={} reason=outranked", worst->event);
             heldEvents.erase(worst);
         }
+    }
+
+    void DialogueRequests::dropHeldEventComments(const char* argReason) {
+        // Comments already asked for are retired by the encounter poll; these have not been sent yet.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        for (const auto& held : heldEvents) {
+            spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+        }
+        heldEvents.clear();
     }
 
     void DialogueRequests::noteLocationChange() {
@@ -614,9 +657,13 @@ namespace chim {
         }
 
         const bool playerBusy = fighting(player);
+        // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
+        const auto finishing = [playerBusy](const Comment& argComment) {
+            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+        };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
-            if (playerBusy || !current(comment)) {
+            if ((playerBusy && !finishing(*comment)) || !current(comment)) {
                 retire(comment, true);
             } else if (request != comment->validationPassed.load()) {
                 // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
@@ -638,7 +685,7 @@ namespace chim {
             return;
         }
         encounter.nextSample = now + SAMPLE_INTERVAL;
-        if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
+        if (const auto comment = pending.load(); comment && ((!finishing(*comment) && !actorsCurrent(*comment, player)) ||
             SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment))) {
             retire(comment, true);
         }
@@ -728,6 +775,15 @@ namespace chim {
         encounter.tracking = false;
         encounter.quietSince.reset();
         auto companions = std::move(encounter.companions);
+        // A notable kill in this fight gets its own remark in place of the ordinary one, which would otherwise take the
+        // single automatic line just before it.
+        const auto& handshake = ServerHandshake::get();
+        if (handshake.eventComments() && handshake.eventCommentType(MIGHTY_KILL) &&
+            std::any_of(heldEvents.begin(), heldEvents.end(),
+                [epoch](const HeldEvent& held) { return held.epoch == epoch && held.event == MIGHTY_KILL; })) {
+            spdlog::info("companion_comment_skipped reason=mighty_kill");
+            return;
+        }
         const auto session = LoadEpoch::sessionOf(epoch);
         auto& ptt = PushToTalk::get();
         {
@@ -747,7 +803,7 @@ namespace chim {
         float nearest = std::numeric_limits<float>::max();
         for (const auto& handle : companions) {
             const auto actor = handle.get();
-            if (!actor || !nearbyCompanion(player, *actor)) {
+            if (!actor || !nearbyCompanion(player, *actor) || !SpeakerEligibility::mayVolunteer(*actor)) {
                 continue;
             }
             const auto id = actor->GetFormID();

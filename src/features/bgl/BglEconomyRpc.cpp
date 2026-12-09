@@ -3,6 +3,7 @@
 #include "features/bgl/BglEconomyRpc.h"
 
 #include "core/Text.h"
+#include "features/bgl/BglDrive.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/trading/TradeTransfer.h"
 #include "skyrim/ActorInventory.h"
@@ -49,6 +50,42 @@ namespace chim {
         std::deque<RememberedTransfer>& remembered() {
             static std::deque<RememberedTransfer> transfers;
             return transfers;
+        }
+
+        // Transfers of one load within BglEconomyRpc::WINDOW: when each was made and the gold it moved or made.
+        struct Budget {
+            std::string sessionId;
+            std::deque<std::pair<std::chrono::steady_clock::time_point, std::int64_t>> spent;
+        };
+
+        // The budget of the load being played. Touched only on the game thread.
+        Budget& budget() {
+            static Budget current;
+            return current;
+        }
+
+        // True when one more transfer of argGold fits the load's rolling budget. Older entries are dropped first;
+        // another load starts a new budget.
+        bool budgetAllows(const std::string& argSessionId, std::int64_t argGold) {
+            auto& current = budget();
+            const auto now = std::chrono::steady_clock::now();
+            if (current.sessionId != argSessionId) {
+                current.sessionId = argSessionId;
+                current.spent.clear();
+            }
+            while (!current.spent.empty() && now - current.spent.front().first >= BglEconomyRpc::WINDOW) {
+                current.spent.pop_front();
+            }
+            std::int64_t total = 0;
+            for (const auto& entry : current.spent) {
+                total += entry.second;
+            }
+            return current.spent.size() < BglEconomyRpc::MAX_TRANSFERS_PER_WINDOW && total + argGold <= BglEconomyRpc::MAX_GOLD_PER_WINDOW;
+        }
+
+        // Counts one transfer that moved or may have moved something.
+        void spend(std::int64_t argGold) {
+            budget().spent.emplace_back(std::chrono::steady_clock::now(), argGold);
         }
 
         // Keeps an outcome under its id, dropping the oldest when the list is full.
@@ -258,7 +295,7 @@ namespace chim {
             }
             const auto goldParam = argParams.value("gold", nlohmann::json(0));
             if (!goldParam.is_number_integer() || goldParam.get<std::int64_t>() < 0 || goldParam.get<std::int64_t>() > BglEconomyRpc::MAX_GOLD) {
-                return RpcOutcome::failure("bad_params", "gold must be a whole number from 0 to 100000 for a produce transfer.");
+                return RpcOutcome::failure("bad_params", std::format("gold must be a whole number from 0 to {} for a produce transfer.", BglEconomyRpc::MAX_GOLD));
             }
             const auto gold = static_cast<std::int32_t>(goldParam.get<std::int64_t>());
             auto*      item = itemOf(argProduce.value("item", none));
@@ -267,7 +304,7 @@ namespace chim {
             }
             const auto countParam = argProduce.value("count", none);
             if (!countParam.is_number_integer() || countParam.get<std::int64_t>() < 1 || countParam.get<std::int64_t>() > BglEconomyRpc::MAX_ITEM_COUNT) {
-                return refused("bad_count", "produce.count must be a whole number from 1 to 100.");
+                return refused("bad_count", std::format("produce.count must be a whole number from 1 to {}.", BglEconomyRpc::MAX_ITEM_COUNT));
             }
             const auto count = static_cast<std::int32_t>(countParam.get<std::int64_t>());
             auto*      goldForm = TradeTransfer::goldForm();
@@ -509,6 +546,13 @@ namespace chim {
         // 3. The four stacks are read and the deal is checked against them.
         // 4. The item moves, then the gold, each checked by its exact effect; a deal whose gold did not
         //    move at all gets its item back, anything less clear is reported as uncertain.
+        // Before all of that, the call must name the load being played; repeats are answered only within it.
+        RpcOutcome failure;
+        const auto session = BglDrive::requireLoad(argParams, failure);
+        if (!session) {
+            spdlog::info("bgl_transfer_refused code={} reason=\"{}\"", failure.errorCode, failure.errorMessage);
+            return failure;
+        }
         const auto id = argParams.value("transfer_id", nlohmann::json());
         if (!id.is_string() || id.get<std::string>().empty() || id.get<std::string>().size() > MAX_TRANSFER_ID) {
             return RpcOutcome::failure("bad_params", "transfer_id must be a text of 1 to 64 characters.");
@@ -521,8 +565,16 @@ namespace chim {
                     repeated.result["repeat"] = true;
                 }
                 spdlog::info("bgl_transfer_repeated id={} ok={}", transferId, repeated.ok);
+                repeated.canSend = [session = *session] { return LoadEpoch::matches(session); };
                 return repeated;
             }
+        }
+        // A new transfer must fit the load's rolling budget. Nothing is counted for a call that is then refused.
+        const auto goldField = argParams.value("gold", nlohmann::json());
+        const std::int64_t goldAsked = goldField.is_number_integer() ? goldField.get<std::int64_t>() : 0;
+        const std::int64_t goldSize = goldAsked < 0 ? -goldAsked : goldAsked;
+        if (!budgetAllows(session->sessionId, goldSize)) {
+            return refused("busy", "Too many Background Life transfers in the last minute; try again later.");
         }
         const auto outcome = [&]() -> RpcOutcome {
             const auto foundNpc = actorOf(argParams.value("actor", nlohmann::json()));
@@ -573,7 +625,8 @@ namespace chim {
                 item = itemOf(line.value("item", nlohmann::json()));
                 const auto countParam = line.value("count", nlohmann::json());
                 if (!item || !countParam.is_number_integer() || countParam.get<std::int64_t>() < 1 || countParam.get<std::int64_t>() > MAX_ITEM_COUNT) {
-                    return RpcOutcome::failure(item ? "bad_params" : "item_not_found", "The item must name an object of this game, with a count of 1 to 100.");
+                    return RpcOutcome::failure(item ? "bad_params" : "item_not_found",
+                        std::format("The item must name an object of this game, with a count of 1 to {}.", MAX_ITEM_COUNT));
                 }
                 count = countParam.get<std::int32_t>();
             }
@@ -685,7 +738,10 @@ namespace chim {
         // nothing, so the same id may safely run again later (after a menu closed, for example).
         if (outcome.ok || outcome.errorCode == "uncertain") {
             remember(transferId, outcome);
+            spend(goldSize);
         }
-        return outcome;
+        auto answered = outcome;
+        answered.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        return answered;
     }
 }

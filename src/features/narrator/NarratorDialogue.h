@@ -156,6 +156,8 @@ namespace chim {
         // Cancels argSession's pending reply, armed book item and playback. While the connection reports
         // narrator_cancel, the dropped generate is also cancelled on the server, best-effort, with argReason logged.
         static void cancel(const LoadSession& argSession, const char* argReason = "cancel");
+        // Any thread: drops a pending reply nobody asked for (welcome, random, bored or quest line).
+        static void dropPendingAutomatic(const char* argReason);
         // Game thread, after a player cell event: a change of place (an interior cell, or an exterior's
         // worldspace) cancels a pending private reply that is not bound to an object, with its generate.
         static void onPlayerCellChanged();

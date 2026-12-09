@@ -105,6 +105,9 @@ namespace chim {
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
             const auto perception = capabilities->find("npc_perception");
             result.npcPerception = perception != capabilities->end() && perception->is_boolean() && perception->get<bool>();
+            const auto sceneObservation = capabilities->find("scene_observation");
+            result.sceneObservation = sceneObservation != capabilities->end() && sceneObservation->is_boolean() &&
+                sceneObservation->get<bool>();
             // Nearby faction membership is its own boolean. nearby_equipped_items does not turn it on.
             const auto factions = capabilities->find("nearby_actor_factions");
             result.nearbyActorFactions = factions != capabilities->end() && factions->is_boolean() && factions->get<bool>();
@@ -575,6 +578,15 @@ namespace chim {
         // The same rule as nearbyEquippedItemsGeneration(), for the npc_perception capability.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.npcPerception) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::sceneObservationGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the scene_observation capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.sceneObservation) {
             return std::nullopt;
         }
         return generation;
@@ -1179,6 +1191,7 @@ namespace chim {
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
             && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.npcPerception == argResult.npcPerception
+            && logged.sceneObservation == argResult.sceneObservation
             && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep

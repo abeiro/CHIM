@@ -21,6 +21,7 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -36,6 +37,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "ui/ChatView.h"
 
 
@@ -614,14 +616,7 @@ namespace chim {
         // Game thread only. True for an NPC that is going to bed, asleep, waking up or unconscious:
         // it takes no part in Rechat.
         bool restingForRechat(RE::Actor* argActor) {
-            const auto* state = argActor ? argActor->AsActorState() : nullptr;
-            if (!state) {
-                return false;
-            }
-            using SitSleep = RE::SIT_SLEEP_STATE;
-            const auto sleep = state->GetSitSleepState();
-            return state->IsUnconscious() || sleep == SitSleep::kWantToSleep || sleep == SitSleep::kWaitingForSleepAnim ||
-                sleep == SitSleep::kIsSleeping || sleep == SitSleep::kWantToWake;
+            return argActor && argActor->AsActorState() && !SpeakerEligibility::awake(*argActor);
         }
 
         // Checks exact registration and engine reference on the input-poll thread only.
@@ -1655,6 +1650,11 @@ namespace chim {
         if (auto perception = NpcPerception::get().forReply(responder.get());
             perception && (*perception)["owner_rid"] == exchange->responder) {
             body["npc_perception"] = std::move(*perception);
+        }
+        // The scene around the responder now: location, actors, the player's look, and the responder's state,
+        // equipped items and condition.
+        if (auto scene = SceneObservation::forUnpromptedLine({responder.get()}); !scene.is_null()) {
+            body[SceneObservation::FIELD] = std::move(scene);
         }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {

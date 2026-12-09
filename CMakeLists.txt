@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
@@ -203,6 +204,8 @@ add_commonlibsse_plugin(
 		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
+		src/features/context/KillDetails.cpp src/features/context/KillDetails.h
+		src/features/context/Reanimations.cpp src/features/context/Reanimations.h
 		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
@@ -265,6 +268,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/ConversationManners.cpp src/features/dialogue/ConversationManners.h
 		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
@@ -279,6 +283,9 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
 		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
 		src/skyrim/PerceptionScan.cpp src/skyrim/PerceptionScan.h
+		src/skyrim/ActorActivity.cpp src/skyrim/ActorActivity.h
+		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
+		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
