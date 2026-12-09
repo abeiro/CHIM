@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -37,9 +38,14 @@ namespace chim {
         static constexpr std::size_t MAX_LIST_LIMIT = 500;
         // Most stacks of a merchant container one answer lists.
         static constexpr std::size_t MERCHANT_ITEM_LIMIT = 200;
-        // Most units of one item and most gold one transfer moves.
-        static constexpr std::int32_t MAX_ITEM_COUNT = 100;
-        static constexpr std::int32_t MAX_GOLD = 100000;
+        // Most units of one item and most gold one transfer moves or makes.
+        static constexpr std::int32_t MAX_ITEM_COUNT = 50;
+        static constexpr std::int32_t MAX_GOLD = 10000;
+        // Rolling budget of one load: at most this many new transfers, moving or making at most this much gold in
+        // all, within WINDOW. A call past it answers busy and changes nothing; the server asks again later.
+        static constexpr auto WINDOW = std::chrono::seconds(60);
+        static constexpr std::size_t MAX_TRANSFERS_PER_WINDOW = 30;
+        static constexpr std::int64_t MAX_GOLD_PER_WINDOW = 30000;
         // Transfers remembered by id, so a repeated call answers the first outcome instead of moving twice.
         static constexpr std::size_t REMEMBERED_TRANSFERS = 256;
         static constexpr std::size_t MAX_TRANSFER_ID = 64;
@@ -56,8 +62,8 @@ namespace chim {
         // container, ordered by FormID, one page at a time. Errors: bad_params.
         static RpcOutcome listMerchants(const nlohmann::json& argParams);
 
-        // params {transfer_id, actor, merchant?, give?, take?, produce?, gold}: see docs/design/bgl-economy.md
-        // for the accepted shapes and the error codes.
+        // params {transfer_id, actor, merchant?, give?, take?, produce?, gold, playthrough_id, session_id}: see
+        // docs/design/bgl-economy.md for the accepted shapes and the error codes. The load must be the one played.
         static RpcOutcome transfer(const nlohmann::json& argParams);
 
         // params {name, limit?}: the items a work shift may produce (isProducible in the .cpp) whose display
