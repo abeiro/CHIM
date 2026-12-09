@@ -6,6 +6,7 @@
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/speech/ResolvedGesture.h"
+#include "features/vision/NpcPerception.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -1650,6 +1651,11 @@ namespace chim {
         if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
             !state.is_null() && state["owner_rid"] == exchange->responder) {
             body["responder_voice_state"] = std::move(state);
+        }
+        // What the responder can see from its own eyes, for its reply (main thread only, like the voice state).
+        if (auto perception = NpcPerception::get().forReply(responder.get());
+            perception && (*perception)["owner_rid"] == exchange->responder) {
+            body["npc_perception"] = std::move(*perception);
         }
         // The scene around the responder now: location, actors, the player's look, and the responder's state,
         // equipped items and condition.
