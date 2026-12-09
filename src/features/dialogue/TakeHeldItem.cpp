@@ -443,11 +443,22 @@ namespace chim {
         }
         // EndGrabObject is compiled out of a VR-enabled CommonLib build; this is what it does on SE/AE.
         // That build also empties PLAYER_RUNTIME_DATA, so grabType is read by offset as PlayerGrab::grabKeyRef does.
+        // Skyrim 1.7.99 moved the whole block 8 bytes later, so grabType is at 0xAF4 / 0xAFC / 0xB04 by runtime.
         // VR never gets here with the item held: it waited above, and the grab key holds nothing there.
-        if (!REL::Module::IsVR() && PlayerGrab::grabKeyRef().get() == item &&
-            REL::RelocateMemberIfNewer<SKSE::stl::enumeration<RE::PlayerCharacter::GrabbingType, std::uint32_t>>(
-                SKSE::RUNTIME_SSE_1_6_629, player, 0xAF4, 0xAFC) == RE::PlayerCharacter::GrabbingType::kNormal) {
-            player->DestroyMouseSprings();
+        if (!REL::Module::IsVR() && PlayerGrab::grabKeyRef().get() == item) {
+            constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);
+            const auto version = REL::Module::get().version();
+            std::ptrdiff_t grabTypeOffset = 0xAF4;
+            if (version >= RUNTIME_SSE_1_7_99) {
+                grabTypeOffset = 0xB04;
+            } else if (version >= SKSE::RUNTIME_SSE_1_6_629) {
+                grabTypeOffset = 0xAFC;
+            }
+            const auto grabType = REL::RelocateMember<SKSE::stl::enumeration<RE::PlayerCharacter::GrabbingType, std::uint32_t>>(
+                player, grabTypeOffset);
+            if (grabType == RE::PlayerCharacter::GrabbingType::kNormal) {
+                player->DestroyMouseSprings();
+            }
         }
         npc->PickUpObject(item, count, false, true);
         auto* npcAfter = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
