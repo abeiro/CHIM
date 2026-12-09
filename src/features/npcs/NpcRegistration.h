@@ -61,6 +61,7 @@ namespace chim {
         // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHEVO.
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
+        static constexpr auto FACTIONS_FIELD = "factions";
         // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHEVO.
         static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
         static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";
