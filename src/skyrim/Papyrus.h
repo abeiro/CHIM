@@ -260,6 +260,22 @@ namespace chim {
         // effective server addresses; empty for an unknown name, which is logged.
         static std::string getConfigText(RE::StaticFunctionTag*, std::string argSetting);
 
+        // CHIM_Functions.setConfigKey(setting, keyCode): gives one CHIM key, named "Section.Key" as in
+        // chim.ini (for example "Chat.ToggleKey"), the DirectInput code keyCode from now on; 0 or -1
+        // unbinds it. Another CHIM key with that code is unbound. Both are written back to chim.ini.
+        // Returns 1 when applied and saved, 0 when applied but chim.ini could not be written, -1 when
+        // refused (not a CHIM key, or a code above 255).
+        static std::int32_t setConfigKey(RE::StaticFunctionTag*, std::string argSetting, std::int32_t argKeyCode);
+
+        // CHIM_Functions.getConfigKeyDefault(setting): the built-in default code of a CHIM key; -1 for
+        // any other name.
+        static std::int32_t getConfigKeyDefault(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.setConfigFlag(setting, value): writes one allowlisted on/off setting to chim.ini.
+        // It applies the next time the game starts; getConfigFlag reports the saved value until then.
+        // False when the name is not allowlisted or the file could not be written.
+        static bool setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue);
+
         // CHIM_Functions.getPluginVersion(): "version (commit)" of the running chim.dll. Scripts read an
         // empty result as chim.dll not being loaded, because a missing native function returns "".
         static std::string getPluginVersion(RE::StaticFunctionTag*);

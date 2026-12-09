@@ -10,8 +10,224 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <mutex>
+#include <sstream>
 
 namespace chim {
+    namespace {
+        // Where each Hotkey lives in chim.ini, and its MCM/Papyrus name ("Section.Key").
+        struct HotkeySpec {
+            Hotkey           key;
+            std::string_view name;
+            std::string_view section;
+            std::string_view iniKey;
+        };
+
+        constexpr HotkeySpec HOTKEYS[] = {
+            {Hotkey::ChatToggle, "Chat.ToggleKey", "Chat", "ToggleKey"},
+            {Hotkey::ChatContext, "Chat.ContextKey", "Chat", "ContextKey"},
+            {Hotkey::MenuToggle, "Menu.ToggleKey", "Menu", "ToggleKey"},
+            {Hotkey::UtilitiesToggle, "Utilities.ToggleKey", "Utilities", "ToggleKey"},
+            {Hotkey::NpcActivate, "Npcs.ActivateKey", "Npcs", "ActivateKey"},
+            {Hotkey::NpcReset, "Npcs.ResetKey", "Npcs", "ResetKey"},
+            {Hotkey::PushToTalk, "Voice.PushToTalkKey", "Voice", "PushToTalkKey"},
+            {Hotkey::OpenMic, "Voice.OpenMicKey", "Voice", "OpenMicKey"},
+            {Hotkey::Soulgaze, "Soulgaze.Key", "Soulgaze", "Key"},
+            {Hotkey::Interact, "Interact.Key", "Interact", "Key"},
+        };
+        static_assert(std::size(HOTKEYS) == static_cast<std::size_t>(Hotkey::Count));
+
+        const HotkeySpec& specOf(Hotkey argKey) {
+            // HOTKEYS is in Hotkey order, which the static_assert and this lookup rely on.
+            return HOTKEYS[static_cast<std::size_t>(argKey)];
+        }
+
+        // The startup value of argKey's field in argConfig.
+        float startupKey(const Config& argConfig, Hotkey argKey) {
+            switch (argKey) {
+                case Hotkey::ChatToggle: return argConfig.chatToggleKey;
+                case Hotkey::ChatContext: return argConfig.chatContextKey;
+                case Hotkey::MenuToggle: return argConfig.menuToggleKey;
+                case Hotkey::UtilitiesToggle: return argConfig.utilitiesToggleKey;
+                case Hotkey::NpcActivate: return argConfig.npcActivateKey;
+                case Hotkey::NpcReset: return argConfig.npcResetKey;
+                case Hotkey::PushToTalk: return argConfig.voice.pushToTalkKey;
+                case Hotkey::OpenMic: return argConfig.voice.openMicKey;
+                case Hotkey::Soulgaze: return argConfig.soulgazeKey;
+                case Hotkey::Interact: return argConfig.interactKey;
+                default: return 0.0f;
+            }
+        }
+
+        // One setKey at a time, so the no-shared-code check and its writes are not interleaved.
+        std::mutex keyLock;
+        // One chim.ini rewrite at a time.
+        std::mutex iniLock;
+
+        bool sameText(std::string_view argLeft, std::string_view argRight) {
+            return std::ranges::equal(argLeft, argRight, [](unsigned char argA, unsigned char argB) { return std::tolower(argA) == std::tolower(argB); });
+        }
+    }
+
+    std::uint32_t Config::key(Hotkey argKey) {
+        return liveKeys[static_cast<std::size_t>(argKey)].load(std::memory_order_relaxed);
+    }
+
+    std::optional<Hotkey> Config::hotkeyNamed(std::string_view argName) {
+        for (const auto& spec : HOTKEYS) {
+            if (sameText(spec.name, argName)) {
+                return spec.key;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::string_view Config::hotkeyName(Hotkey argKey) {
+        return specOf(argKey).name;
+    }
+
+    std::uint32_t Config::defaultKey(Hotkey argKey) {
+        static const Config defaults{};
+        return static_cast<std::uint32_t>(startupKey(defaults, argKey));
+    }
+
+    void Config::publishKeys(const Config& argConfig) {
+        for (const auto& spec : HOTKEYS) {
+            liveKeys[static_cast<std::size_t>(spec.key)].store(static_cast<std::uint32_t>(startupKey(argConfig, spec.key)));
+        }
+    }
+
+    Config::KeyChange Config::setKey(Hotkey argKey, std::uint32_t argCode) {
+        KeyChange change;
+        const auto& spec = specOf(argKey);
+        if (argCode > 255) {
+            spdlog::warn("config_key_refused setting={} code={} reason=out_of_range", spec.name, argCode);
+            return change;
+        }
+        std::lock_guard lock(keyLock);
+        auto& slot = liveKeys[static_cast<std::size_t>(argKey)];
+        change.applied = true;
+        change.previous = slot.load();
+        // One code, one CHIM key: whichever other key had it is unbound. The MCM asks first.
+        if (argCode != 0) {
+            for (const auto& other : HOTKEYS) {
+                auto& otherSlot = liveKeys[static_cast<std::size_t>(other.key)];
+                if (other.key != argKey && otherSlot.load() == argCode) {
+                    otherSlot.store(0);
+                    change.cleared = other.key;
+                }
+            }
+        }
+        slot.store(argCode);
+        change.saved = true;
+        if (change.previous != argCode) {
+            change.saved = writeIniValue(spec.section, spec.iniKey, std::to_string(argCode));
+        }
+        if (change.cleared) {
+            const auto& cleared = specOf(*change.cleared);
+            change.saved = writeIniValue(cleared.section, cleared.iniKey, "0") && change.saved;
+        }
+        spdlog::info("config_key_set setting={} code={} previous={} cleared={} saved={}", spec.name, argCode, change.previous,
+            change.cleared ? specOf(*change.cleared).name : std::string_view("none"), change.saved);
+        return change;
+    }
+
+    bool Config::writeIniValue(std::string_view argSection, std::string_view argKey, std::string_view argValue) {
+        std::lock_guard lock(iniLock);
+        const auto path = iniPath.empty() ? std::filesystem::path(DEFAULT_INI_PATH) : iniPath;
+        // The whole file is read as bytes and split on line feeds, so CRLF line ends and every comment
+        // stay exactly as they were; only the one key's line is replaced.
+        std::string text;
+        {
+            std::ifstream in(path, std::ios::binary);
+            if (in) {
+                std::ostringstream buffer;
+                buffer << in.rdbuf();
+                text = buffer.str();
+            } else if (std::filesystem::exists(path)) {
+                spdlog::error("config_write_failed path={} setting={}.{} reason=read_failed", path.string(), argSection, argKey);
+                return false;
+            }
+        }
+        std::vector<std::string> lines;
+        {
+            std::size_t start = 0;
+            while (start < text.size()) {
+                const auto end = text.find('\n', start);
+                if (end == std::string::npos) {
+                    lines.push_back(text.substr(start));
+                    break;
+                }
+                lines.push_back(text.substr(start, end - start));
+                start = end + 1;
+            }
+        }
+        const bool        crlf = text.find("\r\n") != std::string::npos || text.empty();
+        const std::string newLine = std::string(argKey) + "=" + std::string(argValue) + (crlf ? "\r" : "");
+        const auto        wantSection = lower(std::string(argSection));
+        const auto        wantKey = lower(std::string(argKey));
+
+        std::string section;
+        bool        sectionFound = false;
+        bool        keyFound = false;
+        std::size_t sectionEnd = lines.size();  // index after the last line of the wanted section
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const auto line = trim(lines[i]);
+            if (!line.empty() && line.front() == '[' && line.back() == ']') {
+                if (section == wantSection) {
+                    sectionEnd = i;
+                }
+                section = lower(trim(line.substr(1, line.size() - 2)));
+                if (section == wantSection) {
+                    sectionFound = true;
+                    sectionEnd = lines.size();
+                }
+                continue;
+            }
+            if (section != wantSection || line.empty() || line.front() == ';' || line.front() == '#') {
+                continue;
+            }
+            const auto separator = line.find('=');
+            if (separator != std::string::npos && lower(trim(line.substr(0, separator))) == wantKey) {
+                // The loader keeps the last copy of a key, so every copy in the section gets the new value.
+                const auto indent = lines[i].substr(0, lines[i].find_first_not_of(" \t"));
+                lines[i] = indent + newLine;
+                keyFound = true;
+            }
+        }
+        if (!keyFound) {
+            if (sectionFound) {
+                // After the section's last non-blank line, so a blank line before the next section stays.
+                auto insertAt = sectionEnd;
+                while (insertAt > 0 && trim(lines[insertAt - 1]).empty()) {
+                    --insertAt;
+                }
+                lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(insertAt), newLine);
+            } else {
+                if (!lines.empty() && !trim(lines.back()).empty()) {
+                    lines.push_back(crlf ? "\r" : "");
+                }
+                lines.push_back("[" + std::string(argSection) + "]" + (crlf ? "\r" : ""));
+                lines.push_back(newLine);
+            }
+        }
+        std::string output;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            output += lines[i];
+            if (i + 1 < lines.size() || (!text.empty() && text.back() == '\n') || !keyFound) {
+                output += '\n';
+            }
+        }
+        // Written in place (not renamed over), so under Mod Organizer 2 the file chim.dll read is the one
+        // that changes, wherever the virtual file system keeps it.
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        if (!out || !(out << output) || !out.flush()) {
+            spdlog::error("config_write_failed path={} setting={}.{} reason=write_failed", path.string(), argSection, argKey);
+            return false;
+        }
+        spdlog::info("config_written path={} setting={}.{} value={} added={}", path.string(), argSection, argKey, argValue, !keyFound);
+        return true;
+    }
     Config& Config::get() {
         // Function-local static: created on first use, before any worker thread exists.
         static Config instance;
@@ -20,10 +236,12 @@ namespace chim {
 
     void Config::load(const std::filesystem::path& argPath) {
         // Reads "key=value" lines; ";" and "#" start comments and "[name]" opens a section.
+        iniPath = argPath;
         std::ifstream file(argPath);
         if (!file) {
             spdlog::warn("config_default reason=file_not_found path={}", argPath.string());
             get().socketUrl = socketUrlFrom(get().apiUrl);
+            publishKeys(get());
             return;
         }
 
@@ -255,6 +473,8 @@ namespace chim {
             spdlog::warn("config_ignored key=interact.key value={} reason=key_conflict", interactKey);
             config.interactKey = 0.0f;
         }
+        // The keys in use start as the checked startup values; the MCM may change them from here on.
+        publishKeys(config);
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",
             argPath.string(), Log::transport(config.apiUrl), Log::transport(config.socketUrl), fmt::join(config.npcKeywords, ","),

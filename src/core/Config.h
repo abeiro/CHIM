@@ -1,14 +1,37 @@
-// Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini.
+// Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini. CHIM's keys can also be
+// changed while the game runs (the MCM): the live key codes are kept apart from the settings below.
 
 #pragma once
 
+#include <array>
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
-    // Read-only settings shared by the whole plugin. Loaded on the main thread during plugin load,
-    // before any worker starts, and never written afterwards, so any thread may read it.
+    // Every CHIM key that the MCM can change while the game runs. Config::key gives its live code.
+    enum class Hotkey : std::size_t {
+        ChatToggle,       // [Chat] ToggleKey
+        ChatContext,      // [Chat] ContextKey
+        MenuToggle,       // [Menu] ToggleKey
+        UtilitiesToggle,  // [Utilities] ToggleKey
+        NpcActivate,      // [Npcs] ActivateKey
+        NpcReset,         // [Npcs] ResetKey
+        PushToTalk,       // [Voice] PushToTalkKey
+        OpenMic,          // [Voice] OpenMicKey
+        Soulgaze,         // [Soulgaze] Key
+        Interact,         // [Interact] Key
+        Count
+    };
+
+    // Settings shared by the whole plugin. Loaded on the main thread during plugin load, before any
+    // worker starts, and never written afterwards, so any thread may read it. The key fields below
+    // hold the values chim.ini gave at startup; the keys in use, which the MCM may change, are read
+    // with Config::key.
     class Config {
     public:
         // Relative to the Skyrim folder, which is the game's working directory.
@@ -58,8 +81,8 @@ namespace chim {
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
-        // The CHIM menu switch still shows or hides it until the game is closed.
-        bool chatShowRecentContext = true;
+        // Hidden by default; the CHIM menu switch and [Chat] ContextKey still show or hide it until the game is closed.
+        bool chatShowRecentContext = false;
         // [Chat] ContextKey: shows or hides the passive Recent Context viewer during play, like the CHIM menu
         // switch (0 = no key).
         float chatContextKey = 0.0f;
@@ -197,6 +220,37 @@ namespace chim {
         // sections and keys are ignored. Each outcome is written to the log.
         static void load(const std::filesystem::path& argPath);
 
+        // Any thread: the DirectInput code argKey uses now, 0 when it has none.
+        static std::uint32_t key(Hotkey argKey);
+
+        // The key named by its chim.ini "Section.Key" (case ignored), such as "Chat.ToggleKey"; nothing
+        // for any other name.
+        static std::optional<Hotkey> hotkeyNamed(std::string_view argName);
+
+        // The chim.ini "Section.Key" name of argKey.
+        static std::string_view hotkeyName(Hotkey argKey);
+
+        // The built-in default code of argKey, used when chim.ini does not set it.
+        static std::uint32_t defaultKey(Hotkey argKey);
+
+        // Outcome of setKey.
+        struct KeyChange {
+            bool                  applied = false;  // false: argCode was out of range and nothing changed
+            std::uint32_t         previous = 0;     // the code argKey had before
+            std::optional<Hotkey> cleared;          // another CHIM key that had argCode and is now unbound
+            bool                  saved = false;    // every changed key was written to chim.ini
+        };
+
+        // Game thread: gives argKey the code argCode (1..255, or 0 to unbind) from now on. No two CHIM
+        // keys share a code, so another CHIM key that has argCode is unbound, as chim.ini loading clears
+        // a key that conflicts. Each changed key is written back to chim.ini in place.
+        static KeyChange setKey(Hotkey argKey, std::uint32_t argCode);
+
+        // Rewrites the value of argSection's argKey in chim.ini, the file load read, keeping every other
+        // line and comment as it is. A missing key is added at the end of its section, a missing section
+        // at the end of the file. Returns false when the file could not be read back or written.
+        static bool writeIniValue(std::string_view argSection, std::string_view argKey, std::string_view argValue);
+
     private:
         // Removes leading and trailing spaces, tabs and line breaks.
         static std::string trim(const std::string& argText);
@@ -215,5 +269,13 @@ namespace chim {
 
         // ASCII lower-case copy, used for case-insensitive section and key names.
         static std::string lower(std::string argText);
+
+        // Copies the startup key fields of argConfig into the live key codes; load calls it.
+        static void publishKeys(const Config& argConfig);
+
+        // The live code of every Hotkey, written by load and setKey, read by the input sinks.
+        static inline std::array<std::atomic<std::uint32_t>, static_cast<std::size_t>(Hotkey::Count)> liveKeys{};
+        // The chim.ini load read, which writeIniValue rewrites.
+        static inline std::filesystem::path iniPath;
     };
 }

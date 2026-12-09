@@ -49,7 +49,7 @@ namespace chim {
 
     bool PushToTalk::start(bool argOpenMic) {
         // Off unless a key is set or open mic needs the worker for its takes.
-        if (Config::get().voice.pushToTalkKey == 0.0f && !argOpenMic) {
+        if (Config::key(Hotkey::PushToTalk) == 0 && !argOpenMic) {
             spdlog::info("push_to_talk_disabled reason=no_key");
             return false;
         }
@@ -63,7 +63,7 @@ namespace chim {
             return false;
         }
         running = true;
-        spdlog::info("push_to_talk_ready key={} max_seconds={} open_mic={}", Config::get().voice.pushToTalkKey, Config::get().voice.maxSeconds, argOpenMic);
+        spdlog::info("push_to_talk_ready key={} max_seconds={} open_mic={}", Config::key(Hotkey::PushToTalk), Config::get().voice.maxSeconds, argOpenMic);
         return true;
     }
 

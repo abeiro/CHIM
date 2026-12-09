@@ -364,31 +364,26 @@ namespace chim {
         };
     }
 
-    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
-        // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
-        toggleKey = argToggleKey;
+    void ChatView::init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
+        // The key sinks are registered even without PrismaUI, so the key can say why nothing opens, and even
+        // without a key, since the MCM can bind [Chat] ToggleKey and ContextKey while the game runs.
         // The first page check applies a hidden viewer, so the setting needs no page call here.
         contextVisible = Config::get().chatShowRecentContext;
         onSubmit = std::move(argOnSubmit);
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
         onOpen = std::move(argOnOpen);
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggle();
-                }
-            });
-        }
-        // Config already let this key give way to every other CHIM key, so it never shares one.
-        contextKey = static_cast<std::uint32_t>(Config::get().chatContextKey);
-        if (contextKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == contextKey) {
-                    toggleContextFromKey();
-                }
-            });
-        }
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::ChatToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
+        // Config lets no two CHIM keys share a code, so this key never also opens the chat.
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto contextKey = Config::key(Hotkey::ChatContext); contextKey != 0 && argKey == contextKey) {
+                toggleContextFromKey();
+            }
+        });
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -446,7 +441,7 @@ namespace chim {
         } else {
             spdlog::warn("narrator_admission_disabled reason=foreground_hook_start");
         }
-        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::ChatToggle));
     }
 
     // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
@@ -1116,8 +1111,8 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
         }
         // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
         const auto* player = RE::PlayerCharacter::GetSingleton();

@@ -74,12 +74,23 @@ function notifyPickUpItem(Actor npc, String token, String reason) Global Native
 bool function pickUpItemCurrent(Actor npc, String token) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
-; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
-; MCM. setting is "Section.Key" as in chim.ini, for example "Chat.ToggleKey". Only an allowlisted set
-; of settings is readable (see Papyrus.cpp); any other name is logged and gives -1.0, false or "".
+; The chim.ini settings chim.dll uses, for the CHIM MCM. setting is "Section.Key" as in chim.ini, for
+; example "Chat.ToggleKey". Only an allowlisted set of settings is readable (see Papyrus.cpp); any other
+; name is logged and gives -1.0, false or "". Keys give the code in use now, which setConfigKey may have
+; changed; on/off settings give the value saved by setConfigFlag this session, else the startup value.
 float function getConfigNumber(String setting) Global Native
 bool function getConfigFlag(String setting) Global Native
 String function getConfigText(String setting) Global Native
+; Gives one CHIM key (setting as above, such as "Voice.PushToTalkKey") a DirectInput code from now on,
+; without a restart; 0 or -1 unbinds it. Another CHIM key with that code is unbound. Both changes are
+; written to chim.ini. Returns 1 when applied and saved, 0 when applied but chim.ini could not be
+; written, -1 when refused (not a CHIM key, or a code above 255).
+int function setConfigKey(String setting, int keyCode) Global Native
+; The built-in default code of a CHIM key; -1 for any other name.
+int function getConfigKeyDefault(String setting) Global Native
+; Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts. False
+; when the name is not allowlisted or chim.ini could not be written.
+bool function setConfigFlag(String setting, bool value) Global Native
 
 ; Live status for the CHIM MCM. "version (commit)" of the running chim.dll; "" means chim.dll is not
 ; loaded, because a missing native function returns "".
