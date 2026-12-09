@@ -20,14 +20,15 @@ These events can get one remark from a nearby NPC:
 | `fast_travel_arrival` | `TESFastTravelEndEvent`, with `hours`. Vanilla carriages and carriages hired through CHIM travel this way too. The location's name is read when the comment is asked for, after the destination has loaded. |
 | `location_entered` | A settled change to a named location, other than the first location of a load |
 | `overheard_conversation` | Two NPCs talking near the player (see below), offered to followers only |
+| `mighty_kill` | The player or a follower brought down a dragon or a far stronger foe (context-events-plan.md), offered to followers only, with `foe`, `victim`, `killer_rid`, `finisher` and `means` |
 
 Each is also recorded as a `player.action` context event (or `time.skip` and `location`), whatever the server's comment settings.
 
 **Holding events.**
-- Up to three events are held, each for up to 90 seconds. They wait until the player is out of combat, any fight is settled, and no speech, capture, narrator reply or other comment has priority.
+- Up to three events are held, each for up to 90 seconds (`mighty_kill` up to 5 minutes; it also waits for the followers to stop fighting, and replaces that fight's ordinary post-combat comment). They wait until the player is out of combat, any fight is settled, and no speech, capture, narrator reply or other comment has priority.
 - The same event again replaces the one held.
 - A Word of Power is noted as `shout_learned`, so one word wall raising both statistics gives one comment.
-- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: shout, dragon soul, level-up, bleedout, waking up, arrival, entering a place, lockpick, overheard conversation. An overheard conversation that cannot be offered (no follower heard both speakers, or the speakers left) is dropped on its own, and the other held events keep waiting.
+- When the moment is quiet, the most important event is asked for and the others are dropped. The order is: notable kill, shout, dragon soul, level-up, bleedout, waking up, arrival, entering a place, lockpick, overheard conversation. An overheard conversation that cannot be offered (no follower heard both speakers, or the speakers left) is dropped on its own, and the other held events keep waiting.
 - An event is dropped when it expires, crosses a load, or the server does not list it in `event_comment_types`. A server that takes event comments but lists no types gets the first four only.
 - `location_entered` is also dropped when the player changes location again before it is asked for. An unplayed comment about a place is retired on the next location change, and every comment is still retired on a cell change, as before.
 

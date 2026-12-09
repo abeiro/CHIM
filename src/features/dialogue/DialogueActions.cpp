@@ -3,6 +3,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "skyrim/GameTask.h"
 
+#include "core/Config.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/actions/CastSpellReceipt.h"
 
@@ -37,6 +38,7 @@
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
@@ -45,6 +47,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/NpcSurroundings.h"
+#include "skyrim/PerceptionScan.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
@@ -435,6 +438,26 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient and the captured amount are checked again on the game thread.
                 GiveGoldTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == ComeCloser::MOVE_ACTION) {
+            const auto move = result.find(ComeCloser::MOVE_RESULT_FIELD);
+            if (move != result.end() && move->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The frozen target and the listener are checked again on the game thread before the walk.
+                ComeCloser::get().onMoveAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == FollowPace::ACTION) {
+            const auto pace = result.find(FollowPace::RESULT_FIELD);
+            if (pace != result.end() && pace->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The order and the offered pace are checked again on the game thread before the package changes.
+                FollowPace::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -845,7 +868,20 @@ namespace chim {
             }
             return;
         }
-        const auto observation = describeSurroundings(scan);
+        auto observation = describeSurroundings(scan);
+        // What the NPC can actually see from its eyes (people and objects in its line of sight), after the roster.
+        if (Config::get().perceptionEnabled) {
+            const auto& config = Config::get();
+            const auto* cell = npc->GetParentCell();
+            const auto view = PerceptionScan::read(npc, config.perceptionFovDegrees,
+                cell && cell->IsInteriorCell() ? config.perceptionInteriorRange : config.perceptionExteriorRange);
+            if (view && !view->tags.empty()) {
+                const auto seen = "In your line of sight: " + view->toText() + ".";
+                if (observation.size() + seen.size() + 1 <= 4000) {
+                    observation += (observation.empty() ? "" : "\n") + seen;
+                }
+            }
+        }
         spdlog::info("dialogue_action_observed message_id={} action=inspect_surroundings npc={:08X} actors={} truncated={} bytes={}",
             argMessageId, *npcId, scan.actors.size(), scan.truncated, observation.size());
         if (argReceipt) {

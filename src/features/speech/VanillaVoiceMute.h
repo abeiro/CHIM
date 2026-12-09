@@ -31,6 +31,15 @@ namespace chim {
         // Gives argActorId's base its voice type back once no muted actor shares that base.
         static void unmute(RE::FormID argActorId);
 
+        // Silences argActor while a reply to it is awaited, for at most argSeconds: until then a
+        // releaseLater from an earlier line cannot give the voice back. A line that mutes the actor
+        // again ends the hold, and the usual rules apply from there.
+        static void hold(RE::Actor* argActor, float argSeconds);
+
+        // Ends a hold no line has taken over. True when there was one; the caller then decides whether
+        // the voice comes back now.
+        static bool endHold(RE::FormID argActorId);
+
         // Game thread. Gives argActorId its voice back after argSeconds unless it is muted again first.
         // With argSeconds <= 0 the voice comes back at once. An actor that is not muted is left alone.
         static void releaseLater(RE::FormID argActorId, float argSeconds);
@@ -95,6 +104,8 @@ namespace chim {
         static inline std::unordered_map<RE::FormID, RE::FormID> actors;  // actor FormID -> base FormID
         // Muted actors waiting for releaseLater, with the time their voice comes back. Bounded by actors.
         static inline std::unordered_map<RE::FormID, Clock::time_point> pending;
+        // Actors muted by hold(), with the earliest time a releaseLater may give the voice back.
+        static inline std::unordered_map<RE::FormID, Clock::time_point> holds;
         static inline std::condition_variable timerWake;
         static inline bool releaseQueued = false;
         // Started on the first releaseLater. Heap allocated and never deleted, like the speaker's worker,

@@ -10,6 +10,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/KillDetails.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -100,18 +101,55 @@ namespace chim {
         if (!argVictim || (!isTracked(argVictim) && !isTracked(argKiller))) {
             return;
         }
-        if (argKiller && argKiller != argVictim) {
-            auto details = nlohmann::json::object();
-            // Classify only deaths whose participants and party status can be read at the event.
-            if (ActorCondition::onMainThread() && !argKiller->IsPlayerRef() && !argVictim->IsPlayerRef()
-                && !argKiller->IsPlayerTeammate() && !argVictim->IsPlayerTeammate()
-                && !argKiller->IsCommandedActor() && !argVictim->IsCommandedActor()) {
-                details["ambient_combat"] = true;
-            }
-            sendAction(argKiller, "killed", std::format("{} killed {}.", nameOf(argKiller), nameOf(argVictim)), std::move(details), argVictim);
-        } else {
+        if (!argKiller || argKiller == argVictim) {
             sendAction(argVictim, "died", nameOf(argVictim) + " died.");
+            return;
         }
+        // Classify only deaths whose participants and party status can be read at the event.
+        const bool readable = ActorCondition::onMainThread();
+        const bool ambient = readable && !argKiller->IsPlayerRef() && !argVictim->IsPlayerRef()
+            && !argKiller->IsPlayerTeammate() && !argVictim->IsPlayerTeammate()
+            && !argKiller->IsCommandedActor() && !argVictim->IsCommandedActor();
+        const bool finisher = readable && (argKiller->IsInKillMove() || argVictim->IsInKillMove());
+        const auto epoch = LoadEpoch::ready();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            reportKill(*argVictim, *argKiller, ambient, finisher);
+            return;
+        }
+        // The game may report the lethal hit just after the death, so the kill is read one task later.
+        GameTask::add(tasks, [victimHandle = argVictim->GetHandle(), killerHandle = argKiller->GetHandle(), ambient, finisher, epoch]() {
+            const auto victim = victimHandle.get();
+            const auto killer = killerHandle.get();
+            if (LoadEpoch::isReady(epoch) && victim && killer) {
+                reportKill(*victim, *killer, ambient, finisher);
+            }
+        });
+    }
+
+    void ActionEvents::reportKill(RE::Actor& argVictim, RE::Actor& argKiller, bool argAmbient, bool argFinisher) {
+        // The description stays the plain sentence; the server words the weapon, finisher and foe from the fields.
+        auto kill = KillDetails::read(argVictim, argKiller, argFinisher);
+        auto& killer = *kill.killer;
+        auto  details = kill.details;
+        const auto victimName = nameOf(&argVictim);
+        details["target_name"] = victimName;
+        if (argAmbient) {
+            details["ambient_combat"] = true;
+        }
+        sendAction(&killer, "killed", std::format("{} killed {}.", nameOf(&killer), victimName), std::move(details), &argVictim);
+        if (!kill.notable) {
+            return;
+        }
+        // A dragon or far stronger foe brought down by the party gets a follower's remark once the fight is over.
+        nlohmann::json remark = {{"foe", kill.foe}, {"victim", Text::limit(victimName, 80)},
+            {"killer_rid", ReferenceResolver::toRid(killer.GetFormID())}, {"finisher", kill.details.contains("finisher")}};
+        for (const char* field : {"weapon", "spell"}) {
+            if (kill.details.contains(field)) {
+                remark["means"] = Text::limit(kill.details[field].get<std::string>(), 80);
+            }
+        }
+        DialogueRequests::noteEventComment("mighty_kill", std::move(remark));
     }
 
     void ActionEvents::onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted) {
@@ -386,11 +424,82 @@ namespace chim {
         // Combat mages cast every second, so the same spell by the same caster is reported once a window.
         const auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(argSpellId);
         const auto  spellName = spell ? Text::from(spell->GetName()) : std::string();
-        if (!isTracked(argCaster) || spellName.empty() || isRepeat(argCaster, "cast_spell:" + spellName, SPELL_REPEAT)) {
+        if (!isTracked(argCaster) || spellName.empty()) {
             return;
         }
-        sendAction(argCaster, "cast_spell", std::format("{} casts {}.", nameOf(argCaster), spellName),
-            {{"spell", spellName}, {"spell_rid", ReferenceResolver::toRid(argSpellId)}});
+        auto*      target = spellTarget(*argCaster, *spell);
+        const auto targetName = target ? nameOf(target) : std::string();
+        // The same spell on someone else is news of its own.
+        const auto targetKey = targetName.empty() ? std::string() : "@" + ReferenceResolver::toRid(target->GetFormID());
+        if (isRepeat(argCaster, "cast_spell:" + spellName + targetKey, SPELL_REPEAT)) {
+            return;
+        }
+        nlohmann::json details = {{"spell", spellName}, {"spell_rid", ReferenceResolver::toRid(argSpellId)}};
+        if (targetName.empty()) {
+            sendAction(argCaster, "cast_spell", std::format("{} casts {}.", nameOf(argCaster), spellName), std::move(details));
+            return;
+        }
+        details["target_name"] = targetName;
+        // Someone the plugin does not manage is named but not listed in the event.
+        sendAction(argCaster, "cast_spell", std::format("{} casts {} on {}.", nameOf(argCaster), spellName, targetName), std::move(details),
+            isTracked(target) ? target : nullptr);
+    }
+
+    RE::Actor* ActionEvents::spellTarget(RE::Actor& argCaster, const RE::SpellItem& argSpell) {
+        // A spell on the caster alone, or on a spot, names nobody.
+        const auto delivery = argSpell.GetDelivery();
+        if (!ActorCondition::onMainThread() || delivery == RE::MagicSystem::Delivery::kSelf ||
+            delivery == RE::MagicSystem::Delivery::kTargetLocation) {
+            return nullptr;
+        }
+        // NPCs and scripted casts keep the actor they aim at on the casting hand or voice.
+        using Source = RE::MagicSystem::CastingSource;
+        for (const auto source : {Source::kLeftHand, Source::kRightHand, Source::kOther, Source::kInstant}) {
+            const auto* magic = argCaster.GetMagicCaster(source);
+            if (!magic || magic->currentSpell != &argSpell) {
+                continue;
+            }
+            const auto reference = magic->desiredTarget.get();
+            auto*      actor = reference ? reference->As<RE::Actor>() : nullptr;
+            if (actor && actor != &argCaster) {
+                return actor;
+            }
+        }
+        // The player aims with the crosshair, which holds no target on the caster itself.
+        const auto* pick = argCaster.IsPlayerRef() ? RE::CrosshairPickData::GetSingleton() : nullptr;
+        if (!pick) {
+            return nullptr;
+        }
+        const auto looked = pick->target.get();
+        auto*      actor = looked ? looked->As<RE::Actor>() : nullptr;
+        return actor && actor != &argCaster ? actor : nullptr;
+    }
+
+    void ActionEvents::onReanimated(RE::Actor* argRaised, RE::Actor* argCaster, const std::string& argSpell, std::optional<double> argHoursLeft) {
+        // With a known caster the caster is the actor and the raised one the target.
+        if (!argRaised || (!isTracked(argRaised) && !isTracked(argCaster))) {
+            return;
+        }
+        const auto     raisedName = nameOf(argRaised);
+        nlohmann::json details = {{"target_name", raisedName}};
+        if (!argSpell.empty()) {
+            details["spell"] = argSpell;
+        }
+        if (argHoursLeft) {
+            details["duration_game_hours"] = std::round(*argHoursLeft * 100.0) / 100.0;
+        }
+        if (argCaster && argCaster != argRaised) {
+            sendAction(argCaster, "reanimate", std::format("{} raises {} from the dead.", nameOf(argCaster), raisedName), std::move(details), argRaised);
+        } else {
+            sendAction(argRaised, "reanimated", raisedName + " is raised from the dead.", std::move(details));
+        }
+    }
+
+    void ActionEvents::onReanimationEnded(RE::Actor* argRaised) {
+        // Reported however far the body is, so the server never keeps a state the game has ended.
+        if (argRaised) {
+            sendAction(argRaised, "reanimation_end", std::format("The magic that raised {} ends.", nameOf(argRaised)));
+        }
     }
 
     void ActionEvents::onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered) {

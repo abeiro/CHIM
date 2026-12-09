@@ -104,6 +104,11 @@ namespace chim {
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
             const auto equipment = capabilities->find("nearby_equipped_items");
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
+            const auto perception = capabilities->find("npc_perception");
+            result.npcPerception = perception != capabilities->end() && perception->is_boolean() && perception->get<bool>();
+            const auto sceneObservation = capabilities->find("scene_observation");
+            result.sceneObservation = sceneObservation != capabilities->end() && sceneObservation->is_boolean() &&
+                sceneObservation->get<bool>();
             // Nearby faction membership is its own boolean. nearby_equipped_items does not turn it on.
             const auto factions = capabilities->find("nearby_actor_factions");
             result.nearbyActorFactions = factions != capabilities->end() && factions->is_boolean() && factions->get<bool>();
@@ -199,6 +204,12 @@ namespace chim {
             result.acceptGift = acceptGift != capabilities->end() && acceptGift->is_boolean() && acceptGift->get<bool>();
             const auto closer = capabilities->find("come_closer");
             result.comeCloser = closer != capabilities->end() && closer->is_boolean() && closer->get<bool>();
+            const auto travelTo = capabilities->find("travel_to");
+            result.travelTo = travelTo != capabilities->end() && travelTo->is_boolean() && travelTo->get<bool>();
+            const auto moveTo = capabilities->find("move_to");
+            result.moveTo = moveTo != capabilities->end() && moveTo->is_boolean() && moveTo->get<bool>();
+            const auto setPace = capabilities->find("set_pace");
+            result.setPace = setPace != capabilities->end() && setPace->is_boolean() && setPace->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
             const auto consume = capabilities->find("consume");
@@ -588,6 +599,24 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::npcPerceptionGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the npc_perception capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.npcPerception) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::sceneObservationGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the scene_observation capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.sceneObservation) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::nearbyActorFactionsGeneration() const {
         // The same rule as nearbyEquippedItemsGeneration(), for the nearby_actor_factions capability.
         std::lock_guard lock(stateMutex);
@@ -947,6 +976,33 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::travelToGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for travel_to alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.travelTo) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::moveToGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for move_to alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.moveTo) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::setPaceGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for set_pace alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.setPace) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::toastGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for toast alone.
         std::lock_guard lock(stateMutex);
@@ -1162,7 +1218,8 @@ namespace chim {
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
-            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.npcPerception == argResult.npcPerception
+            && logged.sceneObservation == argResult.sceneObservation
             && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep
@@ -1176,6 +1233,9 @@ namespace chim {
             && logged.openInventory == argResult.openInventory
             && logged.acceptGift == argResult.acceptGift
             && logged.comeCloser == argResult.comeCloser
+            && logged.travelTo == argResult.travelTo
+            && logged.moveTo == argResult.moveTo
+            && logged.setPace == argResult.setPace
             && logged.equipGear == argResult.equipGear
             && logged.consume == argResult.consume
             && logged.toast == argResult.toast
@@ -1232,6 +1292,8 @@ namespace chim {
                     argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
                     argResult.narratorPromptTexts, argResult.distroAssistant, !argResult.assistantName.empty());
+                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
+                    argResult.setPace);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

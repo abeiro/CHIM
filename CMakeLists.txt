@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
@@ -160,11 +161,14 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
+		src/features/quests/QuestObjectiveLookup.cpp src/features/quests/QuestObjectiveLookup.h
+		src/features/quests/QuestMemory.cpp src/features/quests/QuestMemory.h
 		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
 		src/features/quests/QuestMilestoneWatch.cpp src/features/quests/QuestMilestoneWatch.h
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
 		src/features/bgl/BglMapTiles.cpp src/features/bgl/BglMapTiles.h
 		src/skyrim/WorldLod.cpp src/skyrim/WorldLod.h
@@ -182,6 +186,7 @@ add_commonlibsse_plugin(
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/orders/SleepOrder.cpp src/features/orders/SleepOrder.h
@@ -198,6 +203,8 @@ add_commonlibsse_plugin(
 		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
 		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
+		src/features/context/KillDetails.cpp src/features/context/KillDetails.h
+		src/features/context/Reanimations.cpp src/features/context/Reanimations.h
 		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
@@ -260,17 +267,24 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/ConversationManners.cpp src/features/dialogue/ConversationManners.h
 		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
 		src/features/vision/InterfaceHide.cpp src/features/vision/InterfaceHide.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
+		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
+		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
 		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
+		src/skyrim/PerceptionScan.cpp src/skyrim/PerceptionScan.h
+		src/skyrim/ActorActivity.cpp src/skyrim/ActorActivity.h
+		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
+		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h

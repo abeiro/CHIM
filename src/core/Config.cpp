@@ -81,6 +81,8 @@ namespace chim {
                 number(key, value, 0.0f, 1000.0f, config.rechatMaxTurns);
             } else if (section == "dialogue" && key == "rechatoffwhilesneaking") {
                 config.rechatOffWhileSneaking = flag(value);
+            } else if (section == "dialogue" && key == "cancelonplayercombat") {
+                config.cancelOnPlayerCombat = flag(value);
             } else if (section == "dialogue" && key == "playermood") {
                 config.playerMood = lower(value);
             } else if (section == "audio" && key == "volume") {
@@ -127,6 +129,14 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
             } else if (section == "soulgaze" && key == "gestures") {
                 config.soulgazeGestures = flag(value);
+            } else if (section == "perception" && key == "enabled") {
+                config.perceptionEnabled = flag(value);
+            } else if (section == "perception" && key == "fovdegrees") {
+                number(key, value, 30.0f, 170.0f, config.perceptionFovDegrees);
+            } else if (section == "perception" && key == "interiorrange") {
+                number(key, value, 256.0f, 8192.0f, config.perceptionInteriorRange);
+            } else if (section == "perception" && key == "exteriorrange") {
+                number(key, value, 256.0f, 8192.0f, config.perceptionExteriorRange);
             } else if (section == "interact" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.interactKey);
             } else if (section == "vision" && key == "background") {
@@ -260,8 +270,9 @@ namespace chim {
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
             config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
-        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} player_mood={}", config.rechatMode,
-            static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.playerMood);
+        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} cancel_on_player_combat={} player_mood={}",
+            config.rechatMode, static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.cancelOnPlayerCombat,
+            config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
     }

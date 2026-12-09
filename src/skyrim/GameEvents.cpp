@@ -17,6 +17,8 @@
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/KillDetails.h"
+#include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
@@ -38,6 +40,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/PluginDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/OpenMic.h"
@@ -54,6 +57,8 @@
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
+#include "features/quests/QuestMemory.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
@@ -161,6 +166,8 @@ namespace chim {
                 // After push-to-talk, so a key press in the same update wins over open mic.
                 OpenMic::get().onInputPoll();
             }
+            // Before the comment and bark polls, so a bark asked for in this fight is queued behind the cancel.
+            ConversationManners::onPlayerUpdate(*argPlayer);
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
                 DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
@@ -173,6 +180,8 @@ namespace chim {
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
+            // Reanimations that began or ended are noticed here; it returns at once between its checks.
+            Reanimations::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
             ComeCloser::get().onPlayerUpdate(*argPlayer);
@@ -216,6 +225,8 @@ namespace chim {
             // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
             // claim the narrator lane; it returns at once when none is armed.
             QuestObjectiveComments::poll(idle);
+            // The followers' copy of the tracked quests; it looks only every few seconds.
+            QuestMemory::onPlayerUpdate(*argPlayer);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
             if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
@@ -469,6 +480,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
@@ -476,6 +488,9 @@ namespace chim {
             HireCarriage::get().cancel("cancelled");
             MakeFollower::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
+            }
             PushToTalk::get().cancel("disconnect");
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -661,6 +676,7 @@ namespace chim {
                     if (session) {
                         ActionEvents::onLoadReady(*session);
                     }
+                    Reanimations::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
@@ -679,6 +695,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
@@ -727,6 +744,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
@@ -932,6 +950,8 @@ namespace chim {
             VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
             // Only stages the server watches go further; every other stage ends at one hash lookup.
             QuestMilestones::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // A stage can complete or rename what the journal shows.
+            QuestMemory::markJournalStale();
         });
 
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
@@ -1014,6 +1034,10 @@ namespace chim {
                 if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
                     BglLocalMap::onMapMenu(argEvent.opening);
                 }
+                // Quests may have been tracked or untracked in the journal.
+                if (!argEvent.opening && argEvent.menuName == RE::JournalMenu::MENU_NAME) {
+                    QuestMemory::markJournalStale();
+                }
                 // A Smart Wait scene belongs to the Wait menu it opened; SmartWait's state lives on the game thread.
                 if (argEvent.menuName == RE::SleepWaitMenu::MENU_NAME) {
                     const bool opening = argEvent.opening;
@@ -1069,6 +1093,9 @@ namespace chim {
                 }
             }
         });
+        // The newest hits tell what brought a dying actor down; reanimation magic raises it again.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) { KillDetails::onHit(argEvent); });
+        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) { Reanimations::get().onEffectApplied(argEvent); });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
@@ -1264,7 +1291,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=21");
+        spdlog::info("script_events_registered count=23");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
@@ -1273,7 +1300,10 @@ namespace chim {
             spdlog::info("quest_objective_events_disabled reason=unsupported_runtime");
         } else if (auto* objectives = RE::ObjectiveState::GetEventSource()) {
             objectives->AddEventSink(new CallbackEventSink<RE::ObjectiveState::Event>(
-                [](const RE::ObjectiveState::Event& argEvent) { QuestObjectiveComments::onObjectiveChanged(argEvent); }));
+                [](const RE::ObjectiveState::Event& argEvent) {
+                    QuestMemory::onObjectiveChanged(argEvent);
+                    QuestObjectiveComments::onObjectiveChanged(argEvent);
+                }));
             spdlog::info("quest_objective_events_registered");
         } else {
             spdlog::warn("quest_objective_events_disabled reason=no_event_source");

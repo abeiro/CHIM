@@ -65,6 +65,7 @@ namespace chim {
         // openInventory is server.capabilities.open_inventory, JSON true on its own.
         // acceptGift is server.capabilities.accept_gift, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
+        // travelTo, moveTo and setPace are server.capabilities.travel_to, move_to and set_pace, each JSON true on its own.
         // equipGear is server.capabilities.equip_gear, JSON true on its own.
         // consume is server.capabilities.consume, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
@@ -89,6 +90,11 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
+            // server.capabilities.npc_perception, JSON true on its own: the server stores an NPC's point-of-view scan.
+            bool        npcPerception = false;
+            // server.capabilities.scene_observation, JSON true on its own: the server reads scene_observation and the
+            // state marks on actor rows.
+            bool        sceneObservation = false;
             // server.capabilities.nearby_actor_factions, JSON true on its own.
             bool        nearbyActorFactions = false;
             bool        combatBark = false;
@@ -141,6 +147,9 @@ namespace chim {
             bool        openInventory = false;
             bool        acceptGift = false;
             bool        comeCloser = false;
+            bool        travelTo = false;
+            bool        moveTo = false;
+            bool        setPace = false;
             bool        equipGear = false;
             bool        consume = false;
             bool        toast = false;
@@ -251,6 +260,14 @@ namespace chim {
         // accepts nearby_equipped_items, else nothing. Asked before reading equipment and again right
         // before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer accepts
+        // npc_perception, else nothing; as nearbyEquippedItemsGeneration().
+        std::optional<std::uint64_t> npcPerceptionGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer accepts
+        // scene_observation, else nothing; as nearbyEquippedItemsGeneration().
+        std::optional<std::uint64_t> sceneObservationGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts nearby_actor_factions, else nothing. Asked before reading factions and again right
@@ -419,6 +436,13 @@ namespace chim {
         // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before
         // it sets come_closer and again right before the request is written.
         std::optional<std::uint64_t> comeCloserGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.travel_to, move_to or set_pace as JSON true, else nothing. A direct line asks
+        // before it sets that flag and again right before the request is written.
+        std::optional<std::uint64_t> travelToGeneration() const;
+        std::optional<std::uint64_t> moveToGeneration() const;
+        std::optional<std::uint64_t> setPaceGeneration() const;
         // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
         // sets equip_gear and again right before the request is written.
         std::optional<std::uint64_t> equipGearGeneration() const;
