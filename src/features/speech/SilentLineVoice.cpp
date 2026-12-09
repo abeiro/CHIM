@@ -83,14 +83,15 @@ namespace chim {
         }
 
         // True when the game has a voice for argResponse: a sound descriptor, or a .fuz, .xwm or .wav file at the
-        // path it built for the speaker's voice type. An empty path means the game could not build one: silent.
+        // path it built for the speaker's voice type. An empty path is not proof of silence (the game may not have
+        // built it yet), so the line counts as voiced and is left alone: a voiced line must never be said twice.
         bool hasVoice(const RE::DialogueResponse& argResponse) {
             if (argResponse.voiceSound) {
                 return true;
             }
             std::string path = argResponse.voice.c_str() ? argResponse.voice.c_str() : "";
             if (path.empty()) {
-                return false;
+                return true;
             }
             std::ranges::replace(path, '/', '\\');
             if (path.size() > 5 && _strnicmp(path.c_str(), "data\\", 5) == 0) {
