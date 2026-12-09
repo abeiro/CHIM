@@ -113,6 +113,10 @@ namespace chim {
         // snapshot belongs to another load.
         std::int32_t bountyDelta(const RE::TESFaction* argFaction, std::uint64_t argEpoch) const;
 
+        // The player's crime gold per faction, read at the runtime's own offset because the pinned
+        // CommonLib predates Skyrim 1.7.99, where its GetCrimeValue reads 8 bytes too early.
+        static const RE::PlayerCharacter::CrimeValue& crimeValue(RE::PlayerCharacter& argPlayer);
+
         // Remembers the player's current bounty with every faction, as the base of the next delta.
         void snapshotBounties();
 
