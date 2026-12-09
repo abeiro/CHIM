@@ -163,6 +163,14 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Attack, brawl and surrender (CombatActions).
+                "combat_started",
+                "brawl_started",
+                "surrendered",
+                "player_declined",
+                "already_in_combat",
+                "not_in_combat",
+                "confirmation_unavailable",
                 // Cheat Mode console command (confirm first) and the inspect target checks.
                 "command_run",
                 "command_refused",

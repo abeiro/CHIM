@@ -65,6 +65,7 @@ namespace chim {
             switch (argKind) {
                 case ConfirmationView::Kind::PAYMENT: return "give";
                 case ConfirmationView::Kind::CONSOLE: return "run";
+                case ConfirmationView::Kind::ACTION: return "confirm";
                 default: return "buy";
             }
         }
@@ -76,6 +77,7 @@ namespace chim {
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
                 case ConfirmationView::Kind::CONSOLE: return "console";
+                case ConfirmationView::Kind::ACTION: return "action";
                 default: return "purchase";
             }
         }
@@ -193,6 +195,15 @@ namespace chim {
             return false;
         }
         onArrestAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (!show(Kind::ACTION, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
         return true;
     }
 
@@ -376,6 +387,7 @@ namespace chim {
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
             case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
+            case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
         if (!known) {
@@ -405,7 +417,7 @@ namespace chim {
             return;
         }
         if (answeredKind != Kind::ARREST) {
-            // A purchase accepts only Buy, a payment only Give Gold and a console question only Run; all report to onAnswered.
+            // A purchase accepts only Buy, a payment only Give Gold a console question only Run and an action only Confirm; all report to onAnswered.
             const bool accepted = effective && choice == acceptWord(answeredKind);
             spdlog::info("confirmation_answered token={} kind={} answer={} accepted={}", answeredToken, kindName(answeredKind), choice,
                 accepted);

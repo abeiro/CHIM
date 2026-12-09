@@ -20,6 +20,7 @@
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -201,6 +202,8 @@ namespace chim {
             ArrestPlayer::get().onPlayerUpdate();
             // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
             CheatConsole::get().onPlayerUpdate();
+            // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
+            CombatActions::get().onPlayerUpdate();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -480,6 +483,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            CombatActions::get().clear();
             FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
@@ -690,6 +694,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -740,6 +745,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                CombatActions::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
