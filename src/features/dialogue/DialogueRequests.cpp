@@ -37,6 +37,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
@@ -1347,6 +1348,10 @@ namespace chim {
         const auto giveGoldGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().giveGoldToGeneration() : std::nullopt;
         // An item gift is offered only on the original direct line, from plain stacks read on this actor.
         const auto giveItemGeneration = directPlayerLine && body.contains("listener_inventory") ? ServerHandshake::get().giveItemToGeneration() : std::nullopt;
+        // NPC tasks are offered only on the original direct line, and only while this connection's
+        // generation for them is the action-receipts generation: a task is written only after a receipt.
+        const auto npcTasksGeneration = directPlayerLine && actionReceiptsGeneration &&
+            ServerHandshake::get().npcTasksGeneration() == actionReceiptsGeneration ? actionReceiptsGeneration : std::nullopt;
         // Targeted follow is offered only on the original direct line, and only while this connection
         // still advertises it. The same generation is required again immediately before the POST.
         const auto followActorGeneration = directPlayerLine ? ServerHandshake::get().followActorGeneration() : std::nullopt;
@@ -1433,6 +1438,9 @@ namespace chim {
                 body[GiveItemTo::RECIPIENTS] = std::move(recipients);
                 body[GiveItemTo::STACKS] = std::move(stacks);
             }
+        }
+        if (npcTasksGeneration && NpcTasks::get().offer(*argListener, argSession, chainId, *npcTasksGeneration)) {
+            body[NpcTasks::CAPABILITY] = 1;
         }
         if (takeHeldItemGeneration) {
             nlohmann::json held;
@@ -1570,6 +1578,7 @@ namespace chim {
             FollowPace::get().noteDirectLine(chainId, body.contains(FollowPace::CAPABILITY) ? setPaceGeneration : std::nullopt);
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
+            NpcTasks::get().noteDirectLine(chainId, body.contains(NpcTasks::CAPABILITY) ? npcTasksGeneration : std::nullopt);
             TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
             PickUpItem::get().noteDirectLine(chainId, body.contains(PickUpItem::CAPABILITY) ? pickUpItemGeneration : std::nullopt);
             FollowActor::get().noteDirectLine(chainId, body.contains(FollowActor::CAPABILITY) ? followActorGeneration : std::nullopt);
@@ -1780,7 +1789,7 @@ namespace chim {
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
-            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
+            toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
@@ -1791,7 +1800,7 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
                                travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
@@ -1953,6 +1962,13 @@ namespace chim {
                         spdlog::info("give_item_to_dropped reason=server_capability_changed");
                     }
                 }
+                if (npcTasksGeneration && (ServerHandshake::get().npcTasksGeneration() != npcTasksGeneration ||
+                    ServerHandshake::get().actionReceiptsGeneration() != npcTasksGeneration)) {
+                    if (argBody.erase(NpcTasks::CAPABILITY) > 0) {
+                        NpcTasks::get().withdrawOffer(chainId);
+                        spdlog::info("npc_tasks_dropped reason=server_capability_changed");
+                    }
+                }
                 if (goldRequestGeneration && ServerHandshake::get().takeGoldFromPlayerGeneration() != goldRequestGeneration &&
                     argBody.erase(ConfirmedTrading::GOLD_CAPABILITY) > 0) {
                     ConfirmedTrading::get().disallowGold(chainId);
@@ -2071,6 +2087,7 @@ namespace chim {
                 ArrestPlayer::get().withdrawOffer(chainId);
                 GiveGoldTo::get().withdrawOffer(chainId);
                 GiveItemTo::get().withdrawOffer(chainId);
+                NpcTasks::get().withdrawOffer(chainId);
                 TakeHeldItem::get().withdrawOffer(chainId);
                 PickUpItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
@@ -2124,6 +2141,7 @@ namespace chim {
             ArrestPlayer::get().withdrawOffer(chainId);
             GiveGoldTo::get().withdrawOffer(chainId);
             GiveItemTo::get().withdrawOffer(chainId);
+            NpcTasks::get().withdrawOffer(chainId);
             TakeHeldItem::get().withdrawOffer(chainId);
             PickUpItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
@@ -2468,6 +2486,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        NpcTasks::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
@@ -2515,6 +2534,7 @@ namespace chim {
         ArrestPlayer::get().noteDirectLine({}, std::nullopt);
         GiveGoldTo::get().noteDirectLine({}, std::nullopt);
         GiveItemTo::get().noteDirectLine({}, std::nullopt);
+        NpcTasks::get().noteDirectLine({}, std::nullopt);
         TakeHeldItem::get().noteDirectLine({}, std::nullopt);
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);

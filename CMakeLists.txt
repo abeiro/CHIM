@@ -247,6 +247,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
 		src/features/dialogue/GiveGoldTo.cpp src/features/dialogue/GiveGoldTo.h
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
+		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
 		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
 		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h

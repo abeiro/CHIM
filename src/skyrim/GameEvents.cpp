@@ -36,6 +36,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -708,6 +709,7 @@ namespace chim {
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
+                NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
                 OpenInventory::get().clear();
@@ -757,6 +759,7 @@ namespace chim {
                 ArrestPlayer::get().clear();
                 GiveGoldTo::get().clear();
                 GiveItemTo::get().clear();
+                NpcTasks::get().clear();
                 TakeHeldItem::get().clear();
                 PickUpItem::get().clear();
                 OpenInventory::get().clear();
