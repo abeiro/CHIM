@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // The scene route used when the player has selected a group and this connection advertises it.
@@ -34,6 +35,19 @@ namespace chim {
 
         // Game thread. Queues the scene request for argText. False when nothing was queued.
         static bool send(const std::string& argText, const LoadSession& argSession);
+
+        // One NPC of an automatic scene the server offered for a director moment, frozen on the game thread.
+        struct MomentActor {
+            RE::FormID    formId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string   rid;
+            std::int64_t  characterId = 0;
+        };
+
+        // Game thread. Queues the automatic scene the server offered as argMomentId (DirectorMoment) for exactly
+        // argRoster, in the offered order: moment_id instead of text, and no action offers. One actor is allowed.
+        // Refused, with a log line only, while another scene request is still being planned.
+        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession);
 
         // API worker. The fetched dialogue.director.scene payload for argMessageId.
         static void onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);

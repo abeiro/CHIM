@@ -28,7 +28,7 @@ namespace chim {
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
         static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
 
-        // Why Smart Wait cannot be offered right now, or "" when it can: the server, VR, no game or private narrator,
+        // Why Smart Wait cannot be offered right now, or "" when it can: the server, no player update hook, no game or private narrator,
         // combat or a mount.
         static std::string problem();
 

@@ -23,9 +23,12 @@ namespace chim {
 
         // DialogueMenu::Accept is slot 0x01 of the menu's own table. Address Library ID 51507 is the
         // vanilla function on 1.6.1170, read from the game's table, so a slot another mod already
-        // took is left alone.
+        // took is left alone. On Skyrim VR 1.4.15 it is the same slot and SE ID 50613 in the VR Address
+        // Library: slot 0x01 of the VR DialogueMenu table holds 0x1408A1870, the VR address of 50613,
+        // as read from SkyrimVR.exe offline.
         constexpr std::size_t ACCEPT_SLOT = 0x01;
         constexpr std::uint64_t ACCEPT_ID = 51507;
+        constexpr std::uint64_t VR_ACCEPT_ID = 50613;
 
         constexpr auto PREFETCH_PATH = "/api/v1/player-voice/menu-prefetch";
         constexpr auto LINE_PATH = "/api/v1/player-voice/menu-line";
@@ -132,13 +135,14 @@ namespace chim {
     void MenuVoice::install() {
         // Only the verified runtime, and only while the slot still holds the game's own Accept.
         const auto version = REL::Module::get().version();
-        if (REL::Module::IsVR() || version != REL::Version{1, 6, 1170, 0}) {
-            spdlog::warn("menu_voice_hook_refused reason=unsupported_runtime version={} vr={}", version.string("."), REL::Module::IsVR());
+        const bool vr = REL::Module::IsVR();
+        if (vr ? version != REL::Version{1, 4, 15, 0} : version != REL::Version{1, 6, 1170, 0}) {
+            spdlog::warn("menu_voice_hook_refused reason=unsupported_runtime version={} vr={}", version.string("."), vr);
             return;
         }
         REL::Relocation<std::uintptr_t> table{RE::VTABLE_DialogueMenu[0]};
         const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
-        const REL::Relocation<std::uintptr_t> expected{REL::ID{ACCEPT_ID}};
+        const REL::Relocation<std::uintptr_t> expected{REL::ID{vr ? VR_ACCEPT_ID : ACCEPT_ID}};
         if (slots[ACCEPT_SLOT] != expected.address()) {
             spdlog::warn("menu_voice_hook_refused reason=slot_mismatch current={:#x} expected={:#x}", slots[ACCEPT_SLOT], expected.address());
             return;
@@ -155,7 +159,7 @@ namespace chim {
         };
         originalAccept = reinterpret_cast<AcceptFn>(table.write_vfunc(ACCEPT_SLOT, static_cast<AcceptFn>(accept)));
         installed = true;
-        spdlog::info("menu_voice_hook_installed slot={:#x}", ACCEPT_SLOT);
+        spdlog::info("menu_voice_hook_installed slot={:#x} vr={}", ACCEPT_SLOT, vr);
     }
 
     void MenuVoice::onMenuOpened() {

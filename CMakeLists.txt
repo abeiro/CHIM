@@ -134,6 +134,8 @@ add_commonlibsse_plugin(
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
+		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
+		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
@@ -226,6 +228,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
+		src/features/dialogue/DirectorMoment.cpp src/features/dialogue/DirectorMoment.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h

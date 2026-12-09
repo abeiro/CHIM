@@ -2,6 +2,7 @@
 // needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/StatusHudView.h"
+#include "skyrim/Crosshair.h"
 
 #include "audio/AudioManager.h"
 #include "core/AgentRegistry.h"
@@ -35,7 +36,7 @@ namespace chim {
         // The actor under the crosshair, read from the settled pick; never the player.
         RE::TESObjectREFRPtr crosshairActor() {
             const auto* pick = RE::CrosshairPickData::GetSingleton();
-            auto ref = pick ? pick->target.get() : RE::TESObjectREFRPtr();
+            auto ref = Crosshair::target(pick);
             if (!ref || ref.get() == RE::PlayerCharacter::GetSingleton() || !ref->As<RE::Actor>()) {
                 return {};
             }

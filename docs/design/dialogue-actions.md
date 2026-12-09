@@ -767,8 +767,8 @@ same ceiling used for a text line. The cap only allows the second request.
 The flag is offered only for the current listener when, on the game thread, that actor is not the
 player, is enabled, 3D loaded, has a cell and an AI process, is the managed agent for this session
 and character, is alive, awake, outside combat and out of a seat. The corresponding transitions
-also refuse the offer. Eligibility is checked again before issuing or releasing the idle. Toast is not
-offered in VR, where the plugin does not request idles.
+also refuse the offer. Eligibility is checked again before issuing or releasing the idle. Toast is
+offered in VR too; its idle calls have VR addresses (see vr.md).
 
 Not verified in game.
 
@@ -1133,7 +1133,10 @@ player is still grabbing that reference the grab ends (`PlayerCharacter::Destroy
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
 when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
 
-VR is not covered: the pinned SDK does not read a VR hand's grab, so the flag is never sent there.
+On VR the held object is the one in a hand, read through HIGGS (see vr.md); without HIGGS nothing is
+held and the flag is not sent. An object still in the hand when the NPC arrives is not pulled out of it:
+the player sees `Let go of <item> for <NPC>.` and the NPC waits up to 8 seconds for the hand to let go.
+Still held after that, the take ends as `still_held`.
 Not verified in game. The helper needs the compiled `CHIM_Helpers` and `CHIM_Functions` scripts.
 
 ## Pick up item
@@ -1187,7 +1190,7 @@ higher, with the notice `<NPC> picks up <item>.`; a count that does not grow is 
 are `pick_up_item_accepted`, `pick_up_item_started`, `pick_up_item_applied` and
 `pick_up_item_result`.
 
-VR is not covered, as for the nearby-item observation. Not verified in game; in particular that
+VR is covered: the nearby-item scan leaves out what is in either hand (see vr.md). Not verified in game; in particular that
 `PathToReference` stands a seated NPC up before it walks. The helper needs the compiled
 `CHIM_Helpers` and `CHIM_Functions` scripts.
 

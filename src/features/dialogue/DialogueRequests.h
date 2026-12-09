@@ -299,6 +299,12 @@ namespace chim {
         // result carries no joining. Nothing for any other actor.
         static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
+        // Game thread. The nearest idle speakers (idleSpeaker, not fighting) for an automatic director moment in
+        // argSession, nearest first, at most argLimit. Empty, with argSkip naming why, whenever an idle comment
+        // would be refused now: push-to-talk, an owned automatic comment, combat, blocked input, a busy speaker
+        // or a pending narrator reply.
+        static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
+
         // Resolve the selected live identity, or nearest eligible fallback in the original scope.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,
             const std::vector<SpeechCandidate>& argCandidates, const std::string& argSelected);

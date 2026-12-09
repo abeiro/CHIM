@@ -8,6 +8,7 @@
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "skyrim/ActorApproach.h"
+#include "skyrim/Crosshair.h"
 
 #include "features/dialogue/InventoryDetail.h"
 
@@ -1732,7 +1733,7 @@ namespace chim {
         }
 
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
-            if (const auto target = pick->target.get()) {
+            if (const auto target = Crosshair::target(pick)) {
                 const auto* base = target->GetBaseObject();
                 body["crosshair_target"] = {{"rid", ReferenceResolver::toRid(target->GetFormID())}, {"name", Text::from(target->GetDisplayFullName())},
                     {"form_type", base ? std::string(RE::FormTypeToString(base->GetFormType())) : std::string()},
@@ -2650,7 +2651,7 @@ namespace chim {
             const auto& group = currentGroup(*session, *player);
             if (!group.empty()) {
                 const auto* pick = RE::CrosshairPickData::GetSingleton();
-                const auto  looked = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+                const auto  looked = Crosshair::target(pick);
                 RE::Actor*  nearest = nullptr;
                 for (const auto& member : group) {
                     const auto actor = member.handle.get();
@@ -2668,7 +2669,7 @@ namespace chim {
             }
         }
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
-            const auto target = pick->target.get();
+            const auto target = Crosshair::target(pick);
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
             if (canAnswer(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
                 argReason = "crosshair";
