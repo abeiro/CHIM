@@ -78,6 +78,9 @@ namespace chim {
         std::function<void()> onRechatStarted;
         // Set before onEnded when a tracked Rechat line proved its output; only lines that ask for it get one.
         std::shared_ptr<std::atomic<SpeechOutputProof>> rechatOutputProof;
+        // Plain Rechat lines only: false once the exchange the line was queued for has ended. Checked before the
+        // line starts, so a line not yet started is skipped and one already playing finishes. It must not take a lock.
+        std::function<bool()> rechatTurnCurrent;
         // Copied by sayGroup for a grouped Rechat segment after the parts pass groupRefusal. A caller
         // that sets it is refused. A grouped first part stops when its check fails; a plain root line does not.
         bool rechatGrouped = false;
@@ -210,8 +213,13 @@ namespace chim {
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
 
+        // Any thread, after a Rechat exchange ended: every queued plain line whose rechatTurnCurrent now returns false
+        // is removed and reported skipped. Its prefetched audio is discarded with it. Lines already playing finish.
+        void dropEndedRechatLines();
+
         // A new player turn withdraws passages and grouped dialogue of the previous chain, including
-        // ones still downloading. Plain lines already queued are left to finish.
+        // ones still downloading. Plain lines already queued are left to finish; plain Rechat lines are
+        // withdrawn by dropEndedRechatLines() when their exchange ends.
         void setReadingChain(const std::string& argChain);
 
         // Any thread. True when argChain is already the chain being read. The chain and its epoch stay

@@ -581,6 +581,9 @@ namespace chim {
         std::condition_variable rechatReady;
         std::optional<RechatExchange> exchange;
         std::atomic_bool rechatSamplePending{false};
+        // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
+        // once it changes. Written under rechatMutex; read without it by the speaker.
+        std::atomic<std::uint64_t> rechatResets{0};
         // Set while a follow-up waits for, or is parked by, a random narrator line with no line playing, so the
         // player update polls it each game tick (see pollNarratorWait); cleared when the wait ends or the exchange does.
         std::atomic_bool rechatNarratorWaiting{false};
@@ -1390,15 +1393,20 @@ namespace chim {
         DirectorSceneRequest::cancel();
         RelationshipCheckpoint::invalidateRequest();
         // No live actor work is performed when the socket or a new input invalidates the exchange.
-        std::lock_guard lock(rechatMutex);
-        if (argCloseServer) {
-            closeServerRechat();
+        {
+            std::lock_guard lock(rechatMutex);
+            if (argCloseServer) {
+                closeServerRechat();
+            }
+            // New input, a new root, cancellation, disconnect and load all come through here.
+            // Clear every stored offer: a normal end has already dropped the exchange and kept them.
+            CompanionOrders::get().clearRechatSleepOffers();
+            Toast::get().clearRechatOffers();
+            clearRechat();
+            ++rechatResets;
         }
-        // New input, a new root, cancellation, disconnect and load all come through here.
-        // Clear every stored offer: a normal end has already dropped the exchange and kept them.
-        CompanionOrders::get().clearRechatSleepOffers();
-        Toast::get().clearRechatOffers();
-        clearRechat();
+        // Outside rechatMutex: the speaker reports each dropped line, and that report takes rechatMutex.
+        SpeakerManager::get().dropEndedRechatLines();
     }
 
     void DialogueResults::onPlayerCellChanged() {
@@ -2242,6 +2250,8 @@ namespace chim {
                     speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
                 if (matches) {
+                    const auto resets = rechatResets.load();
+                    line->rechatTurnCurrent = [resets]() { return rechatResets.load() == resets; };
                     playback = std::make_shared<RechatLine>();
                     playback->chain = line->chainId;
                     playback->request = line->requestId;

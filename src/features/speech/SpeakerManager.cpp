@@ -408,6 +408,28 @@ namespace chim {
         spdlog::info("speech_waiting_lines_dropped count={}", dropped.size());
     }
 
+    void SpeakerManager::dropEndedRechatLines() {
+        // Group parts keep their own turn rules. Every dropped line is reported skipped, outside the lock.
+        std::deque<QueuedLine> dropped;
+        {
+            std::lock_guard lock(mutex);
+            std::deque<QueuedLine> kept;
+            for (auto& entry : queue) {
+                const bool ended = !entry.group && entry.line.rechatTurnCurrent && !entry.line.rechatTurnCurrent();
+                (ended ? dropped : kept).push_back(std::move(entry));
+            }
+            queue.swap(kept);
+        }
+        if (dropped.empty()) {
+            return;
+        }
+        prefetchWakeUp.notify_one();
+        for (const auto& entry : dropped) {
+            spdlog::info("speech_line_skipped reason=rechat_ended utterance_id={} {}", entry.line.utteranceId, playbackIds(entry.line));
+            report(entry.line, SpeechOutcome::SKIPPED);
+        }
+    }
+
     void SpeakerManager::stopObsoleteNarrator() {
         std::lock_guard lock(mutex);
         if (activeNarrator && !activeNarrator()) {
@@ -832,7 +854,7 @@ namespace chim {
             }
         }
         const auto groupOrigin = argLine.groupReadingEpoch;
-        if (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) {
+        if ((argLine.groupTurnBound && readingEpoch.load() != groupOrigin) || (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent())) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -898,7 +920,9 @@ namespace chim {
         bool        stopped = false;
         {
             std::lock_guard lock(mutex);
-            stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            // A plain Rechat line whose exchange ended while it downloaded or waited never starts.
+            stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch) ||
+                (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent());
             speaking = !stopped;
             heard = !stopped;
             speakingActor = stopped ? 0 : argLine.speakerId;
@@ -1303,7 +1327,7 @@ namespace chim {
                 return "companion_comment";
             }
             if (part.rechatChild || part.checkRechatOutput || part.rechatActorsCurrent || part.onRechatStarted ||
-                part.rechatOutputProof || part.rechatGrouped || part.rechatBetweenParts) {
+                part.rechatOutputProof || part.rechatGrouped || part.rechatBetweenParts || part.rechatTurnCurrent) {
                 return "rechat";
             }
             if (part.relationshipOutputCompleted) {
