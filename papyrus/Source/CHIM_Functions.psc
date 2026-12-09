@@ -77,7 +77,8 @@ bool function inspectApproachCurrent(Actor npc, String actionId, String token) G
 ; The chim.ini settings chim.dll uses, for the CHIM MCM. setting is "Section.Key" as in chim.ini, for
 ; example "Chat.ToggleKey". Only an allowlisted set of settings is readable (see Papyrus.cpp); any other
 ; name is logged and gives -1.0, false or "". Keys give the code in use now, which setConfigKey may have
-; changed; on/off settings give the value saved by setConfigFlag this session, else the startup value.
+; changed; Rechat mode gives the mode in use now; other settings give the value saved by setConfigFlag,
+; setConfigNumber or setConfigText this session, else the startup value.
 float function getConfigNumber(String setting) Global Native
 bool function getConfigFlag(String setting) Global Native
 String function getConfigText(String setting) Global Native
@@ -91,6 +92,21 @@ int function getConfigKeyDefault(String setting) Global Native
 ; Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts. False
 ; when the name is not allowlisted or chim.ini could not be written.
 bool function setConfigFlag(String setting, bool value) Global Native
+; The built-in value of an allowlisted on/off setting.
+bool function getConfigFlagDefault(String setting) Global Native
+; Writes one editable number (such as "Audio.Volume") to chim.ini, rounded to its step, for the next
+; game start; getConfigNumber reports it until then. 1 saved, 0 chim.ini not written, -1 refused (not
+; editable, or outside the setting's range or step).
+int function setConfigNumber(String setting, float value) Global Native
+; The built-in value of an editable number; -1.0 for any other name.
+float function getConfigNumberDefault(String setting) Global Native
+; "Dialogue.RechatMode" (Off, Tight, Conversational, Group, Random) applies at once and is saved;
+; "Connection.ApiUrl" (http://) and "Connection.SocketUrl" (http:// or ws://; "" = made from ApiUrl)
+; are saved for the next game start. 2 applied and saved, 3 applied but not saved, 1 saved for the
+; next start, 0 chim.ini not written, -1 refused, -2 https or wss, which chim.dll cannot use.
+int function setConfigText(String setting, String value) Global Native
+; The built-in value of an editable text setting.
+String function getConfigTextDefault(String setting) Global Native
 
 ; Live status for the CHIM MCM. "version (commit)" of the running chim.dll; "" means chim.dll is not
 ; loaded, because a missing native function returns "".

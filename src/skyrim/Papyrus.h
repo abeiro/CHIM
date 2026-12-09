@@ -276,6 +276,29 @@ namespace chim {
         // False when the name is not allowlisted or the file could not be written.
         static bool setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue);
 
+        // CHIM_Functions.getConfigFlagDefault(setting): the built-in value of an allowlisted on/off setting.
+        static bool getConfigFlagDefault(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.setConfigNumber(setting, value): writes one editable number (Config::numberSetting)
+        // to chim.ini, rounded to its step. It applies the next time the game starts; getConfigNumber
+        // reports the saved value until then. Returns 1 when saved, 0 when chim.ini could not be written,
+        // -1 when refused (not editable, not finite, outside the range or off the step).
+        static std::int32_t setConfigNumber(RE::StaticFunctionTag*, std::string argSetting, float argValue);
+
+        // CHIM_Functions.getConfigNumberDefault(setting): the built-in value of an editable number;
+        // UNKNOWN_SETTING_NUMBER for any other name.
+        static float getConfigNumberDefault(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.setConfigText(setting, value): Dialogue.RechatMode (Off, Tight, Conversational,
+        // Group or Random) applies at once and is saved; Connection.ApiUrl (http) and Connection.SocketUrl
+        // (http or ws; empty makes it from ApiUrl) are saved for the next start. Returns 2 when applied
+        // and saved, 3 when applied but not saved, 1 when saved for the next start, 0 when chim.ini could
+        // not be written, -1 when refused, -2 for an https or wss address, which this build cannot use.
+        static std::int32_t setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue);
+
+        // CHIM_Functions.getConfigTextDefault(setting): the built-in value of an editable text setting.
+        static std::string getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting);
+
         // CHIM_Functions.getPluginVersion(): "version (commit)" of the running chim.dll. Scripts read an
         // empty result as chim.dll not being loaded, because a missing native function returns "".
         static std::string getPluginVersion(RE::StaticFunctionTag*);
