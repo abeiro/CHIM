@@ -46,7 +46,8 @@ namespace chim {
         using Candidate = QuestCommentCandidate;
 
         // One comment ready for the server: everything is a copy, so it may travel to any thread. occurrence is
-        // the chain_id minted once for this change; gamets and gametm are the game time read when it was prepared.
+        // the chain_id minted once for this change; gamets (game time) and gametm (PC clock tie-breaker) were read when
+        // it was prepared.
         struct Prepared {
             LoadSession session;
             QuestCommentQueue::Key key;
