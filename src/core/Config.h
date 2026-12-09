@@ -115,6 +115,13 @@ namespace chim {
         // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
         // describes the scene, as before.
         bool soulgazeGestures = true;
+        // [Perception] Enabled: each time an NPC is asked for a reply, scan what is in front of its eyes
+        // (people and objects it has a line of sight to) and send it to the server for that NPC's replies.
+        bool perceptionEnabled = true;
+        // [Perception] FovDegrees, InteriorRange, ExteriorRange: the cone width and how far the scan reaches (game units).
+        float perceptionFovDegrees = 110.0f;
+        float perceptionInteriorRange = 2048.0f;
+        float perceptionExteriorRange = 4096.0f;
         // [Interact] Key: opens Interact on what the crosshair or camera points at, like the Interact power
         // (DirectInput code; 0 = no key, the default). It must differ from every other CHIM key.
         float interactKey = 0.0f;
