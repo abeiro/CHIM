@@ -170,6 +170,11 @@ namespace chim {
                 "already_in_combat",
                 "not_in_combat",
                 "confirmation_unavailable",
+                // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
+                "pace_set",
+                "no_follow_order",
+                "unchanged",
+                "records_missing",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {
