@@ -55,6 +55,7 @@
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
 #include "features/quests/QuestMemory.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/QuestMilestones.h"
@@ -472,6 +473,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
@@ -678,6 +680,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
@@ -727,6 +730,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();

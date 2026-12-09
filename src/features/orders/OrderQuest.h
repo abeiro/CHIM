@@ -71,6 +71,11 @@ namespace chim {
         // SLEEP binds alias 1 to one bed. SLEEP_FALLBACK is the no-local-bed package and is not a Wait.
         enum class Mode : std::uint8_t { NONE = 0, FOLLOW = 1, WAIT = 2, SIT = 3, FOLLOW_ACTOR = 4, SLEEP = 5, SLEEP_FALLBACK = 6 };
 
+        // How fast this slot's own follow packages move the actor (set_pace). DEFAULT is the package as generated,
+        // with no preferred speed. Only this slot's Follow and Follow Actor packages change: each slot has its own
+        // copies, so no other NPC's order and no shared or vanilla package is touched. Aliases are never changed.
+        enum class Pace : std::uint8_t { DEFAULT = 0, WALK = 1, JOG = 2, RUN = 3 };
+
         // The outcome of one cleanup step: everything owned is gone, it must wait for the actor or
         // marker to be loaded, or the owned state is no longer what CHIM wrote and is left alone.
         enum class Release : std::uint8_t { DONE, PENDING, FAILED };
@@ -121,6 +126,17 @@ namespace chim {
 
         // The qualified no-local-bed package, or nullptr. A plain Wait package is never returned here.
         const RE::TESPackage* fallbackSleepPackage() const { return sleepFallbackPackage; }
+
+        // The pace this slot's follow packages use now.
+        Pace pace() const { return currentPace; }
+
+        // Game thread: sets the preferred speed of this slot's own Follow and Follow Actor packages, then asks
+        // argActor's AI to choose its package again. False when the slot is not qualified.
+        bool setPace(RE::Actor& argActor, Pace argPace);
+
+        // Game thread: puts this slot's follow packages back to the generated speed. Every release, a new order and
+        // a world change call it, so a pace never outlives the order it was set for.
+        void resetPace();
 
         // Game thread: turns the order mode off, so neither owned package can run. Writes only CHIM's
         // own global and works without qualification, which a saved order on another runtime needs.
@@ -287,6 +303,11 @@ namespace chim {
         RE::TESQuest* quest = nullptr;
         RE::BGSRefAlias* actorAlias = nullptr;
         RE::BGSRefAlias* markerAlias = nullptr;
+        // The pace set_pace last applied to this slot's follow packages.
+        Pace currentPace = Pace::DEFAULT;
+        // The preferred speeds qualify() read from the generated follow packages, restored by resetPace().
+        RE::PACKAGE_DATA::PreferredSpeed followGeneratedSpeed = RE::PACKAGE_DATA::PreferredSpeed::kWalk;
+        RE::PACKAGE_DATA::PreferredSpeed followActorGeneratedSpeed = RE::PACKAGE_DATA::PreferredSpeed::kWalk;
         RE::TESPackage* followPackage = nullptr;
         RE::TESPackage* waitPackage = nullptr;
         // nullptr when the selected set has no Sit package; Sit is then never offered or carried out.
