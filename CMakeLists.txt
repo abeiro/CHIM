@@ -160,6 +160,8 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
+		src/features/quests/QuestObjectiveLookup.cpp src/features/quests/QuestObjectiveLookup.h
+		src/features/quests/QuestMemory.cpp src/features/quests/QuestMemory.h
 		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
 		src/features/quests/QuestMilestoneWatch.cpp src/features/quests/QuestMilestoneWatch.h
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
@@ -266,11 +268,14 @@ add_commonlibsse_plugin(
 		src/features/vision/InterfaceHide.cpp src/features/vision/InterfaceHide.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
 		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
+		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
+		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
 		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
+		src/skyrim/PerceptionScan.cpp src/skyrim/PerceptionScan.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
