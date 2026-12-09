@@ -29,6 +29,8 @@
  *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
  *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
  *     save of the record being read has an unknown outcome; only a read that ends well clears it.
+ *     When the first state of a new opening is a read of one NPC ("what": "npc", the NPC editor key),
+ *     the page opens that NPC's editor at once, and closing the editor closes the window.
  *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
@@ -52,7 +54,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 8;
+    window.chim4ConfigVersion = 9;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -106,6 +108,9 @@
     var globalGroup = '';
     var selectedProfile = 0;
     var editorNpc = 0;
+    // True when this opening came from [Npcs] EditKey: the plugin opened the editor of one NPC, and
+    // closing that editor closes the whole window.
+    var direct = false;
     var editorTab = 'general';
     var editorSaved = false;
     var npcQuery = {offset: 0, search: '', profile: 0};
@@ -1296,7 +1301,9 @@
     // The name of a profile for an NPC card; an NPC without one uses the default profile.
     function profileLabel(id) {
         if (id === null) { return 'Default profile'; }
-        var match = store.npcs ? store.npcs.profiles.filter(function (profile) { return profile.id === id; })[0] : null;
+        // The NPC list's profiles, else the NPC read's own (the editor key opens without the list).
+        var source = store.npcs || store.npc;
+        var match = source ? source.profiles.filter(function (profile) { return profile.id === id; })[0] : null;
         return match ? match.label : 'Profile ' + id;
     }
 
@@ -2022,6 +2029,12 @@
             if (byId('relation-save-note')) { byId('relation-save-note').scrollIntoView({block: 'center'}); }
             return;
         }
+        // Opened by the NPC editor key: there is no list to go back to, so the window closes (asking
+        // first about unsaved edits).
+        if (direct) {
+            closeWindow();
+            return;
+        }
         var id = editorNpc;
         editorNpc = 0;
         resetRelation();
@@ -2209,7 +2222,16 @@
             profileAct = newProfileAct();
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
-            byId('tab-globals').focus();
+            // The NPC editor key opens with a read of one NPC: the editor is shown over the NPCs page.
+            direct = state.what === 'npc' && Number(state.id) > 0;
+            if (direct) {
+                page = 'npcs';
+                editorNpc = Number(state.id);
+                editorTab = 'general';
+                editorSaved = false;
+            } else {
+                byId('tab-globals').focus();
+            }
         } else if (state.opening !== opening || !active || (retired && state.status !== 'closed')) {
             return;
         }
@@ -2242,6 +2264,9 @@
             review(scope);
         }
         render();
+        if (direct && state.status === 'loading' && editorNpc && !document.querySelector('#editor-modal :focus')) {
+            document.querySelector('.editor-tab').focus();
+        }
         // An NPC read that ended while its Relationships tab is shown is followed by the list there.
         startRelation();
         startPresets();

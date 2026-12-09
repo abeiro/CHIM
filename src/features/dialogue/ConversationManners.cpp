@@ -59,6 +59,7 @@ namespace chim {
         }
         addressed = listenerId;
         addressedChain = argChainId;
+        lastAddressed = listenerId;
         VanillaVoiceMute::hold(&argListener, REPLY_WAIT_SECONDS);
     }
 

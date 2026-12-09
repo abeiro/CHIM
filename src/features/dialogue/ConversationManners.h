@@ -34,6 +34,10 @@ namespace chim {
         // taken the attention since.
         static void onRequestRefused(const std::string& argChainId);
 
+        // Game thread. The NPC the player's words went to last, kept after its reply; 0 before the first
+        // line. [Npcs] EditKey edits it when the crosshair is on nobody.
+        static RE::FormID lastListener() { return lastAddressed; }
+
     private:
         // Game thread only.
         static inline std::uint64_t epoch = 0;
@@ -41,5 +45,6 @@ namespace chim {
         static inline std::optional<std::chrono::steady_clock::time_point> calmSince;
         static inline RE::FormID addressed = 0;
         static inline std::string addressedChain;
+        static inline RE::FormID lastAddressed = 0;
     };
 }

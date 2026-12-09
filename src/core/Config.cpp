@@ -34,6 +34,7 @@ namespace chim {
             {Hotkey::OpenMic, "Voice.OpenMicKey", "Voice", "OpenMicKey"},
             {Hotkey::Soulgaze, "Soulgaze.Key", "Soulgaze", "Key"},
             {Hotkey::Interact, "Interact.Key", "Interact", "Key"},
+            {Hotkey::NpcEdit, "Npcs.EditKey", "Npcs", "EditKey"},
         };
         static_assert(std::size(HOTKEYS) == static_cast<std::size_t>(Hotkey::Count));
 
@@ -55,6 +56,7 @@ namespace chim {
                 case Hotkey::OpenMic: return argConfig.voice.openMicKey;
                 case Hotkey::Soulgaze: return argConfig.soulgazeKey;
                 case Hotkey::Interact: return argConfig.interactKey;
+                case Hotkey::NpcEdit: return argConfig.npcEditKey;
                 default: return 0.0f;
             }
         }
@@ -331,6 +333,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
                 number(key, value, 0.0f, 255.0f, config.npcResetKey);
+            } else if (section == "npcs" && key == "editkey") {
+                number(key, value, 0.0f, 255.0f, config.npcEditKey);
             } else if (section == "chat" && key == "togglekey") {
                 number(key, value, 0.0f, 255.0f, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
@@ -474,6 +478,15 @@ namespace chim {
                                     interactKey == static_cast<std::uint32_t>(config.voice.openMicKey))) {
             spdlog::warn("config_ignored key=interact.key value={} reason=key_conflict", interactKey);
             config.interactKey = 0.0f;
+        }
+        // The NPC editor key came after the Interact key, so it gives way to every other key.
+        const auto editKey = static_cast<std::uint32_t>(config.npcEditKey);
+        if (editKey != 0 && (takenBefore(editKey) || editKey == static_cast<std::uint32_t>(config.menuToggleKey) ||
+                                editKey == static_cast<std::uint32_t>(config.chatContextKey) ||
+                                editKey == static_cast<std::uint32_t>(config.voice.openMicKey) ||
+                                editKey == static_cast<std::uint32_t>(config.interactKey))) {
+            spdlog::warn("config_ignored key=npcs.editkey value={} reason=key_conflict", editKey);
+            config.npcEditKey = 0.0f;
         }
         // The keys in use start as the checked startup values; the MCM may change them from here on.
         publishKeys(config);

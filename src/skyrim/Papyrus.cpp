@@ -334,6 +334,7 @@ namespace {
         {"Npcs.ActivateKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcActivate)); }},
         {"Npcs.ResetKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcReset)); }},
         {"Interact.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Interact)); }},
+        {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
