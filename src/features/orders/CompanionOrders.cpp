@@ -208,6 +208,34 @@ namespace chim {
         return nullptr;
     }
 
+    std::optional<OrderQuest::Pace> CompanionOrders::followPace(RE::Actor& argActor) {
+        // Only an applied order of CHIM's own Follow or Follow Actor package, with nothing pending on its slot.
+        for (auto& slot : slots) {
+            if (!slot.active || slot.transition || slot.cleanup || slot.blocked || slot.active->formId != argActor.GetFormID() ||
+                slot.active->actor.get().get() != &argActor ||
+                (slot.active->mode != OrderQuest::Mode::FOLLOW && slot.active->mode != OrderQuest::Mode::FOLLOW_ACTOR)) {
+                continue;
+            }
+            return slot.quest.pace();
+        }
+        return std::nullopt;
+    }
+
+    const char* CompanionOrders::setFollowPace(RE::Actor& argActor, OrderQuest::Pace argPace) {
+        for (auto& slot : slots) {
+            if (!slot.active || slot.transition || slot.cleanup || slot.blocked || slot.active->formId != argActor.GetFormID() ||
+                slot.active->actor.get().get() != &argActor ||
+                (slot.active->mode != OrderQuest::Mode::FOLLOW && slot.active->mode != OrderQuest::Mode::FOLLOW_ACTOR)) {
+                continue;
+            }
+            if (slot.quest.pace() == argPace) {
+                return "unchanged";
+            }
+            return slot.quest.setPace(argActor, argPace) ? "pace_set" : "records_missing";
+        }
+        return "no_follow_order";
+    }
+
     CompanionOrders::Slot* CompanionOrders::freeSlot() {
         // The first free slot, so the order of the slots used is always the same.
         for (auto& slot : slots) {
