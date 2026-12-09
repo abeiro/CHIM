@@ -164,6 +164,11 @@ namespace chim {
         return false;
     }
 
+    bool BglLetterNotes::storeText(const std::string& argTitle, const std::string& argBody) {
+        // The same file a Background Life letter of that title uses, so the read path shows it unchanged.
+        return !argBody.empty() && !Text::folded(argTitle).empty() && writeFile(textPath(argTitle), argBody);
+    }
+
     std::string BglLetterNotes::openBookTitle(RE::TESObjectBOOK& argBook) {
         // From the world the reference carries the name; from the inventory, the entry selected when the
         // book was opened does. Any other source falls back to the book's own name.

@@ -88,6 +88,15 @@ namespace chim {
         // letterNoteHandedOff or letterNoteFailed. Returns false when the helper could not be queued.
         static bool letterNoteToCourier(RE::TESObjectBOOK* argNote, const std::string& argTitle, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.QuestAssetGive(base, count, name): the player receives argCount
+        // of argBase, or one copy renamed argName when argName is not empty. Returns false when the helper
+        // could not be queued.
+        static bool questAssetGive(RE::TESBoundObject* argBase, std::int32_t argCount, const std::string& argName);
+
+        // Game thread only. Queues CHIM_Helpers.QuestAssetDelete(ref), which flags argReference for deletion
+        // (it goes once it is not seen). Returns false when the helper could not be queued.
+        static bool questAssetDelete(RE::TESObjectREFR* argReference);
+
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);

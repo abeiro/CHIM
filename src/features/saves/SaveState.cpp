@@ -16,6 +16,7 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/quests/QuestMilestones.h"
+#include "features/quests/QuestAssets.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/RollbackPrompt.h"
@@ -298,6 +299,7 @@ namespace chim {
         NarratorCheckpoint::write(*argInterface, narrator);
         RelationshipCheckpoint::write(*argInterface, relationships);
         QuestProgress::write(*argInterface, quests);
+        QuestAssets::write(*argInterface);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
         NpcTravel::write(*argInterface);
@@ -338,6 +340,10 @@ namespace chim {
             }
             if (type == QuestProgress::RECORD_TYPE) {
                 QuestProgress::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == QuestAssets::RECORD_TYPE) {
+                QuestAssets::read(*argInterface, version, length);
                 continue;
             }
             if (type == VanillaVoiceMute::RECORD_TYPE) {
@@ -384,6 +390,7 @@ namespace chim {
         NarratorCheckpoint::reset();
         RelationshipCheckpoint::reset();
         QuestProgress::reset();
+        QuestAssets::reset();
         BglRoster::reset();
         NpcTravel::reset();
         VanillaDialogue::reset();

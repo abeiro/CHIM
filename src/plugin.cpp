@@ -24,6 +24,7 @@
 #include "features/rpc/GameStateRpc.h"
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
+#include "features/quests/QuestAssets.h"
 #include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -76,6 +77,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::BglPositionRpc::install();
     chim::GameStateRpc::install();
     chim::QuestProgressRpc::install();
+    chim::QuestAssets::install();
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();

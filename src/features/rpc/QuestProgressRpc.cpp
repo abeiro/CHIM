@@ -4,6 +4,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
+#include "features/quests/QuestAssets.h"
 
 #include <algorithm>
 #include <array>
@@ -208,6 +209,10 @@ namespace chim {
         result["last_event_id"] = std::to_string(answer.lastEventId);
         result["action_id"] = argParams.at("action_id");
         result["outcome"] = outcomeName(answer.outcome);
+        // The new step's NPCs, items and letters are placed now, on the same game thread, from the server's list.
+        if (answer.outcome == QuestProgress::Outcome::Applied) {
+            QuestAssets::onAdvanced(*session, questId, *revision, answer.currentStep);
+        }
         return reply(*session, QuestProgress::Failure::None, std::move(result));
     }
 

@@ -785,6 +785,37 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::questAssetGive(RE::TESBoundObject* argBase, std::int32_t argCount, const std::string& argName) {
+        // The helper gives the item; nothing reports back. False means it will not run.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argBase || argCount < 1) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* form = static_cast<RE::TESForm*>(argBase);
+        auto* args = RE::MakeFunctionArguments(std::move(form), std::int32_t{argCount}, RE::BSFixedString(argName));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "QuestAssetGive", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=QuestAssetGive", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::questAssetDelete(RE::TESObjectREFR* argReference) {
+        // Papyrus Delete keeps the reference until it is no longer seen, so nothing vanishes in view.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argReference) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argReference));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "QuestAssetDelete", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=QuestAssetDelete", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken) {
         // The helper changes the game and calls notifyCombatAction. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

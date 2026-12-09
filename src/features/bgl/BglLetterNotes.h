@@ -54,6 +54,10 @@ namespace chim {
         // Registers both methods with RpcDispatcher. Called once from the plugin entry point.
         static void install();
 
+        // Any thread: stores argBody as the text shown for a NOTE_BOOK copy named argTitle (AI quest letters
+        // use the same notes). False when it could not be written.
+        static bool storeText(const std::string& argTitle, const std::string& argBody);
+
         // Game thread: the title of the book the menu shows. The name of the reference read in the world,
         // or of the inventory entry selected when it was read from the inventory; the book's own name otherwise.
         static std::string openBookTitle(RE::TESObjectBOOK& argBook);
