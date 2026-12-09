@@ -13,6 +13,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/NpcPerception.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
@@ -293,6 +294,12 @@ namespace chim {
             }
             if (!comment->event.empty()) {
                 body["event"] = comment->event;
+            }
+            // What the speaker can see from its own eyes, for the comment it is about to make.
+            if (const auto speaker = comment->speaker.get()) {
+                if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
+                    body["npc_perception"] = std::move(*perception);
+                }
             }
             if (comment->details.is_object() && !comment->details.empty()) {
                 body["details"] = comment->details;
