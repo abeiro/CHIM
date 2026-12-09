@@ -70,6 +70,11 @@ namespace chim {
         // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
+        // Game thread, after each player cell event. Ends the exchange, on the server too, once the player has left
+        // the place its root line was spoken in: an interior is its own place, and every exterior cell of one
+        // worldspace is one place, so walking across a cell border in the wild keeps the conversation going.
+        static void onPlayerCellChanged();
+
         // The Rechat mode in use: "off", "tight", "conversational", "group" or "random". It is [Dialogue]
         // RechatMode until the player picks another one in the chat; that choice lasts until the game is closed.
         // Every mode but off is sent as the root line's rechat_mode; the server orders the follow-ups (group:

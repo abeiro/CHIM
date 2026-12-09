@@ -932,6 +932,8 @@ namespace chim {
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
                         GameTask::add(tasks, []() {
                             NarratorDialogue::onPlayerCellChanged();
+                            // A Rechat exchange belongs to the place its root line was spoken in.
+                            DialogueResults::onPlayerCellChanged();
                             // An assistant answer belongs to the place it was asked in, like a narrator reply.
                             AssistantDialogue::onPlayerCellChanged();
                         });
