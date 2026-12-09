@@ -537,6 +537,8 @@ namespace chim {
             unsigned maxTurns = 2;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
+            // Where the root line was spoken: the interior cell, or the worldspace outside (see onPlayerCellChanged).
+            RE::FormID place = 0;
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
@@ -685,6 +687,18 @@ namespace chim {
             exchange.reset();
             rechatNarratorWaiting = false;
             rechatReady.notify_all();
+        }
+
+        // Returns the player's place: the interior cell, or the worldspace for any exterior cell; 0 when unknown.
+        // The same rule as the narrator's (NarratorDialogue::onPlayerCellChanged). Game thread only.
+        RE::FormID playerPlace() {
+            auto*       player = RE::PlayerCharacter::GetSingleton();
+            const auto* cell = player ? player->GetParentCell() : nullptr;
+            if (!cell) {
+                return 0;
+            }
+            const auto* world = cell->IsInteriorCell() ? nullptr : player->GetWorldspace();
+            return world ? world->GetFormID() : cell->GetFormID();
         }
 
         // Best-effort closure of only this exchange, even when ordinary root speech is still queued.
@@ -1387,6 +1401,25 @@ namespace chim {
         clearRechat();
     }
 
+    void DialogueResults::onPlayerCellChanged() {
+        // The place is read on the game thread; the reset itself takes the Rechat lock, so it runs after this one.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        const auto place = playerPlace();
+        std::string chain;
+        {
+            std::lock_guard lock(rechatMutex);
+            if (!exchange || exchange->place == 0 || place == 0 || exchange->place == place) {
+                return;
+            }
+            chain = exchange->chain;
+        }
+        // A follow-up asked for after this would come from NPCs the player left behind, so none is asked for.
+        spdlog::info("rechat_ended reason=place_changed chain={}", chain);
+        resetRechat(true);
+    }
+
     std::string_view DialogueResults::rechatMode() {
         // No copy: the input poll asks on every tick. Config's text lives as long as the plugin.
         const auto choice = rechatChoice.load();
@@ -1447,6 +1480,7 @@ namespace chim {
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
+        fresh.place = playerPlace();
         // No same-cell test against the responder: it is not reliable "in the wild", where nearby
         // actors can be in adjacent exterior cells. Hearing distance is checked when lines play.
         const auto capture = [&](RE::Actor* actor) {
