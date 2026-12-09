@@ -7,17 +7,21 @@
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
 #include "features/speech/NamedGesture.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
+#include "features/dialogue/PlayerAttention.h"
+#include "features/narrator/NarratorCheckpoint.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,6 +30,7 @@
 #include <future>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -44,6 +49,69 @@ namespace chim {
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
         constexpr float SPEAKING_VOICE_TIMER = 10.0f;
         constexpr float PI = 3.14159265358979323846f;
+        // The longest text one private narrator cue page shows, in bytes.
+        constexpr std::size_t NARRATOR_PAGE_BYTES = 160;
+        // The shortest time one page of a reply with audio stays on screen.
+        constexpr double NARRATOR_PAGE_MIN_SECONDS = 1.5;
+
+        bool isPageSpace(char argCharacter) {
+            return argCharacter == ' ' || argCharacter == '\n' || argCharacter == '\r' || argCharacter == '\t';
+        }
+
+        // Splits argText into cue pages of at most argLimit bytes. A page ends after the last space that fits, so
+        // a word is never split unless it alone is longer than a page; then it is cut at a UTF-8 character
+        // boundary. Pages carry no leading or trailing white space.
+        std::vector<std::string> narratorPages(const std::string& argText, std::size_t argLimit) {
+            std::vector<std::string> pages;
+            std::size_t offset = 0;
+            while (offset < argText.size()) {
+                while (offset < argText.size() && isPageSpace(argText[offset])) {
+                    ++offset;
+                }
+                if (offset >= argText.size()) {
+                    break;
+                }
+                auto page = Text::limit(argText.substr(offset), argLimit);
+                auto used = page.size();
+                if (used == 0) {
+                    break;
+                }
+                if (offset + used < argText.size() && !isPageSpace(argText[offset + used])) {
+                    std::size_t space = page.size();
+                    while (space > 0 && !isPageSpace(page[space - 1])) {
+                        --space;
+                    }
+                    if (space > 0) {
+                        used = space;
+                        page.resize(space);
+                    }
+                }
+                while (!page.empty() && isPageSpace(page.back())) {
+                    page.pop_back();
+                }
+                if (!page.empty()) {
+                    pages.push_back(std::move(page));
+                }
+                offset += used;
+            }
+            return pages;
+        }
+
+        // Public inline narration is voiced by the selected private narrator, so Recent Context names it with that
+        // narrator's configured name; without one it names the NPC who owns the reply, and never a fixed label.
+        std::string inlineNarrationAuthor(const SpeechLine& argLine) {
+            if (const auto session = LoadEpoch::sessionOf(argLine.originEpoch)) {
+                if (const auto manifest = NarratorCheckpoint::view(*session); manifest && !manifest->name.empty()) {
+                    return manifest->name;
+                }
+            }
+            if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
+                if (auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId)) {
+                    return Text::from(owner->GetDisplayFullName());
+                }
+            }
+            return {};
+        }
 
         // The actor that speaks argSpeakerId: the player stands in for the narrator.
         RE::Actor* speakerActor(RE::FormID argSpeakerId) {
@@ -53,14 +121,25 @@ namespace chim {
             return RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
         }
 
+        // True while argActor, the voice of argSpeakerId, can speak. The player and the narrator, who is
+        // voiced through the player, only need to be alive; an NPC must also be conscious.
+        bool ableToSpeak(RE::Actor& argActor, RE::FormID argSpeakerId) {
+            const bool npc = argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID;
+            return npc ? SpeakerEligibility::conscious(argActor) : !argActor.IsDead();
+        }
+
         // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
-        // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns; a new
-        // line for either in that time keeps it silent. Unmuted ids (player, narrator, 0) are ignored.
-        void releaseVanillaVoices(RE::FormID argSpeakerId, RE::FormID argListenerId) {
-            const float seconds = Config::get().audio.vanillaVoiceRestoreSeconds;
-            VanillaVoiceMute::releaseLater(argSpeakerId, seconds);
+        // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns, and keep
+        // looking at each other for [Audio] HeadTrackingReleaseSeconds, so the next line of the same
+        // exchange does not turn the head again; a new line for either in that time keeps both.
+        // Ids CHIM did not mute or turn (player, narrator, 0) are ignored.
+        void releaseLineActors(RE::FormID argSpeakerId, RE::FormID argListenerId) {
+            const auto& audio = Config::get().audio;
+            VanillaVoiceMute::releaseLater(argSpeakerId, audio.vanillaVoiceRestoreSeconds);
+            HeadTracking::releaseLater(argSpeakerId, audio.headTrackingReleaseSeconds);
             if (argListenerId != argSpeakerId) {
-                VanillaVoiceMute::releaseLater(argListenerId, seconds);
+                VanillaVoiceMute::releaseLater(argListenerId, audio.vanillaVoiceRestoreSeconds);
+                HeadTracking::releaseLater(argListenerId, audio.headTrackingReleaseSeconds);
             }
         }
 
@@ -302,6 +381,25 @@ namespace chim {
         }
     }
 
+    void SpeakerManager::dropWaitingLines() {
+        // Comment lines stay: combat barks and combat comments are retired by their own witnesses. Every
+        // dropped line is reported skipped, outside the lock, so nobody keeps waiting for it.
+        std::deque<QueuedLine> dropped;
+        {
+            std::lock_guard lock(mutex);
+            ++dropGeneration;
+            std::deque<QueuedLine> kept;
+            for (auto& entry : queue) {
+                (entry.line.commentCurrent ? kept : dropped).push_back(std::move(entry));
+            }
+            queue.swap(kept);
+        }
+        for (const auto& entry : dropped) {
+            report(entry.line, SpeechOutcome::SKIPPED);
+        }
+        spdlog::info("speech_waiting_lines_dropped count={}", dropped.size());
+    }
+
     void SpeakerManager::stopObsoleteNarrator() {
         std::lock_guard lock(mutex);
         if (activeNarrator && !activeNarrator()) {
@@ -424,6 +522,21 @@ namespace chim {
         return preparedSpeaker;
     }
 
+    bool SpeakerManager::hasLineFor(RE::FormID argActorId) {
+        // The line on the worker is checked by its speaker only: a listener's turn is renewed when that
+        // line begins. Queued lines are checked by speaker and listener.
+        if (argActorId == 0) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        if (preparedSpeaker == argActorId || (speaking && speakingActor == argActorId)) {
+            return true;
+        }
+        return std::any_of(queue.begin(), queue.end(), [argActorId](const QueuedLine& argEntry) {
+            return argEntry.line.speakerId == argActorId || argEntry.line.listenerId == argActorId;
+        });
+    }
+
     void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
         // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
         std::lock_guard lock(mutex);
@@ -448,6 +561,7 @@ namespace chim {
                 entry = std::move(queue.front());
                 queue.pop_front();
                 processingOrdinaryLine = !entry.line.commentCurrent;
+                takenDropGeneration = dropGeneration.load();
                 generation = entry.group ? entry.group->generation : stopGeneration.load();
             }
             const auto& line = entry.line;
@@ -482,7 +596,9 @@ namespace chim {
     // Actorless replies use the guarded HUD cue, with optional audio and cancellable text pages.
     void SpeakerManager::speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration) {
         const auto& narrator = *argLine.narrator;
-        if (!narrator.current || narrator.name.empty() || argLine.text.empty()) {
+        // White space alone has no page to show, so it is skipped like empty text and its audio never plays.
+        const auto pages = narratorPages(argLine.text, NARRATOR_PAGE_BYTES);
+        if (!narrator.current || narrator.name.empty() || pages.empty()) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -492,7 +608,8 @@ namespace chim {
         bool admitted = false;
         {
             std::lock_guard lock(mutex);
-            admitted = microphoneHolder == 0 && current() &&
+            // A narrator line combat dropped before it was heard never starts; one being heard finishes.
+            admitted = microphoneHolder == 0 && current() && dropGeneration.load() == takenDropGeneration &&
                 (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load());
             speaking = admitted;
             speakingActor = admitted ? argLine.speakerId : 0;
@@ -532,9 +649,28 @@ namespace chim {
         bool delivered = false;
         bool audioCompleted = false;
         bool presentationFailed = false;
+        // The first page the text-only loop shows: 0 to show all of the text when audio is missing or failed.
+        std::size_t textFrom = 0;
         if (narrator.audio) {
-            const double seconds = narrator.audio->durationSeconds() + 2.0;
-            if (!showPage(Text::limit(argLine.text, 160), seconds)) {
+            const double audioSeconds = narrator.audio->durationSeconds();
+            const double seconds = audioSeconds + 2.0;
+            // A long reply is paged across the audio: each page starts when the audio reaches its share of the text.
+            std::size_t textBytes = 0;
+            for (const auto& page : pages) {
+                textBytes += page.size();
+            }
+            // Each page stays at least NARRATOR_PAGE_MIN_SECONDS, so short audio never flips through pages unread.
+            std::vector<double> pageStarts;
+            std::size_t before = 0;
+            for (const auto& page : pages) {
+                double start = textBytes == 0 ? 0.0 : audioSeconds * static_cast<double>(before) / static_cast<double>(textBytes);
+                if (!pageStarts.empty()) {
+                    start = (std::max)(start, pageStarts.back() + NARRATOR_PAGE_MIN_SECONDS);
+                }
+                pageStarts.push_back(start);
+                before += page.size();
+            }
+            if (pages.empty() || !showPage(pages.front(), seconds)) {
                 presentationFailed = true;
             } else {
                 std::uint64_t line = 0;
@@ -551,7 +687,9 @@ namespace chim {
                         });
                     }
                 }
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+                const auto started = std::chrono::steady_clock::now();
+                const auto deadline = started + std::chrono::duration<double>(seconds);
+                std::size_t shown = 0;
                 while (line && current() && ChatView::narratorCueState(cue) == ChatView::CueState::Rendered &&
                     std::chrono::steady_clock::now() < deadline) {
                     if (player.outputCompletedId() == line) {
@@ -561,18 +699,29 @@ namespace chim {
                     if (player.appliedId() >= line && player.playingId() != line && player.completedId() != line) {
                         break;
                     }
+                    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                    if (shown + 1 < pages.size() && elapsed >= pageStarts[shown + 1]) {
+                        // A page that cannot be shown leaves no rendered cue, which ends playback below.
+                        ++shown;
+                        showPage(pages[shown], (std::max)(seconds - elapsed, 1.0));
+                        continue;
+                    }
                     std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
                 }
                 if (!audioCompleted && line) {
                     player.stop();
                 }
                 presentationFailed = ChatView::narratorCueState(cue) != ChatView::CueState::Rendered;
-                delivered = audioCompleted;
+                // Audio that ended before its last pages leaves them to the text loop, timed by their reading time.
+                delivered = audioCompleted && shown + 1 >= pages.size();
+                if (audioCompleted && !delivered) {
+                    textFrom = shown + 1;
+                }
             }
         }
         // Missing, invalid or failed audio falls back to all of the text, never to a false audio receipt.
-        for (std::size_t offset = 0; !delivered && !presentationFailed && current() && offset < argLine.text.size();) {
-            const auto page = Text::limit(argLine.text.substr(offset), 160);
+        for (std::size_t index = textFrom; !delivered && !presentationFailed && current() && index < pages.size();) {
+            const auto& page = pages[index];
             const double seconds = estimateSeconds(page);
             if (page.empty() || !showPage(page, seconds)) {
                 presentationFailed = true;
@@ -597,8 +746,8 @@ namespace chim {
                 presentationFailed = true;
                 break;
             }
-            offset += page.size();
-            delivered = offset == argLine.text.size();
+            ++index;
+            delivered = index == pages.size();
         }
         {
             std::lock_guard lock(mutex);
@@ -637,10 +786,20 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // dropWaitingLines() ran after this line was taken. A line not yet heard is dropped with the rest.
+        // One being heard is finished: the turn, exchange and scene that the cancel retired no longer end it.
+        bool       heard = false;
+        const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
-            return stopGeneration.load() != argGeneration || (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
+            if (stopGeneration.load() != argGeneration || (argLine.commentCurrent && !argLine.commentCurrent()) ||
+                (argLine.journalCurrent && !argLine.journalCurrent())) {
+                return true;
+            }
+            if (dropped()) {
+                return !heard;
+            }
+            return (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
                 (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) ||
-                (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent()) ||
                 (argLine.playbackCurrent && !argLine.playbackCurrent());
         };
         const auto& audio = Config::get().audio;
@@ -683,6 +842,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
+            heard = !stopped;
             speakingActor = stopped ? 0 : argLine.speakerId;
         }
         if (stopped) {
@@ -709,7 +869,7 @@ namespace chim {
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
                 GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, handle = argLine.commentSpeaker]() {
-                    releaseVanillaVoices(speakerId, listenerId);
+                    releaseLineActors(speakerId, listenerId);
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                         clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID);
                     }
@@ -774,7 +934,7 @@ namespace chim {
 
         if (!aborted && argLine.rechatActorsCurrent) {
             if (argLine.rechatChild) {
-                aborted = !argLine.rechatActorsCurrent();
+                aborted = !argLine.rechatActorsCurrent() && !dropped();
             } else {
                 argLine.rechatActorsCurrent();
             }
@@ -836,7 +996,7 @@ namespace chim {
                 hasSnapshot = state->hasSnapshot;
             }
             if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone) ||
-                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
+                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent() && !dropped())) {
                 aborted = true;
                 break;
             }
@@ -908,7 +1068,7 @@ namespace chim {
                     auto* groupActor = groupActorId != 0 && groupActorId != speakerId
                         ? RE::TESForm::LookupByID<RE::Actor>(groupActorId) : nullptr;
                     const bool groupActorGone = groupActorId != 0 && groupActorId != speakerId &&
-                        (!groupActor || !groupActor->Is3DLoaded() || groupActor->IsDead());
+                        (!groupActor || !groupActor->Is3DLoaded() || !SpeakerEligibility::conscious(*groupActor));
                     if (groupActorGone) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
@@ -953,7 +1113,7 @@ namespace chim {
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            releaseVanillaVoices(speakerId, listenerId);
+            releaseLineActors(speakerId, listenerId);
             if (ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
                 clearSpeaker(speakerId, moveMouth);
             }
@@ -1050,7 +1210,8 @@ namespace chim {
             return;
         }
         Subtitles::clear(actor);
-        // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call.
+        // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
+        // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID) {
             Papyrus::endDialogue(actor);
         }
@@ -1208,30 +1369,27 @@ namespace chim {
         // A narration part is voiced by the player, so the reply's NPC is checked on its own.
         if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
             auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId);
-            if (!owner || !owner->Is3DLoaded() || owner->IsDead()) {
+            if (!owner || !owner->Is3DLoaded() || !SpeakerEligibility::conscious(*owner)) {
                 return false;
             }
         }
         auto* actor = speakerActor(argLine.speakerId);
-        if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
+        if (!actor || !actor->Is3DLoaded() || !ableToSpeak(*actor, argLine.speakerId)) {
             return false;
         }
         if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
             return false;
         }
-        const bool dispatched = Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        const bool dispatched = !argLine.hideSubtitle && Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }
         if (!argLine.onPresentation) {
-            // Narration stays on the centered voice. The chat line keeps the NPC who owns the reply.
-            std::string author = "Narrator";
+            // Narration stays on the centered voice. Its subtitle above goes through the player actor, but the game's
+            // subtitles show no speaker name, so only the Recent Context line names a speaker.
+            std::string author;
             if (argLine.speakerId == SpeechLine::NARRATOR_ID) {
-                if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
-                    if (auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId)) {
-                        author = Text::from(owner->GetDisplayFullName());
-                    }
-                }
+                author = inlineNarrationAuthor(argLine);
             } else {
                 author = Text::from(actor->GetDisplayFullName());
             }
@@ -1246,9 +1404,23 @@ namespace chim {
                 argLine.listenerId != SpeechLine::PLAYER_ID) {
                 VanillaVoiceMute::mute(RE::TESForm::LookupByID<RE::Actor>(argLine.listenerId));
             }
-            // Every NPC line tells other mods it started and turns speaker and listener to each other,
-            // as the old version did. Without a listener (0) the NPC faces the player.
-            Papyrus::fakeDialogueWith(actor, speakerActor(argLine.listenerId));
+            // Every NPC line tells other mods it started. Speaker and listener turn to each other only when
+            // the target changed, so a reply of several lines keeps the head still. Without a listener (0),
+            // or when the NPC is its own listener, it faces the player; the player is never turned.
+            auto* listener = speakerActor(argLine.listenerId);
+            if (!listener || listener == actor) {
+                listener = RE::PlayerCharacter::GetSingleton();
+            }
+            Papyrus::fakeDialogueWith(actor, listener);
+            HeadTracking::lookAt(actor, listener);
+            HeadTracking::lookAt(listener, actor);
+            // The line's head tracking now owns both actors; a PlayerAttention hold on either is dropped.
+            PlayerAttention::lineBegan(argLine.speakerId);
+            PlayerAttention::lineBegan(argLine.listenerId);
+        } else if (argLine.speakerId == SpeechLine::PLAYER_ID && argLine.listenerId != SpeechLine::PLAYER_ID &&
+                   argLine.listenerId != SpeechLine::NARRATOR_ID) {
+            // The player's own line: the NPC it is said to faces the player while the subtitle shows.
+            PlayerAttention::playerLineBegan(argLine.listenerId, argLine.originEpoch);
         }
 
         const auto expression = EXPRESSIONS.find(argLine.expression);
@@ -1269,7 +1441,7 @@ namespace chim {
         Snapshot snapshot;
         auto*    actor = speakerActor(argSpeakerId);
         auto*    playerCharacter = RE::PlayerCharacter::GetSingleton();
-        if (!actor || !playerCharacter || !actor->Is3DLoaded() || actor->IsDead()) {
+        if (!actor || !playerCharacter || !actor->Is3DLoaded() || !ableToSpeak(*actor, argSpeakerId)) {
             snapshot.speakerGone = true;
             return snapshot;
         }

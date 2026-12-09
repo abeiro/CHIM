@@ -1,6 +1,6 @@
 /*
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
- * the two exports and Save this place are shown at once, and the footer shows help for the control in
+ * the two exports and the Custom location card are shown at once, and the footer shows help for the control in
  * use; a compact tip beside the control repeats it.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
@@ -11,8 +11,10 @@
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
- *   {"action": "create_place", "name", "radius", "shared"}  the Save this place button
- *   {"action": "rename_place", "location_id", "name"}        Rename, with the place ID as text
+ *   {"action": "build_map_tiles"}   the Build map tiles button
+ *   {"action": "stop_map_tiles"}    the map tiles Stop button
+ *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save custom location here
+ *   {"action": "update_place", "location_id", "name", "tags", "description"}       Save changes, with the place ID as text
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
@@ -21,8 +23,11 @@
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
  *   window.chim4UtilitiesSetLocationExport(json)
  *     {"running", "total", "sent", "stored", "refused", "message"}  progress of the location export
+ *   window.chim4UtilitiesSetMapTiles(json)
+ *     {"running", "total", "done", "ready", "missing", "uploaded", "refused", "message"}  progress of Build map tiles
  *   window.chim4UtilitiesSetNamedPlace(json)
- *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "count", "limit", "message"}
+ *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "tags", "description", "parent", "hold",
+ *      "bgl_place", "count", "limit", "message"}
  *     the named place at the player's spot and the last answer
  * Everything the plugin sends is shown as plain text, never as markup.
  */
@@ -30,7 +35,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 6;
+    window.chim4UtilitiesVersion = 8;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -69,6 +74,11 @@
     var locationsBar = document.getElementById('locations-bar');
     var locationsCounts = document.getElementById('locations-counts');
     var locationsStatus = document.getElementById('locations-status');
+    var mapTilesBuildButton = document.getElementById('map-tiles-build');
+    var mapTilesStopButton = document.getElementById('map-tiles-stop');
+    var mapTilesBar = document.getElementById('map-tiles-bar');
+    var mapTilesCounts = document.getElementById('map-tiles-counts');
+    var mapTilesStatus = document.getElementById('map-tiles-status');
     var placeName = document.getElementById('place-name');
     var placeSize = document.getElementById('place-size');
     var placeShared = document.getElementById('place-shared');
@@ -76,6 +86,12 @@
     var placeRenameButton = document.getElementById('place-rename');
     var placeRemoveButton = document.getElementById('place-remove');
     var placeHere = document.getElementById('place-here');
+    var placeDetail = document.getElementById('place-detail');
+    var placeBgl = document.getElementById('place-bgl');
+    var placeDescription = document.getElementById('place-description');
+    var placeTypeBoxes = Array.prototype.slice.call(document.querySelectorAll('input[name="place-type"]'));
+    // The place whose values were last put in the fields, so a new answer for the same place keeps what is being typed.
+    var placeFilledFor = '';
     var placeStatus = document.getElementById('place-status');
     // The server ID of the named place the player stands in, as text; '' when there is none.
     var placeId = '';
@@ -258,7 +274,48 @@
         locationsStopButton.disabled = state.running !== true;
     };
 
-    // Shows the named place at the player's spot and the last answer, and which place buttons can be used.
+    // Shows the map tile build progress, like the exports: "Built N of M tiles" and what the server took.
+    window.chim4UtilitiesSetMapTiles = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        var total = count(state.total);
+        var done = count(state.done);
+        mapTilesBar.style.width = (total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0) + '%';
+        var sent = count(state.uploaded) + count(state.refused) > 0
+            ? ' ' + count(state.uploaded) + ' sent to the server, ' + count(state.refused) + ' refused.'
+            : '';
+        mapTilesCounts.textContent = total > 0
+            ? 'Built ' + done + ' of ' + total + ' tiles: ' + count(state.ready) + ' with terrain, ' + count(state.missing) + ' without.' + sent
+            : '';
+        mapTilesStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
+        mapTilesBuildButton.disabled = state.running === true;
+        mapTilesStopButton.disabled = state.running !== true;
+    };
+
+    // The ticked types, in the order of the chips.
+    function chosenTypes() {
+        return placeTypeBoxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+    }
+
+    // Marks each chip as ticked or not; the page's browser has no :has() selector.
+    function paintTypes() {
+        placeTypeBoxes.forEach(function (box) {
+            box.parentNode.classList.toggle('is-checked', box.checked);
+        });
+    }
+
+    placeTypeBoxes.forEach(function (box) {
+        box.addEventListener('change', paintTypes);
+    });
+
+    // Shows the custom location at the player's spot and the last answer, and which place buttons can be used.
     window.chim4UtilitiesSetNamedPlace = function (json) {
         var state;
         try {
@@ -278,15 +335,45 @@
         placeId = hasPlace ? state.place_id : '';
         placeShown = hasPlace ? state.name : '';
         placeIsShared = hasPlace && state.kind === 'curated';
+        var tags = Array.isArray(state.tags) ? state.tags.filter(function (tag) { return typeof tag === 'string' && tag !== ''; }) : [];
+        var parent = typeof state.parent === 'string' ? state.parent : '';
+        var hold = typeof state.hold === 'string' ? state.hold : '';
         if (hasPlace) {
             placeHere.textContent = state.name + (placeIsShared ? ' (every playthrough)' : ' (this playthrough)');
+            var where = parent !== '' ? 'under ' + parent + (hold !== '' && hold !== parent ? ', ' + hold : '') : (hold !== '' ? 'in ' + hold : '');
+            placeDetail.textContent = [tags.length > 0 ? tags.join(', ') : 'No type', where].filter(function (part) { return part !== ''; }).join(' · ');
+            placeBgl.hidden = false;
+            placeBgl.classList.toggle('is-ready', state.bgl_place === true);
+            placeBgl.textContent = state.bgl_place === true
+                ? 'Background Life can send NPCs here.'
+                : (parent === '' ? 'Not near a game location, so Background Life cannot send NPCs here.'
+                    : 'Add the type Home, Town or City so Background Life can send NPCs here.');
+            // Standing in another place fills the fields with its values, so Save changes edits it.
+            if (placeFilledFor !== state.place_id) {
+                placeFilledFor = state.place_id;
+                placeName.value = state.name;
+                placeDescription.value = typeof state.description === 'string' ? state.description : '';
+                placeTypeBoxes.forEach(function (box) { box.checked = tags.indexOf(box.value) !== -1; });
+                paintTypes();
+            }
         } else {
-            placeHere.textContent = state.outdoors === true ? 'No saved place here.' : 'Not outdoors.';
+            // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
+            if (placeFilledFor !== '') {
+                placeName.value = '';
+                placeDescription.value = '';
+                placeTypeBoxes.forEach(function (box) { box.checked = false; });
+                paintTypes();
+            }
+            placeFilledFor = '';
+            placeHere.textContent = state.outdoors === true ? 'No custom location here.' : 'Not outdoors.';
+            placeDetail.textContent = '';
+            placeBgl.hidden = true;
+            placeBgl.textContent = '';
         }
         var limit = count(state.limit);
         var message = typeof state.message === 'string' ? state.message : '';
         if (message === '' && limit > 0) {
-            message = count(state.count) + ' of ' + limit + ' places of this playthrough saved.';
+            message = count(state.count) + ' of ' + limit + ' custom locations of this playthrough saved.';
         }
         placeStatus.textContent = message;
         placeCreateButton.disabled = busy;
@@ -296,13 +383,14 @@
 
     placeCreateButton.addEventListener('click', function () {
         disarmRemove(true);
-        sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true});
+        sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true,
+            tags: chosenTypes(), description: placeDescription.value});
     });
 
     placeRenameButton.addEventListener('click', function () {
         disarmRemove(true);
         if (placeId !== '') {
-            sendCommand({action: 'rename_place', location_id: placeId, name: placeName.value});
+            sendCommand({action: 'update_place', location_id: placeId, name: placeName.value, tags: chosenTypes(), description: placeDescription.value});
         }
     });
 
@@ -372,6 +460,14 @@
 
     locationsStopButton.addEventListener('click', function () {
         sendCommand({action: 'stop_locations'});
+    });
+
+    mapTilesBuildButton.addEventListener('click', function () {
+        sendCommand({action: 'build_map_tiles'});
+    });
+
+    mapTilesStopButton.addEventListener('click', function () {
+        sendCommand({action: 'stop_map_tiles'});
     });
 
     exportButton.addEventListener('click', function () {
@@ -459,8 +555,8 @@
             sendCommand({action: 'close'});
             return;
         }
-        // Page and arrow keys keep their meaning inside the name field and the size picker.
-        if (event.target === placeName || event.target === placeSize) {
+        // Page and arrow keys keep their meaning inside the name field, the size picker and the description.
+        if (event.target === placeName || event.target === placeSize || event.target === placeDescription) {
             return;
         }
         var onFooter = event.target === helpFooter;

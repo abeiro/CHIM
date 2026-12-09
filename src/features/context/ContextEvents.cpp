@@ -1,6 +1,8 @@
 // Context events. See ContextEvents.h.
 
 #include "features/context/ContextEvents.h"
+#include "features/context/VanillaDialogue.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -107,6 +109,13 @@ namespace chim {
             spdlog::info("location_event_dropped reason=unchanged location={:08X}", currentId);
             return;
         }
+        // The first location of a load is where the player already was, not a place just entered.
+        const bool entered = lastReportedEpoch == pending.originEpoch;
+        DialogueRequests::noteLocationChange();
+        if (const auto name = current ? Text::from(current->GetFullName()) : std::string(); entered && !name.empty()) {
+            DialogueRequests::noteEventComment("location_entered", {{"name", Text::limit(name, 80)},
+                {"location_rid", ReferenceResolver::toRid(currentId)}});
+        }
         lastReportedEpoch = pending.originEpoch;
         lastReportedLocation = currentId;
 
@@ -153,7 +162,7 @@ namespace chim {
         return result;
     }
 
-    void ContextEvents::onTopicInfo(bool argEnded) {
+    void ContextEvents::onTopicInfo(bool argEnded, RE::FormID argSpeaker, RE::FormID argTopicInfo) {
         // MenuTopicManager only has a topic and a speaker while the dialogue menu is talking; any
         // other line (greetings, scenes, combat barks) is read from the subtitles. A line that just
         // began may get its subtitle a frame later, so the subtitles are checked again then.
@@ -169,7 +178,19 @@ namespace chim {
         if (!tasks) {
             return;
         }
-        GameTask::add(tasks, [argEnded]() {
+        GameTask::add(tasks, [argEnded, argSpeaker, argTopicInfo]() {
+            // The topic is read on the game thread, before the subtitles it belongs to.
+            const auto* info = !argEnded && argSpeaker && argTopicInfo ? RE::TESForm::LookupByID<RE::TESTopicInfo>(argTopicInfo) : nullptr;
+            const auto* topic = info ? info->parentTopic : nullptr;
+            if (topic) {
+                auto* speaker = RE::TESForm::LookupByID<RE::Actor>(argSpeaker);
+                const auto* scene = speaker ? speaker->GetCurrentScene() : nullptr;
+                if (spokenTopics.size() > 64) {
+                    spokenTopics.clear();
+                }
+                spokenTopics[argSpeaker] = {static_cast<std::uint16_t>(topic->data.subtype.underlying()),
+                    topic->ownerQuest ? topic->ownerQuest->GetFormID() : 0, scene ? scene->GetFormID() : 0};
+            }
             scanSubtitles();
             const auto* laterTasks = SKSE::GetTaskInterface();
             if (!argEnded && laterTasks) {
@@ -190,6 +211,10 @@ namespace chim {
         // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
         // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
         // their subtitles are not reported a second time as ambient dialogue.
+        // The Vanilla Dialogue switch is off: the conversation is not added to AI context at all.
+        if (!VanillaDialogue::isEnabled()) {
+            return;
+        }
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* node = argMenu->selectedResponseNode;
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
@@ -243,11 +268,42 @@ namespace chim {
         }
     }
 
+    // The topic_kind of an ambient line: scene, hello, combat or detection by the topic's subtype, else misc.
+    const char* ContextEvents::topicKind(std::uint16_t argSubtype) {
+        using Subtype = RE::DIALOGUE_DATA::Subtype;
+        switch (static_cast<Subtype>(argSubtype)) {
+            case Subtype::kScene:
+                return "scene";
+            case Subtype::kHello:
+            case Subtype::kGoodBye:
+            case Subtype::kForceGreet:
+                return "hello";
+            case Subtype::kNormalToCombat:
+            case Subtype::kCombatToNormal:
+            case Subtype::kCombatToLost:
+            case Subtype::kLostToCombat:
+            case Subtype::kObserveCombat:
+            case Subtype::kCombatGrunt:
+            case Subtype::kSwingMeleeWeapon:
+            case Subtype::kShootBow:
+            case Subtype::kDetectFriendDie:
+                return "combat";
+            case Subtype::kAlertToNormal:
+            case Subtype::kLostToNormal:
+            case Subtype::kNoticeCorpse:
+            case Subtype::kPursueIdleTopic:
+                return "detection";
+            default:
+                return "misc";
+        }
+    }
+
     void ContextEvents::scanSubtitles() {
         // The subtitle list is copied under the game's own lock, then read without it. The speaker
         // handle is resolved afterwards, which keeps the actor alive while it is read.
         if (!SaveState::isTimelineReady()) {
             subtitlesOnScreen.clear();
+            spokenTopics.clear();
             return;
         }
         auto* manager = RE::SubtitleManager::GetSingleton();
@@ -279,7 +335,9 @@ namespace chim {
             auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;
             const bool isNew = !subtitlesOnScreen.contains(key);
             onScreen.insert(std::move(key));
-            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+            // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
+            // later reports only lines that begin afterwards, never the ones already showing.
+            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker) || !VanillaDialogue::isEnabled()) {
                 continue;
             }
             // Registering first (idempotent) lets the npc.add reach the server before the event.
@@ -287,6 +345,20 @@ namespace chim {
             nlohmann::json payload = {{"text", Text::limit(line.text, MAX_TEXT_LENGTH)}, {"distance", line.distance}};
             if (speaker->IsGhost()) {
                 payload["ghost"] = true;
+            }
+            // What kind of line it is, from the topic the speaker began; a line without one is misc.
+            const auto spoken = spokenTopics.find(speaker->GetFormID());
+            const auto topic = spoken != spokenTopics.end() ? spoken->second : SpokenTopic{};
+            payload["topic_kind"] = topicKind(topic.subtype);
+            if (topic.scene) {
+                payload["scene_rid"] = ReferenceResolver::toRid(topic.scene);
+            }
+            if (topic.quest) {
+                payload["quest_rid"] = ReferenceResolver::toRid(topic.quest);
+            }
+            // The speaker's partner in a two-NPC conversation, when this line pairs with an earlier one.
+            if (const auto listener = DialogueRequests::noteAmbientLine(speaker, topic.subtype, topic.scene)) {
+                payload["listener_rid"] = ReferenceResolver::toRid(*listener);
             }
             sendSpoken("ambient_dialogue", {{speaker, "speaker"}}, std::move(payload));
         }
@@ -374,7 +446,7 @@ namespace chim {
 
     void ContextEvents::sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
         std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId, const std::optional<EventIdentity>& argIdentity,
-        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody) {
+        std::optional<nlohmann::json> argDiaryNearby, ApiClient::PrepareBody argPrepareBody, std::optional<std::string> argSmartWait) {
         // The server refuses events for a playthrough it does not follow (409), so nothing is sent
         // while a save is still loading or the caller's epoch is no longer ready. That epoch is never
         // replaced, so a later revoke still withdraws the queued event, and the answer is used only
@@ -410,6 +482,14 @@ namespace chim {
                 body[DIARY_NEARBY_FIELD] = std::move(*argDiaryNearby);
             } else {
                 spdlog::info("time_skip_nearby_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
+            }
+        }
+        // A Smart Wait scene is accepted only on an identified skip, so without the identity it is dropped.
+        if (argSmartWait) {
+            if (identityWritten) {
+                body[SMART_WAIT_FIELD] = {{"text", std::move(*argSmartWait)}};
+            } else {
+                spdlog::info("smart_wait_omitted reason=identity request_id={}", argIdentity ? argIdentity->requestId : "");
             }
         }
         const std::string eventType = argEventType;

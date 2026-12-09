@@ -16,13 +16,21 @@
    ones load, and level 4 softly under a town's local map. A town the player opened the game's local map
    in lies on that image instead. Where nothing is ready yet the plain dark ground shows, with a note
    while tiles are being built.
-   NPCs in other worldspaces, or without a position, are listed beside the map as not drawn. The page
-   passes rows and places as background_life.js validated them. */
+   One map at a time: the maps of the server's registry (Skyrim, Solstheim, a mod's land) whose worldspace
+   is loaded, each named by its map root (the worldspace whose coordinates it shares). With more than one,
+   the breadcrumb's first entry picks the map; the page opens on the map where most roster NPCs are, and
+   choosing an NPC on another map in the list opens that map. NPCs on other maps, in a worldspace without
+   a map, or without a position, are listed beside the map as not drawn. The page passes rows and places
+   as background_life.js validated them. */
 (function () {
     'use strict';
-    // The world view's frame: a grid of width x height map pixels over these Tamriel coordinates. x grows
-    // to the east (right) and y to the north (up), so the grid's y is inverted.
+    // The world view's frame: a grid of width x height map pixels over these game coordinates of the map
+    // shown. x grows to the east (right) and y to the north (up), so the grid's y is inverted. Skyrim's is
+    // the in-game world map's; another map's is its cells from the registry (setMap changes it in place).
+    var SKYRIM_FRAME = {width: 1950, height: 1625, xMin: -225242, xMax: 217068, yMin: -164195, yMax: 204675};
     var MAP = {width: 1950, height: 1625, xMin: -225242, xMax: 217068, yMin: -164195, yMax: 204675};
+    // Skyrim's map root, as native code names worldspaces: the runtime FormID in eight hex digits.
+    var SKYRIM_WORLD = '0000003C';
     // Pins closer than this on screen, in CSS pixels, are drawn as one.
     var GROUP_PX = 12;
     // The closest zoom, as a multiple of the zoom that fits the whole map.
@@ -49,7 +57,9 @@
     // of level L covers L x L cells of 4096 game units in TILE_PX pixels and is named after its south-west
     // cell, a multiple of L; Tamriel's tiles cover cells -96 to 95.
     var TERRAIN = {
-        levels: [32, 16, 8, 4], cell: 4096, minCell: -96, maxCell: 96, tilePx: 256,
+        // The map shown sets levels, the cell range and the grid origin (a tile's south-west cell is the origin
+        // plus a multiple of its level); these are Skyrim's.
+        levels: [32, 16, 8, 4], cell: 4096, minCell: -96, maxCell: 96, minCellY: -96, maxCellY: 96, gridX: 0, gridY: 0, tilePx: 256,
         // A level is used while its pixels are at most this many times larger than the screen's.
         slack: 1.5,
         // Tiles kept loaded; tiles a side in one request; requests per flush; the wait after the view changes.
@@ -58,7 +68,8 @@
         // keeps under a walled city (the ground the buildings cover) is faded.
         townAlpha: 0.5, patchFade: 0.72
     };
-    var TERRAIN_SRC = /^cache\/terrain\/(4|8|16|32)\.-?\d{1,3}\.-?\d{1,3}\.[0-9a-f]{16}\.jpg$/;
+    // Tamriel's tiles sit in cache/terrain itself, another worldspace's in a folder named after its editor ID.
+    var TERRAIN_SRC = /^cache\/terrain\/(?:[a-z0-9_-]{1,128}\/)?(4|8|16|32)\.-?\d{1,4}\.-?\d{1,4}\.[0-9a-f]{16}\.jpg$/;
     // The game's own local map of a town, saved by native code when the player opened it there (CHIM ships
     // none): cache/localmap/<playthrough>/<worldspace>/<town>.<time>.jpg. Older than staleDays game days, its
     // note says so.
@@ -90,8 +101,9 @@
         return words + ' ' + (drive.place || 'an unknown place');
     }
 
-    // Why an NPC has no pin, or '' when it has one.
-    function notDrawn(npc, point) {
+    // Why an NPC has no pin, or '' when it has one. otherMap is the map it is on when that is not the one shown.
+    function notDrawn(npc, point, otherMap) {
+        if (otherMap) { return 'on ' + otherMap.name; }
         if (npc.pos.map === 'other') { return npc.pos.worldspace || 'another worldspace'; }
         if (npc.pos.map === 'none') { return 'no position yet'; }
         if (!point) { return 'outside the map'; }
@@ -135,6 +147,11 @@
         var crumb = element('nav', 'bgl-map-crumb');
         crumb.setAttribute('aria-label', 'Map level');
         crumb.setAttribute('aria-live', 'polite');
+        // With more than one map, the world view's first entry picks the map.
+        var crumbMaps = element('select', 'bgl-map-crumb-maps');
+        crumbMaps.setAttribute('aria-label', 'Map');
+        crumbMaps.hidden = true;
+        crumb.appendChild(crumbMaps);
         var crumbWorld = element('button', 'bgl-map-crumb-world', 'Skyrim');
         crumbWorld.type = 'button';
         crumbWorld.title = 'Back to the map of Skyrim (Backspace)';
@@ -209,6 +226,9 @@
         var npcs = [], placed = [], groups = [], spots = [];
         // The places of the load order: map markers and the towns with their buildings.
         var markers = [], towns = [];
+        // The registry's maps native code sent ({id, name, world, cells, levels, grid, regions}), the one shown, the
+        // places as sent (every map's), and whether the player picked a map (then the NPCs no longer choose it).
+        var maps = [], shownMap = null, allPlaces = null, pickedMap = false;
         // The world view: s screen pixels per map pixel, and where the frame's top-left corner is on screen.
         var view = {s: 1, ox: 0, oy: 0}, fitScale = 1, fitted = false;
         // The town view: the town shown, its ground in game units, and s screen pixels per game unit.
@@ -251,17 +271,24 @@
         // The breadcrumb, Fit's title, the help line and the canvas label follow the view.
         function renderChrome() {
             var inTown = mode === 'town';
+            var mapName = shownMap ? shownMap.name : 'Skyrim';
+            crumbWorld.textContent = mapName;
+            crumbWorld.title = 'Back to the map of ' + mapName + ' (Backspace)';
+            // The switcher stands in for the map's name on the world view when there is a choice.
+            var choose = !inTown && maps.length > 1;
+            crumbMaps.hidden = !choose;
+            crumbWorld.hidden = choose;
             crumbWorld.disabled = !inTown;
             crumbSep.hidden = crumbTown.hidden = crumbNote.hidden = !inTown;
             crumbTown.textContent = inTown ? town.name : '';
             crumbNote.textContent = inTown ? town.buildings.length + (town.buildings.length === 1 ? ' building' : ' buildings') + ' from your load order' : '';
             fit.title = inTown ? 'Show the whole town' : 'Show the whole map';
             help.textContent = inTown
-                ? 'Each building is drawn at its door. Backspace, Escape or Skyrim above the map returns to the world.'
+                ? 'Each building is drawn at its door. Backspace, Escape or ' + mapName + ' above the map returns to the world.'
                 : 'Scroll to zoom and drag to pan. Zoom into a town, or click it, to open its local map. Indoors, an NPC is drawn at the door out of the building.';
             canvas.setAttribute('aria-label', inTown
-                ? 'Local map of ' + town.name + '. Arrow keys pan, plus and minus zoom, Tab moves between buildings and NPCs, Enter opens one, Backspace returns to Skyrim.'
-                : 'Map of Skyrim. Arrow keys pan, plus and minus zoom, Tab moves between NPCs and towns, Enter opens one' + (onHistory ? ' and H shows an NPC\'s History.' : '.'));
+                ? 'Local map of ' + town.name + '. Arrow keys pan, plus and minus zoom, Tab moves between buildings and NPCs, Enter opens one, Backspace returns to ' + mapName + '.'
+                : 'Map of ' + mapName + '. Arrow keys pan, plus and minus zoom, Tab moves between NPCs and towns, Enter opens one' + (onHistory ? ' and H shows an NPC\'s History.' : '.'));
         }
 
         function measure() {
@@ -400,10 +427,12 @@
 
         // The south-west cells of the tiles of one level that cover the units.
         function tileRange(level, units) {
-            var snap = function (value) { return Math.floor(value / TERRAIN.cell / level) * level; };
+            // South-west cells on the map's grid: its origin plus a multiple of the level.
+            var snapX = function (cells) { return Math.floor((cells - TERRAIN.gridX) / level) * level + TERRAIN.gridX; };
+            var snapY = function (cells) { return Math.floor((cells - TERRAIN.gridY) / level) * level + TERRAIN.gridY; };
             return {
-                x0: Math.max(TERRAIN.minCell, snap(units.x0)), x1: Math.min(TERRAIN.maxCell - level, snap(units.x1)),
-                y0: Math.max(TERRAIN.minCell, snap(units.y0)), y1: Math.min(TERRAIN.maxCell - level, snap(units.y1))
+                x0: Math.max(snapX(TERRAIN.minCell), snapX(units.x0 / TERRAIN.cell)), x1: Math.min(snapX(TERRAIN.maxCell - 1), snapX(units.x1 / TERRAIN.cell)),
+                y0: Math.max(snapY(TERRAIN.minCellY), snapY(units.y0 / TERRAIN.cell)), y1: Math.min(snapY(TERRAIN.maxCellY - 1), snapY(units.y1 / TERRAIN.cell))
             };
         }
 
@@ -452,7 +481,7 @@
                 var tile = terrain[key];
                 if (tile.state !== 'wanted') { return; }
                 var span = tile.level * TERRAIN.block;
-                var id = tile.level + ':' + Math.floor((tile.x - TERRAIN.minCell) / span) + ':' + Math.floor((tile.y - TERRAIN.minCell) / span);
+                var id = tile.level + ':' + Math.floor((tile.x - TERRAIN.gridX) / span) + ':' + Math.floor((tile.y - TERRAIN.gridY) / span);
                 var block = blocks[id];
                 if (!block) {
                     if (count >= TERRAIN.maxRequests) {
@@ -471,7 +500,7 @@
             Object.keys(blocks).forEach(function (id) {
                 var block = blocks[id];
                 block.tiles.forEach(function (tile) { tile.state = 'asked'; });
-                onTerrain({level: block.level, x0: block.x0, y0: block.y0, x1: block.x1, y1: block.y1});
+                onTerrain({world: shownWorld(), level: block.level, x0: block.x0, y0: block.y0, x1: block.x1, y1: block.y1});
             });
             if (left) { scheduleTerrain(); }
         }
@@ -579,7 +608,7 @@
         function townNpcs() {
             var result = [];
             npcs.forEach(function (npc) {
-                if (npc.pos.map !== 'skyrim' || npc.pos.x < box.x0 || npc.pos.x > box.x1 || npc.pos.y < box.y0 || npc.pos.y > box.y1) { return; }
+                if (npc.pos.map !== shownWorld() || npc.pos.x < box.x0 || npc.pos.x > box.x1 || npc.pos.y < box.y0 || npc.pos.y > box.y1) { return; }
                 var home = null, best = SNAP_UNITS;
                 town.buildings.forEach(function (building) {
                     building.doors.concat([[building.x, building.y]]).forEach(function (door) {
@@ -1123,7 +1152,8 @@
             var hidden = 0;
             npcs.forEach(function (npc) {
                 var item = placed.filter(function (entry) { return entry.npc === npc; })[0] || null;
-                var reason = notDrawn(npc, item);
+                var otherMap = npc.pos.map !== shownWorld() ? mapOfWorld(npc.pos.map) : null;
+                var reason = notDrawn(npc, item, otherMap);
                 if (reason) { hidden += 1; }
                 var row = element('li');
                 var button = element('button', 'bgl-map-entry');
@@ -1134,9 +1164,16 @@
                 text.appendChild(element('small', '', (npc.place || 'Unknown place') + (npc.pos.interior ? ' (indoors)' : '')));
                 if (reason) { text.appendChild(element('small', 'bgl-map-off', 'Not drawn: ' + reason)); }
                 button.appendChild(text);
-                button.title = reason ? 'Open ' + npc.name + ' in the roster' : 'Show ' + npc.name + ' on the map';
+                button.title = otherMap ? 'Show ' + npc.name + ' on the map of ' + otherMap.name
+                    : (reason ? 'Open ' + npc.name + ' in the roster' : 'Show ' + npc.name + ' on the map');
                 button.addEventListener('click', function () {
-                    if (item) {
+                    if (otherMap) {
+                        // The NPC's map opens, then its pin.
+                        pickedMap = true;
+                        setMap(otherMap);
+                        var found = placed.filter(function (entry) { return entry.npc.id === npc.id; })[0];
+                        if (found) { centreOn(found); }
+                    } else if (item) {
                         centreOn(item);
                     } else {
                         onOpen(npc.id);
@@ -1398,38 +1435,169 @@
             }).observe(frame);
         }
 
+        // ---- Maps ----
+
+        function shownWorld() {
+            return shownMap ? shownMap.world : SKYRIM_WORLD;
+        }
+
+        function mapOfWorld(world) {
+            for (var i = 0; i < maps.length; i++) { if (maps[i].world === world) { return maps[i]; } }
+            return null;
+        }
+
+        // The NPCs drawn on the map shown, at their projected points.
+        function placeNpcs() {
+            placed = [];
+            npcs.forEach(function (npc) {
+                if (npc.pos.map !== shownWorld()) { return; }
+                var point = project(npc.pos.x, npc.pos.y);
+                if (point.x >= 0 && point.x <= MAP.width && point.y >= 0 && point.y <= MAP.height) {
+                    placed.push({npc: npc, point: point});
+                }
+            });
+        }
+
+        // The discovered markers and towns of the map shown; a place without a map field is Skyrim's.
+        function placePlaces() {
+            var order = {place: 0, town: 1, capital: 2};
+            var world = shownWorld();
+            var here = function (entry) { return (entry.map || SKYRIM_WORLD) === world; };
+            if (!allPlaces) {
+                markers = [];
+                towns = [];
+                return;
+            }
+            markers = allPlaces.markers.filter(function (marker) { return marker.discovered && here(marker); }).map(function (marker) {
+                return {name: marker.name, kind: marker.kind, point: project(marker.x, marker.y)};
+            }).filter(function (marker) {
+                return marker.point.x >= 0 && marker.point.x <= MAP.width && marker.point.y >= 0 && marker.point.y <= MAP.height;
+            }).sort(function (a, b) {
+                // Capitals are drawn last, so their pins sit on top.
+                return order[a.kind] - order[b.kind];
+            });
+            towns = prepareTowns(allPlaces.towns.filter(function (entry) { return entry.discovered && here(entry); }));
+        }
+
+        // Shows another map: its frame, terrain grid and places, at the fitted zoom.
+        function setMap(next) {
+            if (!next || (shownMap && shownMap.world === next.world && shownMap.id === next.id)) { return; }
+            shownMap = next;
+            crumbMaps.value = next.id;
+            var frameBox = SKYRIM_FRAME;
+            var cells = next.cells;
+            if (next.world !== SKYRIM_WORLD && cells) {
+                var xMin = cells.x0 * TERRAIN.cell, xMax = (cells.x1 + 1) * TERRAIN.cell;
+                var yMin = cells.y0 * TERRAIN.cell, yMax = (cells.y1 + 1) * TERRAIN.cell;
+                frameBox = {width: 1950, height: Math.max(200, Math.round(1950 * (yMax - yMin) / (xMax - xMin))), xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax};
+            }
+            MAP.width = frameBox.width;
+            MAP.height = frameBox.height;
+            MAP.xMin = frameBox.xMin;
+            MAP.xMax = frameBox.xMax;
+            MAP.yMin = frameBox.yMin;
+            MAP.yMax = frameBox.yMax;
+            TERRAIN.levels = Array.isArray(next.levels) && next.levels.length ? next.levels.slice().sort(function (a, b) { return b - a; }) : [32, 16, 8, 4];
+            TERRAIN.minCell = cells ? cells.x0 : -96;
+            TERRAIN.maxCell = cells ? cells.x1 + 1 : 96;
+            TERRAIN.minCellY = cells ? cells.y0 : -96;
+            TERRAIN.maxCellY = cells ? cells.y1 + 1 : 96;
+            TERRAIN.gridX = next.grid ? next.grid.x0 : 0;
+            TERRAIN.gridY = next.grid ? next.grid.y0 : 0;
+            // Tiles belong to one worldspace; the new map asks for its own.
+            terrain = {};
+            mode = 'world';
+            town = null;
+            box = null;
+            townItems = [];
+            worldBefore = null;
+            focusIndex = -1;
+            hoverTarget = null;
+            cardKey = '';
+            card.hidden = true;
+            placePlaces();
+            placeNpcs();
+            renderList();
+            renderChrome();
+            fitted = false;
+            if (width > 0 && !section.hidden) { fitView(); }
+        }
+
+        // The map where most NPCs are, else Skyrim's, else the first.
+        function busiestMap() {
+            var best = null, bestCount = 0;
+            maps.forEach(function (entry) {
+                var count = npcs.filter(function (npc) { return npc.pos.map === entry.world; }).length;
+                if (count > bestCount) {
+                    best = entry;
+                    bestCount = count;
+                }
+            });
+            return best || mapOfWorld(SKYRIM_WORLD) || maps[0] || null;
+        }
+
+        crumbMaps.addEventListener('change', function () {
+            for (var i = 0; i < maps.length; i++) {
+                if (maps[i].id === crumbMaps.value) {
+                    pickedMap = true;
+                    setMap(maps[i]);
+                    canvas.focus();
+                    return;
+                }
+            }
+        });
+
         var api = {
-            // Replaces the NPCs. The view keeps its zoom, pan and open town across a refresh.
+            // Replaces the NPCs. The view keeps its zoom, pan and open town across a refresh. Until the player
+            // picks a map, the map shown follows the NPCs: the one where most of them are.
             setNpcs: function (rows) {
                 npcs = rows.slice();
-                placed = [];
-                npcs.forEach(function (npc) {
-                    if (npc.pos.map !== 'skyrim') { return; }
-                    var point = project(npc.pos.x, npc.pos.y);
-                    if (point.x >= 0 && point.x <= MAP.width && point.y >= 0 && point.y <= MAP.height) {
-                        placed.push({npc: npc, point: point});
+                if (!pickedMap && maps.length > 1) {
+                    var busiest = busiestMap();
+                    if (busiest && (!shownMap || busiest.world !== shownMap.world)) {
+                        setMap(busiest);
+                        return;
                     }
-                });
+                }
+                placeNpcs();
                 if (mode === 'town') { townItems = townNpcs(); }
                 focusIndex = -1;
                 hoverTarget = null;
                 renderList();
                 draw();
             },
+            // The registry's maps for this opening: [{id, name, world, cells, levels, grid, regions}], already
+            // checked by background_life.js. The map shown stays when it is still offered.
+            setMaps: function (list) {
+                maps = list.slice();
+                crumbMaps.textContent = '';
+                maps.forEach(function (entry) {
+                    var option = element('option', '', entry.name);
+                    option.value = entry.id;
+                    crumbMaps.appendChild(option);
+                });
+                var keep = shownMap ? maps.filter(function (entry) { return entry.id === shownMap.id; })[0] : null;
+                var next = keep || busiestMap();
+                if (next && next !== keep) {
+                    setMap(next);
+                } else if (keep) {
+                    // Still the same map: only its entry (name, cells) may be new.
+                    shownMap = keep;
+                    crumbMaps.value = keep.id;
+                    renderList();
+                    renderChrome();
+                }
+            },
+            // For checks: the maps offered and the one shown.
+            mapState: function () {
+                return {maps: maps.map(function (entry) { return entry.id; }), shown: shownMap ? shownMap.id : null, world: shownWorld()};
+            },
             // Replaces the places: {markers: [{name, kind, x, y, discovered}], towns: [{name, capital, discovered, x, y,
             // buildings: [{name, x, y, doors}]}]}. Only discovered places are kept; a town that is not hides its
             // pin and its local map, and an open one goes back to the world.
             setPlaces: function (places) {
-                var order = {place: 0, town: 1, capital: 2};
-                markers = places.markers.filter(function (marker) { return marker.discovered; }).map(function (marker) {
-                    return {name: marker.name, kind: marker.kind, point: project(marker.x, marker.y)};
-                }).filter(function (marker) {
-                    return marker.point.x >= 0 && marker.point.x <= MAP.width && marker.point.y >= 0 && marker.point.y <= MAP.height;
-                }).sort(function (a, b) {
-                    // Capitals are drawn last, so their pins sit on top.
-                    return order[a.kind] - order[b.kind];
-                });
-                towns = prepareTowns(places.towns.filter(function (entry) { return entry.discovered; }));
+                allPlaces = places;
+                placePlaces();
                 if (mode === 'town') {
                     var same = townNamed(town.name);
                     if (same) {
@@ -1457,7 +1625,9 @@
                 }
             },
             // A new opening: no NPCs and the world map. The places stay; they come from the game, not the save.
+            // The maps come again with the opening, and until the player picks one the NPCs choose it again.
             clear: function () {
+                pickedMap = false;
                 npcs = [];
                 placed = [];
                 groups = [];
@@ -1515,7 +1685,9 @@
             // Terrain tiles from native code: ready as [level, x, y, src], missing as [level, x, y] and retry as
             // [level, x, y] (dropped before it was built), already checked by background_life.js. A missing or
             // unloadable tile leaves the plain ground showing; a dropped one is asked for again if still in view.
-            setTerrain: function (ready, missing, retry) {
+            setTerrain: function (ready, missing, retry, world) {
+                // Tiles of another map (asked for before a switch, or built by Build map tiles) are not this map's.
+                if ((world || SKYRIM_WORLD) !== shownWorld()) { return; }
                 ready.forEach(function (entry) {
                     var key = entry[0] + '.' + entry[1] + '.' + entry[2], known = terrain[key];
                     if (known && known.src === entry[3] && (known.state === 'ready' || known.state === 'loading')) { return; }

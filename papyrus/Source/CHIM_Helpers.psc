@@ -39,9 +39,8 @@ function FakeDialogueWith(Actor npc,Actor listener, int animation,int movehead) 
 endFunction
 
 function EndDialogue(Actor npc) global
-	; Should be called after NPC stops speech
-	npc.ClearLookAt()
-	
+	; Should be called after NPC stops speech. The look-at is not cleared here: chim.dll releases it
+	; after the NPC's last line ([Audio] HeadTrackingReleaseSeconds), so the head stays still between lines.
 	int handle = ModEvent.Create("CHIM_SpeechStopped")
 	if (handle)
 		Debug.Trace("[CHIM] Sending event CHIM_SpeechStopped");
@@ -53,9 +52,31 @@ function EndDialogue(Actor npc) global
 endFunction
 
 function ClearLookAt(Actor npc) global
-	; Called by chim.dll when an NPC gets its vanilla voice back after a conversation
-	; ([Audio] VanillaVoiceRestoreSeconds), to end head tracking set by FakeDialogueWith.
-	npc.ClearLookAt()
+	; Called by chim.dll to end head tracking set by LookAtTracked: after an NPC's last line
+	; ([Audio] HeadTrackingReleaseSeconds), or when an NPC waiting to answer the player never spoke.
+	if (npc && npc != Game.GetPlayer())
+		npc.ClearLookAt()
+	endIf
+endFunction
+
+function LookAtPlayer(Actor npc) global
+	; Kept for scripts that still call it; chim.dll now uses LookAtTracked.
+	Actor player = Game.GetPlayer()
+	if (npc && npc != player && !npc.IsDead())
+		npc.SetLookAt(player)
+	endIf
+endFunction
+
+function LookAtTracked(Actor npc, Actor target, int token) global
+	; Called by chim.dll when an NPC starts speaking, is spoken to, or will answer the player, and only
+	; when its target changed. token is checked here, as the call may run late: a look-at chim.dll has
+	; released meanwhile is not set again. The player is never turned.
+	if (!npc || !target || npc == Game.GetPlayer() || npc.IsDead())
+		return
+	endIf
+	if (CHIM_Functions.headTrackingCurrent(npc, token))
+		npc.SetLookAt(target)
+	endIf
 endFunction
 
 bool function EquipOwnedItem(Actor npc, Form item, String token) global
@@ -222,9 +243,125 @@ function GiveGoldApproach(Actor npc, Actor recipient, String token) global
 	CHIM_Functions.notifyGiveGold(npc, token, "arrived")
 endFunction
 
+function TakeHeldItemFromPlayer(Actor npc, Actor player, String token) global
+	; Called by chim.dll for a dialogue.action "take_held_item": npc walks to the player when farther
+	; than 200 (bounded to 15 s, stops at 160, the shared approach slot), then plays IdleTake facing the
+	; player. "arrived" only says the animation played: chim.dll measures again before the item moves.
+	if (!npc || !player || !token)
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": start, distance " + npc.GetDistance(player))
+	if (!CHIM_Functions.takeHeldItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+		return
+	endIf
+	npc.SetLookAt(player)
+	if (npc.GetDistance(player) > 200.0)
+		if (!CHIM_Functions.beginApproachIssue(npc, player, token, "take_held_item"))
+			CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+			npc.ClearLookAt()
+			if (npc.IsDead() || npc.IsInCombat())
+				CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+			else
+				CHIM_Functions.notifyTakeHeldItem(npc, token, "movement_held")
+			endIf
+			return
+		endIf
+		npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+		CHIM_Functions.noteApproachIssued(npc, token)
+		float waited = 0.0
+		while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.takeHeldItemCurrent(npc, token))
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+		if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
+			Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": offset no longer ours")
+			npc.ClearLookAt()
+			CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+			return
+		endIf
+	endIf
+	if (!CHIM_Functions.takeHeldItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		npc.ClearLookAt()
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.GetDistance(player) > 300.0)
+		Debug.Trace("[CHIM] TakeHeldItemFromPlayer " + token + ": could not reach the player, distance " + npc.GetDistance(player))
+		npc.ClearLookAt()
+		CHIM_Functions.notifyTakeHeldItem(npc, token, "out_of_reach")
+		return
+	endIf
+	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
+	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
+	if (takeIdle)
+		npc.PlayIdle(takeIdle)
+	endIf
+	Utility.Wait(1.0)
+	CHIM_Functions.notifyTakeHeldItem(npc, token, "arrived")
+	Utility.Wait(0.5)
+	npc.ClearLookAt()
+endFunction
+
+function PickUpLooseItem(Actor npc, ObjectReference item, String token) global
+	; Called by chim.dll for a dialogue.action "pick_up_item": npc walks to the loose item with PathToReference
+	; when farther than 128 (a seated npc leaves its furniture to walk), then plays IdleTake facing it.
+	; It takes no KeepOffset slot. "arrived" only says the walk ended: chim.dll measures again (within 300)
+	; and moves the item with Actor::PickUpObject.
+	if (!npc || !item || !token)
+		CHIM_Functions.notifyPickUpItem(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] PickUpLooseItem " + token + ": start, distance " + npc.GetDistance(item) + ", sit state " + npc.GetSitState())
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 128.0)
+		if (!npc.PathToReference(item, 1.0))
+			Debug.Trace("[CHIM] PickUpLooseItem " + token + ": path failed, distance " + npc.GetDistance(item))
+		endIf
+	endIf
+	if (!CHIM_Functions.pickUpItemCurrent(npc, token) || npc.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyPickUpItem(npc, token, "interrupted")
+		return
+	endIf
+	if (item.IsDisabled() || item.IsDeleted() || !item.Is3DLoaded())
+		CHIM_Functions.notifyPickUpItem(npc, token, "item_absent")
+		return
+	endIf
+	if (npc.GetDistance(item) > 300.0)
+		Debug.Trace("[CHIM] PickUpLooseItem " + token + ": could not reach the item, distance " + npc.GetDistance(item))
+		CHIM_Functions.notifyPickUpItem(npc, token, "out_of_reach")
+		return
+	endIf
+	npc.SetLookAt(item)
+	; IdleTake, Skyrim.esm 0x000B5E1F: reaching out to take something.
+	Idle takeIdle = Game.GetFormFromFile(0x000B5E1F, "Skyrim.esm") as Idle
+	if (takeIdle)
+		npc.PlayIdle(takeIdle)
+	endIf
+	Utility.Wait(1.0)
+	CHIM_Functions.notifyPickUpItem(npc, token, "arrived")
+	Utility.Wait(0.5)
+	npc.ClearLookAt()
+endFunction
+
 function ComeCloser(Actor npc, Actor player, String token) global
-	; Walks npc toward the player with the same bounded KeepOffsetFromActor as InspectTarget.
-	; Does not take a package. chim.dll reports arrival only after it measures the distance itself.
+	; Walks npc (never runs) to about 150 units from the player, then chim.dll gives it a CHIM Wait
+	; order where it stopped, so it stays there instead of going back to its own package.
+	; KeepOffsetFromActor walks because its catch-up radius is huge, and stops 150 units short of the
+	; player so npc does not walk into them. It does not stand a seated npc up, and a sandbox or home
+	; package can hold npc in place. A seated npc is walked first with PathToReference (which plays the
+	; stand-up) to a marker 150 units from the player on npc's side, and gets the offset only once it
+	; stands. A standing npc that has not closed 64 units after 3 s gets the same path. An actively
+	; following teammate is left to its follow package, which PathToReference could wait on forever. chim.dll reports arrival only after it measures the distance itself.
 	if (!npc || !player || !token)
 		CHIM_Functions.notifyComeCloser(npc, token, "actors_unavailable")
 		return
@@ -240,7 +377,8 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
-	if (npc.GetDistance(player) <= 384.0)
+	; 250 matches ComeCloser::WALK_DISTANCE in chim.dll.
+	if (npc.GetDistance(player) <= 250.0)
 		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
 		CHIM_Functions.notifyComeCloser(npc, token, "arrived")
 		return
@@ -254,13 +392,36 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		endIf
 		return
 	endIf
-	npc.KeepOffsetFromActor(player, 0.0, -80.0, 0.0, 0.0, 0.0, 0.0, 50.0, 20.0)
+	bool seated = npc.GetSitState() != 0
+	bool pathed = false
+	Debug.Trace("[CHIM] ComeCloser " + token + ": sit state " + npc.GetSitState())
+	; A seated npc must get up through PathToReference first. KeepOffsetFromActor on a seated npc slides
+	; it out of the furniture without the stand-up animation and leaves it stuck in the furniture.
+	if (seated)
+		pathed = true
+		CHIM_Helpers.ComeCloserPath(npc, player, token)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": after path, sit state " + npc.GetSitState() + ", distance " + npc.GetDistance(player))
+	endIf
+	float startDistance = npc.GetDistance(player)
+	npc.SetLookAt(player)
+	; Offset 0 on the player, catch-up radius 100000 (always walk), follow radius 150 (stop short).
+	; A npc still in its furniture after the path gets no offset: it would only slide.
+	if (npc.GetSitState() == 0)
+		npc.KeepOffsetFromActor(player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	endIf
 	CHIM_Functions.noteApproachIssued(npc, token)
 	float waited = 0.0
-	while (waited < 15.0 && npc.GetDistance(player) > 160.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
-		Utility.Wait(0.5)
-		waited += 0.5
+	while (waited < 20.0 && npc.GetSitState() == 0 && npc.GetDistance(player) > 200.0 && !npc.IsDead() && !npc.IsInCombat() && CHIM_Functions.approachOwned(npc, token) && CHIM_Functions.comeCloserCurrent(npc, token))
+		if (!pathed && waited >= 3.0 && npc.GetDistance(player) > startDistance - 64.0 && !(npc.IsPlayerTeammate() && npc.GetActorValue("WaitingForPlayer") == 0.0))
+			pathed = true
+			Debug.Trace("[CHIM] ComeCloser " + token + ": offset alone did not move npc (seated " + seated + ", distance " + npc.GetDistance(player) + "), walking it with PathToReference")
+			CHIM_Helpers.ComeCloserPath(npc, player, token)
+		else
+			Utility.Wait(0.5)
+			waited += 0.5
+		endIf
 	endWhile
+	npc.ClearLookAt()
 	if (!CHIM_Helpers.ReleaseOwnedApproach(npc, token))
 		Debug.Trace("[CHIM] ComeCloser " + token + ": offset no longer ours")
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
@@ -270,62 +431,40 @@ function ComeCloser(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyComeCloser(npc, token, "interrupted")
 		return
 	endIf
+	; Still in furniture: it did not come, and a Wait order there would hold it in the furniture.
+	if (npc.GetSitState() != 0)
+		Debug.Trace("[CHIM] ComeCloser " + token + ": still seated, sit state " + npc.GetSitState())
+		CHIM_Functions.notifyComeCloser(npc, token, "out_of_reach")
+		return
+	endIf
+	Debug.Trace("[CHIM] ComeCloser " + token + ": done, distance " + npc.GetDistance(player))
 	CHIM_Functions.notifyComeCloser(npc, token, "arrived")
 endFunction
 
-function Toast(Actor npc, String token) global
-	; Requests the donor ScriptProxy idles: 0x0010528A, then 0x00103656.
-	; The second request runs only while chim.dll still owns this token. PlayIdle's return is
-	; passed through as accepted or refused. It does not mean the idle finished.
-	; Speech still uses FakeDialogueWith with no body idle. This function owns these two requests.
-	if (!npc || !token)
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
+function ComeCloserPath(Actor npc, Actor player, String token) global
+	; Walks npc (PathToReference 0.5, which walks; 0.0 may not move at all) to an XMarker 150 units from the player on npc's
+	; side, so it stands up from furniture and does not end inside the player. The marker is deleted after.
+	; XMarker, Skyrim.esm 0x0000003B.
+	Form markerBase = Game.GetFormFromFile(0x0000003B, "Skyrim.esm")
+	if (!markerBase)
 		return
 	endIf
-	if (!CHIM_Functions.toastCurrent(npc, token))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
+	ObjectReference spot = player.PlaceAtMe(markerBase, 1, false, false)
+	if (!spot)
 		return
 	endIf
-	Idle startIdle = Game.GetForm(0x0010528A) as Idle
-	Idle releaseIdle = Game.GetForm(0x00103656) as Idle
-	if (!startIdle || !releaseIdle)
-		Debug.Trace("[CHIM] Toast " + token + ": idle missing")
-		CHIM_Functions.notifyToast(npc, token, "idle_missing")
-		return
+	float dx = npc.GetPositionX() - player.GetPositionX()
+	float dy = npc.GetPositionY() - player.GetPositionY()
+	float f_length = Math.sqrt(dx * dx + dy * dy)
+	if (f_length > 1.0)
+		spot.SetPosition(player.GetPositionX() + dx / f_length * 150.0, player.GetPositionY() + dy / f_length * 150.0, player.GetPositionZ())
 	endIf
-	if (!CHIM_Functions.toastCurrent(npc, token))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
+	Debug.Trace("[CHIM] ComeCloser " + token + ": path to marker, marker distance " + npc.GetDistance(spot))
+	if (!npc.PathToReference(spot, 0.5))
+		Debug.Trace("[CHIM] ComeCloser " + token + ": path failed, distance " + npc.GetDistance(player))
 	endIf
-	bool started = npc.PlayIdle(startIdle)
-	if (!CHIM_Functions.noteToastIdle(npc, token, 0x0010528A, started))
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	Debug.Trace("[CHIM] Toast " + token + ": start requested " + started)
-	float waited = 0.0
-	Utility.Wait(0.5)
-	waited += 0.5
-	while (waited < 45.0 && CHIM_Functions.toastCurrent(npc, token) && !CHIM_Functions.toastMayRelease(npc, token))
-		Utility.Wait(0.5)
-		waited += 0.5
-	endWhile
-	if (!CHIM_Functions.toastCurrent(npc, token) || !CHIM_Functions.toastMayRelease(npc, token))
-		if (CHIM_Functions.toastStopOwned(npc, token))
-			bool stopped = npc.PlayIdle(releaseIdle)
-			CHIM_Functions.noteToastIdle(npc, token, 0x00103656, stopped)
-			Debug.Trace("[CHIM] Toast " + token + ": release requested after cancel " + stopped)
-		endIf
-		CHIM_Functions.notifyToast(npc, token, "cancelled")
-		return
-	endIf
-	bool released = npc.PlayIdle(releaseIdle)
-	if (CHIM_Functions.noteToastIdle(npc, token, 0x00103656, released))
-		Debug.Trace("[CHIM] Toast " + token + ": release requested " + released)
-		CHIM_Functions.notifyToast(npc, token, "dispatched")
-		return
-	endIf
-	CHIM_Functions.notifyToast(npc, token, "cancelled")
+	spot.Disable()
+	spot.Delete()
 endFunction
 
 ; Capture the vanilla journal counters and return them with the request that owns the load.
@@ -633,10 +772,209 @@ bool function MakeFollower(Actor npc, String token) global
 	return true
 endFunction
 
+function LetterCourierTrip(Actor player, ActorBase courierBase, String courierName, float distance, String token) global
+	; Called by chim.dll for bgl.letter.collect. A copy of the vanilla courier appears distance units
+	; behind the player (the engine sets an actor on the ground when it is moved), walks up and, once close, chim.dll takes the fee
+	; (letterCourierArrived). Then it walks off and fades away; it is deleted, so none is left behind.
+	; The walk gives up after 90 seconds, or when chim.dll no longer waits for this token.
+	if (!player || !courierBase || !token)
+		CHIM_Functions.letterCourierFailed(token, "actors_unavailable")
+		return
+	endIf
+	float angle = player.GetAngleZ()
+	Actor courier = player.PlaceAtMe(courierBase, 1, false, true) as Actor
+	if (!courier)
+		CHIM_Functions.letterCourierFailed(token, "not_placed")
+		return
+	endIf
+	courier.MoveTo(player, -distance * Math.Sin(angle), -distance * Math.Cos(angle), 0.0, true)
+	courier.SetDisplayName(courierName, true)
+	courier.Enable(true)
+	Debug.Trace("[CHIM] LetterCourierTrip " + token + ": start, distance " + courier.GetDistance(player))
+
+	courier.KeepOffsetFromActor(player, 0.0, 80.0, 0.0, 0.0, 0.0, 180.0, 50.0, 20.0)
+	float waited = 0.0
+	while (waited < 90.0 && courier.GetDistance(player) > 192.0 && !courier.IsDead() && !courier.IsInCombat() && !player.IsDead() && CHIM_Functions.letterCourierCurrent(token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	courier.ClearKeepOffsetFromActor()
+
+	if (courier.GetDistance(player) <= 256.0 && !courier.IsDead() && CHIM_Functions.letterCourierCurrent(token))
+		courier.SetLookAt(player)
+		CHIM_Functions.letterCourierArrived(courier, token)
+		Utility.Wait(3.0)
+		courier.ClearLookAt()
+	else
+		Debug.Trace("[CHIM] LetterCourierTrip " + token + ": did not reach the player")
+		CHIM_Functions.letterCourierFailed(token, "not_reached")
+	endIf
+
+	; Walk off, then fade out and remove the copy.
+	courier.KeepOffsetFromActor(player, 0.0, -2000.0, 0.0, 0.0, 0.0, 0.0, 300.0, 100.0)
+	Utility.Wait(8.0)
+	courier.ClearKeepOffsetFromActor()
+	courier.Disable(true)
+	courier.Delete()
+endFunction
+
 ; Vanilla quest dialogue, "say" run method: the NPC says the topic, and the game picks the line by its
 ; own conditions and runs its script fragments the normal way. Called by chim.dll.
 function SayTopic(ObjectReference speaker, Topic dialogueTopic) global
 	if speaker && dialogueTopic
 		speaker.Say(dialogueTopic)
 	endif
+endFunction
+
+function LetterNoteToCourier(Book noteBase, String title, String token) global
+	; Called by chim.dll for bgl.letter.queue. Places one copy of noteBase, disabled and persistent,
+	; names it with the letter's title and gives it to the vanilla courier, as the old plugin did:
+	; WICourierScript keeps it in its container and the courier brings it to the player. chim.dll shows
+	; the letter's text when the note is read.
+	WICourierScript courier = Game.GetFormFromFile(0x00039F82, "Skyrim.esm") as WICourierScript
+	if (!courier || !noteBase || !title)
+		CHIM_Functions.letterNoteFailed(token, "no_courier")
+		return
+	endIf
+	ObjectReference note = Game.GetPlayer().PlaceAtMe(noteBase, 1, true, true)
+	if (!note)
+		CHIM_Functions.letterNoteFailed(token, "not_placed")
+		return
+	endIf
+	note.SetDisplayName(title, true)
+	courier.addRefToContainer(note)
+	Debug.Trace("[CHIM] LetterNoteToCourier " + token + ": given to the courier")
+	CHIM_Functions.letterNoteHandedOff(token)
+endFunction
+
+; ---- Combat dialogue actions (attack, brawl, surrender). chim.dll calls these only after the player
+; confirmed the action in the CHIM confirmation dialog. Each one reports once through notifyCombatAction.
+
+function CombatAttack(Actor npc, Actor target, String token) global
+	; A real fight. Nothing is restored afterwards: the game decides crime and hostility.
+	if (!npc || !target || !token || npc.IsDead() || target.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	npc.StartCombat(target)
+	Utility.Wait(1.0)
+	if (npc.IsInCombat())
+		CHIM_Functions.notifyCombatAction(npc, token, "combat_started")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
+endFunction
+
+function CombatBrawl(Actor npc, Actor player, String token) global
+	; A non-lethal fist fight with the player. Everything changed here is put back when it ends:
+	; weapons and spells, the essential flag, Aggression, the relationship rank and the player's crime gold
+	; with the NPC's crime faction (so the brawl adds no bounty).
+	if (!npc || !player || !token || npc.IsDead() || player.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	ActorBase base = npc.GetActorBase()
+	bool wasEssential = base.IsEssential()
+	float aggression = npc.GetBaseActorValue("Aggression")
+	int rank = npc.GetRelationshipRank(player)
+	Faction crime = npc.GetCrimeFaction()
+	int goldNonViolent = 0
+	int goldViolent = 0
+	if (crime)
+		goldNonViolent = crime.GetCrimeGoldNonViolent()
+		goldViolent = crime.GetCrimeGoldViolent()
+	endIf
+	Weapon right = npc.GetEquippedWeapon(false)
+	Weapon left = npc.GetEquippedWeapon(true)
+	Spell spellLeft = npc.GetEquippedSpell(0)
+	Spell spellRight = npc.GetEquippedSpell(1)
+	base.SetEssential(true)
+	if (right)
+		npc.UnequipItem(right, false, true)
+	endIf
+	if (left)
+		npc.UnequipItem(left, false, true)
+	endIf
+	if (spellLeft)
+		npc.UnequipSpell(spellLeft, 0)
+	endIf
+	if (spellRight)
+		npc.UnequipSpell(spellRight, 1)
+	endIf
+	npc.SetActorValue("Aggression", 1.0)
+	npc.StartCombat(player)
+	Utility.Wait(1.0)
+	bool started = npc.IsInCombat()
+	if (started)
+		CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
+		float waited = 1.0
+		while (waited < 90.0 && npc.IsInCombat() && !npc.IsDead() && !player.IsDead() && npc.Is3DLoaded() && !npc.IsBleedingOut() && npc.GetActorValuePercentage("Health") > 0.25 && player.GetActorValuePercentage("Health") > 0.25)
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+	endIf
+	npc.StopCombat()
+	npc.StopCombatAlarm()
+	npc.SetActorValue("Aggression", aggression)
+	npc.SetRelationshipRank(player, rank)
+	if (crime)
+		crime.SetCrimeGold(goldNonViolent)
+		crime.SetCrimeGoldViolent(goldViolent)
+	endIf
+	if (right && npc.GetItemCount(right) > 0)
+		npc.EquipItemEx(right, 1, false, false)
+	endIf
+	if (left && npc.GetItemCount(left) > 0)
+		npc.EquipItemEx(left, 2, false, false)
+	endIf
+	if (spellLeft)
+		npc.EquipSpell(spellLeft, 0)
+	endIf
+	if (spellRight)
+		npc.EquipSpell(spellRight, 1)
+	endIf
+	base.SetEssential(wasEssential)
+	npc.EvaluatePackage()
+	if (started)
+		CHIM_Functions.notifyCombatAction(npc, token, "brawl_ended")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
+endFunction
+
+function CombatSurrender(Actor npc, Actor player, String token) global
+	; The NPC yields. Aggression is set to 0 and combat is stopped again for 60 seconds, then Aggression is put
+	; back exactly. Nothing else is changed.
+	if (!npc || !player || !token || npc.IsDead())
+		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
+		return
+	endIf
+	float aggression = npc.GetBaseActorValue("Aggression")
+	npc.SetActorValue("Aggression", 0.0)
+	npc.StopCombat()
+	npc.StopCombatAlarm()
+	Utility.Wait(0.5)
+	if (npc.IsInCombat())
+		npc.StopCombat()
+		Utility.Wait(0.5)
+	endIf
+	bool yielded = !npc.IsInCombat()
+	if (yielded)
+		CHIM_Functions.notifyCombatAction(npc, token, "surrendered")
+		float waited = 1.0
+		while (waited < 60.0 && !npc.IsDead() && npc.Is3DLoaded())
+			if (npc.IsInCombat())
+				npc.StopCombat()
+			endIf
+			Utility.Wait(0.5)
+			waited += 0.5
+		endWhile
+	endIf
+	npc.SetActorValue("Aggression", aggression)
+	npc.EvaluatePackage()
+	if (yielded)
+		CHIM_Functions.notifyCombatAction(npc, token, "surrender_ended")
+	else
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+	endIf
 endFunction

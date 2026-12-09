@@ -42,8 +42,10 @@ its only master; the order records take the next free light IDs, 0x802 to 0x81A.
 Life slots follow at 0x81B to 0x86A (see [bgl-drive.md](bgl-drive.md)). Follow-actor packages
 are 0x86B to 0x86F and the two Sleep packages of each slot are 0x870 to 0x879. The schedule
 quest is the next four IDs, 0x87A to 0x87D (see [npc-schedule.md](npc-schedule.md)), and the
-header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF, so
-0x87E to 0xFFF stay free for later records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
+header's next object ID becomes 0x87E. A light plugin's own records must use 0x800 to 0xFFF.
+`plugin/build_interact_records.py` then adds the Interact records at 0x87E to 0x8B0 (next object
+ID 0x8B1; see [interact-records.md](interact-records.md)), so 0x8B1 to 0xFFF stay free for later
+records. Anyone editing the base `plugin/CHIM.esp` in a plugin editor
 must not use 0x802 to 0x87D: the build refuses a base that already uses them or whose next
 object ID is above 0x802, and the IDs cannot move later without breaking saves.
 
@@ -381,6 +383,13 @@ with the verb `sit`. The model never names a seat: on the player update that app
 `SeatFinder` (`src/skyrim/SeatFinder`) looks for one and `SeatOrder`
 (`src/features/orders/SeatOrder`) watches the order from then on.
 
+Sit is offered to a living, conscious NPC that is not in bed, going to bed or getting out of it. It
+does not matter whether it stands, sits or is between the two: a seated NPC often stands up to talk
+and is still on its way back (`kWaitingForSitAnim`) when the player speaks again. A standing NPC may
+still have furniture recorded by the game, for example a bench it left; that does not withhold the
+offer, and it does not count as seated there. `seat_offer` logs the posture and the furniture
+when Sit is left out of a line, or offered to an NPC with furniture recorded.
+
 **Finding a seat.** The loaded references within `[Seat] SearchRadius` of the player are visited
 (bounded to 4096 references and 4 ms). A reference is a seat when its base is furniture, it is
 enabled, loaded, in the player's worldspace (or interior cell), not a workbench, without an
@@ -396,10 +405,15 @@ the player plus their height difference; the first five are kept. Every search i
 
 **Already sitting.** When the order arrives while the NPC already sits on furniture (the player
 seated it with a favor, or its own AI did), that furniture is kept: `OrderQuest::sit()` takes it
-into alias 1 and no search runs (`seat_keep`). Distance, height and ownership are not checked, since
-the NPC is already there; workbenches, excluded markers, furniture without a sitting marker and
-furniture in a quest alias are not kept and the search runs as usual. If the kept seat then fails,
-the order goes on with the search below.
+into alias 1 (`seat_keep`), unless a free seat is nearer to the player by at least 64 units, counting
+distance plus height difference; then the NPC moves to that one. An NPC already seated by a Sit order,
+also one that reached its seat and stands for a moment, is compared the same way when it is asked
+again (`seat_compare`): with a nearer seat the order is released and starts again, keeping any
+Follow it was going to resume; without one nothing changes and the order reports `already_sitting`.
+Seats that could not be reached in the last 10 minutes do not count. For the kept seat distance,
+height and ownership are not checked, since the NPC is already there; workbenches, excluded markers,
+furniture without a sitting marker and furniture in a quest alias are not kept and the search runs
+as usual. If the kept seat then fails, the order goes on with the search below.
 
 **The walk.** `OrderQuest::sit()` puts the seat in alias 1 and sets the mode to 3; the Sit package
 does the rest. Every 250 ms `SeatOrder` checks the walk:
@@ -422,8 +436,13 @@ ignored as `already_sitting`.
 
 **Standing up.** Whatever happens first ends the order (`seat_end`): `DurationGameHours` (6 hours of
 game time, read from the in-game calendar, so waiting or sleeping counts) since the order was
-applied, the player farther than `LeaveDistance` or in another cell
-while either is indoors, another order, combat, a scene, or a load. When the NPC was following
+applied, another order, combat, a scene, or a load. Before the NPC has sat down, the player going
+farther than `LeaveDistance` or into another cell while either is indoors also ends it
+(`player_left`). Once seated (or in the Wait fallback) it does not: the NPC stays until its time is
+up even when the player leaves the cell. If the NPC's cell unloads meanwhile, the order keeps its
+alias and mode (CHIM's Sit package outranks the follower's, so the NPC is not pulled after the
+player) and only the time is watched; when it runs out while unloaded the order is released
+(`seat_end ... unloaded=true`) and the release finishes once the NPC loads again. When the NPC was following
 before it sat down, it follows again (alias 1 cleared, mode 1); otherwise the order is released as
 usual. Once seated, the NPC may stand for a moment to talk; its package seats it again and the
 order is not considered failed.
@@ -479,17 +498,49 @@ cleanup.
   that finds state CHIM did not write is not retried; orders stay unavailable until the next
   load.
 
+## Followers left behind
+
+A Sit, Sleep or Wait order keeps its NPC where it is also when the player leaves. Two things could
+pull a follower away, and both are handled:
+
+- **Its cell unloads.** The order keeps its alias and mode instead of being quarantined
+  (`actor_unloaded` is only used for Follow orders and a Sit still walking to its seat), so CHIM's
+  package keeps outranking the follower package. Only a Sit order's `DurationGameHours` is watched
+  while unloaded.
+- **A follower framework warps it to the player.** Nether's Follower Framework (with "Allow Warp")
+  and similar mods move every follower to the player on a location change, unless the follower's
+  `WaitingForPlayer` actor value is not 0. When an active follower (player teammate or current
+  follower) gets a stay-in-place order and its `WaitingForPlayer` is 0, CHIM sets it to 1
+  (`companion_order_follower_held`) and sets it back to 0 when the order ends or a Sit turns into
+  Follow, only if it is still 1 (`companion_order_follower_released`). A wait the player or another
+  mod gave is never touched. The note that CHIM set it is kept in the co-save with the order.
+
 ## Saves and loads
 
-CHIM keeps the order only in memory and never restores one. The engine still saves the quest
-state, both alias fills, the mode global and the marker reference with the game, so a save
-made during an order has a durable effect even though CHIM stores nothing.
+The engine saves the quest state, both alias fills, the mode global and the marker reference
+with the game. CHIM also writes the settled order of each slot to the co-save (record `CORD`,
+version 1, `companion_orders_saved count=N`): the slot, the actor, alias 1's reference, the point
+CHIM placed (Wait marker, ground seat, sleep anchor), the mode, and for Sit the seat kind, the
+game hour the order began, whether it was seated and whether it resumes Follow; for sleep, exact or
+fallback and whether it was proven. A slot with a cleanup, a pending change or a block is not
+written. On load (`companion_orders_loaded`), the slots the co-save names keep the save's mode at
+`kPostLoadGame`, and the first player update, right after the scrub below is set up, takes each one
+back with `OrderQuest::adopt()` when the loaded aliases still hold exactly that order: the actor in
+alias 0 with CHIM's exact entry, and alias 1 holding the saved point (nothing for Follow). The
+ledger then names those references again, the scrub ends for that slot, and the NPC keeps sitting,
+sleeping, waiting or following without getting up (`companion_order_restored`). A Sit order keeps
+its seat and its start time, so `DurationGameHours` still counts from when it was given; a proven
+sleep stays proven and an unproven one gets a new proof time. Receipts are not carried over. When the
+aliases no longer match (`companion_order_restore_refused reason=...`), the mode goes off and the
+slot is scrubbed as before. The actor may be unloaded at that moment; the order then waits as it
+does after a cell change.
 
 - `kPreLoadGame` may arrive off the game thread, so it only raises the fences: pending offers
   and orders are dropped and every game change waits until the outcome of the load is known.
   The ledger is kept.
 - `kNewGame` and a successful `kPostLoadGame` mark the world as replaced. If the message comes
-  on the game thread the mode is set to 0 at once (on any runtime); the next player update
+  on the game thread the mode is set to 0 at once (on any runtime) except in slots with a saved
+  order to take back; the next player update
   sets it to 0 again, drops the ledger (its handles named the old world), and scrubs the saved
   aliases before any order is offered: alias 0 is cleared only for an actor that holds exactly
   CHIM's entry, once loaded; alias 1 is cleared once its marker is loaded, and that saved marker

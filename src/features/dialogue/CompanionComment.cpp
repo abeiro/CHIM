@@ -4,17 +4,24 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/PushToTalk.h"
+#include "features/dialogue/SceneObservation.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/NpcPerception.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
 #include <algorithm>
+#include "skyrim/SpeakerEligibility.h"
+#include <cmath>
+#include <map>
 #include <thread>
 
 namespace chim {
@@ -30,6 +37,20 @@ namespace chim {
         constexpr std::size_t MAX_COMPANIONS = 16;
         constexpr std::size_t MAX_ACTORS_SCANNED = 128;
         constexpr auto REQUEST_PATH = "/api/v1/dialogue/request";
+        // How long a game event waits for a quiet moment before it is dropped without a comment.
+        constexpr auto EVENT_HOLD = std::chrono::seconds(90);
+        // A notable kill waits longer, as the fight it happened in may go on for a while.
+        constexpr auto MIGHTY_HOLD = std::chrono::seconds(300);
+        constexpr std::string_view MIGHTY_KILL = "mighty_kill";
+        // Most game events held at once, and most NPCs offered to a server that picks the speaker.
+        constexpr std::size_t MAX_HELD_EVENTS = 3;
+        constexpr std::size_t MAX_EVENT_CANDIDATES = 8;
+        // Two ambient lines this close in time, by two NPCs this close together, can be one conversation.
+        constexpr auto OVERHEARD_WINDOW = std::chrono::seconds(20);
+        constexpr float OVERHEARD_PAIR_DISTANCE = 600.0f;
+        // The same pair or scene gets at most one overheard_conversation in this time.
+        constexpr auto OVERHEARD_REPEAT = std::chrono::seconds(120);
+        constexpr std::size_t MAX_AMBIENT_LINES = 16;
         constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
 
         // Only the guarded game-thread update reads and writes these encounter fields.
@@ -45,11 +66,15 @@ namespace chim {
         Encounter encounter;
 
         // One reserved quest NPC, read on the game thread when the reservation was made.
+        // A roster member: one NPC a quest or game event comment offered to the server, which picks the speaker.
         struct QuestSpeaker {
             RE::ActorHandle handle;
             std::string rid;
             std::int64_t character = 0;
             std::string registration;
+            // Event comment only: sent with the candidate so the server can rank it.
+            float distance = 0.0f;
+            bool follower = false;
         };
 
         // Immutable identity travels to the API and speaker threads. They only read atomics
@@ -72,6 +97,9 @@ namespace chim {
             std::int64_t character = 0;
             // Idle only: the server registration the speaker was chosen under.
             std::string registration;
+            // Event comment only: the game event the line is about, sent as event, and its details.
+            std::string event;
+            nlohmann::json details;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::uint64_t input = 0;
@@ -89,6 +117,46 @@ namespace chim {
         // The newest quest reservation, kept after it leaves the slot so a late server choice can still be confirmed.
         std::atomic<std::shared_ptr<Comment>> lastQuest;
         std::atomic_uint64_t inputGeneration{0};
+
+        // The game events still waiting for a comment, in the load they happened in; game thread only.
+        struct HeldEvent {
+            std::string event;
+            nlohmann::json details;
+            std::uint64_t epoch = 0;
+            Clock::time_point noted{};
+            Clock::time_point until{};
+            // location_entered only: the player's location change it belongs to.
+            std::uint64_t location = 0;
+        };
+        std::vector<HeldEvent> heldEvents;
+        std::uint64_t locationGeneration = 0;
+
+        // Recent ambient lines for overheard conversations, newest last; game thread only.
+        struct AmbientLine {
+            RE::ActorHandle speaker;
+            RE::FormID formId = 0;
+            std::uint16_t subtype = 0;
+            RE::FormID scene = 0;
+            std::uint64_t epoch = 0;
+            std::uint64_t input = 0;
+            Clock::time_point at{};
+        };
+        std::vector<AmbientLine> ambientLines;
+        // When each speaker pair ("low|high") or scene ("s|id") last got an overheard_conversation.
+        std::map<std::string, Clock::time_point> overheardUsed;
+
+        // Lower is more important; the order the server's catalog uses.
+        int eventRank(std::string_view argEvent) {
+            static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
+                {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
+                {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
+            for (const auto& [event, rank] : RANKS) {
+                if (event == argEvent) {
+                    return rank;
+                }
+            }
+            return 100;
+        }
         // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
         std::string lastIdleOccurrence;
 
@@ -106,10 +174,10 @@ namespace chim {
                 actor.GetPosition().GetSquaredDistance(player.GetPosition()) <= distance * distance;
         }
 
-        // The quest NPC the server chose, or null before then or after a release. Safe on any thread.
+        // The roster NPC the server chose (quest or event comment), or null before then or after a release. Any thread.
         const QuestSpeaker* questSpeaker(const Comment& comment) {
             const auto index = comment.selected.load();
-            return comment.quest && index >= 0 ? &comment.roster[static_cast<std::size_t>(index)] : nullptr;
+            return !comment.roster.empty() && index >= 0 ? &comment.roster[static_cast<std::size_t>(index)] : nullptr;
         }
 
         // Accepts argRid with argCharacter as the quest speaker when it is an offered pair and no other pair or release
@@ -141,13 +209,14 @@ namespace chim {
         }
 
         // Recheck the exact native speaker and every encounter participant at playback boundaries.
-        // A quest comment has no speaker until the server chooses one; until then only the fights are checked.
+        // A rostered comment (quest, or event with candidates) has no speaker until the server chooses one; until then
+        // only the fights are checked.
         bool actorsCurrent(const Comment& comment, RE::PlayerCharacter& player) {
             if (fighting(player)) {
                 return false;
             }
             const auto chosen = questSpeaker(comment);
-            if (comment.idle || chosen) {
+            if (chosen || (comment.idle && comment.roster.empty())) {
                 // The idle or quest speaker must still pass the rules it was chosen by, as the same character.
                 const auto& rid = chosen ? chosen->rid : comment.rid;
                 const auto actor = (chosen ? chosen->handle : comment.speaker).get();
@@ -157,9 +226,10 @@ namespace chim {
                     speaker->registration != (chosen ? chosen->registration : comment.registration)) {
                     return false;
                 }
-            } else if (!comment.quest) {
+            } else if (comment.roster.empty()) {
                 const auto actor = comment.speaker.get();
-                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor)) {
+                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor) ||
+                    !SpeakerEligibility::mayVolunteer(*actor)) {
                     return false;
                 }
                 const auto registered = AgentRegistry::get().find(comment.rid);
@@ -213,8 +283,49 @@ namespace chim {
             pending.store(comment);
             nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
-                {"gamets", comment->gamets}, {"gametm", comment->gametm}, {"speaker_rid", comment->rid},
-                {"speaker_character_id", comment->character}};
+                {"gamets", comment->gamets}, {"gametm", comment->gametm}};
+            if (comment->roster.empty()) {
+                body["speaker_rid"] = comment->rid;
+                body["speaker_character_id"] = comment->character;
+            } else {
+                // The server picks one of these; the reply is bound only to an offered rid and character.
+                auto candidates = nlohmann::json::array();
+                for (const auto& member : comment->roster) {
+                    candidates.push_back({{"rid", member.rid}, {"character_id", member.character},
+                        {"distance", std::round(member.distance)}, {"follower", member.follower}});
+                }
+                body["candidates"] = std::move(candidates);
+            }
+            if (!comment->event.empty()) {
+                body["event"] = comment->event;
+            }
+            // What the speaker can see from its own eyes, for the comment it is about to make.
+            if (const auto speaker = comment->speaker.get()) {
+                if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
+                    body["npc_perception"] = std::move(*perception);
+                }
+            }
+            // The scene the comment is made in. A rostered comment has no speaker yet, so every candidate is described
+            // and the server uses the one it picks.
+            std::vector<RE::NiPointer<RE::Actor>> held;
+            if (comment->roster.empty()) {
+                held.push_back(comment->speaker.get());
+            }
+            for (const auto& member : comment->roster) {
+                held.push_back(member.handle.get());
+            }
+            std::vector<RE::Actor*> speakers;
+            for (const auto& actor : held) {
+                if (actor) {
+                    speakers.push_back(actor.get());
+                }
+            }
+            if (auto scene = SceneObservation::forUnpromptedLine(speakers); !scene.is_null()) {
+                body[SceneObservation::FIELD] = std::move(scene);
+            }
+            if (comment->details.is_object() && !comment->details.empty()) {
+                body["details"] = comment->details;
+            }
             if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
                     if (response.status != 202) {
                         retire(comment, !response.withdrawn && response.status == 0);
@@ -225,6 +336,289 @@ namespace chim {
             }
             return true;
         }
+
+        // Game thread, on a sampled player update: asks for the most important held event's comment once nothing has
+        // priority. Events keep waiting while the player fights, speaks or another comment owns the place. One that
+        // expired, crossed a load, belongs to a location the player already left or that the server does not comment
+        // on is dropped. When one is asked for (or nobody qualifies), every held event is dropped.
+        // argCaptureBusy is the caller's push-to-talk test, which only DialogueRequests may read.
+        void pollEventComment(RE::PlayerCharacter& argPlayer, std::uint64_t argEpoch, Clock::time_point argNow, bool argCaptureBusy) {
+            if (heldEvents.empty()) {
+                return;
+            }
+            const auto& handshake = ServerHandshake::get();
+            std::erase_if(heldEvents, [&](const HeldEvent& held) {
+                const char* reason = nullptr;
+                if (held.epoch != argEpoch) {
+                    reason = "session_changed";
+                } else if (argNow >= held.until) {
+                    reason = "expired";
+                } else if (held.location != 0 && held.location != locationGeneration) {
+                    reason = "moved_on";
+                } else if (!handshake.eventComments() || !handshake.eventCommentType(held.event)) {
+                    reason = "not_supported";
+                }
+                if (reason) {
+                    spdlog::info("event_comment_skipped event={} reason={}", held.event, reason);
+                }
+                return reason != nullptr;
+            });
+            if (heldEvents.empty()) {
+                return;
+            }
+            // Same priority rules as a companion comment; a fight still being settled waits for its own comment.
+            if (fighting(argPlayer) || pending.load() || encounter.tracking) {
+                return;
+            }
+            if (argCaptureBusy || SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply() ||
+                ServerSocket::get().clientId().empty()) {
+                return;
+            }
+            const auto dropAll = [](const char* argReason) {
+                for (const auto& held : heldEvents) {
+                    spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+                }
+                heldEvents.clear();
+            };
+            const auto session = LoadEpoch::sessionOf(argEpoch);
+            auto* process = RE::ProcessLists::GetSingleton();
+            if (!session) {
+                return dropAll("session_changed");
+            }
+            if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
+                return dropAll("actor_census");
+            }
+
+            // The most important event; between equals, the newest.
+            const auto best = std::min_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {
+                const auto rankA = eventRank(a.event), rankB = eventRank(b.event);
+                return rankA != rankB ? rankA < rankB : a.noted > b.noted;
+            });
+            const HeldEvent held = *best;
+            // The remark on a notable kill waits for the followers' fight to end too, or it would be cut off at once.
+            if (held.event == MIGHTY_KILL && std::any_of(process->highActorHandles.begin(), process->highActorHandles.end(),
+                    [&argPlayer](const auto& handle) {
+                        const auto companion = handle.get();
+                        return companion && nearbyCompanion(argPlayer, *companion) && fighting(*companion);
+                    })) {
+                return;
+            }
+            const auto bestIndex = static_cast<std::size_t>(best - heldEvents.begin());
+            const bool overheard = held.event == "overheard_conversation";
+            const bool offer = handshake.eventCommentCandidates();
+            // An overheard conversation that cannot be offered drops alone; the events it outranked wait for the next poll.
+            const auto dropOverheard = [&](const char* argReason) {
+                spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+                heldEvents.erase(heldEvents.begin() + static_cast<std::ptrdiff_t>(bestIndex));
+            };
+            if (overheard && !offer) {
+                return dropOverheard("not_supported");
+            }
+
+            // An overheard conversation is offered only to followers who can hear both of its speakers.
+            std::vector<RE::NiPointer<RE::Actor>> speakers;
+            if (overheard) {
+                const auto rids = held.details.find("speaker_rids");
+                for (const auto& rid : rids != held.details.end() && rids->is_array() ? *rids : nlohmann::json::array()) {
+                    const auto formId = rid.is_string() ? ReferenceResolver::parseRid(rid.get<std::string>()) : std::nullopt;
+                    auto* actor = formId ? ReferenceResolver::findActor(*formId) : nullptr;
+                    if (actor && actor->Is3DLoaded() && !actor->IsDead()) {
+                        speakers.emplace_back(actor);
+                    }
+                }
+                if (speakers.size() != 2) {
+                    return dropOverheard("speakers_gone");
+                }
+            }
+            const float hearing = Config::get().listenDistance;
+            // Followers first, then the nearest idle speaker; equal distances go to the lower form ID.
+            std::vector<std::pair<DialogueRequests::SpeechCandidate, bool>> found;
+            for (const auto& handle : process->highActorHandles) {
+                const auto actor = handle.get();
+                if (!actor || fighting(*actor)) {
+                    continue;
+                }
+                const bool follower = actor->IsPlayerTeammate();
+                if (overheard && (!follower || std::any_of(speakers.begin(), speakers.end(), [&](const auto& speaker) {
+                        return speaker.get() == actor.get() ||
+                            speaker->GetPosition().GetSquaredDistance(actor->GetPosition()) > hearing * hearing;
+                    }))) {
+                    continue;
+                }
+                if (auto candidate = DialogueRequests::idleSpeaker(actor.get(), *session)) {
+                    found.emplace_back(std::move(*candidate), follower);
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+                if (a.second != b.second) {
+                    return a.second;
+                }
+                return a.first.distance != b.first.distance ? a.first.distance < b.first.distance : a.first.formId < b.first.formId;
+            });
+            if (found.empty()) {
+                if (overheard) {
+                    return dropOverheard("no_speaker");
+                }
+                return dropAll("no_speaker");
+            }
+            for (std::size_t index = 0; index < heldEvents.size(); ++index) {
+                if (index != bestIndex) {
+                    spdlog::info("event_comment_skipped event={} reason=outranked", heldEvents[index].event);
+                }
+            }
+            heldEvents.clear();
+
+            const auto comment = std::make_shared<Comment>();
+            comment->idle = true;
+            comment->event = held.event;
+            comment->details = held.details;
+            // The arrival names the place the player stands in now; during the fast travel event it may still be loading.
+            if (held.event == "fast_travel_arrival") {
+                const auto* location = argPlayer.GetCurrentLocation();
+                if (const auto name = location ? Text::from(location->GetFullName()) : std::string(); !name.empty()) {
+                    comment->details["location"] = Text::limit(name, 80);
+                }
+            }
+            comment->session = *session;
+            if (offer) {
+                // The server picks the speaker from these; each stays pinned by the idle speaker rules it was found by.
+                for (std::size_t index = 0; index < found.size() && index < MAX_EVENT_CANDIDATES; ++index) {
+                    const auto& [candidate, follower] = found[index];
+                    comment->roster.push_back({candidate.handle, ReferenceResolver::toRid(candidate.formId), candidate.characterId,
+                        candidate.registration, candidate.distance, follower});
+                }
+            } else {
+                // An older server takes one speaker, pinned by the idle speaker rules it was chosen under.
+                const auto& selected = found.front().first;
+                comment->speaker = selected.handle;
+                comment->rid = ReferenceResolver::toRid(selected.formId);
+                comment->character = selected.characterId;
+                comment->registration = selected.registration;
+            }
+            comment->chain = Uuid::random();
+            comment->gamets = SaveState::currentGamets();
+            comment->gametm = ContextEvents::currentGametm();
+            comment->input = inputGeneration.load();
+            comment->connection = ServerSocket::get().connectionEpoch();
+            comment->expires = argNow + START_TIMEOUT;
+            if (dispatch(comment, "dialogue.event_comment")) {
+                spdlog::info("event_comment_selected event={} chain_id={} candidates={} rid={}", held.event, comment->chain,
+                    comment->roster.empty() ? 1 : comment->roster.size(), comment->roster.empty() ? comment->rid : std::string("server"));
+            } else {
+                spdlog::info("event_comment_skipped event={} reason=not_queued", held.event);
+            }
+        }
+    }
+
+    void DialogueRequests::noteEventComment(const char* argEvent, nlohmann::json argDetails) {
+        const auto epoch = LoadEpoch::ready();
+        if (!argEvent || !epoch || !ActorCondition::onMainThread()) {
+            return;
+        }
+        const std::string event = argEvent;
+        const auto now = Clock::now();
+        // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
+        std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
+        heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
+            now + (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD), event == "location_entered" ? locationGeneration : 0});
+        if (heldEvents.size() > MAX_HELD_EVENTS) {
+            // The least important goes first; between equals, the oldest.
+            const auto worst = std::max_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {
+                const auto rankA = eventRank(a.event), rankB = eventRank(b.event);
+                return rankA != rankB ? rankA < rankB : a.noted > b.noted;
+            });
+            spdlog::info("event_comment_skipped event={} reason=outranked", worst->event);
+            heldEvents.erase(worst);
+        }
+    }
+
+    void DialogueRequests::dropHeldEventComments(const char* argReason) {
+        // Comments already asked for are retired by the encounter poll; these have not been sent yet.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        for (const auto& held : heldEvents) {
+            spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+        }
+        heldEvents.clear();
+    }
+
+    void DialogueRequests::noteLocationChange() {
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        ++locationGeneration;
+        // An unplayed comment about the place just left is retired; other comments keep their own checks.
+        if (const auto comment = pending.load(); comment && comment->event == "location_entered" && !comment->started.load()) {
+            retire(comment, true);
+        }
+    }
+
+    std::optional<RE::FormID> DialogueRequests::noteAmbientLine(RE::Actor* argSpeaker, std::uint16_t argSubtype, RE::FormID argScene) {
+        using Subtype = RE::DIALOGUE_DATA::Subtype;
+        const auto epoch = LoadEpoch::ready();
+        if (!argSpeaker || !epoch || !ActorCondition::onMainThread() || argSpeaker->IsPlayerRef() || argSpeaker->IsPlayerTeammate()) {
+            return std::nullopt;
+        }
+        const auto now = Clock::now();
+        const auto input = inputGeneration.load();
+        // While the player talks through the dialogue menu nothing pairs, and the lines before it no longer count.
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)) {
+            ambientLines.clear();
+            return std::nullopt;
+        }
+        // A scene the player takes part in (a briefing) is spoken to the player, not overheard.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* playerScene = player ? player->GetCurrentScene() : nullptr;
+        if (argScene != 0 && playerScene && playerScene->GetFormID() == argScene) {
+            return std::nullopt;
+        }
+        std::erase_if(ambientLines, [&](const AmbientLine& line) {
+            return line.epoch != epoch || line.input != input || now - line.at > OVERHEARD_WINDOW;
+        });
+        std::erase_if(overheardUsed, [&](const auto& used) { return now - used.second > OVERHEARD_REPEAT; });
+        // Only scene lines and custom topics (dialogue packages between NPCs) can be a conversation the player overhears;
+        // greetings, combat, detection and idle mutters are not.
+        const auto subtype = static_cast<Subtype>(argSubtype);
+        const bool talk = subtype == Subtype::kScene || subtype == Subtype::kCustom;
+        std::optional<RE::FormID> partner;
+        if (talk) {
+            for (auto line = ambientLines.rbegin(); line != ambientLines.rend(); ++line) {
+                const auto other = line->speaker.get();
+                if (line->formId == argSpeaker->GetFormID() || !other || other->IsDead()) {
+                    continue;
+                }
+                const bool sameScene = argScene != 0 && line->scene == argScene;
+                const bool closeCustom = argScene == 0 && line->scene == 0 && subtype == Subtype::kCustom &&
+                    static_cast<Subtype>(line->subtype) == Subtype::kCustom &&
+                    other->GetPosition().GetSquaredDistance(argSpeaker->GetPosition()) <= OVERHEARD_PAIR_DISTANCE * OVERHEARD_PAIR_DISTANCE;
+                if (sameScene || closeCustom) {
+                    partner = line->formId;
+                    break;
+                }
+            }
+        }
+        if (talk) {
+            ambientLines.push_back({RE::ActorHandle(argSpeaker), argSpeaker->GetFormID(), argSubtype, argScene, epoch, input, now});
+            if (ambientLines.size() > MAX_AMBIENT_LINES) {
+                ambientLines.erase(ambientLines.begin());
+            }
+        }
+        if (!partner) {
+            return std::nullopt;
+        }
+        // One overheard_conversation per scene, or per pair without one, in OVERHEARD_REPEAT.
+        const auto low = std::min(*partner, argSpeaker->GetFormID()), high = std::max(*partner, argSpeaker->GetFormID());
+        const auto key = argScene ? "s|" + std::to_string(argScene) : std::to_string(low) + "|" + std::to_string(high);
+        if (!overheardUsed.contains(key)) {
+            overheardUsed[key] = now;
+            nlohmann::json details = {{"speaker_rids", {ReferenceResolver::toRid(*partner), ReferenceResolver::toRid(argSpeaker->GetFormID())}}};
+            if (argScene) {
+                details["scene_rid"] = ReferenceResolver::toRid(argScene);
+            }
+            noteEventComment("overheard_conversation", std::move(details));
+        }
+        return partner;
     }
 
     // Called from input and lifecycle edges before ordinary dialogue or capture can begin.
@@ -264,9 +658,13 @@ namespace chim {
         }
 
         const bool playerBusy = fighting(player);
+        // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
+        const auto finishing = [playerBusy](const Comment& argComment) {
+            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+        };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
-            if (playerBusy || !current(comment)) {
+            if ((playerBusy && !finishing(*comment)) || !current(comment)) {
                 retire(comment, true);
             } else if (request != comment->validationPassed.load()) {
                 // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
@@ -288,10 +686,18 @@ namespace chim {
             return;
         }
         encounter.nextSample = now + SAMPLE_INTERVAL;
-        if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
+        if (const auto comment = pending.load(); comment && ((!finishing(*comment) && !actorsCurrent(*comment, player)) ||
             SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment))) {
             retire(comment, true);
         }
+        // Game event comments are serviced without push-to-talk, like idle lines; capture still has priority.
+        bool captureBusy = PushToTalk::inputBlocked();
+        if (!captureBusy) {
+            auto& ptt = PushToTalk::get();
+            std::lock_guard lock(ptt.mutex);
+            captureBusy = ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake;
+        }
+        pollEventComment(player, epoch, now, captureBusy);
         if (!argTrackPostCombat) {
             return;
         }
@@ -370,6 +776,15 @@ namespace chim {
         encounter.tracking = false;
         encounter.quietSince.reset();
         auto companions = std::move(encounter.companions);
+        // A notable kill in this fight gets its own remark in place of the ordinary one, which would otherwise take the
+        // single automatic line just before it.
+        const auto& handshake = ServerHandshake::get();
+        if (handshake.eventComments() && handshake.eventCommentType(MIGHTY_KILL) &&
+            std::any_of(heldEvents.begin(), heldEvents.end(),
+                [epoch](const HeldEvent& held) { return held.epoch == epoch && held.event == MIGHTY_KILL; })) {
+            spdlog::info("companion_comment_skipped reason=mighty_kill");
+            return;
+        }
         const auto session = LoadEpoch::sessionOf(epoch);
         auto& ptt = PushToTalk::get();
         {
@@ -389,7 +804,7 @@ namespace chim {
         float nearest = std::numeric_limits<float>::max();
         for (const auto& handle : companions) {
             const auto actor = handle.get();
-            if (!actor || !nearbyCompanion(player, *actor)) {
+            if (!actor || !nearbyCompanion(player, *actor) || !SpeakerEligibility::mayVolunteer(*actor)) {
                 continue;
             }
             const auto id = actor->GetFormID();
@@ -553,6 +968,67 @@ namespace chim {
         return roster;
     }
 
+    bool DialogueRequests::requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+        nlohmann::json argDetails) {
+        const auto skip = [&argEvent](const char* reason) {
+            spdlog::info("extension_comment_skipped event={} reason={}", argEvent, reason);
+            return false;
+        };
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ActorCondition::onMainThread() || !player) {
+            return skip("not_game_thread");
+        }
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || argSession.localEpoch != epoch || !LoadEpoch::matches(argSession)) {
+            return skip("session_changed");
+        }
+        if (!ServerHandshake::get().extensionComments()) {
+            return skip("not_supported");
+        }
+        // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return skip("push_to_talk");
+            }
+        }
+        if (pending.load() || encounter.tracking) {
+            return skip("comment_owned");
+        }
+        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
+            NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
+            return skip("busy");
+        }
+        auto speaker = argSpeaker && !fighting(*argSpeaker) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
+        if (!speaker) {
+            return skip("no_speaker");
+        }
+
+        const auto comment = std::make_shared<Comment>();
+        // An idle comment: the speaker must still pass the idle speaker rules, as the same character, when it plays.
+        comment->idle = true;
+        comment->session = argSession;
+        comment->speaker = speaker->handle;
+        comment->rid = ReferenceResolver::toRid(speaker->formId);
+        comment->character = speaker->characterId;
+        comment->registration = speaker->registration;
+        comment->chain = Uuid::random();
+        comment->event = argEvent;
+        comment->details = std::move(argDetails);
+        comment->gamets = SaveState::currentGamets();
+        comment->gametm = ContextEvents::currentGametm();
+        comment->input = inputGeneration.load();
+        comment->connection = ServerSocket::get().connectionEpoch();
+        comment->expires = Clock::now() + START_TIMEOUT;
+        if (!dispatch(comment, "dialogue.extension_comment")) {
+            return skip("not_queued");
+        }
+        spdlog::info("extension_comment_requested event={} chain_id={} rid={} character_id={}", argEvent, comment->chain, comment->rid,
+            comment->character);
+        return true;
+    }
+
     // Game thread: the quest comment takes the shared slot like any automatic comment, with the speaker left to the
     // server. The candidates are checked and fixed here, so a reply can only ever name one of them.
     bool DialogueRequests::reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
@@ -690,8 +1166,9 @@ namespace chim {
             return false;
         }
         const auto rid = ReferenceResolver::toRid(line.speakerId);
-        const auto chosen = comment->quest ? selectQuestSpeaker(*comment, rid, character->get<std::int64_t>()) : nullptr;
-        if ((comment->quest ? !chosen : rid != comment->rid || *character != comment->character) ||
+        const bool rostered = !comment->roster.empty();
+        const auto chosen = rostered ? selectQuestSpeaker(*comment, rid, character->get<std::int64_t>()) : nullptr;
+        if ((rostered ? !chosen : rid != comment->rid || *character != comment->character) ||
             comment->claimed.exchange(true)) {
             return false;
         }

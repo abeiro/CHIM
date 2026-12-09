@@ -7,6 +7,7 @@
 #include "core/Log.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -14,6 +15,8 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
+#include "features/bgl/BglLetterCourier.h"
+#include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/schedule/ScheduleTask.h"
@@ -25,6 +28,7 @@
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
+#include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -46,6 +50,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
         chim::BuildInfo::BUILD_COMMIT);
 
     chim::Config::load(chim::Config::DEFAULT_INI_PATH);
+    // The Vanilla Dialogue switch starts from chim.ini until a save or the chat changes it.
+    chim::VanillaDialogue::reset();
     // Without the API the plugin still loads; requests are then refused and logged, and the player
     // is told once a game runs.
     if (!chim::ApiClient::get().start(chim::Config::get().apiUrl, chim::GameEvents::onApiResult)) {
@@ -55,6 +61,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::SaveState::install();
     // The ContainerMenu patches are written while no game thread runs game code yet.
     chim::ItemEvents::get().install();
+    // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
+    chim::MenuVoice::get().install();
     chim::GameEvents::start();
     // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
     chim::NpcRegistration::startPeriodicCheck();
@@ -72,6 +80,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
     chim::BglNearbyRpc::install();
+    chim::BglLetterCourier::install();
+    chim::BglLetterNotes::install();
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();

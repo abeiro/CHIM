@@ -48,8 +48,7 @@ namespace chim {
     public:
         // APPLIED is the proven arrival and one exact takeGold. UNPAID is a proven arrival whose gold
         // was not taken. UNKNOWN did not prove the arrival, or could not prove the gold result.
-        // NOT_GAME_THREAD means begin ran unqualified, so the helper's FastTravel did not run.
-        enum class Result : std::uint8_t { APPLIED, UNPAID, REFUSED, CANCELLED, UNKNOWN, NOT_GAME_THREAD };
+        enum class Result : std::uint8_t { APPLIED, UNPAID, REFUSED, CANCELLED, UNKNOWN };
 
         // Called once on the game thread when the trip settles. It may run before dispatch returns.
         using Completion = std::function<void(Result)>;
@@ -78,10 +77,11 @@ namespace chim {
         // argReason is only the log text.
         void cancel(const char* argReason);
 
-        // Last check before the helper's one Game.FastTravel. True only once, on a qualified thread,
+        // Any thread. Last check before the helper's one Game.FastTravel. True only once,
         // for this token, driver, marker and save, while that ride's quest is idle. A same-world trip
         // must still be outside the marker. The Giant's Tooth ferry may instead be leaving Tamriel.
-        // An unqualified call settles this exact unissued token and returns false, so the helper must not travel.
+        // Off the game thread only the state checks and the FormIDs are compared; dispatch() read the rest on the
+        // game thread just before it queued the helper.
         bool beginHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken);
 
         // Records that the authorized helper reached its one travel call. Arrival is still observed separately.

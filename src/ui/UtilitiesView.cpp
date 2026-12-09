@@ -3,6 +3,7 @@
 
 #include "ui/UtilitiesView.h"
 
+#include "core/Config.h"
 #include "core/Text.h"
 #include "core/LoadEpoch.h"
 #include "ui/MasterMenuView.h"
@@ -24,19 +25,17 @@ namespace chim {
         }
     }
 
-    void UtilitiesView::init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
-        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens.
-        toggleKey = argToggleKey;
+    void UtilitiesView::init(ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
+        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
+        // without a key, since the MCM can bind [Utilities] ToggleKey while the game runs.
         onExportVoices = std::move(argOnExportVoices);
         onStopVoices = std::move(argOnStopVoices);
         onOpen = std::move(argOnOpen);
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggle();
-                }
-            });
-        }
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::UtilitiesToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -59,7 +58,7 @@ namespace chim {
             const auto generation = latestDomGeneration.load();
             ViewSupport::onGameThread([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
         });
-        spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+        spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::UtilitiesToggle));
     }
 
     void UtilitiesView::onDomReady(std::uint64_t argGeneration) {
@@ -128,6 +127,29 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_LOCATION_EXPORT_FUNCTION, json.c_str());
     }
 
+    void UtilitiesView::setMapTileActions(ActionHandler argOnBuildMapTiles, ActionHandler argOnStopMapTiles) {
+        // Kept apart from init() so each tool wires its own buttons.
+        onBuildMapTiles = std::move(argOnBuildMapTiles);
+        onStopMapTiles = std::move(argOnStopMapTiles);
+    }
+
+    void UtilitiesView::setMapTiles(const MapTilesState& argState) {
+        // Same rule as the exports: nothing is sent before the page is ready.
+        if (!prisma || !view || !domReady) {
+            return;
+        }
+        const auto json = nlohmann::json{{"running", argState.running},
+            {"total", argState.total},
+            {"done", argState.done},
+            {"ready", argState.ready},
+            {"missing", argState.missing},
+            {"uploaded", argState.uploaded},
+            {"refused", argState.refused},
+            {"message", Text::limit(argState.message, 1000)}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_MAP_TILES_FUNCTION, json.c_str());
+    }
+
     void UtilitiesView::setPlaceActions(CreatePlaceHandler argOnCreate, RenamePlaceHandler argOnRename, RemovePlaceHandler argOnRemove) {
         // Kept apart from init() so each tool wires its own buttons.
         onCreatePlace = std::move(argOnCreate);
@@ -147,6 +169,11 @@ namespace chim {
             {"place_id", std::to_string(argState.placeId)},
             {"name", Text::limit(argState.placeName, 400)},
             {"kind", argState.placeKind},
+            {"tags", argState.placeTags},
+            {"description", Text::limit(argState.placeDescription, 4000)},
+            {"parent", Text::limit(argState.placeParent, 400)},
+            {"hold", Text::limit(argState.placeHold, 400)},
+            {"bgl_place", argState.bglPlace},
             {"count", argState.count},
             {"limit", argState.limit},
             {"message", Text::limit(argState.message, 1000)}}
@@ -262,7 +289,15 @@ namespace chim {
             if (onStopLocations) {
                 onStopLocations();
             }
-        } else if (action == "create_place" || action == "rename_place" || action == "remove_place") {
+        } else if (action == "build_map_tiles") {
+            if (onBuildMapTiles) {
+                onBuildMapTiles();
+            }
+        } else if (action == "stop_map_tiles") {
+            if (onStopMapTiles) {
+                onStopMapTiles();
+            }
+        } else if (action == "create_place" || action == "update_place" || action == "remove_place") {
             // Place commands change server data, so they are taken only from the window the player
             // has open now, and their fields must have the right types.
             // argEpoch was read on PrismaUI's thread; a load may have begun before this runs, so the
@@ -293,15 +328,27 @@ namespace chim {
                     placeId = std::stoll(text);
                 }
             }
+            // Types and description: only text is taken; NamedPlaces and the server check them again.
+            std::vector<std::string> tags;
+            if (const auto list = command.find("tags"); list != command.end() && list->is_array()) {
+                for (const auto& tag : *list) {
+                    if (tag.is_string() && tags.size() < 32) {
+                        tags.push_back(tag.get<std::string>());
+                    }
+                }
+            }
+            const auto description = command.find("description");
+            const auto descriptionText = description != command.end() && description->is_string() ? description->get<std::string>() : std::string();
             if (action == "create_place") {
                 const auto radius = command.find("radius");
                 const auto shared = command.find("shared");
                 if (onCreatePlace && radius != command.end() && radius->is_number()) {
-                    onCreatePlace(nameText, radius->get<double>(), shared != command.end() && shared->is_boolean() && shared->get<bool>());
+                    onCreatePlace(nameText, radius->get<double>(), shared != command.end() && shared->is_boolean() && shared->get<bool>(), tags,
+                        descriptionText);
                 }
-            } else if (action == "rename_place") {
+            } else if (action == "update_place") {
                 if (onRenamePlace && placeId > 0) {
-                    onRenamePlace(placeId, nameText);
+                    onRenamePlace(placeId, nameText, tags, descriptionText);
                 }
             } else if (onRemovePlace && placeId > 0) {
                 onRemovePlace(placeId);

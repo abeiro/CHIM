@@ -1,0 +1,189 @@
+/*
+ * CHIM 4 chat: the original chatbox's Profile menu and Add BGL button (chat-profile.js), with the original's
+ * look. The popover itself reuses chat.css's .chatbox-profile-menu, as the private narrator panel does.
+ */
+
+/* Add BGL, a secondary button beside Wait Here; chat.css's button scale sets its size. */
+.chatbox-bgl-add {
+    flex: 0 0 auto;
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 3px;
+    background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
+    color: var(--chim-text-strong, #f6f2e9);
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.chatbox-bgl-add[hidden] {
+    display: none;
+}
+
+.chatbox-bgl-add:hover:not(:disabled) {
+    border-color: var(--chim-frame-bright, #d4d7db);
+    background: var(--chim-surface-raised-hover, rgba(62, 65, 70, 0.9));
+}
+
+.chatbox-bgl-add:focus {
+    outline: 2px solid var(--chim-focus, #fff);
+    outline-offset: 2px;
+}
+
+.chatbox-bgl-add:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Waiting for the server's answer; kept readable, not clickable. */
+.chatbox-bgl-add.busy:disabled {
+    opacity: 0.7;
+    cursor: progress;
+}
+
+.chatbox-bgl-add.enrolled {
+    color: var(--chim-good-text, #a6e3b6);
+    border-color: var(--chim-good-border, rgba(134, 214, 156, 0.55));
+}
+
+.chatbox-profile-menu-toggle:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.profile-mode-dot[hidden] {
+    display: none;
+}
+
+/* Profile menu contents. */
+.profile-menu-hint {
+    margin-top: 6px;
+    color: #888;
+    font-size: 0.78em;
+    line-height: 1.35;
+}
+
+.profile-menu-hint:empty {
+    display: none;
+}
+
+.profile-menu-problem {
+    margin: 10px 0 0;
+    color: #f0b27a;
+    font-size: 0.8em;
+    line-height: 1.35;
+}
+
+.profile-default-list {
+    display: grid;
+    gap: 8px;
+}
+
+.profile-default-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 38px;
+    padding: 8px 10px;
+    border: 1px solid rgba(110, 110, 125, 0.28);
+    border-radius: 5px;
+    background: rgba(30, 30, 40, 0.78);
+    color: #d6d6dc;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.profile-default-toggle:hover:not(:disabled) {
+    border-color: rgba(242, 124, 17, 0.62);
+    background: rgba(242, 124, 17, 0.12);
+}
+
+.profile-default-toggle:focus-visible {
+    outline: none;
+    border-color: rgb(242, 124, 17);
+    box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
+}
+
+.profile-default-toggle:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.profile-default-label {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.84em;
+    font-weight: 600;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-default-state {
+    flex: 0 0 auto;
+    min-width: 52px;
+    padding: 4px 8px;
+    border: 1px solid rgba(120, 120, 132, 0.4);
+    border-radius: 999px;
+    background: rgba(90, 90, 102, 0.18);
+    color: #aaa;
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.45px;
+    text-align: center;
+}
+
+.profile-default-toggle.on {
+    border-color: rgba(46, 204, 113, 0.32);
+    background: rgba(46, 204, 113, 0.07);
+}
+
+.profile-default-toggle.on .profile-default-state {
+    border-color: rgba(46, 204, 113, 0.42);
+    background: rgba(46, 204, 113, 0.18);
+    color: #58d68d;
+}
+
+.profile-default-list .profile-menu-hint {
+    margin-top: -4px;
+}
+
+.profile-connector-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 12px;
+    padding: 7px 9px;
+    border: 1px solid rgba(100, 100, 115, 0.2);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.025);
+}
+
+.profile-connector-slot {
+    color: #999;
+    font-size: 0.78em;
+    text-transform: uppercase;
+}
+
+.profile-connector-name {
+    min-width: 0;
+    overflow: hidden;
+    color: #ddd;
+    font-size: 0.84em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-connector-empty {
+    color: #777;
+    font-size: 0.82em;
+    font-style: italic;
+}
+
+.profile-refresh {
+    margin-top: 10px;
+}
+
+.profile-refresh[hidden] {
+    display: none;
+}

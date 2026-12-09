@@ -27,7 +27,8 @@
 // give_gold_to result is handed to GiveGoldTo, which gives the captured Gold001 amount to the
 // captured player or nearby NPC after that same line is checked again. A give_item_to result is
 // handed to GiveItemTo, which gives one captured plain stack to the captured player or nearby NPC,
-// or walks a farther NPC and then gives that same stack, with no extra confirmation. An
+// or walks a farther NPC and then gives that same stack, with no extra confirmation. A create_task or resolve_task result is handed to NpcTasks, which changes nothing in the game and
+// only confirms that the message still belongs to the active direct line. An
 // arrest_player result is handed to ArrestPlayer, which asks the player after that same wait.
 // Submit sends the player to jail only when the jail cell is witnessed. Resist starts combat only
 // after a one-shot Papyrus claim, and only a hostile guard fighting the player is applied. An open_inventory or accept_gift
@@ -59,6 +60,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace chim {
     // Receives dialogue.action messages and runs the actions that finish in the game.
@@ -113,6 +115,21 @@ namespace chim {
 
         // Any thread: a load or a new game drops every started action.
         void clear();
+
+        // Any thread: a new direct player line (argChainId) or a cancel or push-to-talk (empty argChainId).
+        // A direct inspect of another chain ends: its walk is released, its follow-up comment is not
+        // requested, and an unsent receipt reports cancelled with argReason. Later direct inspect, look
+        // around and inventory messages of another chain are refused. Director scene actions are left alone.
+        void noteDirectLine(const std::string& argChainId, const char* argReason);
+
+        // Game thread, right after noteDirectLine for a direct line: freezes the actors that line sent (the player,
+        // actors.present, actors.companions and actors.nearby) as the only targets a direct inspect of argChainId may
+        // name. A cancel, another chain or a load empties the list.
+        void freezeInspectCandidates(const std::string& argChainId, const nlohmann::json& argActors);
+
+        // Farthest a direct inspect target may be from the NPC, in game units (about 117 m), whatever the
+        // [Context] distances say. The target must also be within the scan distance of the player.
+        static constexpr float MAX_INSPECT_DISTANCE = 8192.0f;
 
         // Game thread. Rechecks the named NPC and the frozen target, then starts inspect for a scene line.
         // argReceipt is the report on that fetched action, when the server asked for one. True once this call owns that report.
@@ -184,8 +201,18 @@ namespace chim {
         // Drops an unused reservation immediately and dispatches a live offset's clear.
         static void releaseInspectApproach(RE::FormID argNpcId, const std::string& argToken);
 
+        // True while no direct line has been noted since the last load, or argChainId is the noted one.
+        // On false, reports argReceipt cancelled (superseded) and logs the refusal.
+        bool directChainCurrent(std::int64_t argMessageId, const char* argAction, const std::string& argChainId,
+            std::optional<ActionReceipt>& argReceipt);
+
         std::mutex mutex;
         std::unordered_map<std::string, Pending> pending;
+        // The chain of the latest direct player line; empty after a cancel. Unset until a line is noted.
+        std::optional<std::string> activeChain;
+        // The actors the latest direct line sent, and its chain. A direct inspect may name only one of them.
+        std::string candidateChain;
+        std::unordered_set<std::string> inspectCandidates;
         std::condition_variable_any wake;
         std::jthread expiryWorker;
     };

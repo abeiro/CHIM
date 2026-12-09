@@ -6,6 +6,7 @@
 #include "audio/AudioManager.h"
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -232,6 +233,8 @@ namespace chim {
         if (!masked) {
             facts = {{"connected", !ServerSocket::get().clientId().empty()}, {"speaking", AudioManager::get().playingId() != 0},
                 {"target", nullptr}};
+            // Open mic's state, only when open mic is installed ([Voice] OpenMicKey); the pages hide it otherwise.
+            facts["mic"] = OpenMic::get().installed() ? nlohmann::json(OpenMic::get().stateName()) : nlohmann::json();
             if (const auto ref = crosshairActor()) {
                 facts["target"] = {{"name", Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES)},
                     {"registration", registrationOf(*ref, session)}};

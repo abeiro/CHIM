@@ -3,6 +3,9 @@
 // KeepOffsetFromActor Inspect uses. The slot is actor-scoped and shared; this action does not clear
 // an offset Inspect still owns, and it does not add, remove or evaluate a package itself. Arrival is
 // reported only after a fresh distance read. Nothing is saved.
+// Move to (move_to) is the same walk toward one other nearby actor the line froze (move_to_targets): the
+// same helper, slot and arrival check, with that actor as the target. A new line, a cancel or push-to-talk
+// ends either walk through noteDirectLine().
 // See docs/design/dialogue-actions.md.
 
 #pragma once
@@ -17,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <chrono>
 #include <vector>
 
 namespace chim {
@@ -28,6 +32,18 @@ namespace chim {
         // dialogue.action name and the result field. The field is JSON true; the request flag is integer 1.
         static constexpr auto ACTION = "come_closer";
         static constexpr auto RESULT_FIELD = "come_closer";
+        // move_to: health capability, integer flag, frozen target list, dialogue.action name and result field.
+        static constexpr auto MOVE_CAPABILITY = "move_to";
+        static constexpr auto MOVE_TARGETS = "move_to_targets";
+        static constexpr auto MOVE_ACTION = "move_to";
+        static constexpr auto MOVE_RESULT_FIELD = "move_to";
+        // Farther than this the NPC walks. CHIM_Helpers.ComeCloser uses the same number. Once the NPC
+        // is close (arrived), it gets a CHIM Wait order where it stands.
+        static constexpr float WALK_DISTANCE = 250.0f;
+        // A seated NPC on the Follow route gets the Wait order once it stands this close.
+        static constexpr float WAIT_DISTANCE = 220.0f;
+        // The longest a seated NPC follows before it is told to wait wherever it is.
+        static constexpr auto FOLLOW_LIMIT = std::chrono::seconds(30);
 
         // The one ComeCloser of the plugin.
         static ComeCloser& get();
@@ -35,6 +51,11 @@ namespace chim {
         // Game thread: true when argActor may be offered the flag on this direct line. Records the actor,
         // chain, load and capability generation a later action has to match.
         bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection);
+
+        // Game thread: the same actor gate, plus the nearby actors (not the player) argActor may walk to, from the
+        // follow scan. Fills argTargets with {rid, name, player, distance} and records them for a later move_to.
+        bool offerMove(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+            nlohmann::json& argTargets);
 
         // Game thread. The same eligibility as offer(), without replacing the direct-line offer.
         bool sceneEligible(RE::Actor& argActor, const LoadSession& argSession);
@@ -45,7 +66,8 @@ namespace chim {
 
         // Game thread: a direct line moved on. Drops a captured offer that is not this line, and releases
         // a walk from another chain when this action still owns that movement.
-        void noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection);
+        void noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection,
+            std::optional<std::uint64_t> argMoveConnection = std::nullopt);
 
         // Any thread: the direct line was not queued, so its offer must not accept an action.
         void withdrawOffer(const std::string& argChainId);
@@ -53,6 +75,10 @@ namespace chim {
         // API worker: a dialogue.action whose result.action is come_closer and whose result field is JSON true.
         // argReceipt is set only when that message asked for an outcome report. The player is the target.
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+            std::optional<ActionReceipt> argReceipt);
+
+        // API worker: a dialogue.action whose result.move_to is exactly {target_rid}, one actor this line froze.
+        void onMoveAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
             std::optional<ActionReceipt> argReceipt);
 
         // Game thread (CHIM_Functions.notifyComeCloser): the helper finished or stopped. Arrival is
@@ -68,6 +94,11 @@ namespace chim {
 
         // Game thread. Checks the exact walk after a Papyrus wait and before it issues movement.
         bool isCurrent(RE::Actor* actor, const std::string& token);
+
+        // Game thread, every player update: a seated NPC that was given the CHIM Follow order to get up
+        // and come is switched to the Wait order once it stands within WAIT_DISTANCE, or after
+        // FOLLOW_LIMIT. Returns at once when no NPC is on that route.
+        void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
     private:
         enum class Block : std::uint8_t { Unavailable, Ineligible };
@@ -88,6 +119,19 @@ namespace chim {
             std::optional<std::int64_t> acceptedMessageId;
         };
 
+        // One actor a move_to line froze.
+        struct MoveTarget {
+            RE::FormID formId = 0;
+            std::uint32_t nativeHandle = 0;
+            std::string rid;
+        };
+
+        // The move_to offer: the come-closer offer fields plus the frozen targets.
+        struct MoveOffer {
+            Offer base;
+            std::vector<MoveTarget> targets;
+        };
+
         struct Pending {
             std::int64_t messageId = 0;
             LoadSession session;
@@ -99,6 +143,9 @@ namespace chim {
             std::uint64_t connection = 0;
             std::string token;
             std::optional<ActionReceipt> receipt;
+            // move_to: the frozen target and its handle. Zero for come_closer, whose target is the player.
+            RE::FormID targetId = 0;
+            std::uint32_t targetHandle = 0;
         };
 
         struct Walk {
@@ -112,6 +159,9 @@ namespace chim {
             std::uint64_t connection = 0;
             std::string token;
             std::optional<ActionReceipt> receipt;
+            // move_to: the frozen target and its handle. Zero for come_closer, whose target is the player.
+            RE::FormID targetId = 0;
+            std::uint32_t targetHandle = 0;
         };
 
         ComeCloser() = default;
@@ -126,6 +176,12 @@ namespace chim {
         // Game thread: rechecks the actor, then either measures a short gap or starts the bounded walk.
         void start(const Pending& argPending);
 
+        // The capability generation a walk was started under: move_to or come_closer.
+        static std::optional<std::uint64_t> generationOf(bool argMove);
+
+        // Game thread: the live target of a walk, the player for come_closer. Null when it cannot be used now.
+        static RE::Actor* targetOf(RE::FormID argTargetId, std::uint32_t argTargetHandle);
+
         // Posts or drops argWalk's receipt once. reason arrived is applied only when argArrived is set.
         static void finish(Walk argWalk, const char* argReason, bool argArrived);
 
@@ -136,6 +192,18 @@ namespace chim {
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
+        std::optional<std::uint64_t> activeMoveConnection;
+        std::optional<MoveOffer> capturedMoveOffer;
         std::unordered_map<RE::FormID, Walk> walks;
+
+        // A seated NPC given the Follow order. A new line does not end it: the NPC still has to stop.
+        struct FollowRoute {
+            Walk walk;
+            std::chrono::steady_clock::time_point deadline;
+        };
+        std::vector<FollowRoute> follows;
+
+        // Game thread. True when argActor is in or entering or leaving furniture (not sleeping).
+        static bool seated(RE::Actor& argActor);
     };
 }

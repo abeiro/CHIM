@@ -1,16 +1,20 @@
 // ServerHandshake implementation. See ServerHandshake.h.
 
 #include "features/connection/ServerHandshake.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractPower.h"
 #include "features/interact/InteractRun.h"
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cctype>
 
 namespace chim {
@@ -100,6 +104,11 @@ namespace chim {
             result.actorPowerObservation = power != capabilities->end() && power->is_boolean() && power->get<bool>();
             const auto equipment = capabilities->find("nearby_equipped_items");
             result.nearbyEquippedItems = equipment != capabilities->end() && equipment->is_boolean() && equipment->get<bool>();
+            const auto perception = capabilities->find("npc_perception");
+            result.npcPerception = perception != capabilities->end() && perception->is_boolean() && perception->get<bool>();
+            const auto sceneObservation = capabilities->find("scene_observation");
+            result.sceneObservation = sceneObservation != capabilities->end() && sceneObservation->is_boolean() &&
+                sceneObservation->get<bool>();
             // Nearby faction membership is its own boolean. nearby_equipped_items does not turn it on.
             const auto factions = capabilities->find("nearby_actor_factions");
             result.nearbyActorFactions = factions != capabilities->end() && factions->is_boolean() && factions->get<bool>();
@@ -111,6 +120,62 @@ namespace chim {
                 targetEquipment->get<bool>();
             const auto notes = capabilities->find("director_scene_notes");
             result.directorSceneNotes = notes != capabilities->end() && notes->is_boolean() && notes->get<bool>();
+            // An older server refuses the "continue" input mode, so the chat sends it only on this explicit true.
+            const auto continueSpeaking = capabilities->find("continue_speaking");
+            result.continueSpeaking = continueSpeaking != capabilities->end() && continueSpeaking->is_boolean() &&
+                continueSpeaking->get<bool>();
+            const auto continueSceneNote = capabilities->find("continue_scene_note");
+            result.continueSceneNote = continueSceneNote != capabilities->end() && continueSceneNote->is_boolean() &&
+                continueSceneNote->get<bool>();
+            // Close speech, a typed mood and Group/Random Rechat go only to a server that says it takes them.
+            const auto deliveryExtras = capabilities->find("chat_delivery_extras");
+            result.chatDeliveryExtras = deliveryExtras != capabilities->end() && deliveryExtras->is_boolean() &&
+                deliveryExtras->get<bool>();
+            // Cheat Mode lines go only to a server that says it takes dialogue.compliance.
+            const auto compliance = capabilities->find("player_compliance");
+            result.playerCompliance = compliance != capabilities->end() && compliance->is_boolean() && compliance->get<bool>();
+            // The Cheat Mode console command is offered only to a server that says it takes it.
+            const auto cheatConsole = capabilities->find("cheat_console");
+            result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
+            // The held item is sent, and take_held_item offered, only to a server that says it takes them.
+            const auto takeHeldItem = capabilities->find("take_held_item");
+            result.takeHeldItem = takeHeldItem != capabilities->end() && takeHeldItem->is_boolean() && takeHeldItem->get<bool>();
+            // Typed narrator actions are offered only to a server that says it takes them.
+            const auto narratorActions = capabilities->find("narrator_actions");
+            result.narratorActions = narratorActions != capabilities->end() && narratorActions->is_boolean() && narratorActions->get<bool>();
+            // Nearby loose objects are listed, and pick_up_item offered, only to a server that says it takes them.
+            const auto pickUpItem = capabilities->find("pick_up_item");
+            result.pickUpItem = pickUpItem != capabilities->end() && pickUpItem->is_boolean() && pickUpItem->get<bool>();
+            // Auto Chat goes only to a server that says it writes the player's line.
+            const auto autoChat = capabilities->find("auto_chat");
+            result.autoChat = autoChat != capabilities->end() && autoChat->is_boolean() && autoChat->get<bool>();
+            // Hypnosis is offered only by a server that answers npc/hypnosis; an older one answers 404.
+            const auto hypnosis = capabilities->find("npc_hypnosis");
+            result.npcHypnosis = hypnosis != capabilities->end() && hypnosis->is_boolean() && hypnosis->get<bool>();
+            // Game event comments go only to a server that says it takes dialogue.event_comment.
+            const auto eventComments = capabilities->find("event_comments");
+            result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
+            const auto extensionComments = capabilities->find("extension_comments");
+            result.extensionComments = extensionComments != capabilities->end() && extensionComments->is_boolean() &&
+                extensionComments->get<bool>();
+            const auto candidates = capabilities->find("event_comment_candidates");
+            result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
+                candidates->get<bool>();
+            // Only short event names are kept, at most 32; anything else in the list is ignored.
+            const auto types = capabilities->find("event_comment_types");
+            if (result.eventComments && types != capabilities->end() && types->is_array()) {
+                for (const auto& type : *types) {
+                    if (type.is_string() && !type.get_ref<const std::string&>().empty() && type.get_ref<const std::string&>().size() <= 48 &&
+                        result.eventCommentTypes.size() < 32) {
+                        result.eventCommentTypes.push_back(type.get<std::string>());
+                    }
+                }
+            }
+            const auto openMic = capabilities->find("open_mic");
+            result.openMic = openMic != capabilities->end() && openMic->is_boolean() && openMic->get<bool>();
+            // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
+            const auto smartWait = capabilities->find("smart_wait");
+            result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
@@ -145,6 +210,12 @@ namespace chim {
             result.acceptGift = acceptGift != capabilities->end() && acceptGift->is_boolean() && acceptGift->get<bool>();
             const auto closer = capabilities->find("come_closer");
             result.comeCloser = closer != capabilities->end() && closer->is_boolean() && closer->get<bool>();
+            const auto travelTo = capabilities->find("travel_to");
+            result.travelTo = travelTo != capabilities->end() && travelTo->is_boolean() && travelTo->get<bool>();
+            const auto moveTo = capabilities->find("move_to");
+            result.moveTo = moveTo != capabilities->end() && moveTo->is_boolean() && moveTo->get<bool>();
+            const auto setPace = capabilities->find("set_pace");
+            result.setPace = setPace != capabilities->end() && setPace->is_boolean() && setPace->get<bool>();
             const auto equipGear = capabilities->find("equip_gear");
             result.equipGear = equipGear != capabilities->end() && equipGear->is_boolean() && equipGear->get<bool>();
             const auto consume = capabilities->find("consume");
@@ -161,8 +232,12 @@ namespace chim {
             result.giveGoldTo = giveGold != capabilities->end() && giveGold->is_boolean() && giveGold->get<bool>();
             const auto giveItem = capabilities->find("give_item_to");
             result.giveItemTo = giveItem != capabilities->end() && giveItem->is_boolean() && giveItem->get<bool>();
+            const auto npcTasks = capabilities->find("npc_tasks");
+            result.npcTasks = npcTasks != capabilities->end() && npcTasks->is_boolean() && npcTasks->get<bool>();
             const auto followActor = capabilities->find("follow_actor");
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
+            const auto combatActions = capabilities->find("combat_actions");
+            result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
@@ -191,9 +266,45 @@ namespace chim {
             result.timeSkipNearby = timeSkipNearby != capabilities->end() && timeSkipNearby->is_boolean() && timeSkipNearby->get<bool>();
             result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
             result.interactCompositions = InteractRun::capabilityOn(*capabilities);
+            result.interactPlan = InteractRun::planCapabilityOn(*capabilities);
             const auto authored = capabilities->find("narrator_sync_authored");
             result.narratorSyncAuthored = authored != capabilities->end() &&
                 authored->is_boolean() && authored->get<bool>();
+            const auto narratorFlag = [&capabilities](const char* argKey) {
+                const auto flag = capabilities->find(argKey);
+                return flag != capabilities->end() && flag->is_boolean() && flag->get<bool>();
+            };
+            result.narratorCancel = narratorFlag("narrator_cancel");
+            result.narratorRetire = narratorFlag("narrator_retire");
+            result.narratorTriggers = narratorFlag("narrator_triggers");
+            result.narratorBooks = narratorFlag("narrator_books");
+            result.narratorPromptTexts = narratorFlag("narrator_prompt_texts");
+            result.distroAssistant = narratorFlag("distro_assistant");
+        }
+        // server.assistant sits beside the capabilities. Absent on older servers; enabled false switches the
+        // assistant off and in_game false keeps it on the web page only, even when the capability is true. Only a
+        // clean name string is kept.
+        const auto assistant = server->find("assistant");
+        if (result.distroAssistant && assistant != server->end() && assistant->is_object()) {
+            for (const auto* key : {"enabled", "in_game"}) {
+                const auto flag = assistant->find(key);
+                if (flag != assistant->end() && flag->is_boolean() && !flag->get<bool>()) {
+                    result.distroAssistant = false;
+                }
+            }
+            const auto name = assistant->find("name");
+            if (result.distroAssistant && name != assistant->end() && name->is_string()) {
+                const auto& text = name->get_ref<const std::string&>();
+                const auto first = text.find_first_not_of(" \t");
+                const auto last = text.find_last_not_of(" \t");
+                auto trimmed = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
+                const bool clean = std::none_of(trimmed.begin(), trimmed.end(), [](char argCharacter) {
+                    return static_cast<unsigned char>(argCharacter) < 0x20 || argCharacter == 0x7F;
+                });
+                if (clean && trimmed.size() <= 128) {
+                    result.assistantName = std::move(trimmed);
+                }
+            }
         }
         return result;
     }
@@ -447,7 +558,7 @@ namespace chim {
             }
             current = result;
             logChangeLocked(current);
-            offerCompositions = current.state == State::Compatible && current.interactCompositions;
+            offerCompositions = current.state == State::Compatible && (current.interactCompositions || current.interactPlan);
             toldGeneration = generation;
         }
         if (offerCompositions) {
@@ -455,10 +566,19 @@ namespace chim {
         } else {
             InteractCompositions::get().clearOffers();
         }
+        // The Interact power follows interact_plan and the server's interact.config on every answer.
+        std::optional<std::uint64_t> planGeneration;
+        if (result.state == State::Compatible && result.interactPlan) {
+            planGeneration = toldGeneration;
+        }
+        InteractPower::get().onHandshake(planGeneration, result.state == State::Compatible);
         // A compatible server is asked for its vanilla quest switches again; anything else keeps them as read.
         if (result.state == State::Compatible) {
             VanillaQuestDialogue::get().refreshSettings("connect");
+            QuestMilestones::get().onHandshake();
         }
+        // Open mic reads its settings from a server that reports them, and stops for any other answer.
+        OpenMic::get().refreshSettings("connect");
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -484,6 +604,24 @@ namespace chim {
         // The same rule as actorPowerObservationGeneration(), for the nearby_equipped_items capability.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.nearbyEquippedItems) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::npcPerceptionGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the npc_perception capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.npcPerception) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::sceneObservationGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the scene_observation capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.sceneObservation) {
             return std::nullopt;
         }
         return generation;
@@ -520,6 +658,162 @@ namespace chim {
     std::optional<std::uint64_t> ServerHandshake::directorSceneNotesGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorSceneNotes) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::chatDeliveryExtras() const {
+        // Same connection rule as Continue Speaking: a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.chatDeliveryExtras;
+    }
+
+    bool ServerHandshake::playerCompliance() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.playerCompliance;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::cheatConsoleGeneration() const {
+        // The same connection rule as toastGeneration(), for the Cheat Mode console command alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.cheatConsole) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::narratorActionsGeneration() const {
+        // The same connection rule as cheatConsoleGeneration(), for the typed narrator actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.narratorActions) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::takeHeldItemGeneration() const {
+        // The same connection rule as cheatConsoleGeneration(), for take_held_item alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.takeHeldItem) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::pickUpItemGeneration() const {
+        // The same connection rule as takeHeldItemGeneration(), for pick_up_item alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.pickUpItem) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::autoChat() const {
+        // Same connection rule as the delivery extras.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.autoChat;
+    }
+
+    bool ServerHandshake::npcHypnosis() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcHypnosis;
+    }
+
+    bool ServerHandshake::narratorCancel() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorCancel;
+    }
+
+    bool ServerHandshake::narratorRetire() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorRetire;
+    }
+
+    bool ServerHandshake::narratorTriggers() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorTriggers;
+    }
+
+    bool ServerHandshake::narratorBooks() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorBooks;
+    }
+
+    bool ServerHandshake::narratorPromptTexts() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.narratorPromptTexts;
+    }
+
+    bool ServerHandshake::distroAssistant() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant;
+    }
+
+    std::string ServerHandshake::assistantName() const {
+        // The name is only meaningful while the assistant is offered on this connection.
+        std::lock_guard lock(stateMutex);
+        const bool offered = socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant;
+        return offered ? current.assistantName : std::string();
+    }
+
+    bool ServerHandshake::openMic() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.openMic;
+    }
+
+    bool ServerHandshake::eventComments() const {
+        // Same connection rule as Auto Chat.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
+    }
+
+    bool ServerHandshake::extensionComments() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.extensionComments;
+    }
+
+    bool ServerHandshake::eventCommentCandidates() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.eventCommentCandidates;
+    }
+
+    bool ServerHandshake::eventCommentType(std::string_view argEvent) const {
+        static constexpr std::string_view FIRST_FOUR[] = {"level_up", "shout_learned", "word_learned", "bleedout"};
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.eventComments) {
+            return false;
+        }
+        if (current.eventCommentTypes.empty()) {
+            return std::find(std::begin(FIRST_FOUR), std::end(FIRST_FOUR), argEvent) != std::end(FIRST_FOUR);
+        }
+        return std::find(current.eventCommentTypes.begin(), current.eventCommentTypes.end(), argEvent) != current.eventCommentTypes.end();
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::smartWaitGeneration() const {
+        // Same connection rule as Continue Speaking: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.smartWait) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSpeakingGeneration() const {
+        // Same connection rule as scene notes: only a compatible, open connection that reported the flag.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::continueSceneNoteGeneration() const {
+        // A Continue Speaking turn names the scene note only on a connection that also takes Continue Speaking.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.continueSpeaking || !current.continueSceneNote) {
             return std::nullopt;
         }
         return generation;
@@ -641,6 +935,30 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::interactPlanGeneration() const {
+        // JSON true on this connection only. A number or a missing field leaves the free-text plan off.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.interactPlan) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::interactRunsGeneration() const {
+        // Either Interact capability posts runs and receipts. A server with neither has no receipt route for them.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || (!current.interactCompositions && !current.interactPlan)) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    bool ServerHandshake::interactPlanAbsent() const {
+        // Only a kept compatible answer can say the capability is missing. Pending and offline say nothing.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && !current.interactPlan;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::openInventoryGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for open_inventory alone.
         std::lock_guard lock(stateMutex);
@@ -681,6 +999,33 @@ namespace chim {
         // The same connection rule as actionReceiptsGeneration(), for come_closer alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.comeCloser) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::travelToGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for travel_to alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.travelTo) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::moveToGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for move_to alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.moveTo) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::setPaceGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for set_pace alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.setPace) {
             return std::nullopt;
         }
         return generation;
@@ -740,10 +1085,28 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::npcTasksGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for npc_tasks alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.npcTasks) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::followActorGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for follow_actor alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.followActor) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::combatActionsGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for combat_actions alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.combatActions) {
             return std::nullopt;
         }
         return generation;
@@ -901,7 +1264,8 @@ namespace chim {
         // mismatch is a warning because features may then fail in ways the server cannot explain.
         if (anythingLogged && logged.state == argResult.state && logged.version == argResult.version && logged.protocol == argResult.protocol
             && logged.minClientProtocol == argResult.minClientProtocol && logged.actorPowerObservation == argResult.actorPowerObservation
-            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems
+            && logged.nearbyEquippedItems == argResult.nearbyEquippedItems && logged.npcPerception == argResult.npcPerception
+            && logged.sceneObservation == argResult.sceneObservation
             && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep
@@ -916,6 +1280,9 @@ namespace chim {
             && logged.openInventory == argResult.openInventory
             && logged.acceptGift == argResult.acceptGift
             && logged.comeCloser == argResult.comeCloser
+            && logged.travelTo == argResult.travelTo
+            && logged.moveTo == argResult.moveTo
+            && logged.setPace == argResult.setPace
             && logged.equipGear == argResult.equipGear
             && logged.consume == argResult.consume
             && logged.toast == argResult.toast
@@ -924,7 +1291,9 @@ namespace chim {
             && logged.payBounty == argResult.payBounty
             && logged.giveGoldTo == argResult.giveGoldTo
             && logged.giveItemTo == argResult.giveItemTo
+            && logged.npcTasks == argResult.npcTasks
             && logged.followActor == argResult.followActor
+            && logged.combatActions == argResult.combatActions
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
@@ -940,7 +1309,16 @@ namespace chim {
             && logged.timeSkipNearby == argResult.timeSkipNearby
             && logged.dialoguePluginActions == argResult.dialoguePluginActions
             && logged.interactCompositions == argResult.interactCompositions
-            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored) {
+            && logged.interactPlan == argResult.interactPlan
+            && logged.narratorSyncAuthored == argResult.narratorSyncAuthored
+            && logged.narratorCancel == argResult.narratorCancel
+            && logged.narratorRetire == argResult.narratorRetire
+            && logged.narratorTriggers == argResult.narratorTriggers
+            && logged.narratorBooks == argResult.narratorBooks
+            && logged.narratorPromptTexts == argResult.narratorPromptTexts
+            && logged.narratorActions == argResult.narratorActions
+            && logged.distroAssistant == argResult.distroAssistant
+            && logged.assistantName == argResult.assistantName) {
             return;
         }
         anythingLogged = true;
@@ -950,16 +1328,22 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} narrator_sync_authored={}",
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
+                             "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} "
+                             "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
                     argResult.nearbyEquippedItems, argResult.nearbyActorFactions, argResult.combatBark, argResult.dialogueTargetEquipment,
                     argResult.inlineNarrationParts, argResult.inlineNarrationPartReceipts, argResult.inspectSurroundings,
                     argResult.checkInventory, argResult.checkInventoryDetail, argResult.endConversation, argResult.sheatheWeapon,
                     argResult.comeCloser, argResult.equipGear, argResult.consume, argResult.toast, argResult.forgiveCrime, argResult.addBounty,
-                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
+                    argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.npcTasks, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.narratorSyncAuthored);
+                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
+                    argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
+                    argResult.narratorPromptTexts, argResult.narratorActions, argResult.distroAssistant, !argResult.assistantName.empty());
+                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
+                    argResult.setPace);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

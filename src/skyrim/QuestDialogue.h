@@ -106,6 +106,10 @@ namespace chim {
         // own conditions and runs its fragments the normal way.
         RunOutcome runSay(RE::Actor* argSpeaker, RE::TESTopicInfo* argInfo);
 
+        // True when every condition of argConditions passes, with Bethesda's OR-before-AND grouping.
+        // argSpeaker is the subject and the player the target; argQuest resolves alias conditions.
+        static bool evaluate(const RE::TESCondition& argConditions, RE::Actor* argSpeaker, RE::TESQuest* argQuest);
+
     private:
         // How a topic is reached in the dialogue menu.
         enum class Reach {
@@ -114,9 +118,6 @@ namespace chim {
             LINKED,     // offered by the last line this speaker said (TCLT)
             OTHER,      // a child topic not linked right now: not reachable, never listed
         };
-
-        // True when every condition of argConditions passes, with Bethesda's OR-before-AND grouping.
-        static bool evaluate(const RE::TESCondition& argConditions, RE::Actor* argSpeaker, RE::TESQuest* argQuest);
 
         // Background thread: maps each INFO of argFiles to its file offset, then publishes the tables.
         void indexFiles(std::vector<std::string> argFiles);

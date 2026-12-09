@@ -26,18 +26,24 @@ namespace chim {
         // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
         static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
 
-        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 1) as an NPC line
-        // starts: it sends the CHIM_SpeechStarted mod event and makes speaker and listener look at
-        // each other. The talking animation is not used yet (0). Does nothing without the VM or actors.
+        // Game thread only. Queues CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 0) as an NPC line
+        // starts: it sends the CHIM_SpeechStarted mod event. The head is not moved there (0): HeadTracking
+        // turns it once per exchange. The talking animation is not used yet (0). Does nothing without
+        // the VM or actors.
         static void fakeDialogueWith(RE::Actor* argNpc, RE::Actor* argListener);
 
-        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it clears the
-        // speaker's look-at and sends the CHIM_SpeechStopped mod event.
+        // Game thread only. Queues CHIM_Helpers.EndDialogue(npc) as an NPC line ends: it sends the
+        // CHIM_SpeechStopped mod event.
         static void endDialogue(RE::Actor* argNpc);
 
-        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that
-        // FakeDialogueWith set, for example on a listener once its vanilla voice comes back.
+        // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that HeadTracking set.
+        // The player is left alone.
         static void clearLookAt(RE::Actor* argNpc);
+
+        // Game thread only. Queues CHIM_Helpers.LookAtTracked(npc, target, token): the helper turns npc toward
+        // target only while HeadTracking still holds argToken for it, so a call that runs late after a release
+        // does nothing. The player is never turned.
+        static void lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken);
 
         // Game thread only. Queues CHIM_Helpers.InspectTarget(npc, target, actionId, helperToken): the NPC
         // walks to the target, kneels by a dead one, and calls sendActionObservation and requestActionDialogue.
@@ -50,16 +56,37 @@ namespace chim {
         // be queued.
         static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.<argFunction>(npc, target, token) for a confirmed combat action:
+        // CombatAttack, CombatBrawl or CombatSurrender. Each helper calls notifyCombatAction once with what it
+        // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.
+        static bool combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.GiveGoldApproach(npc, recipient, token). The helper walks
         // npc toward the recipient when they are farther than 512, and reports the measured result.
         // Give gold and give item both use this helper. Returns false when it could not be queued.
         // Queuing the helper does not move gold or an item.
         static bool giveGoldApproach(RE::Actor* argNpc, RE::Actor* argRecipient, const std::string& argToken);
 
-        // Game thread only. Queues CHIM_Helpers.Toast(npc, token). The helper requests the start idle and,
-        // when the toast is still current, the release idle. Returns false when it could not be queued.
-        // Queuing the helper does not mean either idle finished.
-        static bool toast(RE::Actor* argNpc, const std::string& argToken);
+        // Game thread only. Queues CHIM_Helpers.TakeHeldItemFromPlayer(npc, player, token). The helper walks
+        // npc toward the player when farther than 200, plays IdleTake and calls notifyTakeHeldItem. Queuing it
+        // does not move the item. Returns false when it could not be queued.
+        static bool takeHeldItemFromPlayer(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.PickUpLooseItem(npc, item, token). The helper walks npc to the
+        // loose item with PathToReference when farther than 128 (a seated npc leaves its furniture first), plays
+        // IdleTake and calls notifyPickUpItem. Queuing it does not move the item. Returns false when it could not be queued.
+        static bool pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.LetterCourierTrip(player, base, name, distance, token): a copy
+        // of base appears argDistance units behind the player, named argName, walks up, calls
+        // letterCourierArrived or letterCourierFailed, then walks off and fades away. Returns false when
+        // the helper could not be queued; queuing it does not mean the courier appeared.
+        static bool letterCourierTrip(RE::Actor* argPlayer, RE::TESNPC* argBase, const std::string& argName, float argDistance, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.LetterNoteToCourier(note, title, token): a copy of argNote named
+        // argTitle is given to the vanilla courier (WICourierScript.addRefToContainer), and the helper calls
+        // letterNoteHandedOff or letterNoteFailed. Returns false when the helper could not be queued.
+        static bool letterNoteToCourier(RE::TESObjectBOOK* argNote, const std::string& argTitle, const std::string& argToken);
 
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
@@ -143,6 +170,9 @@ namespace chim {
         // CHIM_Functions.notifyComeCloser: the come-closer helper finished. Arrival is measured in C++.
         static void notifyComeCloser(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
+        // CHIM_Functions.notifyCombatAction: a combat helper reports what it observed.
+        static void notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
         // Lets a suspended Come Closer helper stop when the line or connection changed.
         static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
@@ -152,20 +182,32 @@ namespace chim {
         // Lets a suspended give-gold or give-item helper stop when the line or connection changed.
         static bool giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
-        // CHIM_Functions.toastCurrent: the helper may keep waiting for this token.
-        static bool toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+        // CHIM_Functions.notifyTakeHeldItem: the take helper finished. TakeHeldItem measures before the item moves.
+        static void notifyTakeHeldItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
-        // CHIM_Functions.toastMayRelease: the speaking window has left this actor, or the gap reached its cap.
-        static bool toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+        // Lets a suspended take helper stop when the line or connection changed.
+        static bool takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
-        // CHIM_Functions.toastStopOwned: a cancelled toast may still request the release idle.
-        static bool toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
+        // CHIM_Functions.notifyPickUpItem: the pick-up helper finished. PickUpItem measures before the item moves.
+        static void notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
-        // CHIM_Functions.noteToastIdle: records one PlayIdle request. accepted is that call's return value.
-        static bool noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted);
+        // Lets a suspended pick-up helper stop when the line or connection changed.
+        static bool pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);
 
-        // CHIM_Functions.notifyToast: the helper stopped or finished its requests. dispatched is not completion.
-        static void notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason);
+        // CHIM_Functions.letterCourierCurrent: the letter courier's helper may keep walking for this token.
+        static bool letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken);
+
+        // CHIM_Functions.letterCourierArrived: the courier reached the player; the fee is taken on the game thread.
+        static void letterCourierArrived(RE::StaticFunctionTag*, RE::Actor* argCourier, std::string argToken);
+
+        // CHIM_Functions.letterCourierFailed: the courier could not appear or could not reach the player.
+        static void letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason);
+
+        // CHIM_Functions.letterNoteHandedOff: the vanilla courier took the letter note of argToken.
+        static void letterNoteHandedOff(RE::StaticFunctionTag*, std::string argToken);
+
+        // CHIM_Functions.letterNoteFailed: the letter note of argToken could not be placed or handed over.
+        static void letterNoteFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason);
 
         // Checks the pending Inspect action before the helper resumes its walk.
         static bool inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token);
@@ -218,6 +260,22 @@ namespace chim {
         // effective server addresses; empty for an unknown name, which is logged.
         static std::string getConfigText(RE::StaticFunctionTag*, std::string argSetting);
 
+        // CHIM_Functions.setConfigKey(setting, keyCode): gives one CHIM key, named "Section.Key" as in
+        // chim.ini (for example "Chat.ToggleKey"), the DirectInput code keyCode from now on; 0 or -1
+        // unbinds it. Another CHIM key with that code is unbound. Both are written back to chim.ini.
+        // Returns 1 when applied and saved, 0 when applied but chim.ini could not be written, -1 when
+        // refused (not a CHIM key, or a code above 255).
+        static std::int32_t setConfigKey(RE::StaticFunctionTag*, std::string argSetting, std::int32_t argKeyCode);
+
+        // CHIM_Functions.getConfigKeyDefault(setting): the built-in default code of a CHIM key; -1 for
+        // any other name.
+        static std::int32_t getConfigKeyDefault(RE::StaticFunctionTag*, std::string argSetting);
+
+        // CHIM_Functions.setConfigFlag(setting, value): writes one allowlisted on/off setting to chim.ini.
+        // It applies the next time the game starts; getConfigFlag reports the saved value until then.
+        // False when the name is not allowlisted or the file could not be written.
+        static bool setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue);
+
         // CHIM_Functions.getPluginVersion(): "version (commit)" of the running chim.dll. Scripts read an
         // empty result as chim.dll not being loaded, because a missing native function returns "".
         static std::string getPluginVersion(RE::StaticFunctionTag*);
@@ -243,11 +301,26 @@ namespace chim {
         static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
             std::vector<std::string> argRoles, std::string argPayloadJson);
 
+        // Longest details CHIM_Functions.requestExtensionComment accepts; the server takes at most 2 KiB.
+        static constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
+
+        // CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson): asks speaker for one unprompted
+        // line about a server extension's event (dialogue.extension_comment). eventType is ext.<extension id>.<name>;
+        // detailsJson is a small JSON object ("" for none) the extension reads to write the prompt. The line follows
+        // the automatic comment rules (DialogueRequests::requestExtensionComment) on the game thread. True when the
+        // attempt was queued for the game thread; false, and logged, when an argument is invalid or no game is
+        // ready. The attempt can still be skipped there or by the server.
+        static bool requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson);
+
         // CHIM_Functions.setMouthBusy(npc, busy): another mod says npc's mouth is in use (or free again), so
         // its AI lines wait for it (MouthBusy). Marks end with the load. Safe from any thread.
         static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
 
         // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
+
+        // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on
+        // npc now (HeadTracking). Called by CHIM_Helpers.LookAtTracked before it turns the head. Safe from any thread.
+        static bool headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken);
     };
 }

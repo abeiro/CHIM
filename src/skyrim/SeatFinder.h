@@ -41,6 +41,10 @@ namespace chim {
     // Searches and checks seats. Stateless; every method reads the game as it is now.
     class SeatFinder {
     public:
+        // A seated NPC changes seat only to get at least this much nearer to the player, so it does not
+        // stand up to take the next chair at the same table.
+        static constexpr float MIN_CLOSER = 64.0f;
+
         // How far and how wide the search looks.
         struct Options {
             float radius = 1500.0f;
@@ -59,13 +63,17 @@ namespace chim {
         // reserved. 0 when its model is not loaded or has no sitting marker.
         static std::uint32_t freeMarkers(RE::TESObjectREFR& argSeat, RE::Actor& argNpc);
 
-        // Game thread: true while argNpc occupies argSeat.
+        // Game thread: true while argNpc occupies argSeat and is not in the normal (standing) posture.
         static bool isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat);
 
         // Game thread: the seat argNpc is sitting on right now, when it is one a Sit order may keep: loaded
         // furniture with a sitting marker that is not a workbench, an excluded marker or in a quest alias.
         // Distance, height and ownership are not checked; the NPC is already there. Null otherwise.
         static std::optional<SeatCandidate> currentSeat(RE::PlayerCharacter& argPlayer, RE::Actor& argNpc, const Options& argOptions);
+
+        // Game thread: true when the best seat of argScan is at least MIN_CLOSER nearer to argPlayer than
+        // argSeat, the one the NPC sits on now. Measured as find() sorts: distance plus height difference.
+        static bool hasCloserSeat(const SeatScan& argScan, const RE::PlayerCharacter& argPlayer, const RE::TESObjectREFR& argSeat);
 
         // Writes one search to chim.log: every candidate and the count of each refusal.
         static void log(const SeatScan& argScan, RE::FormID argNpc);

@@ -1,5 +1,5 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
-// context events: weapons, shouts, deaths, combat, bleedout, going to sleep, spells, furniture,
+// context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, reanimations, furniture,
 // mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
@@ -35,14 +35,21 @@ namespace chim {
         // argActor released a shout (argShout may be the shout or its spell).
         static void onShout(RE::Actor* argActor, RE::TESForm* argShout);
 
-        // argVictim is dying, killed by argKiller (may be null).
+        // argVictim is dying, killed by argKiller (may be null). A kill is reported one game task later, with the
+        // weapon or spell, a follower's blow credited to the player, a kill move and a dragon or far stronger foe. One
+        // the party brought down also asks for a follower's remark.
         static void onDeath(RE::Actor* argVictim, RE::Actor* argKiller);
 
         // argActor entered (argStarted) or left combat; argTarget is its opponent when known.
         static void onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted);
 
-        // argActor fell to the ground, nearly unconscious.
+        // argActor fell to the ground, nearly unconscious. The player's bleedout may also get a nearby NPC's comment.
         static void onBleedout(RE::Actor* argActor);
+
+        // The game's tracked statistic argStat went up (TESTrackedStatsEvent). "Level Increases", "Shouts Learned" and
+        // "Words of Power Learned" are sent as the player's level_up (with the new level), shout_learned and word_learned
+        // actions and may get a nearby NPC's comment; every other statistic is ignored.
+        static void onTrackedStat(const RE::BSFixedString& argStat);
 
         // Shortest skip worth reporting, in game hours: a wait closed before any time passed is none.
         static constexpr double MIN_SKIP_HOURS = 1.0 / 60.0;
@@ -57,8 +64,15 @@ namespace chim {
         // start only marks the game time; the stop sends the hours waited as a time.skip.
         static void onWait(bool argStarted, bool argInterrupted);
 
-        // argCaster cast the spell argSpellId.
+        // argCaster cast the spell argSpellId; the actor it is aimed at is named when there is one.
         static void onSpellCast(RE::Actor* argCaster, RE::FormID argSpellId);
+
+        // argRaised rose as a reanimated corpse, raised by argCaster with the spell argSpell when those are known.
+        // argHoursLeft is the game time the magic still lasts, nothing when it has no end worth telling.
+        static void onReanimated(RE::Actor* argRaised, RE::Actor* argCaster, const std::string& argSpell, std::optional<double> argHoursLeft);
+
+        // The magic left argRaised, or it fell again.
+        static void onReanimationEnded(RE::Actor* argRaised);
 
         // argActor started (argEntered) or stopped using argFurniture (chair, bed, workbench...).
         static void onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered);
@@ -87,6 +101,13 @@ namespace chim {
         static void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
     private:
+        // Sends the killed action of a death read from the recent hits. argAmbient and argFinisher are what the
+        // death event itself showed.
+        static void reportKill(RE::Actor& argVictim, RE::Actor& argKiller, bool argAmbient, bool argFinisher);
+
+        // The actor argSpell is aimed at as argCaster releases it, or null when it has none.
+        static RE::Actor* spellTarget(RE::Actor& argCaster, const RE::SpellItem& argSpell);
+
         // Sends pull_lever when argLever is a lever or a pull chain activated by a tracked argActor.
         // Returns true when argLever is one, reported or not, so no other activation check runs.
         static bool onLeverPulled(RE::Actor* argActor, RE::TESObjectREFR* argLever);

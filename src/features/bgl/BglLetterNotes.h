@@ -1,0 +1,131 @@
+// Letters from Background Life NPCs to the player, carried by the vanilla courier. The server asks
+// with "bgl.letter.queue" to send one letter and reads it back with "bgl.letter.status". The game
+// places one note (a copy of Skyrim.esm's unused DBHandPrintNote, renamed with the letter's title),
+// stores the letter's text on disk under its title, and gives the note to the vanilla courier through
+// WICourierScript.addRefToContainer, as the old plugin did; the courier finds the player and hands it
+// over. When the player opens such a note, the book menu is closed and opened again with the letter's
+// text, as the old plugin's DynamicDiaryBook did, and the read is reported to the server with the
+// letter's title, so it marks the letter read. The design is in docs/design/bgl-letters.md.
+
+#pragma once
+
+#include "features/rpc/RpcDispatcher.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+namespace chim {
+    // Registers and answers bgl.letter.queue and bgl.letter.status, and shows a letter's text when its note is read.
+    class BglLetterNotes {
+    public:
+        static constexpr auto QUEUE_METHOD = "bgl.letter.queue";
+        static constexpr auto STATUS_METHOD = "bgl.letter.status";
+        // Skyrim.esm forms: the note every letter copies (DBHandPrintNote, "Note", no script, never placed),
+        // the WICourier quest with WICourierScript, and that script's pCourierContainer reference.
+        static constexpr RE::FormID NOTE_BOOK = 0xC2BE4;
+        static constexpr RE::FormID COURIER_QUEST = 0x39F82;
+        static constexpr RE::FormID COURIER_CONTAINER = 0x39FB9;
+        // The server's limits: a title of 120 characters and a body of 4000, so at most four bytes each.
+        static constexpr std::size_t MAX_TITLE_BYTES = 480;
+        static constexpr std::size_t MAX_BODY_BYTES = 16000;
+        static constexpr std::size_t MAX_ID = 64;
+
+        // What reportOpenBook should do with the book the menu shows.
+        enum class Opening : std::uint8_t {
+            // Not a letter: report the book as it is.
+            OTHER,
+            // A letter shown with the note's own text: the menu is closing to reopen with the letter, so report nothing now.
+            REPLACING,
+            // The reopened letter: report it with argBody as its text.
+            LETTER
+        };
+
+        // The one instance for the process.
+        static BglLetterNotes& get();
+
+        // Registers both methods with RpcDispatcher. Called once from the plugin entry point.
+        static void install();
+
+        // Game thread: the title of the book the menu shows. The name of the reference read in the world,
+        // or of the inventory entry selected when it was read from the inventory; the book's own name otherwise.
+        static std::string openBookTitle(RE::TESObjectBOOK& argBook);
+
+        // Game thread, when the book menu shows argBook named argTitle. See Opening. For LETTER, argBody
+        // receives the letter's text.
+        Opening onBookOpened(RE::TESObjectBOOK& argBook, const std::string& argTitle, std::string& argBody);
+
+        // Main thread, when the book menu closed: opens it again with the letter's text, when a letter is waiting.
+        void onBookMenuClosed();
+
+        // Any thread (CHIM_Functions.letterNoteHandedOff): the helper gave the note of argToken to the courier.
+        void onHandedOff(const std::string& argToken);
+
+        // Any thread (CHIM_Functions.letterNoteFailed): the helper could not place the note or reach the courier.
+        void onHandOffFailed(const std::string& argToken, const std::string& argReason);
+
+    private:
+        // One letter sent in this process: its load session, title and whether the courier took it.
+        struct Letter {
+            std::string sessionId;
+            std::string title;
+            std::string token;
+            bool handedOff = false;
+            bool failed = false;
+        };
+
+        // A letter whose note is being closed, to be opened again with its text.
+        struct Reopen {
+            RE::FormID referenceId = 0;
+            RE::FormID bookId = 0;
+            std::string description;
+        };
+
+        BglLetterNotes() = default;
+
+        // params {playthrough_id, session_id, letter_id, title, body}: places the note for the courier once.
+        // Errors: bad_params, wrong_session, storage_failed.
+        static RpcOutcome queue(const nlohmann::json& argParams);
+
+        // params {playthrough_id, session_id, letter_id}: reads where that letter's note is, placing nothing.
+        // Errors: bad_params, wrong_session.
+        static RpcOutcome status(const nlohmann::json& argParams);
+
+        // The answer both methods share: the scope, the letter, and where its note is now.
+        static nlohmann::json answer(const nlohmann::json& argParams, std::int64_t argLetterId, const std::string& argTitle);
+
+        // True when argReference's inventory holds the letter note named argTitle.
+        static bool holds(RE::TESObjectREFR* argReference, const std::string& argTitle);
+
+        // The folder of stored letters, and the files of one title's text and of one letter's title.
+        static std::filesystem::path folder();
+        static std::filesystem::path textPath(const std::string& argTitle);
+        static std::filesystem::path titlePath(std::int64_t argLetterId);
+
+        // Writes argText to argPath whole; false when it could not.
+        static bool writeFile(const std::filesystem::path& argPath, const std::string& argText);
+
+        // The whole content of argPath, or nothing when it cannot be read.
+        static std::optional<std::string> readFile(const std::filesystem::path& argPath);
+
+        // The letter's text as book markup: its title centred, then the body with <, > and & escaped.
+        static std::string bookText(const std::string& argTitle, const std::string& argBody);
+
+        // The letters sent in this process, by letter_id. The Papyrus helper reports from its own thread.
+        std::mutex lettersMutex;
+        std::map<std::int64_t, Letter> letters;
+        std::uint64_t nextToken = 1;
+
+        // The menu reopen. Touched only on the game and main threads, which are the same thread here.
+        std::optional<Reopen> pendingReopen;
+        bool reopening = false;
+        std::unique_ptr<RE::BSString> shownDescription;
+    };
+}

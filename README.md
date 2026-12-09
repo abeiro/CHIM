@@ -30,6 +30,7 @@ own windows.
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
 - [Post-combat companion comments](docs/design/companion-comments.md).
+- What the NPC is doing, who is around and how the player looks, sent with every request that asks an NPC to speak: [docs/design/scene-observation.md](docs/design/scene-observation.md).
 - Follow, Wait, Sit and Release orders for the NPC the player speaks to, with their records and limits: [docs/design/companion-orders.md](docs/design/companion-orders.md).
 - Two-step inspect, look-around, own-inventory check, companion-order outcomes, and the optional Add Bounty or Pay Bounty comment, when a direct line asks and the action message opts in: [docs/design/dialogue-actions.md](docs/design/dialogue-actions.md).
 - Load-scoped Papyrus plugin actions and the unconnected player entry that can start one of them: [docs/design/plugin-actions.md](docs/design/plugin-actions.md).
@@ -40,6 +41,7 @@ own windows.
 - One named gesture on an ordinary NPC reply: [docs/design/named-gestures.md](docs/design/named-gestures.md).
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 - The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
+- Watched quest stages and deaths reported for the server's dynamic lore: [docs/design/quest-milestones.md](docs/design/quest-milestones.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration
@@ -58,6 +60,15 @@ add `retained_token`, a different lowercase UUID, when the server keeps a newer 
 playthrough; the plugin then adopts that token with the grant, so later saves write it and later
 requests send it. Without `retained_token` the saved token stays. A malformed `retained_token`, or a
 reply for an older load, is refused whole and the load gets no grant.
+
+A load that rewinds at least `timeline.rollback_prompt_days` in-game days (server setting, default 1)
+is archived by the server as another timeline before it answers; the `save/loaded` (or `save/created`)
+answer then carries a `rollback` object. Once the game world is clear, `saves/RollbackPrompt` asks
+"You went back N days. X events and Y memories happened after this save. Keep them as another
+timeline, or delete them?" in the confirmation dialog (or the game's message box when the dialog
+cannot open) and posts Keep or Delete to `POST /api/v1/save/rollback-decision`. Later, a closed or an
+ignored question sends nothing: the archive stays pending, which keeps it, and can be answered on the
+Control Panel (Playthrough Management > Other timelines). See `docs/design/prisma-overlays.md`.
 
 `dialogue.request` and `npc.add` carry the `session_id` of the session the work began in, copied when
 the line was typed, push-to-talk started or the NPC was sent, never replaced by a later session. The
@@ -119,17 +130,38 @@ Not verified in game or against a live server.
 
 ## Soulgaze
 
-Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled.
+Set a free DirectInput keyboard code in the local `chim.ini`. The default is disabled, and
+`Key=0` also disables the chat window's Soulgaze menu.
 
 ```ini
 [Soulgaze]
-Key=0
+Key=34
+Gestures=1
 ```
 
-With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and press the key once.
-The client sends one JPEG from the foreground Skyrim window to the configured chevo
-vision connector. Game overlays, HUD and subtitles can appear in that frame. Use
-windowed or borderless mode and close any overlays you do not want to share.
+With `Gestures=1` (the default) the key works by gesture:
+
+| Gesture | What it does |
+| --- | --- |
+| Tap | Stores a look of your current location (the chat menu's Capture Visual Description). |
+| Double-tap (within 0.35 s) | Stores a look of the NPC under your crosshair (Update Targeted NPC Portrait). |
+| Hold (0.7 s) | The NPC who would answer now comments on the scene, as described below. |
+
+A tap acts 0.35 s after release, once no second press came. Stored looks are listed, edited, locked
+and forgotten on the server's Roleplay > Soulgaze page. With `Gestures=0` every press describes the
+scene at once, as before.
+
+With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and hold the key (or press it once
+with `Gestures=0`). The client sends one JPEG from the foreground Skyrim window to the configured chevo
+vision connector. Skyrim's own interface (HUD, compass, crosshair, subtitles: what the console's
+`tm` toggles) is hidden for about a fifth of a second around the capture and comes back by itself;
+this applies to the Soulgaze key, the chat menu captures and the Use Soul Gaze action. If you had
+already hidden it with `tm`, it stays hidden. An NPC portrait capture (double-tap or Update
+Targeted NPC Portrait) also narrows the field of view to 60 for that moment (written to the camera, as `fov 60` did in the
+original plugin) so the NPC fills more of the frame, then puts your own field of view back; a
+field of view already at or below 60 is left alone. Other overlays (Steam, ENB, other mods' windows) can
+still appear in that frame. Use windowed or borderless mode and close any overlays you do not want
+to share.
 The screenshot stays in memory on the client. The NPC comments on the scene through
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.
@@ -225,6 +257,7 @@ Voice is optional for NPC replies, Rechat, companion comments, book reading, nar
 and talking objects. Missing or failed audio uses timed text while preserving the same
 input, actor, reading-chain, session and load cancellation checks. The speaker's mouth
 still moves during timed text, with lip sync spread over the text's reading time. Long private replies
-use successive bounded HUD text pages. Text completion is distinct from confirmed audio
+are paged in the HUD cue, at most 160 bytes per page and split at word boundaries; with audio the pages
+follow the audio's progress, and audio longer than 30 seconds is replaced by timed text pages. Text completion is distinct from confirmed audio
 output; it does not create voice-sample or relationship audio evidence. The matching server
 must also support text fallback for companion comments, books and private replies.

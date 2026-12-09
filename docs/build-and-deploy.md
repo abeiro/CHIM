@@ -39,7 +39,8 @@ This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout
 
 ```
 CHIM.esp                    generated with the companion order records from the base CHIM.esp
-                            (Data/, then the root, then plugin/); without Python 3 or Skyrim.esm
+                            (Data/, then the root, then plugin/), then with the Interact power and
+                            effect spells (docs/design/interact-records.md); without Python 3 or Skyrim.esm
                             the base copy, with a warning, and refused over a CHIM.esp that
                             already has the order records (docs/design/companion-orders.md)
 LICENSE                     from the repository root
@@ -76,7 +77,7 @@ Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `dep
 | `CHIM_PAPYRUS_IMPORT_DIRS` | `<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts` |
 | `CHIM_PAPYRUS_FLAGS` | `TESV_Papyrus_Flags.flg` (looked up in the import folders) |
 
-`papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as SkyUI's `SKI_ConfigBase.psc` for `CHIM_MCMConfig`. That script overrides SkyUI's `OnConfigManagerReady` to give saves made with the earlier placeholder a named MCM entry, and the `SKI_ConfigBase.psc` of SkyUI's SDK leaves that event out, so the folder must hold SkyUI's full script sources (`dist/Data/Scripts/Source` in the SkyUI repository) and come first in `CHIM_PAPYRUS_IMPORT_DIRS`. SkyUI is only needed at script compile time and in the game; `chim.dll` does not link against it. The CHIM MCM is read-only for now: it shows the `chim.ini` values `chim.dll` read at startup through allowlisted `CHIM_Functions` getters, and live status, and never writes `chim.ini`. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
+`papyrus/Source` is always searched first. The import folders must also hold the sources the scripts extend, such as SkyUI's `SKI_ConfigBase.psc` for `CHIM_MCMConfig`. That script overrides SkyUI's `OnConfigManagerReady` to give saves made with the earlier placeholder a named MCM entry, and the `SKI_ConfigBase.psc` of SkyUI's SDK leaves that event out, so the folder must hold SkyUI's full script sources (`dist/Data/Scripts/Source` in the SkyUI repository) and come first in `CHIM_PAPYRUS_IMPORT_DIRS`. SkyUI is only needed at script compile time and in the game; `chim.dll` does not link against it. The CHIM MCM reads settings through allowlisted `CHIM_Functions` getters and shows live status. Its key options are editable: `setConfigKey` applies a new key at once, unbinds any other CHIM key with the same code, and writes the changed lines back into `chim.ini` in place. The on/off settings it shows are saved to `chim.ini` with `setConfigFlag` and apply the next time the game starts; the numbers and text stay read-only. A compile error fails the build. When the compiler is not found, configure says so and only the sources are deployed.
 
 Before the compiler runs, the `papyrus` target checks the import folders in the order the compiler searches them. When the first `SKI_ConfigBase.psc` it finds is the SDK copy, or no folder has one, the build stops without compiling, lists each folder and what it holds, and prints the `CHIM_PAPYRUS_IMPORT_DIRS` value to use. When the default folders of the game install hold only the SDK copy, put the folder with the full sources first and keep the default folders after it, then build the target again:
 

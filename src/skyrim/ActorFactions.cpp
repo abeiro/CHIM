@@ -1,13 +1,18 @@
 // Queries effective faction membership without traversing or mutating an actor's faction lists.
 #include "skyrim/ActorFactions.h"
 
+#include "core/Text.h"
 #include "skyrim/ActorCondition.h"
 
+#include <algorithm>
 #include <iterator>
+#include <unordered_map>
 
 namespace chim {
     namespace {
         constexpr auto SKYRIM_ESM = "Skyrim.esm";
+        // The load order slot (FF) the engine reserves for forms it creates while the game runs.
+        constexpr RE::FormID RUNTIME_FORMS = 0xFF000000;
 
         // True when argActor is the expected live NPC on the game thread for this runtime.
         // The same gate read() used before nearby memberships were added.
@@ -88,6 +93,43 @@ namespace chim {
                 continue;
             }
             memberships.push_back(local);
+        }
+        return memberships;
+    }
+
+    std::vector<ActorMembership> ActorFactions::readAll(RE::Actor& argActor) {
+        // 1. A change of the save comes after the base record entry of the same faction and replaces it.
+        std::unordered_map<RE::TESFaction*, std::int8_t> ranks;
+        std::vector<RE::TESFaction*>                     order;
+        argActor.VisitFactions([&ranks, &order](RE::TESFaction* argFaction, std::int8_t argRank) {
+            if (argFaction) {
+                if (!ranks.contains(argFaction)) {
+                    order.push_back(argFaction);
+                }
+                ranks[argFaction] = argRank;
+            }
+            return false;
+        });
+
+        // 2. Only current members of factions with a stable ID.
+        const auto*                  crimeFaction = argActor.GetCrimeFaction();
+        std::vector<ActorMembership> memberships;
+        memberships.reserve(order.size());
+        for (auto* faction : order) {
+            const auto rank = ranks[faction];
+            if (rank < 0 || faction->IsDeleted() || faction->GetFormID() >= RUNTIME_FORMS) {
+                continue;
+            }
+            memberships.push_back({faction->GetFormID(), rank, Text::limit(Text::from(faction->GetFullName()), MAX_NAME_LENGTH),
+                faction->IsVendor(), faction == crimeFaction});
+        }
+
+        // 3. Large mod lists can exceed the bound: keep the memberships that can reach a prompt.
+        if (memberships.size() > MAX_MEMBERSHIPS) {
+            std::stable_partition(memberships.begin(), memberships.end(), [](const ActorMembership& argMembership) {
+                return !argMembership.name.empty() || argMembership.vendor || argMembership.crime;
+            });
+            memberships.resize(MAX_MEMBERSHIPS);
         }
         return memberships;
     }

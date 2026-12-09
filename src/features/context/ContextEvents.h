@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -29,6 +30,8 @@ namespace chim {
         static constexpr auto EVENT_PATH = "/api/v1/context/event";
         // Optional root list on a finished identified time.skip. Objects are {"rid"} only.
         static constexpr const char* DIARY_NEARBY_FIELD = "diary_nearby";
+        // Optional root object {"text"} on a finished identified time.skip wait (the chat's Smart Wait).
+        static constexpr const char* SMART_WAIT_FIELD = "smart_wait";
         // Longest dialogue line sent; the request body limit is 64 KB.
         static constexpr std::size_t MAX_TEXT_LENGTH = 4000;
 
@@ -46,11 +49,16 @@ namespace chim {
         // A dialogue line began or ended (TESTopicInfoEvent, game thread). In the dialogue menu it
         // reports the player's chosen line and, when the line ends, the NPC's reply; otherwise it
         // checks the subtitles for ambient dialogue.
-        static void onTopicInfo(bool argEnded);
+        // argSpeaker and argTopicInfo are the event's speaker and topic info; at a line's begin they record what kind
+        // of topic the speaker is saying, which the ambient_dialogue of its subtitle then carries.
+        static void onTopicInfo(bool argEnded, RE::FormID argSpeaker = 0, RE::FormID argTopicInfo = 0);
 
         // Reads the subtitles on screen (game thread) and sends ambient_dialogue once for each new
         // line of a managed NPC within [Context] ListenDistance of the player.
         static void scanSubtitles();
+
+        // The topic_kind an ambient_dialogue line carries for a topic subtype (RE::DIALOGUE_DATA::Subtype).
+        static const char* topicKind(std::uint16_t argSubtype);
 
         // The dialogue menu opened (game thread): starts a new conversation chain_id.
         static void onDialogueMenuOpened();
@@ -107,10 +115,12 @@ namespace chim {
         // event is sent without them, exactly as before. argDiaryNearby, when it is an array, is written
         // as diary_nearby only after that identity is written. argPrepareBody runs on the API worker
         // immediately before the body is sent and may remove diary_nearby. Party and characters stay.
+        // argSmartWait, when set, is written as smart_wait {"text"} on the same terms as diary_nearby;
+        // argPrepareBody may remove it too.
         static void sendCaptured(const char* argEventType, nlohmann::json argCharacters, nlohmann::json argParty, nlohmann::json argPayload,
             std::uint64_t argOriginEpoch, std::int64_t argGametm, const std::string& argChainId = {},
             const std::optional<EventIdentity>& argIdentity = std::nullopt, std::optional<nlohmann::json> argDiaryNearby = std::nullopt,
-            ApiClient::PrepareBody argPrepareBody = {});
+            ApiClient::PrepareBody argPrepareBody = {}, std::optional<std::string> argSmartWait = std::nullopt);
 
     private:
 
@@ -148,6 +158,17 @@ namespace chim {
         // appears; once it leaves the screen, the same line said again later is sent again. Only the
         // game thread uses it.
         static inline std::set<std::string> subtitlesOnScreen;
+
+        // The topic each speaker began most recently, by speaker form ID: its subtype, its quest and the
+        // speaker's scene then. Only the game thread uses it; it is cleared with the subtitles on a new load.
+        static constexpr std::uint16_t NO_TOPIC = 0xFFFF;
+        struct SpokenTopic {
+            // NO_TOPIC until a topic is seen: 0 would read as kCustom, which can pair as a conversation.
+            std::uint16_t subtype = NO_TOPIC;
+            RE::FormID    quest = 0;
+            RE::FormID    scene = 0;
+        };
+        static inline std::map<RE::FormID, SpokenTopic> spokenTopics;
 
         // Last player line and NPC reply reported from the dialogue menu, so a line is sent once even
         // though begin and end events repeat it. Only the game thread uses them.

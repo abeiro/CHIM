@@ -694,11 +694,16 @@ namespace chim {
         }
         if (resist) {
             const auto claim = Uuid::random();
+            // The proof compares with the state before the helper. beginResist reads it again on the game thread.
+            const bool hostileBefore = faction->IsPlayerEnemy();
+            const bool fightingBefore = fightingPlayer(*actor, *player);
             bool armed = false;
             {
                 std::lock_guard lock(mutex);
                 if (prompt && prompt->uiToken == argToken && !prompt->claimed && !prompt->awaiting) {
                     prompt->claimToken = claim;
+                    prompt->hostileBefore = hostileBefore;
+                    prompt->fightingBefore = fightingBefore;
                     armed = true;
                 }
             }
@@ -816,49 +821,13 @@ namespace chim {
 
     bool ArrestPlayer::beginResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken) {
         // One accept, immediately before SetPlayerEnemy. A false result must not change hostility or start combat.
-        // An unqualified call does not read the guard, player or faction. It settles this exact unclaimed token
-        // and closes the dialog. A claim already accepted stays for the proof hop.
+        // Papyrus registration does not keep this native on the game thread (see EquipGear::begin), so a call from
+        // another thread is checked without reading live engine state.
         if (argToken.empty()) {
             return false;
         }
         if (!ActorCondition::onMainThread()) {
-            std::optional<ActionReceipt> receipt;
-            std::uint64_t uiToken = 0;
-            const char* reason = nullptr;
-            bool discard = false;
-            {
-                std::lock_guard lock(mutex);
-                if (!prompt || prompt->claimed || prompt->awaiting || prompt->claimToken != argToken) {
-                    return false;
-                }
-                uiToken = prompt->uiToken;
-                receipt = prompt->pending.receipt;
-                if (!LoadEpoch::matches(prompt->pending.session)) {
-                    discard = true;
-                } else if (SpeakerManager::get().currentStopGeneration() != prompt->pending.stopGeneration) {
-                    reason = "cancelled";
-                } else if (ServerHandshake::get().arrestPlayerGeneration() != prompt->pending.connection) {
-                    reason = "superseded";
-                } else {
-                    reason = "not_game_thread";
-                }
-                prompt.reset();
-            }
-            if (uiToken != 0) {
-                closeDialog(uiToken);
-            }
-            if (discard) {
-                spdlog::info("arrest_player_unknown reason=load");
-                if (receipt) {
-                    ActionReceipts::get().discard(*receipt);
-                }
-                return false;
-            }
-            spdlog::info("arrest_player_rejected reason={}", reason ? reason : "");
-            const auto outcome = reason && std::string_view(reason) == "not_game_thread" ? ActionReceipts::Outcome::REFUSED :
-                ActionReceipts::Outcome::CANCELLED;
-            finish(receipt, outcome, reason);
-            return false;
+            return beginResistOffGameThread(argGuard, argPlayer, argFaction, argToken);
         }
         std::optional<ActionReceipt> refused;
         const char* reason = nullptr;
@@ -905,6 +874,59 @@ namespace chim {
             return false;
         }
         return true;
+    }
+
+    bool ArrestPlayer::beginResistOffGameThread(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
+        const std::string& argToken) {
+        // answer() read the guard, player, faction, bounty and hostility baseline on the game thread just before it
+        // queued the helper. Only CHIM's own state and the FormIDs are compared here. A refused token is settled
+        // and its dialog closed. A load drops the receipt instead of reporting it.
+        std::optional<ActionReceipt> receipt;
+        std::uint64_t uiToken = 0;
+        std::int64_t messageId = 0;
+        const char* reason = "actors_unavailable";
+        ActionReceipts::Outcome outcome = ActionReceipts::Outcome::REFUSED;
+        bool discard = false;
+        {
+            std::lock_guard lock(mutex);
+            if (!prompt || prompt->claimed || prompt->awaiting || prompt->claimToken != argToken) {
+                return false;
+            }
+            const auto& pending = prompt->pending;
+            messageId = pending.messageId;
+            if (!LoadEpoch::matches(pending.session)) {
+                discard = true;
+            } else if (SpeakerManager::get().currentStopGeneration() != pending.stopGeneration) {
+                reason = "cancelled";
+                outcome = ActionReceipts::Outcome::CANCELLED;
+            } else if (ServerHandshake::get().arrestPlayerGeneration() != pending.connection || activeChain != pending.chainId ||
+                activeConnection != pending.connection || !capturedOffer || capturedOffer->chainId != pending.chainId) {
+                reason = "superseded";
+                outcome = ActionReceipts::Outcome::CANCELLED;
+            } else if (argGuard && argPlayer && argFaction && argGuard->GetFormID() == pending.actorId &&
+                argPlayer->GetFormID() == pending.playerFormId && argFaction->GetFormID() == pending.factionId &&
+                Clock::now() < prompt->claimDeadline) {
+                // Keep the accepted helper's bounded proof window separate from its wait to begin.
+                prompt->claimed = true;
+                prompt->claimDeadline = Clock::now() + RESIST_PROOF_WINDOW;
+                spdlog::info("arrest_player_begin_off_game_thread message_id={} checked_by=request", messageId);
+                return true;
+            }
+            uiToken = prompt->uiToken;
+            receipt = prompt->pending.receipt;
+            prompt.reset();
+        }
+        closeDialog(uiToken);
+        if (discard) {
+            spdlog::info("arrest_player_unknown message_id={} reason=load", messageId);
+            if (receipt) {
+                ActionReceipts::get().discard(*receipt);
+            }
+            return false;
+        }
+        spdlog::info("arrest_player_rejected message_id={} reason={}", messageId, reason);
+        finish(receipt, outcome, reason);
+        return false;
     }
 
     void ArrestPlayer::noteResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken) {

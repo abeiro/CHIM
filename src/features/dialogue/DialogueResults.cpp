@@ -6,6 +6,7 @@
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/speech/ResolvedGesture.h"
+#include "features/vision/NpcPerception.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -20,6 +21,8 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/SceneObservation.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/dialogue/ActionReceipts.h"
@@ -34,6 +37,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "ui/ChatView.h"
 
 
@@ -54,8 +58,8 @@
 namespace chim {
     namespace {
         // The Rechat modes the chat may choose, in the order its control steps through them; the same
-        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes.
-        constexpr std::array<std::string_view, 3> RECHAT_MODES = {"off", "tight", "conversational"};
+        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes (off sends none).
+        constexpr std::array<std::string_view, 5> RECHAT_MODES = {"off", "tight", "conversational", "group", "random"};
 
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
@@ -612,14 +616,7 @@ namespace chim {
         // Game thread only. True for an NPC that is going to bed, asleep, waking up or unconscious:
         // it takes no part in Rechat.
         bool restingForRechat(RE::Actor* argActor) {
-            const auto* state = argActor ? argActor->AsActorState() : nullptr;
-            if (!state) {
-                return false;
-            }
-            using SitSleep = RE::SIT_SLEEP_STATE;
-            const auto sleep = state->GetSitSleepState();
-            return state->IsUnconscious() || sleep == SitSleep::kWantToSleep || sleep == SitSleep::kWaitingForSleepAnim ||
-                sleep == SitSleep::kIsSleeping || sleep == SitSleep::kWantToWake;
+            return argActor && argActor->AsActorState() && !SpeakerEligibility::awake(*argActor);
         }
 
         // Checks exact registration and engine reference on the input-poll thread only.
@@ -1400,7 +1397,8 @@ namespace chim {
     }
 
     bool DialogueResults::setRechatMode(const std::string& argMode) {
-        // Only the three values the server accepts; the original's Group and Random modes do not exist here.
+        // Only the values the server accepts. The plugin captures the same audience for each; the server picks
+        // who answers, so Group and Random differ from Conversational only on the server.
         const auto found = std::find(RECHAT_MODES.begin(), RECHAT_MODES.end(), argMode);
         if (found == RECHAT_MODES.end()) {
             return false;
@@ -1512,7 +1510,13 @@ namespace chim {
         }
         std::lock_guard lock(rechatMutex);
         if (LoadEpoch::matches(argSession)) {
-            argRequest["rechat_mode"] = std::string(mode);
+            // An older server refuses Group and Random with 400; without chat_delivery_extras they go as Conversational.
+            std::string sentMode(mode);
+            if ((mode == "group" || mode == "random") && !ServerHandshake::get().chatDeliveryExtras()) {
+                spdlog::info("rechat_mode_downgraded mode={} sent=conversational reason=server_capability", mode);
+                sentMode = "conversational";
+            }
+            argRequest["rechat_mode"] = sentMode;
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
             // This plugin accepts reply lines before their count is known. The server applies it to the
@@ -1641,6 +1645,16 @@ namespace chim {
         if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
             !state.is_null() && state["owner_rid"] == exchange->responder) {
             body["responder_voice_state"] = std::move(state);
+        }
+        // What the responder can see from its own eyes, for its reply (main thread only, like the voice state).
+        if (auto perception = NpcPerception::get().forReply(responder.get());
+            perception && (*perception)["owner_rid"] == exchange->responder) {
+            body["npc_perception"] = std::move(*perception);
+        }
+        // The scene around the responder now: location, actors, the player's look, and the responder's state,
+        // equipped items and condition.
+        if (auto scene = SceneObservation::forUnpromptedLine({responder.get()}); !scene.is_null()) {
+            body[SceneObservation::FIELD] = std::move(scene);
         }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {
@@ -2013,6 +2027,40 @@ namespace chim {
                 return;
             }
         }
+        // A free-text Interact narration is the narrator's line for one run this load receipted. It has no speaker rid.
+        if (const auto early = payload->value("result", nlohmann::json::object()); text(early, "kind") == "interact_narration") {
+            SpeechLine narration;
+            narration.speakerId = SpeechLine::NARRATOR_ID;
+            narration.listenerId = SpeechLine::PLAYER_ID;
+            narration.text = text(early.value("speech", nlohmann::json::object()), "text");
+            narration.audioPath = audioFile(early);
+            narration.requestId = text(*payload, "origin_request_id");
+            narration.chainId = text(*payload, "chain_id");
+            narration.messageId = argMessageId;
+            narration.microphoneEpoch = argMicrophoneEpoch;
+            narration.originEpoch = argOriginEpoch;
+            narration.utteranceId = "message-" + std::to_string(argMessageId);
+            narration.onEnded = [argMessageId, requestId = narration.requestId, chainId = narration.chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+            };
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const bool claimed = message.bound && InteractCompositions::get().claimNarration(runId, argOriginEpoch, sessionId, argMessageId);
+            spdlog::info("interact_narration_received message_id={} run_id={} claimed={} audio={}", argMessageId, Log::shown(runId), claimed,
+                !narration.audioPath.empty());
+            if (claimed) {
+                // The run's reaction waits for this playback to end, however it ends (spoken, skipped, interrupted or failed).
+                narration.onEnded = [report = narration.onEnded, runId, argOriginEpoch, sessionId, argMessageId](SpeechOutcome argOutcome) {
+                    report(argOutcome);
+                    InteractCompositions::get().onNarrationEnded(runId, argOriginEpoch, sessionId, argMessageId);
+                };
+            }
+            const auto finish = narration.onEnded;
+            if (!claimed || !SpeakerManager::get().say(std::move(narration))) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         auto line = toSpeechLine(*payload);
         if (!line) {
             spdlog::warn("dialogue_message_ignored message_id={} reason=no_speaker_or_text", argMessageId);
@@ -2090,6 +2138,41 @@ namespace chim {
             if (line->onEnded) {
                 line->onEnded(SpeechOutcome::SKIPPED);
             }
+            return;
+        }
+        if (kind == "companion_comment" && result.contains("interact_run_id")) {
+            // The target's reaction to a free-text Interact run. The game did not ask for it as a companion comment, so it is
+            // bound to the run instead: its own target, once, played only after that run's narration playback has ended.
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const auto afterMessage = message.afterMessageId;
+            const bool claimed = message.bound && runId == line->chainId &&
+                InteractCompositions::get().claimReaction(runId, ReferenceResolver::toRid(line->speakerId), argOriginEpoch, sessionId, afterMessage);
+            spdlog::info("interact_reaction_received message_id={} run_id={} claimed={}", argMessageId, Log::shown(runId), claimed);
+            if (!claimed) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            line->playbackCurrent = [argOriginEpoch, sessionId]() { return LoadEpoch::matches(argOriginEpoch, sessionId); };
+            // Held until that run's narration playback has ended (or there is none), at most 120 s idle; a load,
+            // disconnect or cell change drops it. Exactly one of the two closures runs.
+            const auto finish = line->onEnded;
+            auto held = std::make_shared<SpeechLine>(std::move(*line));
+            auto play = [held, finish]() {
+                if (!SpeakerManager::get().say(std::move(*held)) && finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            auto drop = [finish]() {
+                if (finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            InteractCompositions::get().holdReaction(runId, argOriginEpoch, sessionId, afterMessage, std::move(play), std::move(drop));
             return;
         }
         if (kind == "companion_comment") {

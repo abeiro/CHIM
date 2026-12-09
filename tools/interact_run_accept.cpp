@@ -868,6 +868,52 @@ int main() {
     expect(!sealedInFlight.armed && sealedInFlight.probes == 0 && !sealedInFlight.remembered,
         "a probe already in flight is not armed again when the seal applies the wake");
 
+    // Free-text plans: a bound the server sent is kept, a broken bound refuses the step only, and evidence kinds are checked.
+    const nlohmann::json planStep = {{"index", 0}, {"effect", "frost"}, {"value", 5}, {"requires", nlohmann::json::array()}, {"alive", true},
+        {"duration", 12}, {"direction", ""}, {"axis", ""}, {"min", 1}, {"max", 10}, {"whole", false}};
+    auto outOfBounds = planStep;
+    outOfBounds["index"] = 1;
+    outOfBounds["value"] = 50;
+    const nlohmann::json planBody = {{"type", "interact.plan_run"}, {"status", "created"}, {"run_id", RUN}, {"deadline_s", 15},
+        {"expires_at", "2026-11-27T12:00:00Z"}, {"failure_narration", "Nothing."}, {"steps", nlohmann::json::array({planStep, outOfBounds})}};
+    const auto plan = InteractRun::parsePlanAdmission(planBody, InteractRun::TARGET_LIVING, false, false);
+    expect(plan && plan->steps.size() == 2 && plan->steps[0].planned && plan->steps[0].duration == 12 && !plan->steps[0].rejected,
+        "a planned step keeps its duration and server bounds");
+    expect(plan && plan->steps[1].rejected && std::string_view(plan->steps[1].rejected) == InteractRun::REASON_OUT_OF_BOUNDS,
+        "a value past the server's bound is refused without rejecting the plan");
+    const auto onObject = InteractRun::parsePlanAdmission(planBody, InteractRun::TARGET_OBJECT, false, false);
+    expect(onObject && onObject->steps[0].rejected && std::string_view(onObject->steps[0].rejected) == InteractRun::REASON_WRONG_TARGET,
+        "a living-only effect is refused on an object");
+    auto emptyBody = planBody;
+    emptyBody["steps"] = nlohmann::json::array();
+    const auto empty = InteractRun::parsePlanAdmission(emptyBody, InteractRun::TARGET_SELF, false, false);
+    expect(empty && empty->steps.empty() && empty->failureNarration == "Nothing.", "an empty plan is a valid plan");
+    if (plan) {
+        InteractRun::Witness effect;
+        effect.kind = "active_effect";
+        effect.field = "frost";
+        effect.duration = 12;
+        expect(InteractRun::evidenceAccepts(plan->steps[0], effect), "the family with the asked duration is evidence");
+        effect.duration = 30;
+        expect(!InteractRun::evidenceAccepts(plan->steps[0], effect), "the authored 30 seconds is not the asked duration");
+        effect.kind = "state";
+        expect(!InteractRun::evidenceAccepts(plan->steps[0], effect), "another evidence kind is refused");
+    }
+    auto echoed = step(0, "heal", 25, {});
+    echoed["duration"] = 0;
+    echoed["direction"] = "";
+    echoed["axis"] = "";
+    echoed["min"] = 1;
+    echoed["max"] = 100;
+    echoed["whole"] = false;
+    expect(InteractRun::parseSteps(nlohmann::json::array({echoed})).has_value(), "a run answer that echoes the plan step fields is read");
+    auto freetext = binding();
+    freetext.compositionId = InteractRun::PLAN_COMPOSITION_ID;
+    freetext.compositionRev = InteractRun::PLAN_REVISION;
+    const auto emptyReceipt = InteractRun::emptyPlanReceipt(freetext, RUN);
+    expect(emptyReceipt && (*emptyReceipt)["steps"].empty(), "an empty plan posts steps:[]");
+    expect(!InteractRun::emptyPlanReceipt(binding(), RUN), "a composition never posts an empty receipt");
+
     if (failures != 0) {
         std::cerr << failures << " failed\n";
         return 1;

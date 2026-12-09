@@ -57,6 +57,9 @@ namespace chim {
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
 
+        // Game thread. Forgets game events still waiting for a quiet moment to be commented on.
+        static void dropHeldEventComments(const char* argReason);
+
         // Any thread, read-only for CombatBark: true while an automatic companion comment owns its slot.
         static bool companionCommentPending();
 
@@ -70,11 +73,35 @@ namespace chim {
         // only when the request was queued; otherwise the occurrence ends here and nothing else is tried.
         static bool requestNpcBored(const LoadSession& argSession, const std::string& argOccurrenceId);
 
-        // Game thread. The nearest idle speakers (idleSpeaker, not fighting) for an automatic director moment in
-        // argSession, nearest first, at most argLimit. Empty, with argSkip naming why, whenever an idle comment
-        // would be refused now: push-to-talk, an owned automatic comment, combat, blocked input, a busy speaker
-        // or a pending narrator reply.
-        static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
+        // Game thread: asks argSpeaker for one line about a server extension's event (dialogue.extension_comment,
+        // argEvent ext.<id>.<name>, argDetails a small JSON object). The extension writes the prompt on the server.
+        // The speaker must pass the idle speaker rules and the line takes the automatic comment's single place with
+        // the same priority rules as a bored line, so its reply, playback checks and cancellation are the companion
+        // comment's. Returns true only when the request was queued; nothing is retried or given to another NPC.
+        static bool requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+            nlohmann::json argDetails);
+
+        // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
+        // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
+        // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one
+        // nearby NPC (followers first, then the nearest idle speaker) is asked once as dialogue.event_comment, in the
+        // automatic comment's single place, so its playback checks and cancellation are the companion comment's.
+        // Nothing is asked when the server does not report event_comments; the server decides whether it speaks.
+        // argDetails is the small object sent as details (see the server's event_comment_types contract). Up to three
+        // events are held at once, each for 90 seconds; the most important is asked for and the rest are dropped.
+        // A Word of Power is noted as shout_learned, so a word wall's two statistics count once. When the server picks speakers
+        // (event_comment_candidates), up to eight idle NPCs are offered and the reply may name any of them.
+        static void noteEventComment(const char* argEvent, nlohmann::json argDetails = nlohmann::json::object());
+
+        // Game thread: the player entered another location. A held location_entered from before is dropped, as is an
+        // unplayed one, so a comment never names a place the player already left.
+        static void noteLocationChange();
+
+        // Game thread, for each new ambient subtitle of a managed NPC within hearing: remembers the line and, when it
+        // answers another NPC's recent line (same scene, or a custom topic between two NPCs standing close, within
+        // 20 seconds and with no player input between), holds an overheard_conversation for the followers who heard
+        // both. Returns that other speaker, the line's listener, or nothing.
+        static std::optional<RE::FormID> noteAmbientLine(RE::Actor* argSpeaker, std::uint16_t argSubtype, RE::FormID argScene);
 
         // Most NPCs one quest comment may offer, the same limit the server's speaker choice accepts.
         static constexpr std::size_t MAX_QUEST_COMMENT_CANDIDATES = 16;
@@ -115,10 +142,14 @@ namespace chim {
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
         // input_mode of a book summary, and the request field that names the open book ({"rid": ...}).
         static constexpr auto BOOK_SUMMARY_INPUT_MODE = "book_summary";
+        // input_mode of Continue Speaking. The request carries neither text nor an observation.
+        static constexpr auto CONTINUE_INPUT_MODE = "continue";
         static constexpr auto BOOK_SUMMARY_FIELD = "book_summary";
         // What the player is told when no game session is ready, or the server is older than this client.
         static constexpr auto NOT_READY_NOTICE = "Not connected to a game session yet.";
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
+        // A 409 auto_chat_unavailable: the server could not write the Auto Chat line, so nothing was said or recorded.
+        static constexpr auto AUTO_CHAT_UNAVAILABLE_NOTICE = "Auto Chat could not write your line, so nothing was said. Try again, or send it as a normal line.";
         // listener_inventory limits, the same ones the server checks: at most this many items, names of
         // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
         // Most entries in actors.nearby; a town keeps the request small.
@@ -147,6 +178,15 @@ namespace chim {
         // is ready yet), the chat shows why and nothing is sent. Returns true only when the request was
         // queued for the server (not that the server answered).
         static bool sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession);
+
+        // Game thread. The chat's Continue Speaking: asks the NPC a typed line would reach now to keep talking,
+        // without a new player line (dialogue/observe, input_mode "continue", no text). Sent only to a server
+        // that reported continue_speaking. When it cannot be sent the chat shows why. Returns true only when the
+        // request was queued for the server.
+        // argSceneNote is the chain_id of the scene note Inject & Chat just posted: the request names it in
+        // dialogue.scene_note so the NPC reacts to that note. It is sent only to a server that reported
+        // continue_scene_note; an older server gets the plain Continue Speaking turn.
+        static bool sendContinue(const std::optional<LoadSession>& argSession, const std::string& argSceneNote = {});
 
         // One NPC the player explicitly selected for the group conversation, still eligible now.
         struct DirectorSceneMember {
@@ -197,8 +237,9 @@ namespace chim {
         // order, a dialogue line or a narrator line: no listener is chosen and no reply is fenced. Returns
         // false, with argProblem for the player, when the text is empty or too long, the session is no
         // longer played or the queue is full; argOnSettled is then never called.
+        // argNoteId, when given, receives the note's chain_id once it is queued, for Inject & Chat.
         static bool sendDirectorNote(const std::string& argText, const LoadSession& argSession, DirectorNoteSettled argOnSettled,
-            std::string& argProblem);
+            std::string& argProblem, std::string* argNoteId = nullptr);
 
         // Name of the NPC who would answer now, or empty when nobody would.
         static std::string describeTarget();
@@ -258,6 +299,12 @@ namespace chim {
         // result carries no joining. Nothing for any other actor.
         static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
+        // Game thread. The nearest idle speakers (idleSpeaker, not fighting) for an automatic director moment in
+        // argSession, nearest first, at most argLimit. Empty, with argSkip naming why, whenever an idle comment
+        // would be refused now: push-to-talk, an owned automatic comment, combat, blocked input, a busy speaker
+        // or a pending narrator reply.
+        static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
+
         // Resolve the selected live identity, or nearest eligible fallback in the original scope.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,
             const std::vector<SpeechCandidate>& argCandidates, const std::string& argSelected);
@@ -303,6 +350,11 @@ namespace chim {
         // silenced by the push-to-talk hold, not here. Game thread; never waits.
         static void cancelRepliesForMicrophone();
 
+        // The player entered combat: the sentence being spoken is finished, waiting lines are dropped and
+        // the server is asked to drop pending replies (reason "combat_started"). Combat barks and
+        // post-combat comments are not affected. Game thread.
+        static void cancelRepliesForCombat();
+
         // Take the one-use request-time faction snapshot for this exact admitted direct turn.
         static RpcOutcome takeJournalSnapshot(const nlohmann::json& params);
         static bool bindJournalReply(SpeechLine& line, const nlohmann::json& result);
@@ -322,6 +374,9 @@ namespace chim {
             std::int64_t argGamets, std::int64_t argGametm);
 
     private:
+        // The shared scene builder reads the same location and actor scan a direct line sends.
+        friend class SceneObservation;
+
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the
         // non-zero ready epoch the caller read once; a newer load withdraws the queued cancel.

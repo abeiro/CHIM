@@ -723,48 +723,16 @@ namespace chim {
     }
 
     bool MakeFollower::begin(RE::Actor* argActor, const std::string& argToken) {
-        // Qualified thread, inside the helper and before SetFollower. One token is accepted once. Cancel,
-        // a second call, the wrong actor, a save and a dropped connection return false. The stock slot
-        // is checked again without re-entering the script VM. An unqualified call does not read the actor.
-        // It settles this exact unissued token. An authorized recruitment is left for the proof hop.
-        if (argToken.empty()) {
+        // Inside the helper and before SetFollower. One token is accepted once. Cancel, a second call, the wrong
+        // actor, a save and a dropped connection return false on any thread. The actor and the stock slot are
+        // read again only on the game thread, without re-entering the script VM.
+        if (argToken.empty() || !argActor) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            const char* why = nullptr;
-            std::optional<Closed> closed;
-            {
-                std::lock_guard lock(mutex);
-                if (!attempt || attempt->token != argToken || attempt->authorized || attempt->noted) {
-                    return false;
-                }
-                if (!LoadEpoch::matches(attempt->pending.session)) {
-                    why = "cancelled";
-                    closed = Closed{std::move(attempt->pending.receipt), ActionReceipts::Outcome::CANCELLED, why, true};
-                    attempt.reset();
-                    observing.store(false, std::memory_order_relaxed);
-                } else {
-                    const auto& pending = attempt->pending;
-                    const auto live = ServerHandshake::get().makeFollowerGeneration();
-                    const bool bound = activeChain == pending.chainId && activeConnection && *activeConnection == pending.connection && live &&
-                        *live == pending.connection && SpeakerManager::get().currentStopGeneration() == pending.stopGeneration && capturedOffer &&
-                        capturedOffer->chainId == pending.chainId && capturedOffer->connection == pending.connection &&
-                        capturedOffer->identity.actorId == pending.identity.actorId &&
-                        capturedOffer->identity.nativeHandle == pending.identity.nativeHandle &&
-                        capturedOffer->identity.baseId == pending.identity.baseId && capturedOffer->session == pending.session;
-                    why = bound ? "not_game_thread" : "superseded";
-                    closed = takeUnauthorizedLocked(why);
-                }
-            }
-            if (closed) {
-                spdlog::info("make_follower_rejected reason={}", why ? why : "");
-                post(*closed);
-            }
-            return false;
-        }
-        if (!argActor) {
-            return false;
-        }
+        // Papyrus registration does not keep this native on the game thread (see EquipGear::begin). The actor was
+        // checked on the game thread just before the helper was queued, and the helper itself requires the empty
+        // stock alias, so off that thread only the state checks and the actor's FormID are compared.
+        const bool onMain = ActorCondition::onMainThread();
         const char* why = nullptr;
         bool discard = false;
         std::optional<Closed> closed;
@@ -784,13 +752,17 @@ namespace chim {
             if (!loaded) {
                 why = "cancelled";
                 discard = true;
-            } else if (!sameActor(argActor, pending.identity)) {
+            } else if (onMain ? !sameActor(argActor, pending.identity) : argActor->GetFormID() != pending.identity.actorId) {
                 why = "actors_unavailable";
             } else if (!bound) {
                 why = "superseded";
-            } else if (const char* blocked = refusal(*argActor, pending.session, pending.identity.characterId, pending.identity.baseId, false)) {
+            } else if (const char* blocked = onMain ?
+                refusal(*argActor, pending.session, pending.identity.characterId, pending.identity.baseId, false) : nullptr) {
                 why = blocked;
             } else {
+                if (!onMain) {
+                    spdlog::info("make_follower_begin_off_game_thread message_id={} checked_by=request", pending.messageId);
+                }
                 // Give the accepted stock call its own bounded window for the return and alias proof.
                 attempt->authorized = true;
                 attempt->until = Clock::now() + PROOF_WAIT;

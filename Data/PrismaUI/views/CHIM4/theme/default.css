@@ -524,9 +524,21 @@
     background: var(--chim-soulgaze-fill);
 }
 
-#focus-chatbox-shell .focus-btn-soulgaze:hover:enabled {
+#focus-chatbox-shell .focus-btn-soulgaze:hover:enabled,
+#focus-chatbox-shell .focus-btn-soulgaze[aria-expanded="true"] {
     border-color: var(--chim-soulgaze-border-hover);
     background: var(--chim-soulgaze-fill-hover);
+}
+
+/* The Vanilla Dialogue switch reads green when on and red when off; its ON/OFF chip says the same in words. */
+#focus-chatbox-shell .focus-btn-capture.is-on {
+    border-color: var(--chim-good-border);
+    background: var(--chim-good-fill);
+}
+
+#focus-chatbox-shell .focus-btn-capture.is-off {
+    border-color: var(--chim-stop-border);
+    background: var(--chim-stop-fill);
 }
 
 /* The close control shows the kit's framed square; its border stays, transparent, so its size holds. */
@@ -915,6 +927,32 @@
 
 #utilities-modal .tool-counts {
     color: var(--chim-text-muted);
+}
+
+/* Custom location: the type chips, the card title and the Background Life note. */
+#utilities-modal .tool-card-title {
+    color: var(--chim-heading);
+}
+
+#utilities-modal .tool-chip {
+    border-color: var(--chim-frame-dim);
+    border-radius: 3px;
+    background: var(--chim-surface-sunken);
+    color: var(--chim-text);
+}
+
+#utilities-modal .tool-chip.is-checked {
+    border-color: var(--chim-toggle-on-border);
+    background: var(--chim-toggle-on-fill);
+    color: var(--chim-text-strong);
+}
+
+#utilities-modal .tool-note {
+    color: var(--chim-text);
+}
+
+#utilities-modal .tool-note.is-ready {
+    color: var(--chim-good-text);
 }
 
 #utilities-modal .tool-progress {

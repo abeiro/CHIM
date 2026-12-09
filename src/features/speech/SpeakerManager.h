@@ -49,6 +49,9 @@ namespace chim {
         std::string text;
         // Text shown on screen; empty shows text.
         std::string subtitle;
+        // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
+        // no subtitle is shown for it.
+        bool hideSubtitle = false;
         // Latin-alphabet version of text for lip sync, for languages written in other scripts.
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
@@ -189,6 +192,10 @@ namespace chim {
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
 
+        // Combat began (any thread): the line being heard is finished, every other line waiting or still
+        // being prepared is reported skipped. Companion comment and combat bark lines are left alone.
+        void dropWaitingLines();
+
         // Stops a narrator line after its feature witness was invalidated.
         void stopObsoleteNarrator();
 
@@ -227,6 +234,10 @@ namespace chim {
         // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
+
+        // Any thread. True while a line that argActorId speaks or is spoken to waits in the queue, or while
+        // argActorId's own line is being prepared or spoken. HeadTracking asks before it releases an NPC.
+        bool hasLineFor(RE::FormID argActorId);
 
         // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
@@ -334,6 +345,10 @@ namespace chim {
         bool                    running = false;
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
+        // Incremented by dropWaitingLines(). takenDropGeneration is its value when the worker took the
+        // current line; it is written under mutex by the worker and read only on the worker.
+        std::atomic<std::uint64_t> dropGeneration{0};
+        std::uint64_t              takenDropGeneration = 0;
         // The chain is read under mutex. The epoch also fences a passage already on the worker.
         std::string readingChain;
         std::atomic<std::uint64_t> readingEpoch{0};

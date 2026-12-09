@@ -487,30 +487,45 @@ namespace chim {
         spdlog::info("bgl_drive_released slot={} actor={:08X} reason={}", argSlot.number, actor ? actor->GetFormID() : 0, argReason);
     }
 
+    std::optional<LoadSession> BglDrive::requireLoad(const nlohmann::json& argParams, RpcOutcome& argFailure) {
+        // Every write names the playthrough and load it was decided for. A server that names none, or an older
+        // load, changes nothing.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        switch (BglAssignmentScope::checkLoad(argParams, session)) {
+            case BglAssignmentScope::LoadCheck::Ready:
+                return session;
+            case BglAssignmentScope::LoadCheck::Missing:
+                argFailure = RpcOutcome::failure("scope_required", "playthrough_id and session_id of the load being played are required.");
+                return std::nullopt;
+            case BglAssignmentScope::LoadCheck::Invalid:
+                argFailure = RpcOutcome::failure("bad_params", "playthrough_id and session_id must be lowercase UUIDs.");
+                return std::nullopt;
+            default:
+                argFailure = RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
+                return std::nullopt;
+        }
+    }
+
     RpcOutcome BglDrive::drive(const nlohmann::json& argParams) {
-        // No scope is the old caller: the drive still runs, and it drops any assignment remembered for the slot.
+        // The load is required. Without assignment_id the drive drops any assignment remembered for the slot.
         // Once the named load matches, every outcome, including a refusal, stays on that connection and load.
+        RpcOutcome failure;
+        const auto session = requireLoad(argParams, failure);
+        if (!session) {
+            return failure;
+        }
         BglAssignmentScope::Identity identity;
-        const auto presence = BglAssignmentScope::readDrive(argParams, identity);
-        if (presence == BglAssignmentScope::Presence::Invalid) {
-            return RpcOutcome::failure("bad_params", "playthrough_id, session_id and assignment_id must all be lowercase UUIDs when any is sent.");
+        const bool assigned = argParams.contains("assignment_id");
+        if (assigned && BglAssignmentScope::readDrive(argParams, identity) != BglAssignmentScope::Presence::Ready) {
+            return RpcOutcome::failure("bad_params", "assignment_id must be a lowercase UUID.");
         }
-        std::optional<LoadSession> session;
-        if (presence == BglAssignmentScope::Presence::Ready) {
-            session = LoadEpoch::sessionOf(LoadEpoch::ready());
-            if (!session || session->playthroughId != identity.playthroughId || session->sessionId != identity.sessionId) {
-                return RpcOutcome::failure("session_mismatch", "The call names another playthrough or load session.");
-            }
-        }
-        auto outcome = assignDrive(argParams, {}, presence == BglAssignmentScope::Presence::Ready ? &identity : nullptr);
-        if (outcome.ok && session) {
+        auto outcome = assignDrive(argParams, {}, assigned ? &identity : nullptr);
+        if (outcome.ok && assigned) {
             outcome.result["playthrough_id"] = session->playthroughId;
             outcome.result["session_id"] = session->sessionId;
             outcome.result["assignment_id"] = identity.token;
         }
-        if (session) {
-            outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
-        }
+        outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
         return outcome;
     }
 
@@ -627,7 +642,12 @@ namespace chim {
 
     RpcOutcome BglDrive::release(const nlohmann::json& argParams) {
         // An actor that holds no slot is not an error: the server may release twice. The release is also
-        // the server's acknowledgement of a reset key mark, so the mark is cleared here.
+        // the server's acknowledgement of a reset key mark, so the mark is cleared here. Only for this load.
+        RpcOutcome failure;
+        const auto session = requireLoad(argParams, failure);
+        if (!session) {
+            return failure;
+        }
         const auto found = actorOf(argParams.value("actor", nlohmann::json()));
         if (!found) {
             return RpcOutcome::failure("bad_params", "actor needs plugin and refid, or rid.");
@@ -641,7 +661,9 @@ namespace chim {
         if (cleared) {
             spdlog::info("bgl_drive_player_release_cleared actor={:08X}", formId);
         }
-        return RpcOutcome::success({{"released", self.releaseFor(**found, "server")}, {"player_release_cleared", cleared}});
+        auto outcome = RpcOutcome::success({{"released", self.releaseFor(**found, "server")}, {"player_release_cleared", cleared}});
+        outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        return outcome;
     }
 
     RpcOutcome BglDrive::releaseForDialogue(const nlohmann::json& argParams) {
@@ -679,7 +701,12 @@ namespace chim {
 
     RpcOutcome BglDrive::arrive(const nlohmann::json& argParams) {
         // Only the slot's own travel target, and only out of the player's sight: neither the actor nor the
-        // target may have its 3D loaded, so nobody vanishes or appears in front of the player.
+        // target may have its 3D loaded, so nobody vanishes or appears in front of the player. Only for this load.
+        RpcOutcome failure;
+        const auto session = requireLoad(argParams, failure);
+        if (!session) {
+            return failure;
+        }
         auto& self = get();
         if (!self.available) {
             return RpcOutcome::failure("drive_unavailable", "This CHIM.esp has no usable Background Life slot.");
@@ -713,7 +740,9 @@ namespace chim {
         actor->MoveTo(target);
         reevaluate(*actor);
         spdlog::info("bgl_drive_arrived slot={} actor={:08X} target={:08X}", slot->number, actor->GetFormID(), target->GetFormID());
-        return RpcOutcome::success({{"moved", true}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())}});
+        auto outcome = RpcOutcome::success({{"moved", true}, {"target_rid", ReferenceResolver::toRid(target->GetFormID())}});
+        outcome.canSend = [session = *session] { return LoadEpoch::matches(session); };
+        return outcome;
     }
 
     RpcOutcome BglDrive::list(const nlohmann::json& argParams) {

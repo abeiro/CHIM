@@ -45,9 +45,10 @@ namespace chim {
         // Worker-safe Win32 foreground check shared by the voice paths.
         static bool gameInForeground();
 
-        // Starts the worker when [Voice] PushToTalkKey is set (kDataLoaded). Returns false when
-        // push-to-talk stays off: no key, or the thread could not start.
-        bool start();
+        // Starts the worker when [Voice] PushToTalkKey is set or argOpenMic (open mic is installed and
+        // needs the worker for its takes) (kDataLoaded). Returns false when voice input stays off: no key
+        // and no open mic, or the thread could not start.
+        bool start(bool argOpenMic = false);
         // Handles only the explicit narrator press or the release of an originally latched narrator key.
         bool onNarratorKeyDown();
         bool onNarratorKeyUp();
@@ -78,6 +79,25 @@ namespace chim {
         // take or transcript is in progress. Reads the take state under mutex and changes nothing.
         bool busyForCombatBark();
 
+        // Game thread: open mic heard speech start (utterance argUtterance). Starts a take for it exactly as a
+        // key press would (listener chosen now, undelivered replies cancelled, NPC voices held), except that
+        // nothing is announced and the recording is the open mic utterance. Returns false, silently, when no
+        // take can start (blocked input, no listener, not running).
+        bool startOpenMicTake(std::uint64_t argUtterance);
+
+        // Drops the current take only when it is an open mic take (muted, open mic stopped). Any thread.
+        void cancelOpenMic(const char* argReason);
+
+        // Any thread: true while a key-held push-to-talk take (not an open mic take) is pressed or in progress,
+        // so open mic does not start another one.
+        bool keyTakeActive();
+
+        // Any thread: true while an open mic take is in progress, from its start until its line is sent or dropped.
+        bool openMicTakeActive();
+
+        // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
+        static bool inputBlocked();
+
     private:
         friend class DialogueRequests;
 
@@ -89,6 +109,11 @@ namespace chim {
             std::chrono::milliseconds maxLength{0};
             std::uint64_t             connection = 0;
             RE::FormID                cell = 0;
+            // The open mic utterance this take uploads; 0 for a key-held take.
+            std::uint64_t             openMic = 0;
+            // Set for a take spoken to the in-game assistant: the load it was pressed in. Its text is sent as an
+            // assistant turn, never to an NPC, and target stays empty.
+            std::optional<LoadSession> assistant;
         };
 
         struct QueuedPress {
@@ -140,6 +165,9 @@ namespace chim {
             ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId,
             ApiClient::PrepareBody argPrepareBody = {});
 
+        // Game thread: before an open mic take's line is sent, applies the loudness speech mode open mic chose.
+        static void applyLoudness(const Take& argTake);
+
         // Shows "CHIM: argText" as a game notification, unless argTakeId was replaced or cancelled by then.
         void notify(const Take& argTake, const std::string& argText);
 
@@ -148,9 +176,6 @@ namespace chim {
             const QueuedPress* argPress = nullptr);
         void startOrdinaryTake(const QueuedPress* argPress);
         bool takeCurrent(const Take& argTake) const;
-
-        // Game thread: true when a line cannot be started now (pausing, dialogue, item or console menu, or the chat).
-        static bool inputBlocked();
 
         // True while argTakeId is the latest take and was not cancelled (any thread).
         bool isCurrent(std::uint64_t argTakeId) const { return currentTake.load() == argTakeId; }
@@ -166,6 +191,8 @@ namespace chim {
         std::string             notice;
         std::uint64_t           heldTake = 0;
         std::uint64_t           activeTake = 0;
+        // The open mic utterance of the current take, or 0 when the current take is key-held or there is none.
+        std::uint64_t           openMicTake = 0;
         std::uint64_t           narratorPress = 0;
         std::uint64_t           narratorTakeAdmission = 0;
         std::stop_source        uploadStop{std::nostopstate};

@@ -6,11 +6,14 @@
 #include "features/locations/LocationExport.h"
 #include "skyrim/GameTask.h"
 
+#include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "net/ApiClient.h"
+#include "skyrim/WorldLod.h"
 
 #include <cmath>
 #include <format>
@@ -35,6 +38,17 @@ namespace chim {
         constexpr RE::FormID BOSS_TREASURE_REF_TYPE = 0x000130F9;
         constexpr RE::FormID OUTSIDE_ENTRANCE_REF_TYPE = 0x000130FB;
         constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
+
+        RE::TESObjectCELL* cellOf(const RE::TESObjectREFR& argReference) {
+            auto* cell = argReference.GetParentCell();
+            return cell ? cell : argReference.GetSaveParentCell();
+        }
+
+        // The other side of a load door, or null when the door has none or it is not in memory (as BglPlaces reads it).
+        RE::NiPointer<RE::TESObjectREFR> linkedDoorOf(const RE::TESObjectREFR& argReference) {
+            const auto* teleport = argReference.extraList.GetByType<RE::ExtraTeleport>();
+            return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
+        }
     }
 
     LocationExport& LocationExport::get() {
@@ -49,8 +63,17 @@ namespace chim {
     }
 
     void LocationExport::start() {
+        // The Utilities window's Send locations button.
+        begin(false);
+    }
+
+    void LocationExport::begin(bool argAutomatic) {
         // Every loaded location with a name is listed once by FormID; the records are built batch by batch.
         if (progress.running) {
+            // Pressing the button during an automatic export makes it the player's own: a load no longer stops it quietly.
+            if (!argAutomatic) {
+                automatic = false;
+            }
             report();
             return;
         }
@@ -63,6 +86,10 @@ namespace chim {
                 }
             }
         }
+        automatic = argAutomatic;
+        quietFinish = false;
+        batchFailed = false;
+        finalSent = false;
         if (locations.empty()) {
             progress = {};
             finish("No named locations are loaded.");
@@ -71,13 +98,15 @@ namespace chim {
 
         ++runId;
         stopRequested = false;
+        // A full export reads the doors again, so doors a mod added since the last export are included.
+        buildDoorIndex();
         queue = std::move(locations);
         exportId = Uuid::random();
         sequence = 0;
         progress = {};
         progress.running = true;
         progress.total = queue.size();
-        spdlog::info("location_export_started locations={} export_id={}", progress.total, exportId);
+        spdlog::info("location_export_started locations={} export_id={} automatic={}", progress.total, exportId, automatic);
         sendNextBatch();
     }
 
@@ -90,6 +119,73 @@ namespace chim {
         queue.clear();
         progress.message = "Stopping after the current batch...";
         report();
+    }
+
+    void LocationExport::onManifestAccepted(std::uint64_t argEpoch) {
+        // Called from the ApiClient worker; the check itself runs on the game thread.
+        if (!onGameThread([argEpoch]() { LocationExport::get().requestSyncStatus(argEpoch); })) {
+            spdlog::warn("location_sync_status_skipped reason=no_task_interface");
+        }
+    }
+
+    void LocationExport::requestSyncStatus(std::uint64_t argEpoch) {
+        // At most once per load, never for a load that was already replaced.
+        if (!Config::get().utilitiesAutoSyncLocations || !LoadEpoch::isReady(argEpoch) || syncCheckedEpoch == argEpoch) {
+            return;
+        }
+        syncCheckedEpoch = argEpoch;
+        const auto queued = ApiClient::get().get(
+            SYNC_STATUS_PATH,
+            [argEpoch](const ApiResponse& argResponse) {
+                // Worker thread: anything but a well-formed 200 means unknown, logged once, never retried.
+                if (argResponse.withdrawn) {
+                    return;
+                }
+                const auto& answer = argResponse.body;
+                const auto  needsSync = answer.is_object() ? answer.find("needs_sync") : answer.end();
+                if (argResponse.status != 200 || !answer.is_object() || needsSync == answer.end() || !needsSync->is_boolean()) {
+                    spdlog::warn("location_sync_status_unknown status={} error={}", argResponse.status, argResponse.error);
+                    return;
+                }
+                const auto reasonField = answer.find("reason");
+                auto       reason = reasonField != answer.end() && reasonField->is_string() ? reasonField->get<std::string>() : std::string();
+                spdlog::info("location_sync_status needs_sync={} reason={} game_locations={}", needsSync->get<bool>(), reason.empty() ? "none" : reason,
+                    answer.contains("game_locations") && answer["game_locations"].is_number_unsigned() ? answer["game_locations"].get<std::uint64_t>() : 0);
+                if (!needsSync->get<bool>()) {
+                    return;
+                }
+                if (!onGameThread([argEpoch, reason = std::move(reason)]() { LocationExport::get().onSyncNeeded(argEpoch, reason); })) {
+                    spdlog::warn("location_auto_sync_skipped reason=no_task_interface");
+                }
+            },
+            argEpoch);
+        if (!queued) {
+            spdlog::warn("location_sync_status_unknown reason=not_queued");
+        }
+    }
+
+    void LocationExport::onSyncNeeded(std::uint64_t argEpoch, const std::string& argReason) {
+        // The same export as the button; a running export, manual or automatic, is left alone.
+        if (!LoadEpoch::isReady(argEpoch)) {
+            spdlog::info("location_auto_sync_skipped reason=load_changed");
+            return;
+        }
+        if (progress.running) {
+            spdlog::info("location_auto_sync_skipped reason=export_running");
+            return;
+        }
+        spdlog::info("location_auto_sync_started reason={}", argReason.empty() ? "unknown" : argReason);
+        begin(true);
+    }
+
+    void LocationExport::onGameEnding() {
+        // stop() sends nothing more, so the server never gets final for a stopped export.
+        if (!progress.running || !automatic) {
+            return;
+        }
+        spdlog::info("location_auto_sync_stopping reason=load_changed");
+        quietFinish = true;
+        stop();
     }
 
     void LocationExport::sendOnFirstEntry(RE::BGSLocation* argLocation) {
@@ -153,6 +249,22 @@ namespace chim {
         if (const auto horse = argLocation->horseLocMarker.get()) {
             add("horse_marker", horse->GetFormID());
         }
+        // The load doors outside that lead into this location, enabled ones first.
+        if (!doorIndexBuilt) {
+            buildDoorIndex();
+        }
+        if (const auto doors = doorIndex.find(argLocation->GetFormID()); doors != doorIndex.end()) {
+            std::size_t sent = 0;
+            for (const bool wantDisabled : {false, true}) {
+                for (const auto doorId : doors->second) {
+                    const auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId);
+                    if (sent < MAX_DOORS && door && door->IsDisabled() == wantDisabled) {
+                        add("outside_door", doorId);
+                        ++sent;
+                    }
+                }
+            }
+        }
         record["markers"] = std::move(markers);
         return record;
     }
@@ -194,7 +306,44 @@ namespace chim {
         if (argWorldspace->parentWorld) {
             worldspace["parent_rid"] = ReferenceResolver::toRid(argWorldspace->parentWorld->GetFormID());
         }
+        // The area and levels of its terrain LOD, so the server knows which map tiles it can have.
+        if (const auto lod = WorldLod::of(argWorldspace)) {
+            worldspace["lod"] = {{"x0", lod->x0}, {"y0", lod->y0}, {"stride", lod->stride}, {"min_level", lod->minLevel}, {"max_level", lod->maxLevel}};
+        }
         return worldspace;
+    }
+
+    void LocationExport::buildDoorIndex() {
+        // Only persistent references are walked: load doors are persistent, and the walk stays cheap.
+        doorIndex.clear();
+        doorIndexBuilt = true;
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        if (!dataHandler) {
+            return;
+        }
+        std::size_t doors = 0;
+        for (auto* world : dataHandler->GetFormArray<RE::TESWorldSpace>()) {
+            if (!world || !world->persistentCell) {
+                continue;
+            }
+            world->persistentCell->ForEachReference([&doors](RE::TESObjectREFR* argReference) {
+                if (!argReference || argReference->IsDeleted() || !argReference->extraList.HasType<RE::ExtraTeleport>()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const auto  linked = linkedDoorOf(*argReference);
+                const auto* cell = linked ? cellOf(*linked) : nullptr;
+                const auto* location = cell && cell->IsInteriorCell() ? cell->GetLocation() : nullptr;
+                if (location && !location->IsDynamicForm()) {
+                    auto& list = doorIndex[location->GetFormID()];
+                    if (list.size() < MAX_INDEXED_DOORS) {
+                        list.push_back(argReference->GetFormID());
+                        ++doors;
+                    }
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        }
+        spdlog::info("location_door_index locations={} doors={}", doorIndex.size(), doors);
     }
 
     bool LocationExport::isNamed(const RE::BGSLocation* argLocation) {
@@ -261,7 +410,11 @@ namespace chim {
                 sentThisSession.insert(location->GetFormID());
             }
         }
-        if (records.empty()) {
+        // When the last locations stopped resolving after a batch already went out without final, an empty batch
+        // still closes the export, so the server records it as complete. Refused records do not hold final back:
+        // they are runtime or unknown-plugin forms that a later export could not store either.
+        const bool closeOnly = records.empty() && !stopRequested && !batchFailed && !finalSent && sequence > 0;
+        if (records.empty() && !closeOnly) {
             finish(stopRequested ? "Stopped." : "Done.");
             return;
         }
@@ -270,7 +423,8 @@ namespace chim {
         ++sequence;
         progress.message = std::format("Sending locations ({} of {})...", progress.sent + count, progress.total);
         report();
-        nlohmann::json body{{"type", "locations.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", queue.empty()},
+        finalSent = queue.empty() && !batchFailed;
+        nlohmann::json body{{"type", "locations.batch"}, {"export_id", exportId}, {"sequence", sequence}, {"final", finalSent},
             {"locations", std::move(records)}};
         if (!SaveState::playthroughId().empty()) {
             body["playthrough_id"] = SaveState::playthroughId();
@@ -311,6 +465,8 @@ namespace chim {
             }
         } else {
             progress.refused += argCount;
+            // The server did not store this batch, so the export is not complete: the last batch must not claim final.
+            batchFailed = true;
             spdlog::warn("location_export_batch_failed status={} error={}", argStatus, argError);
         }
         if (!argConnected) {
@@ -330,8 +486,14 @@ namespace chim {
         queue.clear();
         progress.message = std::format("{} {} of {} locations stored, {} refused.", argMessage, progress.stored, progress.total, progress.refused);
         report();
-        spdlog::info("location_export_finished stored={} refused={} total={} message={}", progress.stored, progress.refused, progress.total, argMessage);
-        RE::DebugNotification(("CHIM locations: " + progress.message).c_str(), nullptr, false);
+        spdlog::info("location_export_finished stored={} refused={} total={} automatic={} message={}", progress.stored, progress.refused, progress.total,
+            automatic, argMessage);
+        // An automatic export that a load stopped ends without a notification: the player did not start it.
+        if (!quietFinish) {
+            RE::DebugNotification(("CHIM locations: " + progress.message).c_str(), nullptr, false);
+        }
+        automatic = false;
+        quietFinish = false;
     }
 
     void LocationExport::report() {

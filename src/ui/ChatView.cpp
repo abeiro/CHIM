@@ -7,15 +7,26 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/books/BookReads.h"
+#include "features/connection/ServerHandshake.h"
+#include "features/context/SmartWait.h"
+#include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/ManualCapture.h"
+#include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
+#include "ui/ChatEventDelete.h"
+#include "ui/ChatHypnosis.h"
+#include "ui/ChatProfilePanel.h"
 #include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -30,6 +41,7 @@
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <limits>
@@ -193,6 +205,9 @@ namespace chim {
         // the CHIM Actions menu does; the Soulgaze button never chooses anyone else.
         std::optional<DialogueTarget> soulgazeListener;
         std::string soulgazeProblem;
+        // Game-thread only. Why Capture Visual Description is not offered in this opening, empty when it is.
+        // It needs no NPC, only Soulgaze itself and a location to describe.
+        std::string captureProblem;
 
         // The bound object entry argId of a manifest, or nullptr when argId is not an object entry.
         const nlohmann::json* boundEntry(const NarratorCheckpoint::Manifest& argManifest, const std::string& argId) {
@@ -349,31 +364,26 @@ namespace chim {
         };
     }
 
-    void ChatView::init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
-        // The key sink is registered even without PrismaUI, so the key can say why nothing opens.
-        toggleKey = argToggleKey;
+    void ChatView::init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen) {
+        // The key sinks are registered even without PrismaUI, so the key can say why nothing opens, and even
+        // without a key, since the MCM can bind [Chat] ToggleKey and ContextKey while the game runs.
         // The first page check applies a hidden viewer, so the setting needs no page call here.
         contextVisible = Config::get().chatShowRecentContext;
         onSubmit = std::move(argOnSubmit);
         describeTarget = std::move(argDescribeTarget);
         onCancel = std::move(argOnCancel);
         onOpen = std::move(argOnOpen);
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggle();
-                }
-            });
-        }
-        // Config already let this key give way to every other CHIM key, so it never shares one.
-        contextKey = static_cast<std::uint32_t>(Config::get().chatContextKey);
-        if (contextKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == contextKey) {
-                    toggleContextFromKey();
-                }
-            });
-        }
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::ChatToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
+        // Config lets no two CHIM keys share a code, so this key never also opens the chat.
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto contextKey = Config::key(Hotkey::ChatContext); contextKey != 0 && argKey == contextKey) {
+                toggleContextFromKey();
+            }
+        });
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -431,7 +441,7 @@ namespace chim {
         } else {
             spdlog::warn("narrator_admission_disabled reason=foreground_hook_start");
         }
-        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+        spdlog::info("chat_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::ChatToggle));
     }
 
     // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
@@ -643,6 +653,9 @@ namespace chim {
     }
 
     void ChatView::clearContext() {
+        // A web edit approved in the previous game never reports into this one.
+        applyingWebOperation.clear();
+        webOutcome.clear();
         // Only the public lines and their New context marker go; the private narrator, the status line
         // and a typed draft are left to their own rules. No page id is sent: it is unknown until the page
         // was checked, and lines shown before that must be cleared too.
@@ -758,10 +771,11 @@ namespace chim {
         if (session && argMode == OpenMode::NARRATOR) {
             refusal = narratorUnready(*session);
             if (!refusal && !NarratorDialogue::isTarget(*session)) {
-                switchTarget(*session, true, {});
+                switchTarget(*session, TalkTarget::NARRATOR, {});
             }
-        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) && NarratorDialogue::isTarget(*session)) {
-            switchTarget(*session, false, {});
+        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) &&
+                   (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
+            switchTarget(*session, TalkTarget::NPC, {});
         }
         directPending = argMode == OpenMode::DIRECTOR;
         open();
@@ -780,6 +794,7 @@ namespace chim {
         }
         if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
             NarratorDialogue::cancel(*session);
+            AssistantDialogue::cancel(*session, "player_cancel");
         }
         if (onCancel) {
             onCancel();
@@ -796,13 +811,16 @@ namespace chim {
         return view->narratorId.empty() ? "Create or select a ready narrator first." : nullptr;
     }
 
-    void ChatView::switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject) {
+    void ChatView::switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject) {
         // A take recorded for the old target must not be sent to the new one.
         PushToTalk::get().cancel("chat_target_changed");
-        if (!argNarrator) {
+        const bool narrator = argTarget == TalkTarget::NARRATOR;
+        if (!narrator) {
             NarratorDialogue::cancel(argSession);
         }
-        NarratorDialogue::setTarget(argSession, argNarrator, argObject);
+        // The assistant is cleared before the narrator is set, so the two are never addressed together.
+        AssistantDialogue::setTarget(argSession, argTarget == TalkTarget::ASSISTANT);
+        NarratorDialogue::setTarget(argSession, narrator, argObject);
     }
 
     void ChatView::onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
@@ -838,6 +856,66 @@ namespace chim {
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
+    void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch, const std::string& argPage, std::uint64_t argNote) {
+        // Like a typed line, it belongs to the game the opening was made in and goes to the NPCs only.
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch) {
+            spdlog::info("chat_command_refused action=continue reason=other_game");
+            setStatus("The game changed. Open the chat again to continue the conversation.");
+            return;
+        }
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (session && (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
+            setStatus("Continue Speaking is for the NPCs. Choose Talk to NPCs first.");
+            return;
+        }
+        // A push-to-talk take still being transcribed would answer after this turn, so it ends first.
+        PushToTalk::get().cancel("continue_speaking");
+        // Inject & Chat names the note it just posted; only the remembered, posted note of that page is named.
+        std::string sceneNote;
+        if (argNote != 0 && argPage == noteReceiptPage && argNote == noteReceiptRequest && noteReceiptOutcome == "posted") {
+            sceneNote = noteReceiptId;
+        } else if (argNote != 0) {
+            spdlog::info("chat_continue_scene_note_unknown request={}", argNote);
+        }
+        if (DialogueRequests::sendContinue(session, sceneNote)) {
+            // An NPC turn is newer than a narrator reading still waiting to start, as after a typed line.
+            NarratorDialogue::retireBook("npc_turn");
+            spdlog::info("chat_continue_speaking_queued");
+        }
+    }
+
+    void ChatView::onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
+        std::uint64_t argOriginEpoch) {
+        // Like a typed line, it belongs to the game the opening was made in. It needs the chat in front with no game
+        // menu open, so the Wait menu never opens over another one.
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || !session) {
+            spdlog::info("chat_command_refused action=smartWait reason=other_game");
+            reportOutcome(argPage, argRequest, "other_game");
+            setStatus("The game changed. Open the chat again to use Smart Wait.");
+            return;
+        }
+        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            spdlog::info("chat_command_refused action=smartWait reason=not_focused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus("Smart Wait needs the chat in front with no other menu open.");
+            return;
+        }
+        std::string problem;
+        if (!SmartWait::begin(*session, argText, problem)) {
+            spdlog::info("chat_command_refused action=smartWait reason=refused");
+            reportOutcome(argPage, argRequest, "not_sent");
+            setStatus(problem);
+            return;
+        }
+        // The page clears the box on "accepted"; the chat then gives the keyboard and the pause back, and the Wait
+        // menu opens once the game runs again. A push-to-talk take would answer into the wait, so it ends first.
+        reportOutcome(argPage, argRequest, "accepted");
+        PushToTalk::get().cancel("smart_wait");
+        close();
+        RE::DebugNotification("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
+    }
+
     void ChatView::onRechatCommand(const std::string& argMode) {
         // The page shows the mode in use only after this answer, so a refused value never looks chosen.
         if (!DialogueResults::setRechatMode(argMode)) {
@@ -846,6 +924,151 @@ namespace chim {
         callPage(SET_RECHAT_MODE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
                                                    {"mode", std::string(DialogueResults::rechatMode())}}
                                                .dump());
+    }
+
+    void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood) {
+        // Like Rechat, the page shows a choice only after this answer, so a refused value never looks chosen.
+        if (!argSpeech.empty() && !PlayerLineDelivery::setSpeechMode(argSpeech)) {
+            spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_speech_mode");
+        }
+        // A typed mood comes as mood "custom" with its text; one the server would refuse keeps the mood in use.
+        if (argMood == PlayerLineDelivery::CUSTOM_MOOD) {
+            if (!PlayerLineDelivery::setCustomMood(argCustomMood)) {
+                spdlog::warn("chat_command_ignored action=lineDelivery reason=invalid_custom_mood");
+            }
+        } else if (!argMood.empty() && !PlayerLineDelivery::setMood(argMood)) {
+            spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_mood");
+        }
+        spdlog::info("player_line_delivery_chosen speech_mode={} player_mood={}", PlayerLineDelivery::speechMode(), PlayerLineDelivery::mood());
+        showLineDelivery();
+    }
+
+    void ChatView::readModelMode() {
+        // Asked once per opening. The answer counts only for the page load it was asked for; the mode is
+        // a server-wide setting, so it is kept even when the window closed meanwhile.
+        const auto page = domGeneration;
+        const bool queued = ApiClient::get().get(std::string("/api/v1/edit/config/") + MODEL_KEY, [page](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, status = argResponse.status, body = argResponse.body]() {
+                if (page != domGeneration || modelWriting) {
+                    return;
+                }
+                const auto item = body.is_object() ? body.value("item", nlohmann::json()) : nlohmann::json();
+                const auto value = item.is_object() ? item.value("value", nlohmann::json()) : nlohmann::json();
+                modelKnown = status == 200 && item.value("key", std::string()) == MODEL_KEY && value.is_string() &&
+                    std::ranges::find(MODEL_MODES, value.get<std::string>()) != MODEL_MODES.end();
+                if (modelKnown) {
+                    modelMode = value.get<std::string>();
+                    modelStored = item.value("source", std::string()) == "global";
+                } else {
+                    spdlog::warn("chat_model_mode_unknown status={}", status);
+                }
+                showModelMode({});
+            });
+        });
+        if (!queued) {
+            modelKnown = false;
+            showModelMode({});
+        }
+    }
+
+    void ChatView::onModelCommand(const std::string& argMode) {
+        // The server changes the mode only while the value this opening read is still stored, as the
+        // CHIM Actions settings menu does, so two editors never overwrite each other unseen.
+        if (std::ranges::find(MODEL_MODES, argMode) == MODEL_MODES.end()) {
+            spdlog::warn("chat_command_ignored action=llmMode reason=unknown_mode");
+            showModelMode({});
+            return;
+        }
+        if (!modelKnown || modelWriting) {
+            showModelMode(modelWriting ? "The last LLM Model change is still waiting for the server." : "The server has not reported the LLM Model yet.");
+            return;
+        }
+        if (argMode == modelMode) {
+            showModelMode({});
+            return;
+        }
+        nlohmann::json body = {{"present", true}, {"value", argMode},
+            {"expected", {{"present", modelStored}, {"value", modelStored ? nlohmann::json(modelMode) : nlohmann::json()}}}};
+        modelWriting = true;
+        const bool queued = ApiClient::get().patch(std::string("/api/v1/edit/config/") + MODEL_KEY, std::move(body),
+            [argMode](const ApiResponse& argResponse) {
+                const auto& answer = argResponse.body;
+                const auto item = answer.is_object() ? answer.value("item", nlohmann::json()) : nlohmann::json();
+                const bool saved = argResponse.status == 200 && item.is_object() && item.value("key", std::string()) == MODEL_KEY &&
+                    item.value("value", nlohmann::json()) == argMode && item.value("source", std::string()) == "global";
+                ViewSupport::onGameThread([argMode, saved, status = argResponse.status]() {
+                    modelWriting = false;
+                    spdlog::info("chat_model_mode_saved mode={} saved={} status={}", argMode, saved, status);
+                    if (saved) {
+                        modelMode = argMode;
+                        modelStored = true;
+                        showModelMode({});
+                        return;
+                    }
+                    // A refused or unclear answer: what the server now holds is read again and shown.
+                    showModelMode("The server did not change the LLM Model.");
+                    readModelMode();
+                });
+            },
+            // A load withdraws the change before it is sent; the answer then reads the mode again.
+            LoadEpoch::current(), []() { return true; });
+        if (!queued) {
+            modelWriting = false;
+            showModelMode("The LLM Model change could not be sent. Try again.");
+        }
+    }
+
+    void ChatView::onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // The page asks only after the player pressed twice. The result goes to the Recent Context as a
+        // system line, and to the page so it can take the deleted lines out and free its controls.
+        const auto request = argCommand.value("request", nlohmann::json());
+        const auto session = LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch ? LoadEpoch::sessionOf(argOriginEpoch) : std::nullopt;
+        const auto page = domPageId;
+        const auto opening = std::to_string(openingSequence);
+        auto report = [page, opening, request](const nlohmann::json& argResult) {
+            const auto message = argResult.value("message", std::string());
+            if (!message.empty()) {
+                addLine({}, message, "system");
+            }
+            auto data = argResult;
+            data["page"] = page;
+            data["opening"] = opening;
+            data["request"] = request;
+            callPage(DELETE_RESULT_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        };
+        if (!session || !request.is_string() || request.get<std::string>().size() > MAX_PAGE_ID_LENGTH) {
+            spdlog::info("chat_command_refused action={} reason=other_game", argAction);
+            report({{"mode", argAction == "deleteLine" ? "line" : "recent"}, {"outcome", "other_game"}, {"deleted", nlohmann::json::array()},
+                {"message", "Load a game before deleting conversation lines."}});
+            return;
+        }
+        if (argAction == "deleteEvents") {
+            const auto count = argCommand.value("count", nlohmann::json());
+            ChatEventDelete::deleteRecent(*session, count.is_number_integer() ? count.get<int>() : 0, report);
+            return;
+        }
+        const auto kind = argCommand.value("kind", nlohmann::json());
+        const auto text = argCommand.value("text", nlohmann::json());
+        const auto occurrence = argCommand.value("occurrence", nlohmann::json());
+        ChatEventDelete::deleteLine(*session,
+            {kind.is_string() ? kind.get<std::string>() : std::string(), text.is_string() ? Text::limit(text.get<std::string>(), MAX_LINE_LENGTH) : std::string()},
+            occurrence.is_number_integer() && occurrence.get<int>() < 100 ? occurrence.get<int>() : -1, report);
+    }
+
+    void ChatView::showModelMode(const std::string& argProblem) {
+        // "" tells the page the mode is unknown, so the control stays disabled rather than guessing.
+        callPage(SET_MODEL_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                         {"mode", modelKnown ? modelMode : std::string()}, {"problem", argProblem}}
+                                         .dump());
+    }
+
+    void ChatView::showLineDelivery() {
+        // Sent even while the window is hidden, so the next opening never shows a whisper already used.
+        callPage(SET_LINE_DELIVERY_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                 {"speech", std::string(PlayerLineDelivery::speechMode())},
+                                                 {"mood", std::string(PlayerLineDelivery::mood())},
+                                                 {"customMood", PlayerLineDelivery::customMood()}}
+                                                 .dump());
     }
 
     void ChatView::open() {
@@ -888,26 +1111,50 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
-        } else if (!soulgazeListener) {
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
+        }
+        // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        captureProblem = !soulgazeProblem.empty() ? soulgazeProblem : (place ? std::string() : std::string("This place has no location to describe."));
+        if (soulgazeProblem.empty() && !soulgazeListener) {
             soulgazeProblem = nobody;
         }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
+        const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
-                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()}}},
+                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+                             {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
+                             {"portrait", offersSoulgaze}, {"portraitReason", soulgazeProblem}}},
+            // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
+            {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Director Mode from CHIM Actions arms Direct for this opening only. Wait Here names the
             // NPC it would go to (empty when nobody would answer). The Rechat mode is shown, not stored.
             {"director", directPending},
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
-            {"rechatMode", std::string(DialogueResults::rechatMode())}};
+            {"rechatMode", std::string(DialogueResults::rechatMode())},
+            // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
+            {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
+            {"playerMoodCustom", PlayerLineDelivery::customMood()},
+            // Whether the server takes Cheat Mode lines, a hint for the page; onSend decides against the current connection.
+            {"playerCompliance", ServerHandshake::get().playerCompliance()},
+            // Whether the server writes Auto Chat lines; the page offers the mode and ** only then.
+            {"autoChat", ServerHandshake::get().autoChat()}};
+        // Smart Wait is offered only by a server that takes the scene, and only where the game would let the player wait.
+        const auto smartWaitProblem = readySession ? SmartWait::problem() : std::string("Load a game before using Smart Wait.");
+        target["smartWait"] = {{"offered", smartWaitProblem.empty()}, {"reason", smartWaitProblem}};
+        bool narratorAddressed = false;
         if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            // A target naming an entry that was retired (here or by the web editor's sync) is dropped first.
+            NarratorDialogue::dropMissingTarget(*session);
             target["narratorStatus"] = NarratorDialogue::status(*session);
             if (const auto narrator = NarratorCheckpoint::view(*session)) {
                 // "selected" is null when only bound objects exist; "object" names the addressed object, if any.
                 const bool active = NarratorDialogue::isTarget(*session);
+                narratorAddressed = active;
                 const auto object = NarratorDialogue::targetObject(*session);
                 if (!object.empty() && narrator->addressedId != object && !NarratorDialogue::hasPendingReply()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, narrator->token);
@@ -924,7 +1171,8 @@ namespace chim {
                 }
                 target["narrator"] = {{"selected", narrator->narratorId.empty() ? nlohmann::json(nullptr) : nlohmann::json(narrator->narratorId)},
                     {"checkpoint", narrator->token}, {"active", active}, {"object", object},
-                    {"definitions", std::move(definitions)}, {"history", narrator->history}};
+                    {"definitions", std::move(definitions)}, {"history", narrator->history},
+                    {"automaticProblem", NarratorDialogue::automaticProblem()}, {"retire", ServerHandshake::get().narratorRetire()}};
                 if (!narrator->addressedId.empty()) {
                     target["narrator"]["addressed"] = {{"id", narrator->addressedId}, {"history", narrator->addressedHistory}};
                 }
@@ -935,9 +1183,44 @@ namespace chim {
                 NarratorDialogue::onLoad(*session);
             }
         }
+        // The in-game assistant is offered only while the server reports it; its tile and toggle stay hidden
+        // otherwise, and a target left from a connection that no longer offers it goes back to the NPCs. The
+        // generic label stands in only while the server sends no name; it is never spoken or credited.
+        bool assistantAddressed = false;
+        if (const auto session = LoadEpoch::sessionOf(currentEpoch)) {
+            const bool offered = AssistantDialogue::available();
+            if (!offered && AssistantDialogue::isTarget(*session)) {
+                switchTarget(*session, TalkTarget::NPC, {});
+            }
+            assistantAddressed = offered && AssistantDialogue::isTarget(*session);
+            const auto name = AssistantDialogue::name();
+            target["assistant"] = {{"offered", offered}, {"active", assistantAddressed}, {"name", Text::limit(name, MAX_LABEL_LENGTH)}};
+            if (assistantAddressed) {
+                target["name"] = name.empty() ? std::string(AssistantDialogue::INTERNAL_LABEL) : Text::limit(name, MAX_LABEL_LENGTH);
+            }
+        }
+        // Neither the narrator nor the assistant is an NPC, so the NPC menus below treat both alike.
+        const bool privateAddressed = narratorAddressed || assistantAddressed;
+        // Hypnosis is for the same NPC as the Profile menu, never the narrator.
+        target["hypnosis"] = ChatHypnosis::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); },
+            domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        // A web edit outcome that arrived while the chat was closed replaces any older status once.
+        if (!webOutcome.empty()) {
+            setStatus(std::exchange(webOutcome, std::string()));
+        }
+        // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
+        showModelMode({});
+        readModelMode();
+        // So is whether this place has a stored visual description: a capture may have stored one since.
+        readVisualContext();
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
+        // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
+        ChatProfilePanel::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); }, domPageId, openingSequence,
+            LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
+            soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         // The game pauses while the chat has focus, like a menu, as the previous CHIM chat did.
         openingObject.reset();
         openingObjectReason.clear();
@@ -969,7 +1252,10 @@ namespace chim {
         openingObjectReason.clear();
         soulgazeListener.reset();
         soulgazeProblem.clear();
+        captureProblem.clear();
         shownWebOperation.clear();
+        ChatProfilePanel::close();
+        ChatHypnosis::close();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
         // Gives keyboard focus back to the game; the closed page keeps only its passive Recent Context viewer.
         if (prisma && view) {
@@ -1020,7 +1306,10 @@ namespace chim {
             close();
             MasterMenuView::openFromWindow();
         } else if (action == "soulgaze") {
-            onSoulgaze(token, argOriginEpoch);
+            onSoulgaze(readText("kind"), token, argOriginEpoch);
+        } else if (action == "vanillaDialogue") {
+            const auto enabled = command.find("enabled");
+            onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());
         } else if (action == "cancel") {
             if (token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");
@@ -1029,12 +1318,49 @@ namespace chim {
             }
         } else if (action == "wait" || action == "halt") {
             onOrderCommand(action, token, argOriginEpoch);
+        } else if (action == "continue") {
+            onContinue(token, argOriginEpoch, readText("page"), LoadEpoch::parseToken(readText("note")));
+        } else if (action == "smartWait") {
+            // Settled like a typed line: a request is a positive decimal number, unique within one page.
+            const auto page = readText("page");
+            const auto request = LoadEpoch::parseToken(readText("request"));
+            if (page.empty() || page.size() > MAX_PAGE_ID_LENGTH || request == 0) {
+                spdlog::warn("chat_command_ignored action=smartWait reason=bad_request");
+                return;
+            }
+            onSmartWait(page, request, readText("text"), token, argOriginEpoch);
         } else if (action == "rechatMode") {
             onRechatCommand(readText("mode"));
+        } else if (action == "lineDelivery") {
+            onLineDeliveryCommand(readText("speech"), readText("mood"), readText("customMood"));
+        } else if (action == "llmMode") {
+            onModelCommand(readText("mode"));
+        } else if (action == "deleteEvents" || action == "deleteLine") {
+            onDeleteCommand(action, command, token, argOriginEpoch);
+        } else if (ChatProfilePanel::onCommand(action, command, token, argOriginEpoch)) {
+            // The Profile menu and Add BGL button: handled, refused or ignored there.
+        } else if (ChatHypnosis::onCommand(action, command, token, argOriginEpoch)) {
+            // Hypnosis and its Undo: handled, refused or ignored there.
+        } else if (action == "assistantTarget") {
+            // "assistant" addresses the in-game assistant and "npc" the NPCs again; the chat then closes, as after
+            // choosing the narrator. Anything else, another game or a server without the assistant changes nothing.
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            const auto choice = readText("target");
+            if (!ActorCondition::onMainThread() || token != argOriginEpoch || !session || (choice != "assistant" && choice != "npc")) {
+                spdlog::info("chat_command_ignored action=assistantTarget reason=bad_request");
+                return;
+            }
+            if (choice == "assistant" && !AssistantDialogue::available()) {
+                setStatus("This CHIM server does not offer the assistant.");
+                return;
+            }
+            switchTarget(*session, choice == "assistant" ? TalkTarget::ASSISTANT : TalkTarget::NPC, {});
+            close();
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
-        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary") {
+        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary" ||
+                   action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
                 return;
             }
@@ -1072,7 +1398,7 @@ namespace chim {
                     setStatus("Create or select a ready narrator first.");
                     return;
                 }
-                switchTarget(*session, narrator, object);
+                switchTarget(*session, narrator ? TalkTarget::NARRATOR : TalkTarget::NPC, object);
                 if (!object.empty()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, view->token);
                 }
@@ -1082,6 +1408,18 @@ namespace chim {
             bool queued = false;
             if (action == "narratorSelect") {
                 queued = NarratorDialogue::select(*session, readText("narrator"), readText("checkpoint"));
+            } else if (action == "narratorRetire") {
+                // The page confirmed in place; the default narrator and the capability are checked again here.
+                const auto narrator = readText("narrator");
+                if (narrator == NarratorDialogue::DEFAULT_NARRATOR_ID) {
+                    setStatus("The default narrator cannot be retired.");
+                    return;
+                }
+                if (!ServerHandshake::get().narratorRetire()) {
+                    setStatus("Update the CHIM server to use this narrator feature.");
+                    return;
+                }
+                queued = NarratorDialogue::retire(*session, narrator, readText("checkpoint"));
             } else if (action == "narratorEdit") {
                 const auto settings = command.find("settings");
                 if (settings != command.end() && settings->is_object() && settings->dump().size() <= 20000) {
@@ -1160,7 +1498,8 @@ namespace chim {
                 return;
             }
             if (action != "query") {
-                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct");
+                onSend(page, request, readText("text"), readText("target"), token, argOriginEpoch, action == "direct", readText("speech"),
+                    readText("compliance") == PlayerLineDelivery::COMPLIANCE_OBEY, readText("autoChat") == "1");
             } else {
                 onQuery(page, request);
             }
@@ -1182,18 +1521,32 @@ namespace chim {
         }
     }
 
-    void ChatView::onSoulgaze(std::uint64_t argToken, std::uint64_t argOriginEpoch) {
-        // Admitted only for the NPC this opening noted, in the game the page was given and still
-        // played, while the chat holds the keyboard and no game menu is open. A refusal keeps the
-        // chat open and says why, so the draft and the window stay as they were.
-        const bool offered = soulgazeListener && soulgazeProblem.empty();
-        if (!offered) {
-            spdlog::info("chat_soulgaze_refused reason=not_offered");
-            setStatus(soulgazeProblem.empty() ? std::string("Soulgaze is unavailable here.") : soulgazeProblem);
+    void ChatView::onSoulgaze(const std::string& argKind, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
+        // Admitted only for what this opening offered: the NPC it noted for Describe Scene and the portrait,
+        // or the place for a capture, in the game the page was given and still played, while the chat holds
+        // the keyboard and no game menu is open. A refusal keeps the chat open and says why, so the draft
+        // and the window stay as they were. No kind is Describe Scene, as a version 29 page sent it.
+        std::optional<ManualCapture::Subject> capture;
+        if (argKind == "capture") {
+            capture = ManualCapture::Subject::Place;
+        } else if (argKind == "portrait") {
+            capture = ManualCapture::Subject::Portrait;
+        } else if (!argKind.empty() && argKind != "describe") {
+            spdlog::warn("chat_command_ignored action=soulgaze reason=unknown_kind");
             return;
         }
-        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || argOriginEpoch != soulgazeListener->session.localEpoch ||
-            !LoadEpoch::matches(soulgazeListener->session)) {
+        const bool isPlace = capture == ManualCapture::Subject::Place;
+        const bool offered = isPlace ? captureProblem.empty() : (soulgazeListener && soulgazeProblem.empty());
+        if (!offered) {
+            const auto& problem = isPlace ? captureProblem : soulgazeProblem;
+            spdlog::info("chat_soulgaze_refused kind={} reason=not_offered", argKind.empty() ? "describe" : argKind);
+            setStatus(problem.empty() ? std::string("Soulgaze is unavailable here.") : problem);
+            return;
+        }
+        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+        const bool sameGame = isPlace ? session && LoadEpoch::matches(*session) :
+            argOriginEpoch == soulgazeListener->session.localEpoch && LoadEpoch::matches(soulgazeListener->session);
+        if (!LoadEpoch::isReady(argOriginEpoch) || argToken != argOriginEpoch || !session || !sameGame) {
             spdlog::info("chat_soulgaze_refused reason=other_game");
             setStatus("The game changed since the chat opened. Reopen the chat to use Soulgaze.");
             return;
@@ -1208,13 +1561,71 @@ namespace chim {
         // game to run again and checks the pinned actor once more before anything is captured. It
         // carries this opening and page load, so a later opening or page load ends it. The passive
         // Recent Context viewer stays on screen, as it does for the Soulgaze key.
-        const auto listener = *soulgazeListener;
+        // A capture of the place needs no NPC, so it may go on without one.
+        const auto listener = soulgazeListener;
         close();
-        SettingsView::handOffSoulgaze(listener, openingSequence, domGeneration);
+        SettingsView::handOffSoulgaze(isPlace ? *session : listener->session, listener ? &*listener : nullptr, openingSequence, domGeneration, capture);
+    }
+
+    void ChatView::onVanillaDialogue(const nlohmann::json& argEnabled) {
+        // Changed only while a game is being played, and only to a boolean. The page is told the value in
+        // use either way, so its button never stays waiting.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (session && argEnabled.is_boolean()) {
+            VanillaDialogue::setEnabled(argEnabled.get<bool>());
+        } else {
+            spdlog::info("chat_vanilla_dialogue_refused reason={}", session ? "malformed" : "no_game");
+        }
+        callPage(SET_VANILLA_DIALOGUE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                    {"enabled", session ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()}}
+                                                    .dump());
+    }
+
+    void ChatView::readVisualContext() {
+        // Asked once per opening. The answer counts only for this opening of this page load; without a game,
+        // a location or an answer the page keeps the dim "not said" dot rather than guessing.
+        const auto page = domGeneration;
+        const auto opening = openingSequence;
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* place = player ? player->GetCurrentLocation() : nullptr;
+        if (!session || !place) {
+            showVisualContext("unknown", {});
+            return;
+        }
+        const auto name = Text::limit(Text::from(place->GetFullName()), MAX_LABEL_LENGTH);
+        const auto path = "/api/v1/vision/status?playthrough_id=" + session->playthroughId + "&location_rid=" + ReferenceResolver::toRid(place->GetFormID());
+        const bool queued = ApiClient::get().get(path, [page, opening, name](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, opening, name, status = argResponse.status, body = argResponse.body]() {
+                if (page != domGeneration || opening != openingSequence || !isOpen) {
+                    return;
+                }
+                const auto location = body.is_object() && body.value("type", std::string()) == "vision.status" ? body.value("location", nlohmann::json()) : nlohmann::json();
+                const auto stored = location.is_object() ? location.value("stored", nlohmann::json()) : nlohmann::json();
+                if (status != 200 || !stored.is_boolean()) {
+                    // A server without the route, a place it does not know, or a refusal: not said.
+                    spdlog::info("chat_visual_context_unknown status={}", status);
+                    showVisualContext("unknown", name);
+                    return;
+                }
+                const auto known = location.value("name", std::string());
+                showVisualContext(stored.get<bool>() ? "stored" : "missing", known.empty() ? name : Text::limit(known, MAX_LABEL_LENGTH));
+            });
+        }, session->localEpoch);
+        if (!queued) {
+            showVisualContext("unknown", name);
+        }
+    }
+
+    void ChatView::showVisualContext(const char* argState, const std::string& argLocation) {
+        // "stored", "missing" or "unknown", with the place's name for the tooltip.
+        callPage(SET_VISUAL_CONTEXT_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                                  {"state", argState}, {"location", argLocation}}
+                                                  .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::onSend(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, const std::string& argTarget, std::uint64_t argToken,
-        std::uint64_t argOriginEpoch, bool argDirector) {
+        std::uint64_t argOriginEpoch, bool argDirector, const std::string& argSpeech, bool argCompliance, bool argAutoChat) {
         // A request already decided (a repeated Enter, or an older one arriving late) is never sent
         // again; the remembered outcome of the newest one is repeated so the page can settle it.
         if (argPage == receiptPage && argRequest <= receiptRequest) {
@@ -1236,12 +1647,60 @@ namespace chim {
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
             outcome = "not_sent";
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
-            if (!text.empty() && session) {
-                if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && onSubmit && onSubmit(text, argOriginEpoch, argDirector)) {
+            // A Cheat Mode line is only an ordinary line to the NPCs, and only for a server that takes it. Otherwise
+            // it is not sent at all, so the player never gets an ordinary answer to what was meant as an order.
+            const bool compliance = argCompliance && !argDirector && argTarget == "npc";
+            if (compliance && !ServerHandshake::get().playerCompliance()) {
+                refusal = "This CHIM server does not offer Cheat Mode yet. Your line was kept.";
+            } else if (!text.empty() && session) {
+                // Set for every line, so an earlier Cheat Mode mark never reaches this one.
+                PlayerLineDelivery::setComplianceNext(compliance);
+                // A % or !! shortcut whispers or shouts this one line. It replaces the Speech mode only for the
+                // line, which uses it up; a line that is not sent gives the earlier choice back.
+                const auto previousSpeech = std::string(PlayerLineDelivery::speechMode());
+                const bool speechShortcut = !argDirector && argTarget == "npc" && !argSpeech.empty() && PlayerLineDelivery::setSpeechMode(argSpeech);
+                // Auto Chat (the mode or a ** line) marks this one NPC line; a line that is not sent clears the mark.
+                const bool autoChat = argAutoChat && !argDirector && argTarget == "npc" && !NarratorDialogue::isTarget(*session) &&
+                                      !AssistantDialogue::isTarget(*session);
+                // Without the server's capability the line is not sent at all: it stays in the box with a status, so a
+                // typed instruction is never spoken as the player's words.
+                const bool autoChatRefused = autoChat && !ServerHandshake::get().autoChat();
+                PlayerLineDelivery::setAutoChat(autoChat && !autoChatRefused);
+                if (autoChatRefused) {
+                    refusal = "Auto Chat needs a server that writes the player's line. Your line was kept.";
+                    spdlog::info("chat_auto_chat_refused reason=server_capability");
+                    if (speechShortcut) {
+                        PlayerLineDelivery::setSpeechMode(previousSpeech);
+                    }
+                } else if (argTarget == "npc" && !NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session) && onSubmit &&
+                           onSubmit(text, argOriginEpoch, argDirector)) {
                     // An NPC turn is newer than a narrator reading still waiting to start.
                     NarratorDialogue::retireBook("npc_turn");
                     outcome = "accepted";
-                } else if (!argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
+                } else if (speechShortcut) {
+                    PlayerLineDelivery::setSpeechMode(previousSpeech);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setComplianceNext(false);
+                }
+                if (outcome != "accepted") {
+                    PlayerLineDelivery::setAutoChat(false);
+                }
+                // A line for the in-game assistant: typed while it is the target, or a ? line, which also makes it
+                // the target, as choosing it does. It never reaches the NPCs or the narrator.
+                if (outcome != "accepted" && !argDirector && argTarget == "assistant" && ActorCondition::onMainThread()) {
+                    if (AssistantDialogue::available() && !AssistantDialogue::isTarget(*session)) {
+                        switchTarget(*session, TalkTarget::ASSISTANT, {});
+                    }
+                    PushToTalk::get().cancel("typed_assistant_line");
+                    std::string assistantRefusal;
+                    if (AssistantDialogue::send(*session, text, "typed", assistantRefusal)) {
+                        outcome = "accepted";
+                    } else {
+                        refusal = assistantRefusal;
+                    }
+                }
+                if (outcome != "accepted" && !argDirector && !argTarget.empty() && argTarget != "npc" && NarratorDialogue::isTarget(*session) && ActorCondition::onMainThread()) {
                     const auto operation = NarratorDialogue::begin(*session, argTarget);
                     if (operation) {
                         PushToTalk::get().cancel("typed_narrator_line");
@@ -1301,6 +1760,7 @@ namespace chim {
         noteReceiptPage = argPage;
         noteReceiptRequest = argRequest;
         noteReceiptMessage.clear();
+        noteReceiptId.clear();
 
         // Like a typed line, the note must belong to the game still played when PrismaUI delivered it.
         if (LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch) {
@@ -1310,7 +1770,7 @@ namespace chim {
             auto onSettled = [page = argPage, request = argRequest](const std::string& argOutcome, const std::string& argMessage) {
                 settleSceneNote(page, request, argOutcome, argMessage);
             };
-            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem)) {
+            if (session && DialogueRequests::sendDirectorNote(argText, *session, std::move(onSettled), problem, &noteReceiptId)) {
                 noteReceiptOutcome = "posting";
             } else {
                 noteReceiptMessage = problem;
@@ -1335,6 +1795,7 @@ namespace chim {
             noteReceiptRequest = argRequest;
             noteReceiptOutcome = "not_received";
             noteReceiptMessage.clear();
+            noteReceiptId.clear();
             spdlog::info("chat_scene_note_query_marked_not_received request={}", argRequest);
         }
         reportSceneNote(argPage, argRequest);
@@ -1543,10 +2004,12 @@ namespace chim {
                 setStatus("That web edit is no longer the one shown. Review it again before answering.");
             } else if (argAction == "narratorWebConfirm") {
                 if (NarratorWeb::confirm(*session, operation)) {
-                    // As with a saved definition, the chat closes so the next opening shows the new narrator.
-                    // Queued is not applied: the backend still checks the edit is current before it applies it.
-                    setStatus("Approval sent. CHIM applies the web edit only if it is still current.");
-                    close();
+                    // Queued is not applied: the backend still checks the edit is current before it applies it. The
+                    // chat stays open and onNarratorWebSettled replaces this with the outcome.
+                    applyingWebOperation = operation;
+                    webOutcome.clear();
+                    setStatus("Applying the web edit...");
+                    publishNarratorWeb(argOriginEpoch);
                     return;
                 }
                 setStatus("The web edit was not applied: it expired, changed or was already answered.");
@@ -1555,6 +2018,28 @@ namespace chim {
             }
         }
         publishNarratorWeb(argOriginEpoch);
+    }
+
+    void ChatView::onNarratorWebSettled(const std::string& argOperation) {
+        if (argOperation.empty() || argOperation != applyingWebOperation) {
+            return;
+        }
+        const auto state = NarratorWeb::editState(argOperation);
+        if (state == "applying") {
+            return;
+        }
+        applyingWebOperation.clear();
+        std::string message = "The web edit was not applied: it changed, expired or the server refused it.";
+        if (state == "applied") {
+            message = "The web edit was applied. Reopen the chat to see the updated narrator.";
+        }
+        spdlog::info("chat_narrator_web action=approve outcome={}", state);
+        if (!isOpen) {
+            webOutcome = message;
+            return;
+        }
+        setStatus(message);
+        publishNarratorWeb(LoadEpoch::current());
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {

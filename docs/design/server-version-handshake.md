@@ -354,6 +354,22 @@ again on the API worker before the POST; a different answer removes the flag, th
 and the stack list. Rechat does not carry them. The gift arrives later as `dialogue.action` and is
 described in [Dialogue actions](dialogue-actions.md#give-item).
 
+`take_held_item` allows a direct line to send `"take_held_item": 1` and `held_item`
+`{"rid", "name"}` while the player holds a loose object with the grab key. It is read by the same
+rule, on its own. `ServerHandshake::takeHeldItemGeneration()` returns the connection number under
+the same conditions. `DialogueRequests` asks before it sets the flag and again on the API worker
+before the POST; a different answer removes the flag and `held_item`. Rechat does not carry them.
+The take arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#take-held-item).
+
+`pick_up_item` allows a direct line to send `"pick_up_item": 1` and `pick_up_item_targets`
+`[{"rid", "name", "distance"}]`, the loose objects the answering NPC can see near it. It is read by
+the same rule, on its own. `ServerHandshake::pickUpItemGeneration()` returns the connection number
+under the same conditions. `DialogueRequests` asks before it sets the flag and again on the API
+worker before the POST; a different answer removes the flag and the list. Rechat does not carry
+them. The pick-up arrives later as `dialogue.action` and is described in
+[Dialogue actions](dialogue-actions.md#pick-up-item).
+
 `follow_actor` allows that same direct line to send `"follow_actor": 1` when the line already
 carries `companion_orders`. The line also sends `follow_actor_targets` for the player and the
 loaded actors within 1024 units in the same attached interior cell or exterior worldspace. It is read by the same rule, on its own.
@@ -380,6 +396,14 @@ conditions as `actionReceiptsGeneration()`. `ActionEvents` asks before it reads 
 in the event's prepare step; a different generation, or a session that no longer matches, removes
 only `diary_nearby`. The skip, its identity, party and audience stay. The list contract and its
 gates are in [Context events](context-events-plan.md#time-skips-timeskip).
+
+`smart_wait` is read by the same rule. `ServerHandshake::smartWaitGeneration()` returns the connection
+number only while it is exactly JSON `true`. The chat offers Smart Wait only then (and only with a selected
+private narrator). A finished, identified wait then carries root `smart_wait` `{"text"}`, the player's
+description, and `NarratorDialogue::requestSmartWait` sends `narrator/checkpoint` `generate` with `smart_wait`
+`{"request_id"}` (the skip's request ID, also the operation ID). The event's prepare step removes only
+`smart_wait` when the generation or session changed, because an older server refuses the field with 400 and
+would lose the skip itself.
 
 The compatible log line also shows `actor_power_observation=true|false`, `nearby_actor_factions=true|false`, `combat_bark=true|false`,
 `dialogue_target_equipment=true|false`, `inspect_surroundings=true|false`,

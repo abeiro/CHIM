@@ -9,6 +9,8 @@
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/orders/FollowActor.h"
+#include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -16,6 +18,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -108,6 +112,67 @@ namespace chim {
         return true;
     }
 
+    bool ComeCloser::offerMove(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
+        std::uint64_t argConnection, nlohmann::json& argTargets) {
+        // The same actor gate as come_closer. The targets are the follow scan's nearby actors, never the player.
+        argTargets = nlohmann::json::array();
+        if (argChainId.empty() || argConnection == 0) {
+            return false;
+        }
+        Block block = Block::Unavailable;
+        const auto opened = gate(argActor, argSession, 0, block);
+        if (!opened) {
+            return false;
+        }
+        std::vector<FollowActor::SceneRow> rows;
+        FollowActor::get().sceneRows(argActor, true, rows);
+        std::vector<MoveTarget> targets;
+        for (const auto& row : rows) {
+            if (row.player || row.formId == argActor.GetFormID() || row.rid.empty() || row.name.empty()) {
+                continue;
+            }
+            nlohmann::json entry = {{"rid", row.rid}, {"name", row.name}, {"player", false},
+                {"distance", std::round(row.distance * 100.0f) / 100.0f}};
+            try {
+                (void)entry.dump();
+            } catch (const nlohmann::json::type_error&) {
+                continue;
+            }
+            argTargets.push_back(std::move(entry));
+            targets.push_back(MoveTarget{row.formId, row.nativeHandle, row.rid});
+        }
+        if (targets.empty()) {
+            argTargets = nlohmann::json::array();
+            return false;
+        }
+        const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
+        std::lock_guard lock(mutex);
+        capturedMoveOffer = MoveOffer{Offer{argSession, argChainId, owner, argActor.GetFormID(), opened->nativeHandle, opened->characterId, argConnection,
+                                          std::nullopt},
+            std::move(targets)};
+        spdlog::info("move_to_offered chain_id={} targets={}", argChainId, argTargets.size());
+        return true;
+    }
+
+    std::optional<std::uint64_t> ComeCloser::generationOf(bool argMove) {
+        return argMove ? ServerHandshake::get().moveToGeneration() : ServerHandshake::get().comeCloserGeneration();
+    }
+
+    RE::Actor* ComeCloser::targetOf(RE::FormID argTargetId, std::uint32_t argTargetHandle) {
+        // Game thread. come_closer walks to the player; move_to to the frozen actor, while it is still that loaded,
+        // living actor.
+        if (argTargetId == 0) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            return player && player->Is3DLoaded() ? player : nullptr;
+        }
+        auto* target = RE::TESForm::LookupByID<RE::Actor>(argTargetId);
+        if (!target || target->GetHandle().native_handle() != argTargetHandle || target->IsDead() || target->IsDisabled() ||
+            target->IsDeleted() || !target->Is3DLoaded() || !target->GetParentCell()) {
+            return nullptr;
+        }
+        return target;
+    }
+
     bool ComeCloser::sceneEligible(RE::Actor& argActor, const LoadSession& argSession) {
         // Same gate as a direct offer. The stored offer is not replaced.
         Block block = Block::Unavailable;
@@ -158,16 +223,23 @@ namespace chim {
         Papyrus::releaseOwnedApproach(actor, *release);
     }
 
-    void ComeCloser::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
-        // A new line or a cancel releases movement this action still owns. Inspect's slot is not taken.
+    void ComeCloser::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection,
+        std::optional<std::uint64_t> argMoveConnection) {
+        // A new line or a cancel releases movement this action still owns, a move_to walk too. Inspect's slot is not taken.
         std::vector<Walk> ended;
         {
             std::lock_guard lock(mutex);
             activeChain = argChainId;
             activeConnection = argConnection;
+            activeMoveConnection = argMoveConnection;
             const bool same = capturedOffer && argConnection && capturedOffer->chainId == argChainId && capturedOffer->connection == *argConnection;
             if (!same) {
                 capturedOffer.reset();
+            }
+            const bool sameMove = capturedMoveOffer && argMoveConnection && capturedMoveOffer->base.chainId == argChainId &&
+                                  capturedMoveOffer->base.connection == *argMoveConnection;
+            if (!sameMove) {
+                capturedMoveOffer.reset();
             }
             for (auto entry = walks.begin(); entry != walks.end();) {
                 if (entry->second.chainId == argChainId) {
@@ -194,18 +266,27 @@ namespace chim {
         if (capturedOffer && capturedOffer->chainId == argChainId) {
             capturedOffer.reset();
         }
+        if (capturedMoveOffer && capturedMoveOffer->base.chainId == argChainId) {
+            capturedMoveOffer.reset();
+        }
     }
 
     void ComeCloser::finish(Walk argWalk, const char* argReason, bool argArrived) {
         // applied/arrived is the measured distance only. Every other reason is a refusal, failure or cancel.
         if (argArrived) {
-            spdlog::info("come_closer_observed message_id={} npc={:08X}", argWalk.messageId, argWalk.actorId);
+            spdlog::info("{}_observed message_id={} npc={:08X}", argWalk.targetId != 0 ? MOVE_ACTION : ACTION, argWalk.messageId, argWalk.actorId);
+            // Come closer and move to end with the NPC waiting where it stopped, not back on its own package,
+            // which could take it away again. The Wait order is the same one the CHIM window's Wait button gives.
+            auto* npc = RE::TESForm::LookupByID<RE::Actor>(argWalk.actorId);
+            const bool waiting = npc && ActorCondition::onMainThread() &&
+                CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::WAIT, argWalk.session);
+            spdlog::info("{}_wait message_id={} npc={:08X} queued={}", argWalk.targetId != 0 ? MOVE_ACTION : ACTION, argWalk.messageId, argWalk.actorId, waiting);
             if (argWalk.receipt) {
                 ActionReceipts::get().report(*argWalk.receipt, ActionReceipts::Outcome::APPLIED, "arrived");
             }
             return;
         }
-        spdlog::info("come_closer_result message_id={} reason={}", argWalk.messageId, argReason ? argReason : "");
+        spdlog::info("{}_result message_id={} reason={}", argWalk.targetId != 0 ? MOVE_ACTION : ACTION, argWalk.messageId, argReason ? argReason : "");
         if (!argWalk.receipt) {
             return;
         }
@@ -217,6 +298,7 @@ namespace chim {
         ActionReceipts::Outcome outcome = ActionReceipts::Outcome::FAILED;
         if (std::string_view(reason) == "actors_unavailable" || std::string_view(reason) == "movement_held" ||
             std::string_view(reason) == "actor_not_eligible" || std::string_view(reason) == "binding_mismatch" ||
+            std::string_view(reason) == "target_unavailable" ||
             std::string_view(reason) == "not_game_thread") {
             outcome = ActionReceipts::Outcome::REFUSED;
         } else if (std::string_view(reason) == "superseded" || std::string_view(reason) == "replaced") {
@@ -284,17 +366,85 @@ namespace chim {
         schedule(std::move(*ready));
     }
 
+    void ComeCloser::onMoveAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
+        std::optional<ActionReceipt> argReceipt) {
+        // result.move_to is exactly {target_rid}, and that rid has to be one actor this line froze.
+        const auto result = argPayload.value("result", nlohmann::json::object());
+        const auto requestId = text(argPayload, "origin_request_id");
+        const auto chainId = text(argPayload, "chain_id");
+        const auto owner = text(result, "owner_rid");
+        const auto characterId = integer(result, "character_id");
+        const auto actorId = ReferenceResolver::parseRid(owner);
+        const auto move = result.find(MOVE_RESULT_FIELD);
+        const bool shaped = move != result.end() && move->is_object() && move->size() == 1 && move->contains("target_rid");
+        const auto targetRid = shaped ? text(*move, "target_rid") : std::string();
+        const auto connection = ServerHandshake::get().moveToGeneration();
+        if (requestId.empty() || chainId.empty() || !actorId || !characterId || *characterId <= 0 || targetRid.empty()) {
+            spdlog::info("move_to_rejected message_id={} reason=binding_mismatch", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        std::optional<Pending> ready;
+        bool replay = false;
+        bool superseded = false;
+        {
+            std::lock_guard lock(mutex);
+            const MoveTarget* target = nullptr;
+            if (capturedMoveOffer) {
+                const auto found = std::find_if(capturedMoveOffer->targets.begin(), capturedMoveOffer->targets.end(),
+                    [&targetRid](const MoveTarget& argRow) { return argRow.rid == targetRid; });
+                target = found != capturedMoveOffer->targets.end() ? &*found : nullptr;
+            }
+            const Offer* offer = capturedMoveOffer ? &capturedMoveOffer->base : nullptr;
+            if (offer && offer->acceptedMessageId && *offer->acceptedMessageId == argMessageId) {
+                replay = true;
+            } else if (!connection || activeChain != chainId || !activeMoveConnection || *activeMoveConnection != *connection || !offer ||
+                       offer->chainId != chainId || offer->connection != *connection || offer->session != argSession) {
+                superseded = true;
+            } else if (!offer->acceptedMessageId && offer->ownerRid == owner && offer->actorId == *actorId && offer->characterId == *characterId &&
+                       target && target->formId != offer->actorId) {
+                capturedMoveOffer->base.acceptedMessageId = argMessageId;
+                ready = Pending{argMessageId, argSession, chainId, owner, offer->actorId, offer->nativeHandle, offer->characterId, offer->connection,
+                    Uuid::random(), std::move(argReceipt), target->formId, target->nativeHandle};
+            }
+        }
+        if (replay) {
+            spdlog::info("move_to_replay message_id={}", argMessageId);
+            return;
+        }
+        if (superseded) {
+            spdlog::info("move_to_rejected message_id={} reason=superseded", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
+            }
+            return;
+        }
+        if (!ready) {
+            spdlog::info("move_to_rejected message_id={} reason=binding_mismatch", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        schedule(std::move(*ready));
+    }
+
     void ComeCloser::schedule(Pending argPending) {
         // The API worker must not touch the actor. The task rechecks the captured chain before the walk.
         Walk walk{argPending.messageId, argPending.session, argPending.chainId, argPending.ownerRid, argPending.actorId,
-            argPending.nativeHandle, argPending.characterId, argPending.connection, argPending.token, std::move(argPending.receipt)};
+            argPending.nativeHandle, argPending.characterId, argPending.connection, argPending.token, std::move(argPending.receipt),
+            argPending.targetId, argPending.targetHandle};
+        const bool moving = argPending.targetId != 0;
         std::optional<Walk> replaced;
         bool superseded = false;
         {
             std::lock_guard lock(mutex);
             const bool scene = DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId,
                 argPending.session);
-            superseded = !scene && (activeChain != argPending.chainId || activeConnection != argPending.connection);
+            superseded = !scene && (activeChain != argPending.chainId ||
+                                       (moving ? activeMoveConnection : activeConnection) != argPending.connection);
             if (!superseded) {
                 const auto found = walks.find(argPending.actorId);
                 if (found != walks.end()) {
@@ -335,17 +485,19 @@ namespace chim {
         // shared slot only when Inspect does not already hold it, then the helper walks.
         Walk mine;
         bool superseded = false;
-        const auto connection = ServerHandshake::get().comeCloserGeneration();
+        const bool moving = argPending.targetId != 0;
+        const auto connection = generationOf(moving);
         {
             std::lock_guard lock(mutex);
             const auto found = walks.find(argPending.actorId);
             if (found == walks.end() || found->second.token != argPending.token) {
                 return;
             }
-            const bool scene = connection && connection == argPending.connection &&
+            const bool scene = !moving && connection && connection == argPending.connection &&
                 DirectorSceneActions::holds(argPending.chainId, argPending.connection, argPending.actorId, argPending.characterId, argPending.session);
-            superseded = !scene && (activeChain != argPending.chainId || activeConnection != argPending.connection ||
-                connection != argPending.connection);
+            superseded = !scene && (activeChain != argPending.chainId ||
+                                       (moving ? activeMoveConnection : activeConnection) != argPending.connection ||
+                                       connection != argPending.connection);
             if (superseded) {
                 mine = std::move(found->second);
                 walks.erase(found);
@@ -369,10 +521,23 @@ namespace chim {
             return;
         }
         auto* npc = RE::TESForm::LookupByID<RE::Actor>(argPending.actorId);
-        auto* player = RE::PlayerCharacter::GetSingleton();
+        // The target is the player for come_closer, the frozen actor for move_to.
+        auto* player = targetOf(argPending.targetId, argPending.targetHandle);
         Block block = Block::Unavailable;
         const auto opened = npc ? gate(*npc, argPending.session, argPending.characterId, block) : std::nullopt;
         const float gap = ActorApproach::distance(npc, player);
+        const bool farTarget = moving && player && (gap < 0.0f || gap > FollowActor::RANGE);
+        if (opened && opened->nativeHandle == argPending.nativeHandle && (!player || farTarget) && moving) {
+            {
+                std::lock_guard lock(mutex);
+                const auto found = walks.find(argPending.actorId);
+                if (found != walks.end() && found->second.token == argPending.token) {
+                    walks.erase(found);
+                }
+            }
+            finish(std::move(mine), "target_unavailable", false);
+            return;
+        }
         if (!opened || opened->nativeHandle != argPending.nativeHandle || !player || !player->Is3DLoaded() || gap < 0.0f) {
             {
                 std::lock_guard lock(mutex);
@@ -384,7 +549,31 @@ namespace chim {
             finish(std::move(mine), block == Block::Ineligible ? "actor_not_eligible" : "actors_unavailable", false);
             return;
         }
-        const bool willWalk = gap > ActorApproach::NEAR_DISTANCE;
+        const bool willWalk = gap > WALK_DISTANCE;
+        // A seated NPC does not get up for KeepOffsetFromActor (it slides out of the furniture) or for
+        // PathToReference (the call never returned in game). The CHIM Follow order changes its package,
+        // so it stands up with the animation and walks over; onPlayerUpdate switches it to Wait.
+        // The Follow order goes to the player, so a move_to walk never takes this route.
+        const bool sitting = !moving && willWalk && seated(*npc);
+        const bool followQueued = sitting && CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::FOLLOW, argPending.session);
+        if (sitting && !followQueued) {
+            // The order slots refused this NPC (see companion_order_not_queued). The Papyrus walk still tries.
+            spdlog::info("come_closer_follow_refused message_id={} npc={:08X}", argPending.messageId, argPending.actorId);
+        }
+        if (followQueued) {
+            {
+                std::lock_guard lock(mutex);
+                const auto found = walks.find(argPending.actorId);
+                if (found == walks.end() || found->second.token != argPending.token) {
+                    return;
+                }
+                mine = std::move(found->second);
+                walks.erase(found);
+                follows.push_back(FollowRoute{std::move(mine), std::chrono::steady_clock::now() + FOLLOW_LIMIT});
+            }
+            spdlog::info("come_closer_started message_id={} npc={:08X} walk=follow_order seated=true", argPending.messageId, argPending.actorId);
+            return;
+        }
         const auto granted = ActorApproach::grant(ActorApproach::Request{argPending.token, ActorApproach::Purpose::ComeCloser,
             argPending.session, argPending.chainId, argPending.actorId, player->GetFormID(),
             opened->nativeHandle, player->GetHandle().native_handle()});
@@ -428,7 +617,8 @@ namespace chim {
             finish(std::move(mine), arrived ? "arrived" : "out_of_reach", arrived);
             return;
         }
-        spdlog::info("come_closer_started message_id={} npc={:08X} walk={}", argPending.messageId, argPending.actorId, willWalk);
+        spdlog::info("{}_started message_id={} npc={:08X} target={:08X} walk={}", moving ? MOVE_ACTION : ACTION, argPending.messageId,
+            argPending.actorId, player->GetFormID(), willWalk);
         if (Papyrus::comeCloser(npc, player, argPending.token)) {
             return;
         }
@@ -452,14 +642,14 @@ namespace chim {
         if (!ActorApproach::owns(actor, token)) {
             return false;
         }
-        const auto connection = ServerHandshake::get().comeCloserGeneration();
         std::lock_guard lock(mutex);
         const auto found = walks.find(actor->GetFormID());
         if (found == walks.end()) {
             return false;
         }
         const auto& walk = found->second;
-        const bool scene = connection && connection == walk.connection &&
+        const auto connection = generationOf(walk.targetId != 0);
+        const bool scene = walk.targetId == 0 && connection && connection == walk.connection &&
             DirectorSceneActions::holds(walk.chainId, walk.connection, walk.actorId, walk.characterId, walk.session);
         return walk.token == token &&
             (scene || walk.chainId == activeChain) && walk.connection == connection && LoadEpoch::matches(walk.session);
@@ -474,7 +664,8 @@ namespace chim {
         }
         std::optional<Walk> walk;
         bool superseded = false;
-        const auto connection = ServerHandshake::get().comeCloserGeneration();
+        const auto closerConnection = ServerHandshake::get().comeCloserGeneration();
+        const auto moveConnection = ServerHandshake::get().moveToGeneration();
         {
             std::lock_guard lock(mutex);
             for (auto entry = walks.begin(); entry != walks.end(); ++entry) {
@@ -487,11 +678,14 @@ namespace chim {
                     spdlog::info("come_closer_result_ignored message_id={} reason=actor", entry->second.messageId);
                     return;
                 }
-                const bool scene = connection && connection == entry->second.connection &&
+                const bool moving = entry->second.targetId != 0;
+                const auto connection = moving ? moveConnection : closerConnection;
+                const bool scene = !moving && connection && connection == entry->second.connection &&
                     DirectorSceneActions::holds(entry->second.chainId, entry->second.connection, entry->second.actorId, entry->second.characterId,
                         entry->second.session);
-                superseded = !scene && (activeChain != entry->second.chainId || activeConnection != entry->second.connection ||
-                    connection != entry->second.connection);
+                superseded = !scene && (activeChain != entry->second.chainId ||
+                                           (moving ? activeMoveConnection : activeConnection) != entry->second.connection ||
+                                           connection != entry->second.connection);
                 walk = std::move(entry->second);
                 walks.erase(entry);
                 break;
@@ -516,7 +710,7 @@ namespace chim {
             finish(std::move(*walk), argReason.c_str(), false);
             return;
         }
-        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* player = targetOf(walk->targetId, walk->targetHandle);
         const float gap = ActorApproach::distance(argNpc, player);
         Block block = Block::Unavailable;
         const bool eligible = argNpc && gate(*argNpc, walk->session, walk->characterId, block);
@@ -527,6 +721,72 @@ namespace chim {
             return;
         }
         finish(std::move(*walk), deadOrFighting ? "interrupted" : "out_of_reach", false);
+    }
+
+    bool ComeCloser::seated(RE::Actor& argActor) {
+        // Sitting, about to sit, or getting up. Sleeping is refused by gate() before this is read.
+        switch (argActor.AsActorState()->GetSitSleepState()) {
+            case RE::SIT_SLEEP_STATE::kWantToSit:
+            case RE::SIT_SLEEP_STATE::kWaitingForSitAnim:
+            case RE::SIT_SLEEP_STATE::kIsSitting:
+            case RE::SIT_SLEEP_STATE::kWantToStand:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void ComeCloser::onPlayerUpdate(RE::PlayerCharacter& argPlayer) {
+        // Game thread. The Follow order already moves the NPC; this only decides when it stops.
+        std::vector<FollowRoute> done;
+        std::vector<const char*> reasons;
+        {
+            std::lock_guard lock(mutex);
+            if (follows.empty()) {
+                return;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            for (auto entry = follows.begin(); entry != follows.end();) {
+                const char* reason = nullptr;
+                auto* npc = RE::TESForm::LookupByID<RE::Actor>(entry->walk.actorId);
+                if (!LoadEpoch::matches(entry->walk.session)) {
+                    reason = "load";
+                } else if (!npc || npc->IsDead() || npc->IsInCombat() || npc->GetHandle().native_handle() != entry->walk.nativeHandle) {
+                    reason = "interrupted";
+                } else {
+                    const float gap = ActorApproach::distance(npc, &argPlayer);
+                    if (gap >= 0.0f && gap <= WAIT_DISTANCE && !seated(*npc)) {
+                        reason = "arrived";
+                    } else if (now >= entry->deadline) {
+                        reason = "out_of_reach";
+                    }
+                }
+                if (!reason) {
+                    ++entry;
+                    continue;
+                }
+                done.push_back(std::move(*entry));
+                reasons.push_back(reason);
+                entry = follows.erase(entry);
+            }
+        }
+        for (std::size_t index = 0; index < done.size(); ++index) {
+            auto& route = done[index];
+            const std::string_view reason = reasons[index];
+            if (reason == "arrived") {
+                // finish() gives the Wait order where the NPC stands now.
+                finish(std::move(route.walk), "arrived", true);
+                continue;
+            }
+            if (reason == "out_of_reach") {
+                // Still too far after FOLLOW_LIMIT: it stops and waits where it got to instead of following on.
+                if (auto* npc = RE::TESForm::LookupByID<RE::Actor>(route.walk.actorId)) {
+                    const bool waiting = CompanionOrders::get().queuePlayerOrder(*npc, CompanionOrderCommand::Verb::WAIT, route.walk.session);
+                    spdlog::info("come_closer_wait message_id={} npc={:08X} queued={} reason=follow_limit", route.walk.messageId, route.walk.actorId, waiting);
+                }
+            }
+            finish(std::move(route.walk), reasons[index], false);
+        }
     }
 
     void ComeCloser::onActorLost(RE::FormID argActorId) {
@@ -555,12 +815,19 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
+            capturedMoveOffer.reset();
             activeChain.clear();
             activeConnection.reset();
+            activeMoveConnection.reset();
             for (auto& entry : walks) {
                 dropped.push_back(std::move(entry.second));
             }
             walks.clear();
+            // The loaded game has its own orders. A Follow given before the load is not touched here.
+            for (auto& route : follows) {
+                dropped.push_back(std::move(route.walk));
+            }
+            follows.clear();
         }
         for (auto& walk : dropped) {
             finish(std::move(walk), "load", false);

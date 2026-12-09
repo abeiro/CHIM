@@ -38,6 +38,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# libfvad (BSD-3-Clause), the WebRTC voice activity detector as a small C library, pinned to an
+# immutable commit (master, 2024-02-19). Open mic uses it to tell speech from other sounds.
+FetchContent_Declare(
+	libfvad
+	GIT_REPOSITORY https://github.com/dpirch/libfvad.git
+	GIT_TAG 532ab666c20d3cfda38bca63abbb0f152706c369
+)
+FetchContent_MakeAvailable(libfvad)
+
 # CommonLibSSE-NG, pinned. Its spdlog and rapidcsv dependencies come from
 # the vcpkg manifest in this repository.
 set(BUILD_TESTS OFF)
@@ -71,18 +80,19 @@ target_compile_definitions(
 )
 target_compile_options(chim_net PRIVATE /utf-8 /permissive- /W4)
 
-# Voice playback (XAudio2 and X3DAudio), WAV parsing and microphone capture (WASAPI, through
-# ole32 only). Separate for the same reason as chim_net: XAudio2 needs Windows 10 headers. No
-# CommonLibSSE or game dependency.
+# Voice playback (XAudio2 and X3DAudio), WAV parsing, microphone capture (WASAPI, through ole32
+# only) and open mic speech detection (libfvad). Separate for the same reason as chim_net: XAudio2
+# needs Windows 10 headers. No CommonLibSSE or game dependency.
 add_library(
 	chim_audio STATIC
 	src/audio/AudioManager.cpp src/audio/AudioManager.h
 	src/audio/WavData.cpp src/audio/WavData.h
 	src/audio/Microphone.cpp src/audio/Microphone.h
+	src/audio/SpeechSegmenter.cpp src/audio/SpeechSegmenter.h
 )
 target_compile_features(chim_audio PUBLIC cxx_std_23)
 target_include_directories(chim_audio PUBLIC src)
-target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32)
+target_link_libraries(chim_audio PRIVATE spdlog::spdlog xaudio2 ole32 fvad)
 target_compile_definitions(chim_audio PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_audio PRIVATE /utf-8 /permissive- /W4)
 
@@ -121,6 +131,8 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
+		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
@@ -141,6 +153,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/NearbyItemRpc.cpp src/features/rpc/NearbyItemRpc.h
 		src/features/rpc/InventoryRpc.cpp src/features/rpc/InventoryRpc.h
 		src/features/rpc/BookLookupRpc.cpp src/features/rpc/BookLookupRpc.h
+		src/features/rpc/BookTitleMatch.cpp src/features/rpc/BookTitleMatch.h
 		src/features/rpc/BglPositionRpc.cpp src/features/rpc/BglPositionRpc.h
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
@@ -148,10 +161,17 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
 		src/features/quests/ObjectiveTransition.h
+		src/features/quests/QuestObjectiveLookup.cpp src/features/quests/QuestObjectiveLookup.h
+		src/features/quests/QuestMemory.cpp src/features/quests/QuestMemory.h
 		src/features/quests/VanillaQuestDialogue.cpp src/features/quests/VanillaQuestDialogue.h
+		src/features/quests/QuestMilestoneWatch.cpp src/features/quests/QuestMilestoneWatch.h
+		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
+		src/features/bgl/BglMapTiles.cpp src/features/bgl/BglMapTiles.h
+		src/skyrim/WorldLod.cpp src/skyrim/WorldLod.h
 		src/features/bgl/BglLocalMap.cpp src/features/bgl/BglLocalMap.h
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
@@ -159,11 +179,15 @@ add_commonlibsse_plugin(
 		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h
+		src/features/bgl/BglLetterCourier.cpp src/features/bgl/BglLetterCourier.h
+		src/features/bgl/BglLetterNotes.cpp src/features/bgl/BglLetterNotes.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/dialogue/CombatActions.cpp src/features/dialogue/CombatActions.h
+		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/orders/SleepOrder.cpp src/features/orders/SleepOrder.h
@@ -175,8 +199,14 @@ add_commonlibsse_plugin(
 		src/features/trading/CarriageTravel.cpp src/features/trading/CarriageTravel.h
 		src/features/trading/HireCarriage.cpp src/features/trading/HireCarriage.h
 		src/features/saves/SaveState.cpp src/features/saves/SaveState.h
+		src/features/saves/RollbackPrompt.cpp src/features/saves/RollbackPrompt.h
 		src/features/context/ContextEvents.cpp src/features/context/ContextEvents.h
+		src/features/context/VanillaDialogue.cpp src/features/context/VanillaDialogue.h
 		src/features/context/ActionEvents.cpp src/features/context/ActionEvents.h
+		src/features/context/CrimeEvents.cpp src/features/context/CrimeEvents.h
+		src/features/context/KillDetails.cpp src/features/context/KillDetails.h
+		src/features/context/Reanimations.cpp src/features/context/Reanimations.h
+		src/features/context/SmartWait.cpp src/features/context/SmartWait.h
 		src/features/context/ContainerMenuPatch.cpp src/features/context/ContainerMenuPatch.h
 		src/features/context/ItemEvents.cpp src/features/context/ItemEvents.h
 		src/features/books/BookReads.cpp src/features/books/BookReads.h
@@ -188,13 +218,17 @@ add_commonlibsse_plugin(
 		src/features/speech/NamedGesture.cpp src/features/speech/NamedGesture.h
 		src/features/speech/FacialAnimation.cpp src/features/speech/FacialAnimation.h src/features/speech/BFA_API.h
 		src/features/speech/VanillaVoiceMute.cpp src/features/speech/VanillaVoiceMute.h
+		src/features/speech/HeadTracking.cpp src/features/speech/HeadTracking.h
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
+		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
+		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
 		src/features/dialogue/DirectorMoment.cpp src/features/dialogue/DirectorMoment.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
+		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h
 		src/features/dialogue/InventoryDetail.cpp src/features/dialogue/InventoryDetail.h
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
@@ -208,12 +242,16 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
+		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
 		src/features/dialogue/PayBounty.cpp src/features/dialogue/PayBounty.h
 		src/features/dialogue/GiveGoldTo.cpp src/features/dialogue/GiveGoldTo.h
 		src/features/dialogue/GiveItemTo.cpp src/features/dialogue/GiveItemTo.h
+		src/features/dialogue/NpcTasks.cpp src/features/dialogue/NpcTasks.h
+		src/features/dialogue/TakeHeldItem.cpp src/features/dialogue/TakeHeldItem.h
+		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h
@@ -226,22 +264,39 @@ add_commonlibsse_plugin(
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
 		src/features/interact/InteractCompositions.cpp src/features/interact/InteractCompositions.h
+		src/features/interact/InteractExecutors.cpp src/features/interact/InteractExecutors.h
+		src/features/interact/InteractSnapshot.cpp src/features/interact/InteractSnapshot.h
+		src/features/interact/InteractPower.cpp src/features/interact/InteractPower.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/ConversationManners.cpp src/features/dialogue/ConversationManners.h
+		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h
+		src/features/vision/InterfaceHide.cpp src/features/vision/InterfaceHide.h
 		src/features/vision/Soulgaze.cpp src/features/vision/Soulgaze.h
+		src/features/vision/SoulgazeKey.cpp src/features/vision/SoulgazeKey.h
+		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
+		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
+		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
 		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
+		src/skyrim/PerceptionScan.cpp src/skyrim/PerceptionScan.h
+		src/skyrim/ActorActivity.cpp src/skyrim/ActorActivity.h
+		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
+		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
+		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
 		src/ui/UtilitiesView.cpp src/ui/UtilitiesView.h
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
+		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
+		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/NpcView.cpp src/ui/NpcView.h
@@ -261,7 +316,9 @@ target_compile_features(chim PRIVATE cxx_std_23)
 target_include_directories(chim PRIVATE src)
 target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
-	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h)
+	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
+	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
+target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
@@ -322,6 +379,18 @@ target_link_libraries(chim_interact_run_accept PRIVATE nlohmann_json::nlohmann_j
 target_compile_definitions(chim_interact_run_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_interact_run_accept PRIVATE /utf-8 /permissive- /W4)
 
+# Runs server Interact fixtures (a folder given as the first argument or CHIM_INTERACT_FIXTURES) through the client
+# parsers, checks the free-text plan logic, and writes one client receipt per evidence kind. Not deployed.
+add_executable(chim_interact_fixture_accept EXCLUDE_FROM_ALL
+	tools/interact_fixture_accept.cpp
+	src/features/interact/InteractRun.cpp
+	src/features/interact/InteractRun.h)
+target_compile_features(chim_interact_fixture_accept PRIVATE cxx_std_23)
+target_include_directories(chim_interact_fixture_accept PRIVATE src)
+target_link_libraries(chim_interact_fixture_accept PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(chim_interact_fixture_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_interact_fixture_accept PRIVATE /utf-8 /permissive- /W4)
+
 # Checks the known-spell offer object and its request binding without the game or chim.dll. Not deployed.
 add_executable(chim_cast_spell_offer_accept EXCLUDE_FROM_ALL
 	tools/cast_spell_offer_accept.cpp
@@ -361,6 +430,16 @@ target_include_directories(chim_inventory_detail_accept PRIVATE src)
 target_link_libraries(chim_inventory_detail_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_inventory_detail_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_inventory_detail_accept PRIVATE /utf-8 /permissive- /W4)
+
+# Checks book title normalization and word matching without the game or chim.dll. Not deployed.
+add_executable(chim_book_title_match_accept EXCLUDE_FROM_ALL
+	tools/book_title_match_accept.cpp
+	src/features/rpc/BookTitleMatch.cpp
+	src/features/rpc/BookTitleMatch.h)
+target_compile_features(chim_book_title_match_accept PRIVATE cxx_std_23)
+target_include_directories(chim_book_title_match_accept PRIVATE src)
+target_compile_definitions(chim_book_title_match_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(chim_book_title_match_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Build time and commit, written into a generated source before every build of chim.dll so the log
 # names the build that runs. It is also written once now, so the file exists when CMake configures.
@@ -421,7 +500,7 @@ else()
 	add_custom_target(papyrus)
 endif()
 
-# CHIM.esp with the companion order, Background Life and schedule records.
+# CHIM.esp with the companion order, Background Life, schedule and Interact records.
 # plugin/build_companion_orders.py reads the repository's
 # CHIM.esp, keeps its records byte for byte, and adds those records copied from the stock package
 # templates in the user's Skyrim.esm (see docs/design/companion-orders.md), so the generated plugin is
@@ -442,11 +521,15 @@ set(consolidatedPlugin "")
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
+	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
+	# output (docs/design/interact-records.md); only its result is packaged.
+	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${chimBasePlugin}"
-		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
-		COMMENT "Generating CHIM.esp with the companion order records from ${chimBasePlugin} and the Skyrim.esm package templates"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${ordersPlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
+		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM
 	)
 	add_custom_target(companion_orders_plugin DEPENDS "${consolidatedPlugin}")

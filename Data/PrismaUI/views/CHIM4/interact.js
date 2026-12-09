@@ -1,22 +1,26 @@
 /* Interact chooser. Native code pushes a small view model in through window.chimInteract.setModel and the
-   page sends back at most one choice or one cancel per request through window.chim4InteractCommand. The
-   page decides nothing about what an action does: it shows what it is given, as plain text, and native
-   code checks the echoed request and action again before acting. It stores, fetches and schedules nothing. */
+   page sends back at most one choice, one described action or one cancel per request through
+   window.chim4InteractCommand. The page decides nothing about what an action does: it shows what it is given,
+   as plain text, and native code checks the echoed request, action, item and magic keys again before acting.
+   It stores, fetches and schedules nothing; only the last unsent description is kept in memory for the next opening. */
 (function () {
     'use strict';
 
     // The page version the plugin checks before opening, apart from the version of the messages below.
-    var VIEW_VERSION = 2;
+    var VIEW_VERSION = 3;
     var PROTOCOL_VERSION = 1;
     var COMMAND_FUNCTION = 'chim4InteractCommand';
     var TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
-    var MAX_JSON_LENGTH = 16384;
+    var MAX_JSON_LENGTH = 65536;
     var MAX_ACTIONS = 16;
     var MAX_TARGET_LENGTH = 96;
     // Native code sends an action's description as its row text, so a label may be as long as one.
     var MAX_LABEL_LENGTH = 280;
     var MAX_DESCRIPTION_LENGTH = 280;
     var MAX_MESSAGE_LENGTH = 600;
+    var MAX_INTENT_BYTES = 1000;
+    var MAX_PICKER_ROWS = 300;
+    var MAX_ITEM_COUNT = 100;
     // An Enter press that was already on its way, or is still held, when a state appears must not act on
     // it: not pick an action from a fresh list, and not close an outcome before it can be read.
     var SELECT_ARM_DELAY_MS = 350;
@@ -24,7 +28,8 @@
     // States that may start a new request; the others only update the request already on screen.
     var OPENING_STATES = {opening: true, choosing: true, unavailable: true};
     var KNOWN_STATES = {opening: true, choosing: true, awaiting: true, result: true, unavailable: true, closed: true};
-    var OUTCOME_LABELS = {succeeded: 'Done', failed: 'Could not complete', skipped: 'Skipped', cancelled: 'Cancelled'};
+    var OUTCOME_LABELS = {succeeded: 'Done', failed: 'Could not complete', skipped: 'Nothing happened', cancelled: 'Cancelled'};
+    var TARGET_WORDS = {living: '', dead: ' (dead)', object: '', self: ''};
 
     var root = document.getElementById('chim-interact');
     var targetText = document.getElementById('interact-target');
@@ -35,6 +40,16 @@
     var outcomeMessage = document.getElementById('interact-outcome-message');
     var hintText = root.querySelector('.interact-hint');
     var cancelButton = document.getElementById('interact-cancel');
+    var describeBox = document.getElementById('interact-describe');
+    var intentField = document.getElementById('interact-intent');
+    var itemButton = document.getElementById('interact-item');
+    var magicButton = document.getElementById('interact-magic');
+    var countWrap = document.getElementById('interact-count-wrap');
+    var countField = document.getElementById('interact-count');
+    var bytesText = document.getElementById('interact-bytes');
+    var pickerBox = document.getElementById('interact-picker');
+    var pickerSearch = document.getElementById('interact-picker-search');
+    var pickerList = document.getElementById('interact-picker-list');
 
     var requestId = '';
     var viewState = 'closed';
@@ -43,13 +58,28 @@
     var chosenActionId = '';
     var chosenLabel = '';
     var choiceSent = false;
+    var describeSent = false;
+    var describeEnabled = false;
     var armedAt = 0;
+    // The Item and Magic choices for this request, and the rows native code last sent for each picker.
+    var chosenItem = null;
+    var chosenMagic = null;
+    var pickerKind = '';
+    var pickerRows = {item: null, magic: null};
+    // A description that was not carried out is offered again at the next opening.
+    var keptDraft = '';
 
     // Keeps a native string only when it is present, short enough and not blank.
     function boundedText(value, maxLength) {
         if (typeof value !== 'string' || value.length > maxLength) { return null; }
         var trimmed = value.trim();
         return trimmed.length > 0 ? trimmed : null;
+    }
+
+    // UTF-8 length of a string, the unit the server counts the description in.
+    function utf8Bytes(value) {
+        if (typeof TextEncoder === 'function') { return new TextEncoder().encode(value).length; }
+        return unescape(encodeURIComponent(value)).length;
     }
 
     // Reads the action list. Any malformed, oversized or repeated entry rejects the whole model, so the
@@ -75,8 +105,8 @@
         return actions;
     }
 
-    // Reads a plugin-reported outcome. An unrecognised status is kept as "unknown" rather than dropped, so
-    // the player still learns that the plugin answered.
+    // Reads an outcome. An unrecognised status is kept as "unknown" rather than dropped, so the player still
+    // learns that something answered.
     function readResult(result) {
         if (!result || typeof result !== 'object') { return {status: 'unknown', message: null}; }
         var status = typeof result.status === 'string' && OUTCOME_LABELS.hasOwnProperty(result.status)
@@ -99,11 +129,15 @@
         if (actions === null) { return null; }
         var selected = typeof model.selectedActionId === 'string' && TOKEN.test(model.selectedActionId)
             ? model.selectedActionId : '';
+        var describe = Boolean(model.describe && typeof model.describe === 'object' && model.describe.enabled === true);
+        var targetKind = typeof model.targetKind === 'string' && TARGET_WORDS.hasOwnProperty(model.targetKind) ? model.targetKind : 'object';
         return {
             requestId: model.requestId,
             state: model.state,
             targetLabel: boundedText(model.targetLabel, MAX_TARGET_LENGTH),
+            targetKind: targetKind,
             actions: actions,
+            describe: describe,
             selectedActionId: selected,
             message: boundedText(model.message, MAX_MESSAGE_LENGTH),
             result: model.state === 'result' ? readResult(model.result) : null
@@ -111,15 +145,23 @@
     }
 
     // Sends one small message to native code through the PrismaUI listener it registered.
-    function send(kind, actionId) {
+    function send(message) {
         if (typeof window[COMMAND_FUNCTION] !== 'function') { return; }
-        var message = {v: PROTOCOL_VERSION, requestId: requestId, kind: kind};
-        if (actionId) { message.actionId = actionId; }
+        message.v = PROTOCOL_VERSION;
+        message.requestId = requestId;
         window[COMMAND_FUNCTION](JSON.stringify(message));
+    }
+
+    function closePicker() {
+        pickerKind = '';
+        pickerBox.hidden = true;
+        pickerList.textContent = '';
+        pickerSearch.value = '';
     }
 
     // Removes everything from the panel, so a closed chooser never keeps an earlier target on the page.
     function hide() {
+        if (describeEnabled && !describeSent && intentField.value.trim()) { keptDraft = intentField.value; }
         viewState = 'closed';
         root.hidden = true;
         root.setAttribute('data-state', 'closed');
@@ -128,6 +170,8 @@
         actionList.textContent = '';
         outcomeLabel.textContent = '';
         outcomeMessage.textContent = '';
+        describeBox.hidden = true;
+        closePicker();
         actionIds = [];
     }
 
@@ -175,13 +219,146 @@
         });
     }
 
-    // The label of the chosen action, for the waiting and outcome lines. Native code may name the action
-    // itself; otherwise the page uses the one the player picked from the list it last showed.
+    // The label of the chosen action, for the waiting and outcome lines.
     function actionLabel(id) {
         for (var index = 0; index < shownActions.length; index += 1) {
             if (shownActions[index].id === id) { return shownActions[index].label; }
         }
         return id === chosenActionId ? chosenLabel : '';
+    }
+
+    // ---- Describe box and pickers ----
+
+    function updateChoices() {
+        itemButton.textContent = 'Item: ' + (chosenItem ? chosenItem.name : 'none');
+        magicButton.textContent = 'Magic: ' + (chosenMagic ? chosenMagic.name : 'none');
+        countWrap.hidden = !chosenItem || chosenItem.count <= 1;
+        if (chosenItem) {
+            var most = Math.min(MAX_ITEM_COUNT, chosenItem.count);
+            countField.max = String(most);
+            var current = Number(countField.value);
+            if (!(current >= 1 && current <= most)) { countField.value = '1'; }
+        }
+    }
+
+    function updateBytes() {
+        var used = utf8Bytes(intentField.value);
+        bytesText.textContent = used > MAX_INTENT_BYTES * 0.8 ? used + ' / ' + MAX_INTENT_BYTES : '';
+        bytesText.setAttribute('data-over', used > MAX_INTENT_BYTES ? 'true' : 'false');
+    }
+
+    function resetDescribe() {
+        chosenItem = null;
+        chosenMagic = null;
+        pickerRows = {item: null, magic: null};
+        countField.value = '1';
+        intentField.value = keptDraft;
+        keptDraft = '';
+        updateChoices();
+        updateBytes();
+    }
+
+    // Draws the rows of the open picker that match the search, with a "None" row first.
+    function renderPicker() {
+        pickerList.textContent = '';
+        var rows = pickerRows[pickerKind] || [];
+        var filter = pickerSearch.value.trim().toLowerCase();
+        var none = document.createElement('li');
+        none.className = 'interact-picker-row';
+        none.setAttribute('role', 'option');
+        none.setAttribute('data-key', '');
+        none.tabIndex = -1;
+        none.textContent = 'None';
+        pickerList.appendChild(none);
+        rows.forEach(function (row) {
+            if (filter && row.name.toLowerCase().indexOf(filter) < 0) { return; }
+            var item = document.createElement('li');
+            item.className = 'interact-picker-row';
+            item.setAttribute('role', 'option');
+            item.setAttribute('data-key', row.key);
+            item.tabIndex = -1;
+            var name = document.createElement('span');
+            name.className = 'interact-picker-name';
+            name.textContent = row.count > 1 ? row.name + ' (' + row.count + ')' : row.name;
+            item.appendChild(name);
+            if (row.detail) {
+                var detail = document.createElement('span');
+                detail.className = 'interact-picker-detail';
+                detail.textContent = row.detail;
+                item.appendChild(detail);
+            }
+            pickerList.appendChild(item);
+        });
+    }
+
+    function openPicker(kind) {
+        if (viewState !== 'choosing' || !describeEnabled || describeSent) { return; }
+        pickerKind = kind;
+        pickerBox.hidden = false;
+        pickerSearch.value = '';
+        statusText.textContent = kind === 'item' ? 'Loading your inventory…' : 'Loading your magic…';
+        renderPicker();
+        pickerSearch.focus();
+        send({kind: 'picker', picker: kind});
+    }
+
+    function pickRow(key) {
+        var rows = pickerRows[pickerKind] || [];
+        var found = null;
+        rows.forEach(function (row) { if (row.key === key) { found = row; } });
+        if (pickerKind === 'item') { chosenItem = found; } else { chosenMagic = found; }
+        closePicker();
+        updateChoices();
+        statusText.textContent = 'Describe what you do, or choose an action.';
+        intentField.focus();
+    }
+
+    // Native entry for picker rows. A malformed row rejects the whole list.
+    function setPicker(model) {
+        if (!model || typeof model !== 'object' || model.v !== PROTOCOL_VERSION || model.requestId !== requestId) { return false; }
+        if (model.picker !== 'item' && model.picker !== 'magic') { return false; }
+        if (!Array.isArray(model.rows) || model.rows.length > MAX_PICKER_ROWS) { return false; }
+        var rows = [];
+        for (var index = 0; index < model.rows.length; index += 1) {
+            var entry = model.rows[index];
+            if (!entry || typeof entry.key !== 'string' || !TOKEN.test(entry.key)) { return false; }
+            var name = boundedText(entry.name, MAX_TARGET_LENGTH);
+            if (name === null) { return false; }
+            var count = typeof entry.count === 'number' && entry.count >= 1 ? Math.floor(entry.count) : 1;
+            rows.push({key: entry.key, name: name, count: count, detail: boundedText(entry.detail, MAX_DESCRIPTION_LENGTH)});
+        }
+        pickerRows[model.picker] = rows;
+        if (pickerKind === model.picker) {
+            renderPicker();
+            statusText.textContent = rows.length === 0 ? 'Nothing to choose.' : 'Choose one, or None.';
+        }
+        return true;
+    }
+
+    // Sends the description with the chosen item and magic. Native code checks every key again.
+    function submitDescribe() {
+        if (viewState !== 'choosing' || !describeEnabled || describeSent || choiceSent) { return; }
+        if (Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
+        var intent = intentField.value.replace(/\r/g, '').trim();
+        if (!intent) {
+            statusText.textContent = 'Describe what you do first.';
+            return;
+        }
+        if (utf8Bytes(intent) > MAX_INTENT_BYTES) {
+            statusText.textContent = 'That description is too long (at most 1000 bytes).';
+            return;
+        }
+        var item = null;
+        if (chosenItem) {
+            var amount = Math.floor(Number(countField.value));
+            if (!(amount >= 1 && amount <= Math.min(MAX_ITEM_COUNT, chosenItem.count))) { amount = 1; }
+            item = {key: chosenItem.key, count: amount};
+        }
+        var magic = chosenMagic ? {key: chosenMagic.key} : null;
+        describeSent = true;
+        keptDraft = intentField.value;
+        send({kind: 'describe', intent: intent, item: item, magic: magic});
+        render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: 'Calculating…'});
     }
 
     // Draws one state. Each state names its text, which part of the panel shows and where focus rests.
@@ -192,14 +369,17 @@
         // data-busy only drives the pulse. aria-busy is not used: it can hold back the live status line.
         root.setAttribute('data-busy', model.state === 'opening' || model.state === 'awaiting' ? 'true' : 'false');
         if (previousState !== model.state) { armedAt = Date.now(); }
-        targetText.textContent = model.targetLabel || '';
-        targetText.hidden = !model.targetLabel;
+        var label = model.targetLabel || '';
+        if (label && model.targetKind) { label += TARGET_WORDS[model.targetKind] || ''; }
+        targetText.textContent = label;
+        targetText.hidden = !label;
         outcomeBox.hidden = true;
         outcomeBox.removeAttribute('data-outcome');
         outcomeLabel.textContent = '';
         outcomeMessage.textContent = '';
         actionList.hidden = true;
         cancelButton.textContent = 'Cancel';
+        describeBox.hidden = true;
 
         if (model.state === 'opening') {
             statusText.textContent = model.message || 'Finding what you can do…';
@@ -215,13 +395,24 @@
             return;
         }
         if (model.state === 'choosing') {
+            describeEnabled = model.describe === true;
+            describeSent = false;
             shownActions = model.actions;
             renderActions(model.actions);
-            if (model.actions.length === 0) {
+            describeBox.hidden = !describeEnabled;
+            if (model.actions.length === 0 && !describeEnabled) {
                 statusText.textContent = model.message || 'No actions are available for this target.';
                 hintText.textContent = 'Enter or Esc close';
                 cancelButton.textContent = 'Close';
                 cancelButton.focus();
+                return;
+            }
+            if (describeEnabled) {
+                var prompt = model.actions.length > 0 ? 'Describe what you do, or choose an action.' : 'Describe what you do.';
+                statusText.textContent = model.message || prompt;
+                hintText.textContent = 'Enter send · Shift+Enter new line · Esc close';
+                actionList.hidden = model.actions.length === 0;
+                intentField.focus();
                 return;
             }
             statusText.textContent = model.message || 'Choose an action.';
@@ -231,28 +422,33 @@
             return;
         }
 
-        var label = actionLabel(model.selectedActionId || chosenActionId);
-        // The choice has been sent, so closing no longer stops it. The button and hint say Close, and the
-        // status line says the action carries on, so the player is never told they cancelled it.
+        var chosen = actionLabel(model.selectedActionId || chosenActionId);
+        // The choice has been sent. A described action can still be cancelled with Esc; a listed action carries on.
         if (model.state === 'awaiting') {
-            statusText.textContent = model.message
-                || (label ? label + '…' : 'Working…') + ' Closing this will not stop the action.';
-            hintText.textContent = 'Esc close';
-            cancelButton.textContent = 'Close';
+            if (describeSent) {
+                statusText.textContent = model.message || 'Working…';
+                hintText.textContent = 'Esc cancel';
+                cancelButton.textContent = 'Cancel';
+            } else {
+                statusText.textContent = model.message
+                    || (chosen ? chosen + '…' : 'Working…') + ' Closing this will not stop the action.';
+                hintText.textContent = 'Esc close';
+                cancelButton.textContent = 'Close';
+            }
             if (previousState !== 'awaiting') { cancelButton.focus(); }
             return;
         }
-        // Plugin-reported outcome: the label comes from a fixed table, the message only from native code.
-        // The status line is the live region, so it carries the outcome in words as well as the action.
+        // Outcome: the label comes from a fixed table, the message only from native code.
         var outcome = model.result;
         var outcomeWord = outcome.status === 'unknown' ? 'Outcome unknown' : OUTCOME_LABELS[outcome.status];
+        if (describeSent && outcome.status === 'succeeded') { keptDraft = ''; }
         outcomeBox.hidden = false;
         outcomeBox.setAttribute('data-outcome', outcome.status);
         outcomeLabel.textContent = outcomeWord;
         outcomeMessage.textContent = outcome.message
             || (outcome.status === 'unknown' ? 'The action reported a result CHIM does not recognise.' : '');
         outcomeMessage.hidden = !outcomeMessage.textContent;
-        statusText.textContent = (label ? label + ' — ' : '') + outcomeWord + '.';
+        statusText.textContent = (chosen ? chosen + ' — ' : '') + outcomeWord + '.';
         hintText.textContent = 'Enter or Esc close';
         cancelButton.textContent = 'Close';
         cancelButton.focus();
@@ -261,26 +457,26 @@
     // Sends the player's one choice for this request. Further presses find nothing to send; the panel
     // shows the waiting line at once and native code replaces it with its own awaiting or result state.
     function choose(index) {
-        if (viewState !== 'choosing' || choiceSent || index < 0 || index >= actionIds.length) { return; }
+        if (viewState !== 'choosing' || choiceSent || describeSent || index < 0 || index >= actionIds.length) { return; }
         if (Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
         choiceSent = true;
         chosenActionId = actionIds[index];
         chosenLabel = shownActions[index].label;
-        send('select', chosenActionId);
+        send({kind: 'select', actionId: chosenActionId});
         render({state: 'awaiting', targetLabel: targetText.textContent, actions: [], selectedActionId: '', message: null});
     }
 
     // Asks native code to close the chooser, then retires the page so a second press sends nothing.
     function cancel() {
         if (viewState === 'closed') { return; }
-        send('cancel');
+        send({kind: 'cancel'});
         hide();
     }
 
     // Native entry point. A different request replaces the one on screen only when it opens a chooser;
     // awaiting, result and closed models must name the request already shown, so a late answer from an
-    // earlier request can never land on a new one. A request the player closed stays closed, and once a
-    // choice is sent the same request cannot be shown as a fresh list again.
+    // earlier request can never land on a new one. A request the player closed stays closed. Once a listed
+    // choice is sent the same request cannot be shown as a fresh list again; a refused description can.
     function setModel(input) {
         var model = readModel(input);
         if (model === null) { return false; }
@@ -299,13 +495,16 @@
             chosenActionId = '';
             chosenLabel = '';
             choiceSent = false;
+            describeSent = false;
+            closePicker();
+            resetDescribe();
         }
         root.hidden = false;
         render(model);
         return true;
     }
 
-    window.chimInteract = {version: VIEW_VERSION, setModel: setModel};
+    window.chimInteract = {version: VIEW_VERSION, setModel: setModel, setPicker: setPicker};
     window.chim4InteractVersion = VIEW_VERSION;
 
     actionList.addEventListener('click', function (event) {
@@ -314,56 +513,106 @@
     });
     actionList.addEventListener('mousemove', function (event) {
         var option = event.target.closest ? event.target.closest('.interact-action') : null;
-        if (option && document.activeElement !== option) { focusOption(option); }
+        if (option && document.activeElement !== option && document.activeElement !== intentField) { focusOption(option); }
     });
+    pickerList.addEventListener('click', function (event) {
+        var row = event.target.closest ? event.target.closest('.interact-picker-row') : null;
+        if (row) { pickRow(row.getAttribute('data-key')); }
+    });
+    pickerSearch.addEventListener('input', renderPicker);
+    intentField.addEventListener('input', updateBytes);
+    itemButton.addEventListener('click', function () { openPicker('item'); });
+    magicButton.addEventListener('click', function () { openPicker('magic'); });
     cancelButton.addEventListener('click', cancel);
 
     // A click beside the panel must not take the keyboard away from the chooser.
     root.addEventListener('mousedown', function (event) {
         var target = event.target;
-        if (target !== cancelButton && !(target.closest && target.closest('.interact-action'))) {
+        var interactive = target.closest && target.closest('.interact-action, .interact-picker-row, button, textarea, input');
+        if (!interactive) {
             event.preventDefault();
         }
     });
 
-    // Escape always closes; before a choice is sent that is a true cancel. Arrows, Home and End move through
-    // the list; Tab moves between the list and the footer button without leaving the panel; Enter and Space press
-    // whatever has focus. While the panel is opening or waiting on an action Enter does nothing, and a key
-    // repeat or a press within the arm delay of a new state is ignored, so a held select cannot close the
-    // outcome it produced.
+    // Escape closes an open picker first, then the panel; before a choice is sent that is a true cancel, and a
+    // described action is cancelled too. In the description box Enter sends and Shift+Enter adds a line. Arrows,
+    // Home and End move through the list or the picker; Tab moves between the parts without leaving the panel.
+    // While the panel is opening or waiting Enter does nothing, and a key repeat or a press within the arm delay
+    // of a new state is ignored, so a held select cannot close the outcome it produced.
     document.addEventListener('keydown', function (event) {
         if (viewState === 'closed') { return; }
         var key = event.key;
+        var active = document.activeElement;
         if (key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (pickerKind) {
+                closePicker();
+                statusText.textContent = 'Describe what you do, or choose an action.';
+                intentField.focus();
+                return;
+            }
             cancel();
             return;
         }
+        if (active === intentField) {
+            if (key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                if (!event.repeat) { submitDescribe(); }
+            }
+            return;
+        }
+        if (pickerKind && (active === pickerSearch || pickerList.contains(active))) {
+            var rows = Array.prototype.slice.call(pickerList.querySelectorAll('.interact-picker-row'));
+            var at = rows.indexOf(active);
+            if (key === 'ArrowDown' || key === 'ArrowUp') {
+                event.preventDefault();
+                var nextRow = key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+                if (rows[nextRow]) { rows[nextRow].focus(); }
+                return;
+            }
+            if (key === 'Enter' && at >= 0) {
+                event.preventDefault();
+                pickRow(rows[at].getAttribute('data-key'));
+            }
+            return;
+        }
+        if (active === countField || active === itemButton || active === magicButton) {
+            return;
+        }
         var all = actionList.hidden ? [] : options();
-        var focusedIndex = all.indexOf(document.activeElement);
+        var focusedIndex = all.indexOf(active);
         if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
             event.preventDefault();
             if (viewState === 'opening' || viewState === 'awaiting') { return; }
             if (event.repeat || Date.now() - armedAt < SELECT_ARM_DELAY_MS) { return; }
             if (focusedIndex >= 0) { choose(focusedIndex); }
-            else if (document.activeElement === cancelButton) { cancel(); }
+            else if (active === cancelButton) { cancel(); }
             else if (viewState !== 'choosing') { cancel(); }
             return;
         }
         if (all.length > 0 && (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End')) {
             event.preventDefault();
-            var next = key === 'Home' ? 0
-                : key === 'End' ? all.length - 1
-                : focusedIndex < 0 ? (key === 'ArrowDown' ? 0 : all.length - 1)
-                : (focusedIndex + (key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+            var next = 0;
+            if (key === 'End') {
+                next = all.length - 1;
+            } else if (key === 'Home') {
+                next = 0;
+            } else if (focusedIndex < 0) {
+                next = key === 'ArrowDown' ? 0 : all.length - 1;
+            } else {
+                next = (focusedIndex + (key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+            }
             focusOption(all[next]);
             return;
         }
         if (key === 'Tab') {
             event.preventDefault();
             var current = all.filter(function (option) { return option.tabIndex === 0; })[0] || all[0];
-            var stops = (current ? [current] : []).concat([cancelButton]);
-            var index = stops.indexOf(document.activeElement);
+            var stops = [];
+            if (!describeBox.hidden) { stops.push(intentField, itemButton, magicButton); }
+            if (current) { stops.push(current); }
+            stops.push(cancelButton);
+            var index = stops.indexOf(active);
             var target = stops[index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length];
             if (all.indexOf(target) >= 0) { focusOption(target); } else { target.focus(); }
         }

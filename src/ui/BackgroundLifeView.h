@@ -18,8 +18,11 @@ namespace chim {
     class BackgroundLifeView {
     public:
         // background_life.js sets window.chim4BglVersion; a page that answers another version is never shown.
-        static constexpr auto PAGE_VERSION = "7";
+        static constexpr auto PAGE_VERSION = "8";
         static constexpr auto ROSTER_PATH = "/api/v1/bgl/game-roster";
+        // The maps the server's registry offers (chevo GET /bgl/maps); without it the page shows Skyrim only.
+        static constexpr auto MAPS_PATH = "/api/v1/bgl/maps";
+        static constexpr std::size_t MAX_MAPS = 32;
         static constexpr auto RULES_PATH = "/api/v1/bgl/npc-rules";
         static constexpr auto RUN_PATH = "/api/v1/bgl/game-run";
         static constexpr auto JOURNAL_PATH = "/api/v1/bgl/game-journal";
@@ -66,6 +69,9 @@ namespace chim {
         static void sendState(const std::string& argStatus, const std::string& argData = "null");
         // The places of the map (BglPlaces) and the saved local maps (BglLocalMap), once per opening.
         static void sendPlaces();
+        // Reads the registry's maps for this opening and sends those whose worldspace is loaded.
+        static void readMaps();
+        static void sendMaps(const std::string& argMaps);
         // Terrain tiles that became known (BglTerrain), to the open page: [level, x, y, src], [level, x, y] when
         // missing, and [level, x, y] to ask for again when a full queue dropped it.
         static void sendTerrain(const std::vector<BglTerrain::Tile>& argTiles);
@@ -96,6 +102,8 @@ namespace chim {
         static inline std::map<std::int64_t, RE::FormID> actorsById;
         // Every character_id of the last roster read, for Run now and History.
         static inline std::set<std::int64_t> rosterIds;
+        // The registry's map ids of this opening, each with its worldspace's map root key, for the server's positions.
+        static inline std::map<std::string, std::string> mapRoots;
         // Changes when an open is requested, started or dropped, and on every close.
         static inline std::atomic<std::uint64_t> pendingOpen{0};
     };

@@ -70,11 +70,13 @@ namespace chim {
         // Also stops a multi-actor Director scene admitted for that exchange.
         static void resetRechat(bool argCloseServer = false);
 
-        // The Rechat mode in use: "off", "tight" or "conversational". It is [Dialogue] RechatMode until
-        // the player picks another one in the chat; that choice lasts until the game is closed.
+        // The Rechat mode in use: "off", "tight", "conversational", "group" or "random". It is [Dialogue]
+        // RechatMode until the player picks another one in the chat; that choice lasts until the game is closed.
+        // Every mode but off is sent as the root line's rechat_mode; the server orders the follow-ups (group:
+        // the other hearers first) and turns random into tight, conversational or group once per exchange.
         static std::string_view rechatMode();
-        // Game thread, from the chat's Rechat Mode control: uses argMode ("off", "tight" or
-        // "conversational") from the next line on and ends the current follow-up exchange, as a new line
+        // Game thread, from the chat's Rechat Mode control: uses argMode (one of rechatMode()'s values)
+        // from the next line on and ends the current follow-up exchange, as a new line
         // does. Returns false, changing nothing, for any other value.
         static bool setRechatMode(const std::string& argMode);
 
