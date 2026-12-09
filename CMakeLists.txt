@@ -134,6 +134,8 @@ add_commonlibsse_plugin(
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
+		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
+		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h

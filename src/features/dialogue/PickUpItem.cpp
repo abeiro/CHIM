@@ -18,6 +18,7 @@
 #include "skyrim/GameTask.h"
 #include "skyrim/NearbyLooseItems.h"
 #include "skyrim/Papyrus.h"
+#include "skyrim/PlayerGrab.h"
 
 #include <spdlog/spdlog.h>
 
@@ -180,9 +181,9 @@ namespace chim {
 
     bool PickUpItem::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
         nlohmann::json& argTargets) {
-        // The pinned SDK cannot read a VR hand's grab, so NearbyLooseItems reads nothing there and nothing is offered.
+        // Offered on SE/AE and VR alike: NearbyLooseItems leaves out what the player holds, in a hand on VR.
         argTargets = nlohmann::json();
-        if (argChainId.empty() || argConnection == 0 || REL::Module::IsVR()) {
+        if (argChainId.empty() || argConnection == 0) {
             return false;
         }
         std::uint32_t handle = 0;
@@ -453,9 +454,8 @@ namespace chim {
             finish(std::move(argPending), "out_of_reach", false);
             return;
         }
-        // The player may have grabbed it with Z meanwhile; the NPC does not pull it out of the player's hands.
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (player && player->GetGrabbedRef().get() == item) {
+        // The player may have grabbed it meanwhile (Z, or a VR hand); the NPC does not pull it out of the player's hands.
+        if (PlayerGrab::holds(item)) {
             finish(std::move(argPending), "item_absent", false);
             return;
         }

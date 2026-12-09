@@ -20,6 +20,7 @@
 #include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "skyrim/Crosshair.h"
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -200,7 +201,7 @@ namespace chim {
         // The actor under the crosshair, read from the settled pick; never the player.
         RE::Actor* crosshairActor() {
             const auto* pick = RE::CrosshairPickData::GetSingleton();
-            const auto ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            const auto ref = Crosshair::target(pick);
             auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
             return actor && actor != RE::PlayerCharacter::GetSingleton() ? actor : nullptr;
         }

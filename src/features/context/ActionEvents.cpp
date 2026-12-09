@@ -2,6 +2,7 @@
 
 #include "features/context/ActionEvents.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -470,7 +471,7 @@ namespace chim {
         if (!pick) {
             return nullptr;
         }
-        const auto looked = pick->target.get();
+        const auto looked = Crosshair::target(pick);
         auto*      actor = looked ? looked->As<RE::Actor>() : nullptr;
         return actor && actor != &argCaster ? actor : nullptr;
     }

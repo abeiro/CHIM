@@ -17,6 +17,7 @@
 #include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/Crosshair.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -587,7 +588,7 @@ namespace chim {
         }
         // The crosshair actor first; with nobody there, the NPC the player spoke to last.
         const auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto target = pick ? pick->target.get() : RE::TESObjectREFRPtr();
+        const auto target = Crosshair::target(pick);
         auto* actor = target ? target->As<RE::Actor>() : nullptr;
         const char* source = "crosshair";
         if (!actor || actor->IsPlayerRef()) {

@@ -1,8 +1,9 @@
-// Take held item: while the player holds a world object with the grab key, a direct line tells the
-// server what it is and may offer take_held_item. The dialogue.action names only the captured
-// reference. The NPC walks to the player if needed (the shared approach slot), plays IdleTake and the
-// reference goes into its inventory. VR is not covered: the pinned SDK cannot read a VR hand's grab.
-// Nothing is saved. See docs/design/dialogue-actions.md.
+// Take held item: while the player holds a world object (the grab key on SE/AE, a hand through HIGGS on
+// VR), a direct line tells the server what it is and may offer take_held_item. The dialogue.action names
+// only the captured reference. The NPC walks to the player if needed (the shared approach slot), plays
+// IdleTake and the reference goes into its inventory. On VR an object still in the player's hand is
+// not pulled out of it: the NPC waits a few seconds for the hand to let go. Nothing is saved. See
+// docs/design/dialogue-actions.md and docs/design/vr.md.
 
 #pragma once
 
@@ -10,6 +11,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -34,6 +37,8 @@ namespace chim {
         static constexpr float TAKE_DISTANCE = 300.0f;
         // A dropped item still counts while it lies this close to the player.
         static constexpr float ITEM_RANGE = 512.0f;
+        // On VR, how long the NPC waits for the player's hand to let go of the item.
+        static constexpr auto RELEASE_WAIT = std::chrono::seconds(8);
 
         // The one TakeHeldItem of the plugin.
         static TakeHeldItem& get();
@@ -58,6 +63,10 @@ namespace chim {
 
         // Any thread. True while argToken is the take this action still runs for argActor.
         bool isCurrent(RE::Actor* argActor, const std::string& argToken);
+
+        // Game thread, from the player update. A VR take waiting for the hand to let go is taken once it has,
+        // and ends as still_held when RELEASE_WAIT runs out. Returns at once when none waits.
+        void onPlayerUpdate();
 
         // Game thread. The taking NPC died, entered bleedout or entered combat.
         void onActorLost(RE::FormID argActorId);
@@ -118,8 +127,9 @@ namespace chim {
         // Game thread. Rechecks the NPC and the item, then runs the helper (walk if needed, then IdleTake).
         void start(Pending argPending);
 
-        // Game thread. Rechecks everything, releases the player's grab and moves the reference.
-        void take(Pending argPending);
+        // Game thread. Rechecks everything, releases the player's grab and moves the reference. On VR an item
+        // still in the player's hand is parked in releaseWait instead, unless argAfterRelease says the wait is over.
+        void take(Pending argPending, bool argAfterRelease = false);
 
         // Logs the outcome once and shows a notice when the item moved.
         static void finish(const Pending& argPending, const char* argReason, bool argApplied);
@@ -132,5 +142,10 @@ namespace chim {
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
         std::optional<Pending> running;
+        // VR only: a take whose NPC has arrived while the item was still in the player's hand, and its deadline.
+        std::optional<Pending> releaseWait;
+        std::chrono::steady_clock::time_point releaseDeadline;
+        // Set while releaseWait holds a take, so the player update returns at once otherwise.
+        std::atomic_bool waitingForRelease{false};
     };
 }
