@@ -6,6 +6,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/narrator/NarratorTriggerEligibility.h"
 
@@ -766,6 +767,12 @@ namespace chim {
                     if (!applied) {
                         NarratorCheckpoint::finish(reply.operation);
                     }
+                    // A typed narrator action of this reply may be asked only once the reply was heard and applied.
+                    if (applied) {
+                        NarratorActions::get().noteReplyPlayed(reply.id);
+                    } else {
+                        NarratorActions::get().noteReplyDropped(reply.id);
+                    }
                     if (applied && reply.book && reply.book->op != BOOK_SUMMARY && reply.book->op != SMART_WAIT) {
                         continueBook(reply, child);
                     }
@@ -773,6 +780,7 @@ namespace chim {
                 } else {
                     noteTriggerEnded(reply, false);
                     NarratorCheckpoint::finish(reply.operation);
+                    NarratorActions::get().noteReplyDropped(reply.id);
                     replyStatus(reply, "The narrator reply could not be played.", "playback");
                 }
             };
@@ -862,6 +870,12 @@ namespace chim {
                 body["book_summary"] = {{"rid", argBook->rid}};
             } else if (argBook) {
                 body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
+            }
+            // Only the selected narrator's own reply to the player's line may carry typed narrator actions.
+            if (argTrigger.is_null() && !argBook && !argCommentary && argTurn.addressee.object.is_null()) {
+                if (auto offered = NarratorActions::get().offer(operation.session, id); offered.is_array()) {
+                    body[NarratorActions::CAPABILITY] = std::move(offered);
+                }
             }
             PendingReply reply{operation, id, admission, argTurn.addressee, false, welcome};
             // Every reply has a deadline, so a lost notice or reply never keeps the lane busy.
@@ -1846,6 +1860,8 @@ namespace chim {
             }
         }
         cancelDropped(dropped, argReason);
+        // A typed narrator action of a cancelled or replaced turn never runs.
+        NarratorActions::get().noteNarratorCancel("reply_cancelled");
         // The cancel already makes an armed reading stale; retiring it here frees the slot at once.
         retireBook("cancel");
         SpeakerManager::get().stopObsoleteNarrator();

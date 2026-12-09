@@ -1,16 +1,16 @@
 /* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment,
    Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback, Run/Cancel for a
-   Cheat Mode console command, or Confirm/Cancel for an NPC action. Native code pushes the question and its kind in; the page sends back one answer per
+   Cheat Mode console command, Confirm/Cancel for an NPC action or Allow/Cancel for a typed narrator action. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 7;
+    window.chim4ConfirmationVersion = 8;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
     var MAX_MESSAGE_LENGTH = 1024;
     // A click or key that was already on its way when the dialog appeared must not buy, give, submit,
-    // resist, keep, delete or run anything.
+    // resist, keep, delete, run or allow anything.
     var ARM_DELAY_MS = 400;
 
     var root = document.getElementById('chim-confirmation');
@@ -25,6 +25,7 @@
     var deleteButton = document.getElementById('confirmation-delete');
     var runButton = document.getElementById('confirmation-run');
     var confirmButton = document.getElementById('confirmation-confirm');
+    var allowButton = document.getElementById('confirmation-allow');
     var closeButton = document.getElementById('confirmation-close');
 
     // What each kind of question shows. Tab order: Cancel first, so the harmless answer is the
@@ -81,9 +82,17 @@
             shown: [confirmButton],
             controls: [cancelButton, confirmButton, closeButton],
             effectful: {confirm: true}
+        },
+        narrator: {
+            title: 'Narrator',
+            closeLabel: 'Do not allow',
+            dismiss: 'cancel',
+            shown: [allowButton],
+            controls: [cancelButton, allowButton, closeButton],
+            effectful: {allow: true}
         }
     };
-    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton, runButton, confirmButton];
+    var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton, runButton, confirmButton, allowButton];
 
     var opening = '', active = false, openedAt = 0, kind = KINDS.purchase;
 
@@ -124,7 +133,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -159,6 +168,7 @@
     deleteButton.addEventListener('click', function () { answer('delete'); });
     runButton.addEventListener('click', function () { answer('run'); });
     confirmButton.addEventListener('click', function () { answer('confirm'); });
+    allowButton.addEventListener('click', function () { answer('allow'); });
 
     // A click beside the panel must not take the keyboard away from the buttons.
     root.addEventListener('mousedown', function (event) {

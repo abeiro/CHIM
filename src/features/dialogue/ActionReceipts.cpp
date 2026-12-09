@@ -175,11 +175,23 @@ namespace chim {
                 "command_run",
                 "command_refused",
                 "confirm_unavailable",
+                // Typed narrator actions (NarratorActions).
+                "item_spawned",
+                "gold_given",
+                "teleported",
+                "form_invalid",
+                "count_invalid",
+                "amount_invalid",
+                "marker_unavailable",
+                "marker_undiscovered",
+                "reply_cancelled",
                 // set_pace (FollowPace). move_to reuses the come-closer reasons plus target_unavailable.
                 "pace_set",
                 "no_follow_order",
                 "unchanged",
                 "records_missing",
+                // pick_up_item (PickUpItem) success.
+                "item_picked_up",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {
@@ -244,14 +256,17 @@ namespace chim {
         const auto owner = text(result, "owner_rid");
         const auto characterId = integer(result, "character_id");
         const auto action = text(result, "action");
+        // A narrator action has no NPC: it names the player as owner and no character, and its report sends character_id null.
+        const bool narrator = text(result, "kind") == NARRATOR_KIND;
+        const bool character = narrator ? !result.contains("character_id") && owner == PLAYER_RID : characterId && *characterId > 0;
         const bool usable = text(argPayload, "session_id") == argSession.sessionId && plainText(origin, 64) && plainText(chainId, 64) &&
-            plainText(argSession.sessionId, 64) && plainText(argSession.playthroughId, 64) && plainText(owner, 16) && characterId &&
-            *characterId > 0 && plainText(action, 64);
+            plainText(argSession.sessionId, 64) && plainText(argSession.playthroughId, 64) && plainText(owner, 16) && character &&
+            plainText(action, 64);
         if (!usable) {
             spdlog::info("action_receipt_dropped message_id={} reason=incomplete", argMessageId);
             return std::nullopt;
         }
-        return ActionReceipt{argMessageId, origin, chainId, argSession, owner, *characterId, action, get().dropGeneration.load()};
+        return ActionReceipt{argMessageId, origin, chainId, argSession, owner, narrator ? 0 : *characterId, action, get().dropGeneration.load()};
     }
 
     void ActionReceipts::invalidate() {
@@ -289,7 +304,8 @@ namespace chim {
         nlohmann::json body = {{"action_message_id", argReceipt.messageId}, {"origin_request_id", argReceipt.originRequestId},
             {"chain_id", argReceipt.chainId}, {"session_id", argReceipt.session.sessionId},
             {"playthrough_id", argReceipt.session.playthroughId}, {"owner_rid", argReceipt.ownerRid},
-            {"character_id", argReceipt.characterId}, {"action", argReceipt.action}, {"outcome", outcome}};
+            {"character_id", argReceipt.characterId > 0 ? nlohmann::json(argReceipt.characterId) : nlohmann::json(nullptr)},
+            {"action", argReceipt.action}, {"outcome", outcome}};
         if (reason) {
             body["reason"] = reason;
         }

@@ -1402,6 +1402,9 @@ integer `1`. `true`, `"1"` and any other number are ignored. The plugin posts on
  "outcome": "applied", "reason": "observation_captured"}
 ```
 
+A typed narrator action (`narrator.action`, see [narrator-actions.md](narrator-actions.md)) reports
+through the same route with `owner_rid` `00000014` and `character_id` `null`.
+
 `reason` is omitted when there is nothing to add. It is one of the codes below, never a sentence.
 The post is not retried. If the HTTP queue is full, or the answer is not a 2xx, the plugin logs
 that and stops. `action_receipt_sent` means the post was queued. `action_receipt_answered` means
