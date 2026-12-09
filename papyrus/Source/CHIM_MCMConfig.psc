@@ -392,8 +392,8 @@ string function KeyOwner(int a_keyCode, string a_except)
 	if a_keyCode <= 0
 		return ""
 	endif
-	string[] settings = new string[10]
-	string[] labels = new string[10]
+	string[] settings = new string[11]
+	string[] labels = new string[11]
 	settings[0] = "Menu.ToggleKey"
 	labels[0] = "CHIM Menu"
 	settings[1] = "Chat.ToggleKey"
@@ -414,8 +414,10 @@ string function KeyOwner(int a_keyCode, string a_except)
 	labels[8] = "Release CHIM Orders"
 	settings[9] = "Interact.Key"
 	labels[9] = "Interact"
+	settings[10] = "Npcs.EditKey"
+	labels[10] = "Edit NPC"
 	int i = 0
-	while i < 10
+	while i < 11
 		if settings[i] != a_except && (CHIM_Functions.getConfigNumber(settings[i]) as int) == a_keyCode
 			return "CHIM " + labels[i]
 		endif
