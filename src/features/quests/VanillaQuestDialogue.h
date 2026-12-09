@@ -8,7 +8,10 @@
 // ordered request queue, because the server may wait seconds for its decision model. In shadow mode
 // the answer is only logged; otherwise the chosen line runs, but only while its quest is still at the
 // stage it was listed at, the NPC is still near, the same game is loaded and no newer player line,
-// cancel or cell change came first.
+// cancel or cell change came first. When the server's run answer says "confirm": "ask" (its default,
+// quest.vanilla.confirm), the player is first shown the line in the CHIM confirmation dialog; Cancel, a
+// dialog that cannot open, or anything newer drops the run with no game change and no follow-up reply,
+// and Allow checks every guard again before the line runs.
 
 #pragma once
 
@@ -65,6 +68,7 @@ namespace chim {
             RE::FormID    questId = 0;
             std::uint16_t listedStage = 0;
             std::string   normalizedPrompt;
+            std::string   prompt;  // as the menu shows it, for the confirmation question
         };
         // Everything one request was made under.
         struct Sent {
@@ -87,6 +91,14 @@ namespace chim {
             int                  expectedStage = -1;
             std::string          actionId;
             std::vector<FormKey> targetQuests;
+            // The player is asked before the line runs; only an explicit "none" from the server skips it.
+            bool                 ask = true;
+        };
+        // A run shown in the confirmation dialog, waiting for the player's answer. Game thread only.
+        struct Confirming {
+            std::uint64_t token = 0;
+            Sent          sent;
+            RunOrder      run;
         };
         // A run waiting for a stage event of its quest, or of a quest its fragment sets.
         struct Pending {
@@ -108,8 +120,17 @@ namespace chim {
         // Decision worker: the checked run order of an answer, or none when any part is malformed.
         static std::optional<RunOrder> parseRun(const nlohmann::json& argRun);
 
-        // Game thread: checks every guard again and runs the chosen line.
-        void apply(const Sent& argSent, const RunOrder& argRun);
+        // Game thread: checks every guard again and runs the chosen line; argConfirmed once the player allowed it.
+        void apply(const Sent& argSent, const RunOrder& argRun, bool argConfirmed = false);
+
+        // Game thread: shows the run in the confirmation dialog; a dialog that cannot open drops the run.
+        void askPlayer(const Sent& argSent, const RunOrder& argRun, RE::Actor& argSpeaker);
+
+        // Game thread (ConfirmationView): the player's answer. Only Allow on the open question runs anything.
+        static void onConfirmAnswer(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
+
+        // Any thread: closes an open confirmation question; its run is dropped.
+        void dropConfirming(const char* argReason);
 
         // Game thread: logs whether the quest moved, after the run finished or timed out.
         void confirm(const std::string& argActionId, std::uint64_t argEpoch);
@@ -135,5 +156,8 @@ namespace chim {
         std::mutex              stateMutex;
         std::optional<Pending>  pending;
         std::deque<std::string> appliedActions;
+        // The one run waiting in the confirmation dialog; guarded by stateMutex.
+        std::optional<Confirming>  confirming;
+        std::atomic<std::uint64_t> confirmTokens{0};
     };
 }

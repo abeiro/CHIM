@@ -7,13 +7,16 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
+#include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
+#include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <format>
 #include <thread>
 
 namespace chim {
@@ -270,6 +273,7 @@ namespace chim {
         // line, cancel or cell change can never run after it.
         ++generation;
         spdlog::debug("vanilla_quest_invalidated reason={}", argReason);
+        dropConfirming(argReason);
     }
 
     void VanillaQuestDialogue::onTopicInfoEnded(RE::FormID argSpeakerId, RE::FormID argInfoId) {
@@ -287,8 +291,9 @@ namespace chim {
 
     void VanillaQuestDialogue::onLoadStarted() {
         // A loaded or new game keeps nothing of the old one: no run waits for it, no action ID blocks a
-        // run, no decision in flight is used, and no speaker has linked topics.
+        // run, no decision in flight is used, no question stays open, and no speaker has linked topics.
         ++generation;
+        dropConfirming("load");
         {
             std::lock_guard lock(stateMutex);
             pending.reset();
@@ -350,7 +355,7 @@ namespace chim {
                 continue;
             }
             list.push_back(std::move(*entry));
-            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt)});
+            sent.options.push_back({option.info->GetFormID(), option.quest->GetFormID(), option.quest->GetCurrentStageID(), normalizedWords(option.prompt), option.prompt});
         }
         if (list.empty()) {
             return;
@@ -455,6 +460,7 @@ namespace chim {
         order.info = *infoKey;
         order.quest = *questKeyValue;
         order.expectedStage = static_cast<int>(expectedStage);
+        order.ask = text(argRun, "confirm") != "none";
         for (const auto& set : *sets) {
             const auto target = set.is_object() && set.contains("quest") ? formOf(set["quest"]) : std::nullopt;
             if (!target || order.targetQuests.size() >= MAX_STAGE_SETS) {
@@ -520,7 +526,7 @@ namespace chim {
         }
     }
 
-    void VanillaQuestDialogue::apply(const Sent& argSent, const RunOrder& argRun) {
+    void VanillaQuestDialogue::apply(const Sent& argSent, const RunOrder& argRun, bool argConfirmed) {
         // Every guard is checked again here, on the game thread, right before the line runs. A refusal
         // is logged with its reason and changes nothing.
         const auto refuse = [&argSent](const char* argReason) {
@@ -578,6 +584,17 @@ namespace chim {
             return;
         }
         const auto& actionId = argRun.actionId;
+        if (argRun.ask && !argConfirmed) {
+            {
+                std::lock_guard lock(stateMutex);
+                if (std::ranges::find(appliedActions, actionId) != appliedActions.end()) {
+                    refuse("already_applied");
+                    return;
+                }
+            }
+            askPlayer(argSent, argRun, *speaker);
+            return;
+        }
         {
             std::lock_guard lock(stateMutex);
             if (std::ranges::find(appliedActions, actionId) != appliedActions.end()) {
@@ -626,6 +643,81 @@ namespace chim {
             actionId, info->GetFormID(), quest->GetFormEditorID(), stageBefore, Config::get().quests.vanillaDialogueRunMethod, static_cast<int>(outcome));
         if (outcome != QuestDialogue::RunOutcome::QUEUED && outcome != QuestDialogue::RunOutcome::NO_FRAGMENT) {
             dropPending(actionId, "not_run");
+        }
+    }
+
+    void VanillaQuestDialogue::askPlayer(const Sent& argSent, const RunOrder& argRun, RE::Actor& argSpeaker) {
+        // One question at a time: a newer run replaces an older one that is still waiting.
+        dropConfirming("replaced");
+        const auto sentOption = std::ranges::find_if(argSent.options, [&argRun](const SentOption& argOption) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            auto* info = data ? data->LookupForm<RE::TESTopicInfo>(argRun.info.localId, argRun.info.plugin) : nullptr;
+            return info && info->GetFormID() == argOption.infoId;
+        });
+        const auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;
+        const auto name = Text::from(argSpeaker.GetDisplayFullName());
+        const auto message = Text::limit(prompt.empty()
+            ? std::format("Let {} go ahead with what you agreed? This runs the game's own dialogue line.", name)
+            : std::format("Say \"{}\" to {}? This runs the game's own dialogue line.", prompt, name), ConfirmationView::MAX_MESSAGE_BYTES);
+        // Action-kind tokens are shared with other features (CombatActions); bit 62 keeps these apart.
+        const auto token = (std::uint64_t{1} << 62) | ++confirmTokens;
+        {
+            std::lock_guard lock(stateMutex);
+            confirming = Confirming{token, argSent, argRun};
+        }
+        if (!ConfirmationView::openAction(token, argSent.originEpoch, message, &VanillaQuestDialogue::onConfirmAnswer)) {
+            {
+                std::lock_guard lock(stateMutex);
+                if (confirming && confirming->token == token) {
+                    confirming.reset();
+                }
+            }
+            spdlog::info("vanilla_quest_run_refused message_id={} reason=confirm_unavailable", argSent.messageId);
+            return;
+        }
+        spdlog::info("vanilla_quest_run_asked message_id={} action_id={}", argSent.messageId, argRun.actionId);
+    }
+
+    void VanillaQuestDialogue::onConfirmAnswer(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
+        // Only the open question counts; Cancel changes nothing in the game and makes no reply.
+        auto&                     self = get();
+        std::optional<Confirming> answered;
+        {
+            std::lock_guard lock(self.stateMutex);
+            if (self.confirming && self.confirming->token == argToken) {
+                answered = std::move(self.confirming);
+                self.confirming.reset();
+            }
+        }
+        if (!answered) {
+            return;
+        }
+        if (!argAccepted) {
+            spdlog::info("vanilla_quest_run_cancelled message_id={} action_id={} reason=player", answered->sent.messageId, answered->run.actionId);
+            return;
+        }
+        if (argEpoch != answered->sent.originEpoch) {
+            spdlog::info("vanilla_quest_run_refused message_id={} reason=game_replaced", answered->sent.messageId);
+            return;
+        }
+        spdlog::info("vanilla_quest_run_allowed message_id={} action_id={}", answered->sent.messageId, answered->run.actionId);
+        self.apply(answered->sent, answered->run, true);
+    }
+
+    void VanillaQuestDialogue::dropConfirming(const char* argReason) {
+        // The dialog is closed on the game thread; a late answer then finds no question and does nothing.
+        std::optional<Confirming> dropped;
+        {
+            std::lock_guard lock(stateMutex);
+            dropped = std::exchange(confirming, std::nullopt);
+        }
+        if (!dropped) {
+            return;
+        }
+        spdlog::info("vanilla_quest_run_cancelled message_id={} action_id={} reason={}", dropped->sent.messageId, dropped->run.actionId, argReason);
+        const auto token = dropped->token;
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, [token]() { ConfirmationView::close(token, ConfirmationView::Kind::ACTION); });
         }
     }
 
