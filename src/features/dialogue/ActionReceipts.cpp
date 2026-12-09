@@ -182,6 +182,8 @@ namespace chim {
                 "no_follow_order",
                 "unchanged",
                 "records_missing",
+                // pick_up_item (PickUpItem) success.
+                "item_picked_up",
             };
             for (const char* allowed : REASONS) {
                 if (std::string_view(argReason) == allowed) {
