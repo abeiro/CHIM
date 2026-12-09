@@ -2,6 +2,7 @@
 
 #include "skyrim/GameEvents.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -74,6 +75,7 @@
 #include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
+#include "features/speech/SilentLineVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -94,11 +96,11 @@
 #include "skyrim/Papyrus.h"
 #include "skyrim/MissingEvents.h"
 #include "skyrim/NearbyLooseItems.h"
+#include "skyrim/PlayerGrab.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/HistoryView.h"
 #include "ui/BackgroundLifeView.h"
-#include "ui/NpcView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
@@ -217,6 +219,8 @@ namespace chim {
             Training::get().onPlayerUpdate();
             // A toast waiting for its release idle is checked here. It returns at once when none has started.
             Toast::get().onPlayerUpdate();
+            // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
+            TakeHeldItem::get().onPlayerUpdate();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // An archived save rollback waits here for the clear game world before asking Keep or Delete.
@@ -248,20 +252,25 @@ namespace chim {
             StatusHudView::poll(*argPlayer);
         }
 
-        // Install only on the qualified Steam runtime. A different slot owner keeps its hook;
-        // CHIM leaves its update-dependent services disabled and retains the guarded input path.
+        // Install only on a qualified runtime: SE/AE 1.6.1170 and Skyrim VR 1.4.15. A different slot owner
+        // keeps its hook; CHIM leaves its update-dependent services disabled and retains the guarded input path.
         bool installPlayerUpdate(bool argVoice) {
             const auto version = REL::Module::get().version();
-            if (version != REL::Version{1, 6, 1170, 0}) {
-                spdlog::warn("player_update_hook_refused reason=unsupported_runtime version={} supported=1.6.1170.0", version.string("."));
+            const bool vr = REL::Module::IsVR();
+            if (vr ? version != REL::Version{1, 4, 15, 0} : version != REL::Version{1, 6, 1170, 0}) {
+                spdlog::warn("player_update_hook_refused reason=unsupported_runtime version={} vr={} supported=1.6.1170.0,vr-1.4.15.0",
+                    version.string("."), vr);
                 return false;
             }
 
             REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
-            // Pinned CommonLib uses this non-VR Actor::Update slot. The 1.6.1170 Address Library
-            // maps the inherited vanilla target's ID to RVA 0x732660.
-            constexpr std::size_t UPDATE_SLOT = 0xAD;
-            const REL::Relocation<std::uintptr_t> expectedUpdate{REL::ID{40447}};
+            // PlayerCharacter::Update. On 1.6.1170 it is slot 0xAD and Address Library ID 40447 (RVA 0x732660).
+            // VR's Actor table has two more entries before it, so it is slot 0xAF there (CommonLib's own
+            // Actor::Update relocates 0xAD to 0xAF), and the VR Address Library gives SE ID 39375 the VR
+            // function. Both VR values were read from SkyrimVR.exe 1.4.15.0 offline: slot 0xAF of the
+            // PlayerCharacter table holds 0x1406BEC10, the VR address of ID 39375.
+            const std::size_t UPDATE_SLOT = vr ? 0xAF : 0xAD;
+            const REL::Relocation<std::uintptr_t> expectedUpdate{REL::ID{vr ? 39375u : 40447u}};
             const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
             const auto current = slots[UPDATE_SLOT];
             const auto expected = expectedUpdate.address();
@@ -300,7 +309,7 @@ namespace chim {
                 return nullptr;
             }
             auto*      pick = RE::CrosshairPickData::GetSingleton();
-            const auto target = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            const auto target = Crosshair::target(pick);
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
             spdlog::info("npc_key_target key={} actor={:08X}", argKeyName, actor ? actor->GetFormID() : 0);
             return actor;
@@ -361,6 +370,12 @@ namespace chim {
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
                 RE::DebugNotification(notice.c_str(), nullptr, false);
             }
+        }
+
+        // [Npcs] EditKey on the game thread: CHIM Settings opens on the NPC editor of the crosshair NPC, or of
+        // the NPC last spoken to; the view makes its own checks and tells the player when it cannot.
+        void editNpcFromKey() {
+            ConfigManagerView::openNpcEditorFromKey();
         }
 
         // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
@@ -561,6 +576,10 @@ namespace chim {
             return;
         }
         switch (argMessage->type) {
+            case SKSE::MessagingInterface::kPostPostLoad:
+                // Every plugin has loaded and registered its listeners, so HIGGS can be asked for its API (VR only).
+                PlayerGrab::connect();
+                break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
@@ -632,7 +651,6 @@ namespace chim {
                 MasterMenuView::init();
                 HistoryView::init();
                 BackgroundLifeView::init();
-                NpcView::init();
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
@@ -659,7 +677,6 @@ namespace chim {
                             MasterMenuView::onGameEnding();
                             HistoryView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
-                            NpcView::close();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
@@ -699,9 +716,15 @@ namespace chim {
                     InteractPower::get().onLoadReady();
                 });
                 break;
+            case SKSE::MessagingInterface::kSaveGame:
+                // The save's name, sent with its save/created as player.save_file.
+                SaveState::noteSaveFile(argMessage->data, argMessage->dataLen);
+                break;
             case SKSE::MessagingInterface::kPreLoadGame:
                 // Before anything else: readiness and the session end and a new local epoch starts, so
-                // queued work and late answers of the old game are dropped from here on.
+                // queued work and late answers of the old game are dropped from here on. The save's
+                // name is noted first for save/loaded and for the playthrough ID of a save without one.
+                SaveState::noteLoadFile(argMessage->data, argMessage->dataLen);
                 SaveState::invalidate("pre_load");
                 PluginActions::get().onGameEnding();
                 InteractCompositions::get().onGameEnding();
@@ -965,6 +988,9 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 MenuVoice::get().onTopicEnded();
             }
+            // A game line without a voice file may be voiced with the NPC's own CHIM voice.
+            SilentLineVoice::get().onTopicInfo(topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID,
+                argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
@@ -990,7 +1016,12 @@ namespace chim {
         if (input) {
             addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
-        spdlog::info("npc_keys_registered activate={} reset={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset), input != nullptr);
+        // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
+        }
+        spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
+            Config::key(Hotkey::NpcEdit), input != nullptr);
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
@@ -1075,9 +1106,11 @@ namespace chim {
                     MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
                     MenuVoice::get().onMenuOpened();
+                    SilentLineVoice::get().onMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
                     MenuVoice::get().onMenuClosed();
+                    SilentLineVoice::get().onMenuClosed();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {

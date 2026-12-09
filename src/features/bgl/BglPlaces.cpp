@@ -20,6 +20,12 @@ namespace chim {
         constexpr RE::FormID TAMRIEL = 0x3C;
         // Parent levels looked through; guards against a mod that makes worldspaces each other's parent.
         constexpr int MAX_PARENT_DEPTH = 8;
+        // Width of an exterior cell in game units.
+        constexpr float EXTERIOR_CELL_SIZE = 4096.0f;
+        // Cells on each side of the player's cell that are looked up for loaded doors; the default
+        // uGridsToLoad of 5 loads 2 on each side, and a larger grid's outer cells are left to the
+        // attach events.
+        constexpr std::int32_t LOADED_GRID_REACH = 2;
 
         // The capital marker types: the generic city and each hold capital's own icon.
         bool isCapital(std::uint16_t argType) {
@@ -186,15 +192,40 @@ namespace chim {
         }
         persistentDoors = doors.size();
 
-        // Doors of the cells loaded now that are not persistent, which the walk above cannot see.
-        if (auto* tes = RE::TES::GetSingleton()) {
+        // Doors of the exterior cells loaded now that are not persistent, which the walk above cannot see.
+        // TES::ForEachReference is not used: it also reads TES::worldSpace, which holds a bad pointer in an
+        // interior on 1.6.1170 and crashed in GetSkyCell when the Background Life menu opened indoors.
+        // Only exterior doors are kept (addLoadedDoor), so an interior has nothing to add here; outside,
+        // the attached cells around the player are found with TES::GetCell, as SeatFinder does.
+        auto* tes = RE::TES::GetSingleton();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* parent = player ? player->GetParentCell() : nullptr;
+        if (tes && parent && !parent->IsInteriorCell()) {
             std::vector<RE::FormID> loaded;
-            tes->ForEachReference([&loaded](RE::TESObjectREFR* argReference) {
-                if (argReference && !argReference->IsPersistent() && isLoadDoor(*argReference)) {
-                    loaded.push_back(argReference->GetFormID());
+            const auto origin = player->GetPosition();
+            if (std::isfinite(origin.x) && std::isfinite(origin.y)) {
+                const auto centreX = static_cast<std::int32_t>(std::floor(origin.x / EXTERIOR_CELL_SIZE));
+                const auto centreY = static_cast<std::int32_t>(std::floor(origin.y / EXTERIOR_CELL_SIZE));
+                std::vector<RE::TESObjectCELL*> cells;
+                for (auto cellX = centreX - LOADED_GRID_REACH; cellX <= centreX + LOADED_GRID_REACH; ++cellX) {
+                    for (auto cellY = centreY - LOADED_GRID_REACH; cellY <= centreY + LOADED_GRID_REACH; ++cellY) {
+                        const RE::NiPoint3 centre{(static_cast<float>(cellX) + 0.5f) * EXTERIOR_CELL_SIZE,
+                            (static_cast<float>(cellY) + 0.5f) * EXTERIOR_CELL_SIZE, origin.z};
+                        auto* cell = tes->GetCell(centre);
+                        if (cell && cell->IsAttached() && !cell->IsInteriorCell() && std::find(cells.begin(), cells.end(), cell) == cells.end()) {
+                            cells.push_back(cell);
+                        }
+                    }
                 }
-                return RE::BSContainer::ForEachResult::kContinue;
-            });
+                for (auto* cell : cells) {
+                    cell->ForEachReference([&loaded](RE::TESObjectREFR* argReference) {
+                        if (argReference && !argReference->IsDeleted() && !argReference->IsPersistent() && isLoadDoor(*argReference)) {
+                            loaded.push_back(argReference->GetFormID());
+                        }
+                        return RE::BSContainer::ForEachResult::kContinue;
+                    });
+                }
+            }
             for (const auto reference : loaded) {
                 addLoadedDoor(reference);
             }

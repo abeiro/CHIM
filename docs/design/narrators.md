@@ -50,7 +50,7 @@ The reply follows the normal private path: the same admission, centered audio or
 
 The cadence belongs to the narrator definition. The web narration editor stores `book_mode` (`"auto"` to keep reading after each comment, `"stop"` to wait for the player; `"auto"` when absent) and `book_lines_per_batch` (a whole number from 1 to 9007199254740991, JavaScript's largest exact integer, 8 when absent). Like the welcome settings, they are optional when staging, a value left out keeps the stored one, the review shows both, and the edit applies only after Approve in the chat and the server's approval of the same browser session. The server reads the cadence from the definition the reading was started with.
 
-The player update hook serves the book reading as it serves the welcome, so the reading also needs Skyrim 1.6.1170 with the update slot free; without it the press is refused with a notice instead of being armed. Companion book reading is not stopped: a narrator item waits while any speech is queued or playing, but between two companion passages it can start, and the plugin has no check for an active companion reading.
+The player update hook serves the book reading as it serves the welcome, so the reading also needs Skyrim 1.6.1170 or Skyrim VR 1.4.15 with the update slot free; without it the press is refused with a notice instead of being armed. Companion book reading is not stopped: a narrator item waits while any speech is queued or playing, but between two companion passages it can start, and the plugin has no check for an active companion reading.
 
 ## Book summaries by the narrator
 
@@ -86,7 +86,7 @@ A quest objective change prepares one comment, which waits on the player update 
 
 ## Smart Wait
 
-The chat's Mode dropdown offers Smart Wait only when the server reports `smart_wait`, the game is not VR, a narrator is selected, the player update hook is installed, and the player is not in combat or mounted. The typed scene goes with the wait's `time.skip`. Once the wait has finished, the selected narrator tells only the player what happened: `generate` with a top-level `smart_wait: {"request_id"}` equal to the skip's request id and `operation_id`, so the server tells of one wait at most once. It rides the single armed item slot of a book reading and starts once every menu has closed, within 120 seconds; other narrator work already waiting keeps its place and the account is refused with a notice naming the narrator. A 400 from a server that does not report `smart_wait` shows the update-the-server status.
+The chat's Mode dropdown offers Smart Wait only when the server reports `smart_wait`, a narrator is selected, the player update hook is installed, and the player is not in combat or mounted. The typed scene goes with the wait's `time.skip`. Once the wait has finished, the selected narrator tells only the player what happened: `generate` with a top-level `smart_wait: {"request_id"}` equal to the skip's request id and `operation_id`, so the server tells of one wait at most once. It rides the single armed item slot of a book reading and starts once every menu has closed, within 120 seconds; other narrator work already waiting keeps its place and the account is refused with a notice naming the narrator. A 400 from a server that does not report `smart_wait` shows the update-the-server status.
 
 ## Public inline narration
 
@@ -114,7 +114,7 @@ When the server reports `narrator_cancel`, each of those cancels also sends `{"a
 
 ## Player update hook
 
-Every automatic narrator feature runs from the player update hook: the welcome, book readings and their next items, book summaries, random and bored lines, quest comments, the Smart Wait account and the authored sync retry. The hook is installed only on Skyrim 1.6.1170 when the update slot still holds the game's own function. Without it the plugin does not arm work that would never start: Smart Wait is not offered, a Shift + chat key press is refused with a notice, the plain chat key keeps the NPC summary, and the Private narrator panel shows "Automatic narrator features (welcome, books, random/bored, quest comments, Smart Wait) need Skyrim 1.6.1170." Typed replies and scene commentary still work; push-to-talk itself is polled from the same hook.
+Every automatic narrator feature runs from the player update hook: the welcome, book readings and their next items, book summaries, random and bored lines, quest comments, the Smart Wait account and the authored sync retry. The hook is installed only on Skyrim 1.6.1170 and Skyrim VR 1.4.15 when the update slot still holds the game's own function. Without it the plugin does not arm work that would never start: Smart Wait is not offered, a Shift + chat key press is refused with a notice, the plain chat key keeps the NPC summary, and the Private narrator panel shows "Automatic narrator features (welcome, books, random/bored, quest comments, Smart Wait) need Skyrim 1.6.1170." Typed replies and scene commentary still work; push-to-talk itself is polled from the same hook.
 
 ## Audio and the HUD cue
 

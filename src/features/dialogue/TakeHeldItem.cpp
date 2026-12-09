@@ -1,8 +1,9 @@
-// Take held item. The offer reads PlayerCharacter::GetGrabbedRef on the direct line. The walk uses the
-// shared KeepOffsetFromActor slot through CHIM_Helpers.TakeHeldItemFromPlayer, which also plays IdleTake;
-// a near NPC does not take the slot. The reference moves only after the helper reports "arrived" and
-// every capture is read again: the player's grab ends, then Actor::PickUpObject, and the NPC's count of
-// that base must have grown. Nothing is saved and no receipt is sent.
+// Take held item. The offer reads PlayerGrab (the grab key on SE/AE, a HIGGS hand on VR) on the direct line.
+// The walk uses the shared KeepOffsetFromActor slot through CHIM_Helpers.TakeHeldItemFromPlayer, which also
+// plays IdleTake; a near NPC does not take the slot. The reference moves only after the helper reports
+// "arrived" and every capture is read again: the player's grab ends (on VR the hand must let go by itself),
+// then Actor::PickUpObject, and the NPC's count of that base must have grown. Nothing is saved and no
+// receipt is sent.
 
 #include "features/dialogue/TakeHeldItem.h"
 
@@ -15,6 +16,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Papyrus.h"
+#include "skyrim/PlayerGrab.h"
 
 #include <spdlog/spdlog.h>
 
@@ -149,9 +151,9 @@ namespace chim {
 
     bool TakeHeldItem::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
         nlohmann::json& argHeld) {
-        // Only the grab-key hold of the flat game. VR hands are not read by the pinned SDK.
+        // The grab-key hold of SE/AE, or the object in a VR hand (right hand first) when HIGGS is installed.
         argHeld = nlohmann::json();
-        if (argChainId.empty() || argConnection == 0 || REL::Module::IsVR()) {
+        if (argChainId.empty() || argConnection == 0) {
             return false;
         }
         std::uint32_t handle = 0;
@@ -160,7 +162,8 @@ namespace chim {
         if (!characterId || !player || !player->Is3DLoaded()) {
             return false;
         }
-        const auto grabbed = player->GetGrabbedRef();
+        const auto holding = PlayerGrab::held();
+        const auto& grabbed = holding.ref;
         if (!grabbed) {
             return false;
         }
@@ -199,7 +202,8 @@ namespace chim {
             *characterId, argConnection, grabbed->GetFormID(), grabbed->GetHandle().native_handle(), grabbed->GetBaseObject()->GetFormID(), rid,
             name, std::nullopt};
         argHeld = std::move(held);
-        spdlog::info("take_held_item_offered chain_id={} item={} base={:08X}", argChainId, rid, capturedOffer->baseId);
+        spdlog::info("take_held_item_offered chain_id={} item={} base={:08X} hand={}", argChainId, rid, capturedOffer->baseId,
+            PlayerGrab::handName(holding.hand));
         return true;
     }
 
@@ -217,6 +221,7 @@ namespace chim {
     void TakeHeldItem::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
         // A new line or a cancel ends a take this action still runs. Another action's slot is not taken.
         std::optional<Pending> ended;
+        std::optional<Pending> waited;
         {
             std::lock_guard lock(mutex);
             activeChain = argChainId;
@@ -229,10 +234,18 @@ namespace chim {
                 ended = std::move(running);
                 running.reset();
             }
+            if (releaseWait && releaseWait->chainId != argChainId) {
+                waited = std::move(releaseWait);
+                releaseWait.reset();
+                waitingForRelease = false;
+            }
         }
         if (ended) {
             releaseToken(ended->actorId, ended->token);
             finish(*ended, "superseded", false);
+        }
+        if (waited) {
+            finish(*waited, "superseded", false);
         }
     }
 
@@ -375,7 +388,7 @@ namespace chim {
         finish(argPending, "helper_unavailable", false);
     }
 
-    void TakeHeldItem::take(Pending argPending) {
+    void TakeHeldItem::take(Pending argPending, bool argAfterRelease) {
         // Game thread. Every capture is read again. The grab ends only for this exact reference.
         if (!LoadEpoch::matches(argPending.session)) {
             finish(argPending, "load", false);
@@ -406,10 +419,32 @@ namespace chim {
             finish(argPending, "unobservable", false);
             return;
         }
+        // VR: HIGGS owns an object in the player's hand, and no call here may take it out. The NPC waits for the
+        // hand to let go (onPlayerUpdate); after that wait an item still held ends the take.
+        if (REL::Module::IsVR() && PlayerGrab::holds(item)) {
+            if (argAfterRelease) {
+                finish(argPending, "still_held", false);
+                return;
+            }
+            RE::DebugNotification(std::format("Let go of {} for {}.", argPending.itemName, argPending.npcName).c_str(), nullptr, false);
+            spdlog::info("take_held_item_waiting_release message_id={} item={:08X}", argPending.messageId, argPending.itemId);
+            std::optional<Pending> replaced;
+            {
+                std::lock_guard lock(mutex);
+                replaced = std::move(releaseWait);
+                releaseWait = std::move(argPending);
+                releaseDeadline = std::chrono::steady_clock::now() + RELEASE_WAIT;
+                waitingForRelease = true;
+            }
+            if (replaced) {
+                finish(*replaced, "replaced", false);
+            }
+            return;
+        }
         // EndGrabObject is compiled out of a VR-enabled CommonLib build; this is what it does on SE/AE.
         // That build also empties PLAYER_RUNTIME_DATA, so grabType is read by offset as GetGrabbedRef does.
-        // VR never gets here: GetGrabbedRef is null there.
-        if (player->GetGrabbedRef().get() == item &&
+        // VR never gets here with the item held: it waited above, and GetGrabbedRef is null there.
+        if (!REL::Module::IsVR() && player->GetGrabbedRef().get() == item &&
             REL::RelocateMemberIfNewer<SKSE::stl::enumeration<RE::PlayerCharacter::GrabbingType, std::uint32_t>>(
                 SKSE::RUNTIME_SSE_1_6_629, player, 0xAF4, 0xAFC) == RE::PlayerCharacter::GrabbingType::kNormal) {
             player->DestroyMouseSprings();
@@ -479,6 +514,10 @@ namespace chim {
             if (running && running->actorId == argActorId) {
                 ended = std::move(running);
                 running.reset();
+            } else if (releaseWait && releaseWait->actorId == argActorId) {
+                ended = std::move(releaseWait);
+                releaseWait.reset();
+                waitingForRelease = false;
             }
         }
         if (ended) {
@@ -489,6 +528,7 @@ namespace chim {
     void TakeHeldItem::clear() {
         // A load drops the offer locally and does not clear an offset on the actors of the new game.
         std::optional<Pending> dropped;
+        std::optional<Pending> waited;
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
@@ -496,9 +536,41 @@ namespace chim {
             activeConnection.reset();
             dropped = std::move(running);
             running.reset();
+            waited = std::move(releaseWait);
+            releaseWait.reset();
+            waitingForRelease = false;
         }
         if (dropped) {
             finish(*dropped, "load", false);
         }
+        if (waited) {
+            finish(*waited, "load", false);
+        }
+    }
+
+    void TakeHeldItem::onPlayerUpdate() {
+        // VR only in practice: releaseWait is filled only there. The atomic keeps the idle cost to one read.
+        if (!waitingForRelease.load(std::memory_order_relaxed) || !ActorCondition::onMainThread()) {
+            return;
+        }
+        std::optional<Pending> due;
+        bool expired = false;
+        {
+            std::lock_guard lock(mutex);
+            if (!releaseWait) {
+                waitingForRelease = false;
+                return;
+            }
+            expired = std::chrono::steady_clock::now() >= releaseDeadline;
+            auto* item = RE::TESForm::LookupByID<RE::TESObjectREFR>(releaseWait->itemId);
+            if (!expired && item && PlayerGrab::holds(item)) {
+                return;
+            }
+            due = std::move(releaseWait);
+            releaseWait.reset();
+            waitingForRelease = false;
+        }
+        // Let go (or gone): take() reads everything again. Still held at the deadline: take() ends it as still_held.
+        take(std::move(*due), true);
     }
 }

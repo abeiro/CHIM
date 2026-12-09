@@ -134,6 +134,8 @@ add_commonlibsse_plugin(
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
+		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
+		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
@@ -221,6 +223,7 @@ add_commonlibsse_plugin(
 		src/features/speech/HeadTracking.cpp src/features/speech/HeadTracking.h
 		src/features/speech/MouthBusy.cpp src/features/speech/MouthBusy.h
 		src/features/speech/MenuVoice.cpp src/features/speech/MenuVoice.h
+		src/features/speech/SilentLineVoice.cpp src/features/speech/SilentLineVoice.h
 		src/features/dialogue/DialogueResults.cpp src/features/dialogue/DialogueResults.h
 		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
@@ -299,7 +302,6 @@ add_commonlibsse_plugin(
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
 		src/ui/HistoryView.cpp src/ui/HistoryView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
-		src/ui/NpcView.cpp src/ui/NpcView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h

@@ -2,6 +2,7 @@
 // See MenuVoice.h for the flow.
 
 #include "features/speech/MenuVoice.h"
+#include "features/speech/SilentLineVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/GameTask.h"
 
@@ -22,9 +23,12 @@ namespace chim {
 
         // DialogueMenu::Accept is slot 0x01 of the menu's own table. Address Library ID 51507 is the
         // vanilla function on 1.6.1170, read from the game's table, so a slot another mod already
-        // took is left alone.
+        // took is left alone. On Skyrim VR 1.4.15 it is the same slot and SE ID 50613 in the VR Address
+        // Library: slot 0x01 of the VR DialogueMenu table holds 0x1408A1870, the VR address of 50613,
+        // as read from SkyrimVR.exe offline.
         constexpr std::size_t ACCEPT_SLOT = 0x01;
         constexpr std::uint64_t ACCEPT_ID = 51507;
+        constexpr std::uint64_t VR_ACCEPT_ID = 50613;
 
         constexpr auto PREFETCH_PATH = "/api/v1/player-voice/menu-prefetch";
         constexpr auto LINE_PATH = "/api/v1/player-voice/menu-line";
@@ -113,6 +117,11 @@ namespace chim {
         std::uint64_t epoch = 0;
         LoadSession   session;
         Settings      settings;
+        // The player's line is voiced (menu voice on and the text read); false when the click is held only
+        // while the NPC finishes a reply SilentLineVoice voiced.
+        bool voicePlayer = false;
+        // True while the gate waits for that NPC reply to end; a second click then skips it.
+        std::atomic_bool waitingForNpc{false};
         // Set once the click went back to the game or was dropped.
         std::atomic_bool released{false};
     };
@@ -126,13 +135,14 @@ namespace chim {
     void MenuVoice::install() {
         // Only the verified runtime, and only while the slot still holds the game's own Accept.
         const auto version = REL::Module::get().version();
-        if (REL::Module::IsVR() || version != REL::Version{1, 6, 1170, 0}) {
-            spdlog::warn("menu_voice_hook_refused reason=unsupported_runtime version={} vr={}", version.string("."), REL::Module::IsVR());
+        const bool vr = REL::Module::IsVR();
+        if (vr ? version != REL::Version{1, 4, 15, 0} : version != REL::Version{1, 6, 1170, 0}) {
+            spdlog::warn("menu_voice_hook_refused reason=unsupported_runtime version={} vr={}", version.string("."), vr);
             return;
         }
         REL::Relocation<std::uintptr_t> table{RE::VTABLE_DialogueMenu[0]};
         const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
-        const REL::Relocation<std::uintptr_t> expected{REL::ID{ACCEPT_ID}};
+        const REL::Relocation<std::uintptr_t> expected{REL::ID{vr ? VR_ACCEPT_ID : ACCEPT_ID}};
         if (slots[ACCEPT_SLOT] != expected.address()) {
             spdlog::warn("menu_voice_hook_refused reason=slot_mismatch current={:#x} expected={:#x}", slots[ACCEPT_SLOT], expected.address());
             return;
@@ -149,7 +159,7 @@ namespace chim {
         };
         originalAccept = reinterpret_cast<AcceptFn>(table.write_vfunc(ACCEPT_SLOT, static_cast<AcceptFn>(accept)));
         installed = true;
-        spdlog::info("menu_voice_hook_installed slot={:#x}", ACCEPT_SLOT);
+        spdlog::info("menu_voice_hook_installed slot={:#x} vr={}", ACCEPT_SLOT, vr);
     }
 
     void MenuVoice::onMenuOpened() {
@@ -306,6 +316,8 @@ namespace chim {
             spdlog::debug("menu_voice_skip_ignored reason=choice_held");
             return;
         }
+        // The line being skipped stops its CHIM voice too.
+        SilentLineVoice::get().onSkipText();
         if (auto* original = originalSkipText.load()) {
             original(argArgs);
         }
@@ -317,11 +329,17 @@ namespace chim {
         std::lock_guard lock(mutex);
         // A released click stays here until its UI task handed it to the game, so a click in between waits too.
         if (heldClick) {
+            // A click while the held one waits for the NPC's voiced reply skips that reply.
+            if (heldClick->waitingForNpc) {
+                SilentLineVoice::get().onSkipText();
+            }
             spdlog::debug("menu_voice_click_ignored reason=choice_held");
             return true;
         }
         const auto session = LoadEpoch::sessionOf(menuEpoch);
-        if (!settings.enabled || chainId.empty() || !session || argArgs.GetArgCount() < 1 || !argArgs[0].IsNumber()) {
+        // A reply SilentLineVoice voiced may still be playing: the choice then waits for it, voiced or not.
+        const bool npcHold = SilentLineVoice::get().holdsNextChoice();
+        if ((!settings.enabled && !npcHold) || chainId.empty() || !session || argArgs.GetArgCount() < 1 || !argArgs[0].IsNumber()) {
             return false;
         }
         for (std::uint32_t index = 0; index < argArgs.GetArgCount(); ++index) {
@@ -354,10 +372,10 @@ namespace chim {
                 }
             }
         }
-        if (text.empty()) {
+        if (text.empty() && !npcHold) {
             return false;
         }
-        if (SpeakerManager::get().busyForCompanionComment()) {
+        if (!npcHold && SpeakerManager::get().busyForCompanionComment()) {
             spdlog::info("menu_voice_click_passed reason=speaker_busy");
             return false;
         }
@@ -377,19 +395,37 @@ namespace chim {
         click->epoch = menuEpoch;
         click->session = *session;
         click->settings = settings;
+        click->voicePlayer = settings.enabled && !click->text.empty();
+        click->waitingForNpc = npcHold;
         heldClick = click;
         std::thread([this, click]() { runGate(click); }).detach();
         return true;
     }
 
     void MenuVoice::runGate(std::shared_ptr<HeldClick> argClick) {
-        // Asks for the line until it is ready or the cold wait ran out, plays it, then releases the
-        // click when the server's wait setting says the NPC may answer.
-        const auto coldDeadline = argClick->heldAt + std::chrono::milliseconds(argClick->settings.coldWaitMs);
-        // The first answer always gets a short wait, so a ready line still plays with a cold wait of 0.
-        const auto answerDeadline = std::max(coldDeadline, argClick->heldAt + FIRST_ANSWER_WAIT);
-        const auto hardDeadline = argClick->heldAt + MAX_HOLD;
+        // First lets the NPC finish a reply SilentLineVoice voiced, then asks for the line until it is ready or
+        // the cold wait ran out, plays it, and releases the click when the server's wait setting says the NPC
+        // may answer.
         const auto current = [this, argClick]() { return clickGeneration.load() == argClick->generation && !argClick->released; };
+        if (argClick->waitingForNpc) {
+            const auto npcDeadline = argClick->heldAt + SilentLineVoice::MAX_CHOICE_HOLD;
+            while (current() && SilentLineVoice::get().holdsNextChoice() && std::chrono::steady_clock::now() < npcDeadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            argClick->waitingForNpc = false;
+            if (!current()) {
+                return;
+            }
+            if (!argClick->voicePlayer) {
+                release(argClick, "npc_line_ended");
+                return;
+            }
+        }
+        const auto gateStart = std::chrono::steady_clock::now();
+        const auto coldDeadline = gateStart + std::chrono::milliseconds(argClick->settings.coldWaitMs);
+        // The first answer always gets a short wait, so a ready line still plays with a cold wait of 0.
+        const auto answerDeadline = std::max(coldDeadline, gateStart + FIRST_ANSWER_WAIT);
+        const auto hardDeadline = gateStart + MAX_HOLD;
         // The line itself stops only when the click is dropped (menu closed, another click), never when
         // the click goes back to the game: the NPC may start while the player is still talking.
         const auto generation = argClick->generation;

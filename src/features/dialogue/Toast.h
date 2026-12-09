@@ -1,7 +1,7 @@
 // Toast: a direct line may offer toast when the managed listener is loaded and not seated.
 // dialogue.action then plays the donor ScriptProxy idles on that exact actor: 0x0010528A, then
-// 0x00103656. The plugin requests both on the game thread, without a Papyrus script. It is not
-// offered in VR. The second idle is requested only while this action still owns the gap. PlayIdle's
+// 0x00103656. The plugin requests both on the game thread, without a Papyrus script, on SE/AE and
+// VR alike. The second idle is requested only while this action still owns the gap. PlayIdle's
 // answer is recorded as a dispatch. It is not treated as the animation finishing. Nothing is saved.
 // A direct line and a Director scene do not post an action receipt. A Rechat continuation stores
 // its own offer and posts one receipt from the native result. See docs/design/dialogue-actions.md.

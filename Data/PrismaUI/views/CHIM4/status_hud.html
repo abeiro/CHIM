@@ -1,44 +1,49 @@
 <!doctype html>
-<!-- Passive CHIM mini HUD. Native code supplies every value and owns show and hide; the page sends nothing. -->
+<!-- Passive CHIM Info HUD: the old Status bar and MiniHUD in one compact card. Native code supplies every
+     value and owns show and hide; the page sends nothing. -->
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CHIM Status HUD</title>
+    <title>CHIM Info HUD</title>
     <link rel="stylesheet" href="status_hud.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
 <body>
-    <div id="chim-status-hud" role="status" aria-label="CHIM status" hidden>
-        <div class="status-icons">
-            <!-- Inline line icons drawn in the text colour, so they never depend on an emoji font. -->
-            <div class="status-icon" id="link-status" title="Server link">
-                <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                    <path d="M3.5 12.5a6.4 6.4 0 0 1 0-9M12.5 3.5a6.4 6.4 0 0 1 0 9M5.6 10.4a3.4 3.4 0 0 1 0-4.8M10.4 5.6a3.4 3.4 0 0 1 0 4.8"/>
-                    <circle cx="8" cy="8" r="1.3"/>
-                </svg>
+    <div id="chim-status-hud" role="status" aria-label="CHIM info" hidden>
+        <div class="hud-header">
+            <span class="hud-title">CHIM</span>
+            <div class="status-icons">
+                <!-- Inline line icons drawn in the text colour, so they never depend on an emoji font. -->
+                <div class="status-icon" id="link-status" title="Server link">
+                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path d="M3.5 12.5a6.4 6.4 0 0 1 0-9M12.5 3.5a6.4 6.4 0 0 1 0 9M5.6 10.4a3.4 3.4 0 0 1 0-4.8M10.4 5.6a3.4 3.4 0 0 1 0 4.8"/>
+                        <circle cx="8" cy="8" r="1.3"/>
+                    </svg>
+                </div>
+                <div class="status-icon" id="voice-status" title="Voice playing">
+                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/>
+                        <path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6.2 6.2 0 0 1 0 8.8"/>
+                    </svg>
+                </div>
             </div>
-            <div class="status-icon" id="voice-status" title="Voice playing">
-                <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                    <path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/>
-                    <path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6.2 6.2 0 0 1 0 8.8"/>
-                </svg>
-            </div>
-        </div>
-
-        <div class="badges-row">
-            <span class="badge link-badge" id="link-badge"></span>
-            <span class="badge voice-badge" id="voice-badge"></span>
-            <span class="badge mic-badge" id="mic-badge" title="Open mic" hidden></span>
-            <span class="badge mode-badge" id="mode-badge" title="LLM mode" hidden></span>
         </div>
 
         <div class="target-row" id="target-row">
             <span class="target-name" id="target-name"></span>
             <span class="target-status" id="target-status"></span>
-            <span class="target-profile" id="target-profile" title="Profile" hidden></span>
         </div>
+
+        <!-- Every fact keeps its label, so a dash or a colour is never the only signal. -->
+        <dl class="facts">
+            <div class="fact"><dt>Server</dt><dd><span class="badge link-badge" id="link-badge"></span></dd></div>
+            <div class="fact"><dt>Voice</dt><dd><span class="badge voice-badge" id="voice-badge"></span></dd></div>
+            <div class="fact" id="mic-fact" hidden><dt>Open mic</dt><dd><span class="badge mic-badge" id="mic-badge"></span></dd></div>
+            <div class="fact"><dt>LLM mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
+            <div class="fact fact-wide"><dt>Profile</dt><dd><span class="target-profile" id="target-profile"></span></dd></div>
+        </dl>
     </div>
     <script src="status_hud.js"></script>
 </body>

@@ -25,10 +25,8 @@ as `default.css` does, so it never reaches another page:
 | Utilities (`utilities.html`) | `#utilities-modal`, `#utilities-modal-help-tip` (compact help tip) |
 | CHIM Actions (`settings_menu.html`) | `#settings-modal`, `#settings-modal-help-tip` (compact help tip) |
 | Purchase confirmation (`confirmation.html`) | `#chim-confirmation` |
-| Mini HUD (`status_hud.html`) | `#chim-status-hud` |
-| Status card (`overlay.html`) | `#chim-overlay` |
+| Info HUD (`status_hud.html`) | `#chim-status-hud` |
 | Conversation History (`history.html`) | `#chim-history-panel` |
-| Terminator View (`aiview.html`) | `#npc-view` |
 | CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
 | Server browser (`browser.html`) | `#browser-container` |
 | Background Life (`background_life.html`) | `#bgl-panel` (the window; its map tokens `--bgl-map-*` and state colours `--bgl-travel`, `--bgl-stay`, `--bgl-own` are set on it) |
@@ -81,8 +79,8 @@ default below is the shipped value, so a pack that leaves a token unset keeps th
 | Buttons | `--chim-button-fill`, `--chim-button-fill-hover`, `--chim-primary-fill`, `--chim-primary-fill-hover`, `--chim-confirm-fill`, `--chim-confirm-fill-hover`, `--chim-confirm-text` (the one solid confirming answer: Buy, Give Gold, Submit, the chat's Send), `--chim-chat-button-fill`, `--chim-chat-button-fill-hover` (Chat's own neutral buttons) |
 | Switches, open tabs | `--chim-toggle-on-border`, `--chim-toggle-on-fill`, `--chim-toggle-on-fill-hover` |
 | Meaning | `--chim-danger-border`, `--chim-danger-fill`, `--chim-danger-border-hover`, `--chim-danger-fill-hover`, `--chim-stop-border`, `--chim-stop-fill`, `--chim-stop-fill-hover`, `--chim-stop-border-hover`, `--chim-soulgaze-border`, `--chim-soulgaze-fill`, `--chim-soulgaze-border-hover`, `--chim-soulgaze-fill-hover`, `--chim-good-border`, `--chim-good-fill`, `--chim-good-text`, `--chim-bad-border`, `--chim-bad-fill`, `--chim-bad-text`, `--chim-progress-fill` |
-| Small washes | `--chim-wash-faint` (mini HUD squares, status card target box), `--chim-wash` (Chat distance badge), `--chim-wash-ring` (Chat's chosen target), `--chim-paused-fill` (Chat's paused badge) |
-| Mini HUD | `--chim-hud-surface`, `--chim-hud-good-fill`, `--chim-hud-bad-fill`, `--chim-badge-fill` |
+| Small washes | `--chim-wash-faint` (Info HUD squares), `--chim-wash` (Chat distance badge), `--chim-wash-ring` (Chat's chosen target), `--chim-paused-fill` (Chat's paused badge) |
+| Info HUD | `--chim-hud-surface`, `--chim-hud-good-fill`, `--chim-hud-bad-fill`, `--chim-badge-fill` |
 | CHIM Settings | `--chim-panel-soft`, `--chim-mark-edited` (green edge of a changed field), `--chim-mark-error` (red edge of a refused field) |
 | Type | `--chim-font-display`, `--chim-font-body`, `--chim-font-control`, `--chim-font-hud` (see Type) |
 | Art | `--chim-frame-image`, `--chim-frame-slice`, `--chim-close-image`, `--chim-close-hover-image`, `--chim-divider-image`, `--chim-icon-image` (see Images) |
@@ -97,7 +95,7 @@ Drop shadows under the panels stay fixed dark shadows. A pack that needs lighter
 | `--chim-font-display` | Headings and small labels | A condensed list ending in `sans-serif` |
 | `--chim-font-body` | All panel text of every page | Unset: each page keeps the face its stylesheet names |
 | `--chim-font-control` | Buttons, lists and text boxes; falls back to `--chim-font-body` | Unset: each control keeps the face it has now |
-| `--chim-font-hud` | Mini HUD and status card; falls back to `--chim-font-body` | Unset |
+| `--chim-font-hud` | Info HUD; falls back to `--chim-font-body` | Unset |
 
 Only faces change: every size, weight and spacing stays with the pages. Close (×) and refresh (↻)
 buttons keep their faces so their symbols stay centred, and Settings' raw metadata box keeps its
@@ -133,7 +131,7 @@ need to be copied. Use PNG with a transparent outside.
   image's width and height.
 - The four corners are scaled evenly to the band width, never distorted; the edges stretch. Put
   ornaments in the corners and keep the edges plain straight lines.
-- The band is 12 px wide (14 px on the CHIM menu, Utilities and CHIM Actions, 9 px on the mini HUD)
+- The band is 12 px wide (14 px on the CHIM menu, Utilities and CHIM Actions, 9 px on the Info HUD)
   and reaches 3 to 5 px outside the panel. A slice about twice the band width (about 24 px) stays
   sharp. The panel's own edge falls about a third of the way into the band: draw the main line there.
 - The frame does not change layout or click areas. Tokens do not recolour frame art; a different
@@ -156,7 +154,7 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 
 | Part | Hooks |
 | --- | --- |
-| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-overlay`, `#chim-history-panel`, `#npc-view .corner-panel`, `#npc-view .target-bar`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
+| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-history-panel`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
 | Headers and titles | `.focus-chatbox-header`, `.focus-chatbox-context-header`, `.chatbox-side-header`, `.modal-header`, `.breadcrumb`, `.group-title`, `.confirmation-header`, `.confirmation-title`, `.overlay-header`, `.overlay-title`, `.panel-header`, `.panel-title`, `#settings-shell h1`, `h2`, `h3`, `#browser-container header` |
 | Buttons | Chat: `.focus-btn`, `.focus-btn-primary`, `.focus-btn-danger`, `.focus-btn-stop`, `.focus-btn-soulgaze`, `.focus-btn-close`, `.chatbox-profile-menu-toggle`, `.focus-chatbox-position-btn`. Menus: `.setting-btn`, `.setting-btn[aria-pressed="true"]`, `.layout-toggle-btn`, `.layout-reset-btn`, `.close-btn`. Others: `.confirmation-button-accept`, `.confirmation-button-cancel`, `.confirmation-button-resist`, `.confirmation-close`, `.panel-controls button`, `.button.primary`, `.button.secondary`, `.button.danger`, `.icon-button`, `#browser-container button`, `#browser-container #discard` |
 | Fields | `.focus-chatbox-input`, `.profile-menu-select`, `.narrator-form input`, `.narrator-form textarea`, `#settings-shell select`, `#editor-modal select` |
@@ -181,7 +179,7 @@ A pack must not set `display`, `visibility`, `position`, `top`/`left`/`right`/`b
 `overflow`, `z-index`, `transform`, `opacity`, `pointer-events`, `cursor`, `content` (other than the
 icon token), `animation` or `transition`, and must not use `!important`, `@import`, `@font-face` with
 a remote file, or a remote or `data:` `url()`. These belong to the pages: changing them can hide,
-move or cover controls, break the narrow layout or let the mini HUD catch the mouse.
+move or cover controls, break the narrow layout or let the Info HUD catch the mouse.
 
 ## Meaning, focus and accessibility
 
@@ -196,7 +194,7 @@ move or cover controls, break the narrow layout or let the mini HUD catch the mo
 - Do not make disabled controls look enabled, or hide the unavailable mark. Keep the words and marks
   that go with a colour (On/Off, ONLINE/OFFLINE, the footer's error text): a pack may change colours,
   never remove what they label.
-- The mini HUD, status card and Terminator View are passive: they never take the mouse. Keep them
+- The Info HUD is passive: they never take the mouse. Keep them
   translucent enough to see the game through.
 
 ## Fallback
@@ -247,6 +245,6 @@ move or cover controls, break the narrow layout or let the mini HUD catch the mo
 7. Text and footer help reach 4.5:1 on every page, including CHIM Settings and the NPC editor.
 8. With the keyboard alone: open every page, move through every control, press Escape. Check the
    narrow and ultrawide layouts, a long NPC name, a long footer help text and a refused save.
-9. The mini HUD and status card stay see-through and never catch the mouse.
+9. The Info HUD stays see-through and never catch the mouse.
 10. Install with a mod manager, confirm the pack wins the `override.css` conflict, restart the game,
     then uninstall and confirm the default look returns.

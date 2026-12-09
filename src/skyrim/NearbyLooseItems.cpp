@@ -1,5 +1,7 @@
 // Samples nearby pickupable objects and checks their visibility to the answering NPC.
 #include "skyrim/NearbyLooseItems.h"
+#include "skyrim/Crosshair.h"
+#include "skyrim/PlayerGrab.h"
 
 #include "skyrim/ActorCondition.h"
 
@@ -131,8 +133,8 @@ namespace chim {
     }
 
     std::optional<NearbyLooseItemsReading> NearbyLooseItems::read(RE::Actor* listener, std::uint32_t expectedRef) {
-        // The pinned SDK cannot report the player's grabbed reference on VR.
-        if (!ActorCondition::onMainThread() || REL::Module::IsVR() || !listener
+        // On VR the held objects are the ones in the player's hands (PlayerGrab); without HIGGS none are known.
+        if (!ActorCondition::onMainThread() || !listener
             || expectedRef == 0 || listener->GetFormID() != expectedRef
             || listener->IsPlayerRef() || listener->IsDead() || listener->IsDisabled() || listener->IsDeleted()
             || !listener->Is3DLoaded() || !listener->GetActorRuntimeData().currentProcess) {
@@ -167,10 +169,11 @@ namespace chim {
         if (!std::isfinite(eyeOffset) || eyeOffset <= 0.0f || eyeOffset > MAX_EYE_OFFSET * MAX_EYE_OFFSET) {
             return std::nullopt;
         }
-        const auto grabbed = player->GetGrabbedRef();
+        // Objects the player holds are not loose. VR can hold one in each hand.
+        const auto grabbed = PlayerGrab::heldRefs();
         // Read the crosshair once, on this thread, so every row is marked against the same frame.
         const auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto lookedAt = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto lookedAt = Crosshair::target(pick);
         NearbyLooseItemsReading reading{cell->GetFormID()};
         std::vector<Candidate> candidates;
         candidates.reserve(64);
@@ -181,7 +184,7 @@ namespace chim {
         using Visit = RE::BSContainer::ForEachResult;
         cell->ForEachReference([&](RE::TESObjectREFR* ref) {
             ++reading.visited;
-            if (ref != grabbed.get() && ref->GetFormID() != 0 && ref->GetParentCell() == cell
+            if (ref != grabbed[0].get() && ref != grabbed[1].get() && ref->GetFormID() != 0 && ref->GetParentCell() == cell
                 && !ref->IsDisabled() && !ref->IsDeleted()) {
                 const auto* base = ref->GetBaseObject();
                 if (base && isLooseType(*base)) {
@@ -209,7 +212,7 @@ namespace chim {
         std::uint32_t droppedId = 0;
         if (const auto handle = lastDropped.load(std::memory_order_relaxed); handle != 0) {
             const auto dropped = RE::TESObjectREFR::LookupByHandle(handle);
-            if (auto* ref = dropped.get(); ref && ref != grabbed.get() && ref->GetFormID() != 0) {
+            if (auto* ref = dropped.get(); ref && ref != grabbed[0].get() && ref != grabbed[1].get() && ref->GetFormID() != 0) {
                 const auto* base = looseBase(*ref, cell);
                 const auto distanceSquared = origin.GetSquaredDistance(ref->GetPosition());
                 if (base && std::isfinite(distanceSquared) && distanceSquared <= MAX_DISTANCE * MAX_DISTANCE) {

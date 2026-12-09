@@ -9,7 +9,6 @@
 #include "ui/ChatView.h"
 #include "ui/HistoryView.h"
 #include "ui/InteractView.h"
-#include "ui/NpcView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -197,10 +196,7 @@ namespace chim {
         const auto version = std::format("{} ({})", plugin ? plugin->GetVersion().string(".") : std::string("unknown"), BuildInfo::BUILD_COMMIT);
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
-            {"overlayVisible", StatusHudView::isOverlayVisible()},
-            {"statusVisible", StatusHudView::isStatusVisible()},
-            {"npcViewVisible", NpcView::isVisible()},
-            {"npcViewProfileVisible", NpcView::isProfileShown()},
+            {"infoHudVisible", StatusHudView::isEnabled()},
             {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -244,8 +240,6 @@ namespace chim {
             UtilitiesView::openFromMenu();
         } else if (action == "history") {
             HistoryView::openFromMenu();
-        } else if (action == "npcView") {
-            NpcView::toggleFromMenu();
         } else if (action == "browserHome") {
             BrowserView::openFromMenu(BrowserView::Page::HOME);
         } else if (action == "requestLogs") {
@@ -256,10 +250,8 @@ namespace chim {
             BackgroundLifeView::openFromMenu();
         } else if (action == "questManager") {
             BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER);
-        } else if (action == "overlay") {
-            StatusHudView::toggleOverlayFromMenu();
-        } else if (action == "statusHud") {
-            StatusHudView::toggleStatusFromMenu();
+        } else if (action == "infoHud") {
+            StatusHudView::toggleFromMenu();
         } else if (action == "actions") {
             SettingsView::openFromMenu();
         } else if (action == "interact") {
@@ -271,10 +263,6 @@ namespace chim {
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
-            sendState();
-        } else if (action == "npcViewProfile") {
-            // Folds or unfolds Terminator View's Profile & LLMs group; the menu stays open, as above.
-            NpcView::setProfileShown(!NpcView::isProfileShown());
             sendState();
         } else {
             spdlog::warn("master_menu_command_ignored reason=unknown_action");
