@@ -1,16 +1,21 @@
 ; CHIM page in SkyUI's Mod Configuration Menu. Configuration pages show the settings chim.dll uses,
 ; and the Status page shows the plugin's state when the page was opened. Every value comes from the
-; CHIM_Functions getters.
-; Editable here:
+; CHIM_Functions getters, and every setting row can be changed and has a Default (its built-in value):
 ; - Keys (Controls page): a new key applies at once, without a restart, through setConfigKey, which
 ;   also writes the line back into chim.ini. SkyUI's conflict prompt guards keys of the game and other
 ;   mods; a key another CHIM control has is moved after asking, since no two CHIM keys share a code.
-;   The unmap button unbinds a key and Default restores its built-in key.
-; - On/off settings: saved to chim.ini through setConfigFlag and applied the next time the game starts.
-; Numbers, text and status rows stay read-only (disabled), so chim.ini is edited for those while Skyrim
-; is closed.
+;   The unmap button unbinds a key.
+; - Rechat mode: a menu; applies at once through setConfigText and is saved to chim.ini.
+; - On/off settings, numbers (sliders) and the server addresses (text input): saved to chim.ini through
+;   setConfigFlag, setConfigNumber and setConfigText, and used from the next time the game starts.
+;   chim.dll checks every value against the setting's range, step or allowed form before saving it.
+; Status rows are not settings and stay read-only.
 ; It overrides SkyUI's OnConfigManagerReady, which SkyUI's SDK copy of SKI_ConfigBase.psc leaves
-; out, so it compiles against SkyUI's full script sources (see docs/build-and-deploy.md).
+; out, so it compiles against SkyUI's full script sources (see docs/build-and-deploy.md). Those sources
+; are SkyUI 4's and have no text input option; the game's SkyUI 5.2 has one (option type 8, with the
+; OnOptionInputAccept event), so the address rows are added through AddOption, which both versions
+; share. SkyUI 5.2's own setter for the input box's starting text cannot be called from here, so the
+; box opens empty.
 Scriptname CHIM_MCMConfig extends SKI_ConfigBase
 
 ; Name of this menu in the MCM list. CHIM.esp sets no ModName on the quest, and SkyUI does not
@@ -22,25 +27,37 @@ string property PAGE_VOICE = "Voice & Audio" autoReadonly
 string property PAGE_DIALOGUE = "Dialogue & HUD" autoReadonly
 string property PAGE_WORLD = "NPCs & World" autoReadonly
 string property PAGE_STATUS = "Status" autoReadonly
-; Most options one page shows; the help lookup has room for this many. Papyrus array sizes must be
-; literals, so OnPageReset repeats this number.
+; Most options one page shows; the help and row lookups have room for this many. Papyrus array sizes
+; must be literals, so OnPageReset repeats this number.
 int property MAX_PAGE_OPTIONS = 32 autoReadonly
+
+; Kinds of setting rows.
+int property ROW_KEY = 1 autoReadonly
+int property ROW_FLAG = 2 autoReadonly
+int property ROW_NUMBER = 3 autoReadonly
+int property ROW_ADDRESS = 4 autoReadonly
+int property ROW_MENU = 5 autoReadonly
+; SkyUI 5's text input option type (OPTION_TYPE_INPUT in its SKI_ConfigBase).
+int property OPTION_TYPE_INPUT_SKYUI5 = 8 autoReadonly
 
 ; Help text of each option on the current page, by option ID; rebuilt on every page reset.
 int[] helpOptions
 string[] helpTexts
 int helpCount
 
-; Key options of the current page: option ID, chim.ini name and label; rebuilt on every page reset.
-int[] keyOptions
-string[] keySettings
-string[] keyLabels
-int keyCount
-
-; On/off options of the current page: option ID and chim.ini name; rebuilt on every page reset.
-int[] flagOptions
-string[] flagSettings
-int flagCount
+; Setting rows of the current page: option ID, kind, chim.ini name and label, and for numbers the
+; slider range and interval, the display format and the text shown for 0 ("" when 0 is a plain value).
+; Rebuilt on every page reset.
+int[] rowOptions
+int[] rowKinds
+string[] rowSettings
+string[] rowLabels
+float[] rowMin
+float[] rowMax
+float[] rowStep
+string[] rowFormats
+string[] rowZeroTexts
+int rowCount
 
 ; A new game: SkyUI runs this once, from OnInit and before it listens for the menu manager, so the
 ; name set here is the one the menu is first registered under.
@@ -85,13 +102,16 @@ event OnPageReset(string a_page)
 	helpOptions = new int[32]
 	helpTexts = new string[32]
 	helpCount = 0
-	keyOptions = new int[32]
-	keySettings = new string[32]
-	keyLabels = new string[32]
-	keyCount = 0
-	flagOptions = new int[32]
-	flagSettings = new string[32]
-	flagCount = 0
+	rowOptions = new int[32]
+	rowKinds = new int[32]
+	rowSettings = new string[32]
+	rowLabels = new string[32]
+	rowMin = new float[32]
+	rowMax = new float[32]
+	rowStep = new float[32]
+	rowFormats = new string[32]
+	rowZeroTexts = new string[32]
+	rowCount = 0
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
 	if CHIM_Functions.getPluginVersion() == ""
@@ -125,44 +145,111 @@ endEvent
 
 ; A key option got a new key from SkyUI's key dialog, or the unmap button (-1).
 event OnOptionKeyMapChange(int a_option, int a_keyCode, string a_conflictControl, string a_conflictName)
-	int index = KeyIndex(a_option)
-	if index >= 0
-		RequestKey(index, a_keyCode, a_conflictControl, a_conflictName)
+	int row = RowOf(a_option, ROW_KEY)
+	if row >= 0
+		RequestKey(row, a_keyCode, a_conflictControl, a_conflictName)
 	endif
 endEvent
 
-; Default on a key restores its built-in key, which may be none.
+; Default restores the built-in value of any setting row.
 event OnOptionDefault(int a_option)
-	int index = KeyIndex(a_option)
-	if index < 0
+	int row = RowOf(a_option, 0)
+	if row < 0
 		return
 	endif
-	int defaultCode = CHIM_Functions.getConfigKeyDefault(keySettings[index])
-	if defaultCode < 0
-		return
+	int kind = rowKinds[row]
+	string setting = rowSettings[row]
+	if kind == ROW_KEY
+		int defaultCode = CHIM_Functions.getConfigKeyDefault(setting)
+		if defaultCode < 0
+			return
+		endif
+		string conflictControl = ""
+		if defaultCode > 0
+			conflictControl = Input.GetMappedControl(defaultCode)
+		endif
+		RequestKey(row, defaultCode, conflictControl, "")
+	elseif kind == ROW_FLAG
+		SaveFlag(a_option, setting, CHIM_Functions.getConfigFlagDefault(setting))
+	elseif kind == ROW_NUMBER
+		float defaultValue = CHIM_Functions.getConfigNumberDefault(setting)
+		if defaultValue >= 0.0
+			SaveNumber(a_option, row, defaultValue)
+		endif
+	elseif kind == ROW_MENU
+		SaveMenu(a_option, setting, CHIM_Functions.getConfigTextDefault(setting))
+	elseif kind == ROW_ADDRESS
+		string defaultText = CHIM_Functions.getConfigTextDefault(setting)
+		if ShowMessage("Set " + rowLabels[row] + " back to " + AddressText(defaultText) + "?\n\nIt is used from the next time the game starts.", true, "$Yes", "$No")
+			SaveAddress(setting, defaultText)
+		endif
 	endif
-	string conflictControl = ""
-	if defaultCode > 0
-		conflictControl = Input.GetMappedControl(defaultCode)
-	endif
-	RequestKey(index, defaultCode, conflictControl, "")
 endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
-	int i = 0
-	while i < flagCount
-		if flagOptions[i] == a_option
-			bool value = !CHIM_Functions.getConfigFlag(flagSettings[i])
-			if CHIM_Functions.setConfigFlag(flagSettings[i], value)
-				SetToggleOptionValue(a_option, value)
-			else
-				ShowMessage("CHIM could not save this setting to chim.ini. Check that the file is not read-only.", false)
-			endif
-			return
-		endif
-		i += 1
-	endWhile
+	int row = RowOf(a_option, ROW_FLAG)
+	if row >= 0
+		SaveFlag(a_option, rowSettings[row], !CHIM_Functions.getConfigFlag(rowSettings[row]))
+	endif
+endEvent
+
+; Opens a number's slider at its current value, with its built-in value as the dialog's default. The
+; range grows to take in a chim.ini value outside it, so opening the slider never changes the value.
+event OnOptionSliderOpen(int a_option)
+	int row = RowOf(a_option, ROW_NUMBER)
+	if row < 0
+		return
+	endif
+	float value = CHIM_Functions.getConfigNumber(rowSettings[row])
+	float defaultValue = CHIM_Functions.getConfigNumberDefault(rowSettings[row])
+	float low = rowMin[row]
+	float high = rowMax[row]
+	if value < low
+		low = value
+	endif
+	if value > high
+		high = value
+	endif
+	SetSliderDialogStartValue(value)
+	SetSliderDialogDefaultValue(defaultValue)
+	SetSliderDialogRange(low, high)
+	SetSliderDialogInterval(rowStep[row])
+endEvent
+
+event OnOptionSliderAccept(int a_option, float a_value)
+	int row = RowOf(a_option, ROW_NUMBER)
+	if row >= 0
+		SaveNumber(a_option, row, a_value)
+	endif
+endEvent
+
+; Rechat mode: the modes the server accepts, current one selected.
+event OnOptionMenuOpen(int a_option)
+	int row = RowOf(a_option, ROW_MENU)
+	if row < 0
+		return
+	endif
+	SetMenuDialogOptions(RechatModes())
+	SetMenuDialogStartIndex(RechatModeIndex(CHIM_Functions.getConfigText(rowSettings[row])))
+	SetMenuDialogDefaultIndex(RechatModeIndex(CHIM_Functions.getConfigTextDefault(rowSettings[row])))
+endEvent
+
+event OnOptionMenuAccept(int a_option, int a_index)
+	int row = RowOf(a_option, ROW_MENU)
+	string[] modes = RechatModes()
+	if row >= 0 && a_index >= 0 && a_index < modes.Length
+		SaveMenu(a_option, rowSettings[row], modes[a_index])
+	endif
+endEvent
+
+; SkyUI 5's text input dialog was accepted for a server address. An empty entry changes nothing, since
+; the box opens empty; Default restores the built-in address.
+event OnOptionInputAccept(int a_option, string a_input)
+	int row = RowOf(a_option, ROW_ADDRESS)
+	if row >= 0 && a_input != ""
+		SaveAddress(rowSettings[row], a_input)
+	endif
 endEvent
 
 ; Lets SkyUI warn other mods' menus about a key CHIM uses.
@@ -203,34 +290,23 @@ endFunction
 ; How AI voice lines are played and recorded.
 function ShowVoice()
 	AddHeaderOption("Playback")
-	AddNumber("Main Volume", "Audio.Volume", "{0}%", "", "Volume of every AI voice line.")
-	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines.")
+	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
+	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("Voice & Face")
-	AddNumber("Max Recording Time", "Voice.MaxSeconds", "{1} s", "", "A push-to-talk recording still held at this length is discarded.")
-	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", "{1}", "", "Strength of the mouth movement while a line plays.")
+	AddNumber("Max Recording Time", "Voice.MaxSeconds", 1.0, 15.0, 0.5, "{1} s", "", "A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.")
+	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
 	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.")
 endFunction
 
 ; Rechat follow-ups between NPCs and the Recent Context viewer.
 function ShowDialogue()
 	AddHeaderOption("Rechat")
-	string mode = CHIM_Functions.getConfigText("Dialogue.RechatMode")
-	string modeName = "Off"
-	if mode == "tight"
-		modeName = "Tight"
-	elseif mode == "conversational"
-		modeName = "Conversational"
-	elseif mode == "group"
-		modeName = "Group"
-	elseif mode == "random"
-		modeName = "Random"
-	endif
-	AddHelp(AddTextOption("Rechat", modeName, OPTION_FLAG_DISABLED), ConfigHelp("Dialogue.RechatMode", "Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first."))
-	AddNumber("Max Follow-ups", "Dialogue.RechatMaxTurns", "{0}", "Unlimited", "NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load. A fraction rounds down.")
+	AddRechatMode("Rechat", "Dialogue.RechatMode", "Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.")
+	AddNumber("Max Follow-ups", "Dialogue.RechatMaxTurns", 0.0, 20.0, 1.0, "{0}", "Unlimited", "NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.")
 	AddFlag("Stop While Sneaking", "Dialogue.RechatOffWhileSneaking", "No follow-up is requested while you sneak.")
 
 	SetCursorPosition(1)
@@ -242,17 +318,17 @@ endFunction
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.
 function ShowWorld()
 	AddHeaderOption("Ranges")
-	AddNumber("NPC Discovery Range", "Npcs.AddDistance", "{0} units", "No limit", "NPCs farther than this are registered once they come closer. About 70 units per metre.")
-	AddNumber("Hearing Range", "Context.ListenDistance", "{0} units", "", "Ambient dialogue farther than this is not reported.")
-	AddNumber("Nearby Actor Range", "Context.NearbyDistance", "{0} units", "", "Actors within this distance are sent with each of your lines, so the line can name them.")
+	AddNumber("NPC Discovery Range", "Npcs.AddDistance", 0.0, 16384.0, 256.0, "{0} units", "No limit", "NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.")
+	AddNumber("Hearing Range", "Context.ListenDistance", 256.0, 16384.0, 128.0, "{0} units", "", "Ambient dialogue farther than this is not reported. About 70 units per metre.")
+	AddNumber("Nearby Actor Range", "Context.NearbyDistance", 512.0, 32768.0, 256.0, "{0} units", "", "Actors within this distance are sent with each of your lines, so the line can name them.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("Seats")
-	AddNumber("Seat Search Range", "Seat.SearchRadius", "{0} units", "", "Seats farther than this from you are not considered for Take a seat.")
-	AddNumber("Seat Duration", "Seat.DurationGameHours", "{1} game hours", "", "How long a seated NPC stays seated, in in-game hours.")
+	AddNumber("Seat Search Range", "Seat.SearchRadius", 100.0, 8100.0, 100.0, "{0} units", "", "Seats farther than this from you are not considered for Take a seat.")
+	AddNumber("Seat Duration", "Seat.DurationGameHours", 0.5, 72.0, 0.5, "{1} game hours", "", "How long a seated NPC stays seated, in in-game hours.")
 endFunction
 
-; The plugin's state when the page opened on the left, the server addresses in use on the right.
+; The plugin's state when the page opened on the left, the server addresses on the right.
 function ShowStatus()
 	AddHeaderOption("Status When Opened")
 	AddStatus("chim.dll", CHIM_Functions.getPluginVersion(), "Version and build of the running CHIM plugin.")
@@ -261,14 +337,43 @@ function ShowStatus()
 	AddStatus("Better Facial Animations", StatusText(CHIM_Functions.isDependencyLoaded("BetterFacialAnimations"), "Loaded", "Not loaded"), "Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.")
 
 	SetCursorPosition(1)
-	AddHeaderOption("Server Address in Use")
-	AddHelp(AddTextOption("API", CHIM_Functions.getConfigText("Connection.ApiUrl"), OPTION_FLAG_DISABLED), ConfigHelp("Connection.ApiUrl", "Address chim.dll sends requests to."))
-	AddHelp(AddTextOption("Socket", CHIM_Functions.getConfigText("Connection.SocketUrl"), OPTION_FLAG_DISABLED), ConfigHelp("Connection.SocketUrl", "Address the server pushes messages through. When SocketUrl is not set it is made from ApiUrl."))
+	AddHeaderOption("Server Address")
+	AddAddress("API", "Connection.ApiUrl", "Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chevo.")
+	AddAddress("Socket", "Connection.SocketUrl", "Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.")
 endFunction
 
-; A status row: read-only like every other row, and checked once, when the page opened.
+; A status row: read-only, since it is not a setting, and checked once, when the page opened.
 function AddStatus(string a_label, string a_value, string a_help)
 	AddHelp(AddTextOption(a_label, a_value, OPTION_FLAG_DISABLED), a_help + " Checked when this page opened; reopen the page to check again.")
+endFunction
+
+; Records a setting row of the current page and returns its index, or -1 when the page is full.
+int function AddRow(int a_option, int a_kind, string a_setting, string a_label)
+	if rowCount >= MAX_PAGE_OPTIONS
+		Debug.Trace("CHIM_MCMConfig: more than " + MAX_PAGE_OPTIONS + " setting rows on one page; " + a_setting + " cannot be changed.")
+		return -1
+	endif
+	rowOptions[rowCount] = a_option
+	rowKinds[rowCount] = a_kind
+	rowSettings[rowCount] = a_setting
+	rowLabels[rowCount] = a_label
+	rowCount += 1
+	return rowCount - 1
+endFunction
+
+; Index of a_option among the setting rows of this page, or -1. a_kind 0 matches any kind.
+int function RowOf(int a_option, int a_kind)
+	int i = 0
+	while i < rowCount
+		if rowOptions[i] == a_option
+			if a_kind == 0 || rowKinds[i] == a_kind
+				return i
+			endif
+			return -1
+		endif
+		i += 1
+	endWhile
+	return -1
 endFunction
 
 ; A key setting the player can change: its key, or none when it is unbound. The unmap button unbinds it.
@@ -278,25 +383,8 @@ function AddKey(string a_label, string a_setting, string a_help)
 		keyCode = -1
 	endif
 	int option = AddKeyMapOption(a_label, keyCode, OPTION_FLAG_WITH_UNMAP)
-	if keyCount < MAX_PAGE_OPTIONS
-		keyOptions[keyCount] = option
-		keySettings[keyCount] = a_setting
-		keyLabels[keyCount] = a_label
-		keyCount += 1
-	endif
+	AddRow(option, ROW_KEY, a_setting, a_label)
 	AddHelp(option, a_help + " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in key; the unmap button unbinds it.")
-endFunction
-
-; Index of a_option among the key options of this page, or -1.
-int function KeyIndex(int a_option)
-	int i = 0
-	while i < keyCount
-		if keyOptions[i] == a_option
-			return i
-		endif
-		i += 1
-	endWhile
-	return -1
 endFunction
 
 ; Label of the CHIM key that has a_keyCode, other than a_except (a chim.ini name), or "".
@@ -336,11 +424,11 @@ string function KeyOwner(int a_keyCode, string a_except)
 	return ""
 endFunction
 
-; Gives key option a_index the code a_keyCode (-1 or 0 unbinds it) after the conflict prompts: another
+; Gives key row a_row the code a_keyCode (-1 or 0 unbinds it) after the conflict prompts: another
 ; CHIM key with that code is unbound once the player agrees; SkyUI's usual prompt covers the game's
 ; controls and other mods' keys.
-function RequestKey(int a_index, int a_keyCode, string a_conflictControl, string a_conflictName)
-	string setting = keySettings[a_index]
+function RequestKey(int a_row, int a_keyCode, string a_conflictControl, string a_conflictName)
+	string setting = rowSettings[a_row]
 	if a_keyCode < 0
 		a_keyCode = 0
 	endif
@@ -350,7 +438,7 @@ function RequestKey(int a_index, int a_keyCode, string a_conflictControl, string
 	if a_keyCode > 0
 		string owner = KeyOwner(a_keyCode, setting)
 		if owner != ""
-			if !ShowMessage("This key is already used by " + owner + ".\n\nUse it for CHIM " + keyLabels[a_index] + " and unbind " + owner + "?", true, "$Yes", "$No")
+			if !ShowMessage("This key is already used by " + owner + ".\n\nUse it for CHIM " + rowLabels[a_row] + " and unbind " + owner + "?", true, "$Yes", "$No")
 				return
 			endif
 		elseif a_conflictControl != "" && a_conflictName != ModName
@@ -376,34 +464,139 @@ function RequestKey(int a_index, int a_keyCode, string a_conflictControl, string
 	ForcePageReset()
 endFunction
 
-; A numeric setting. When a_zeroText is given, 0 has that special meaning and is shown as text.
-function AddNumber(string a_label, string a_setting, string a_format, string a_zeroText, string a_help)
+; A numeric setting with a slider from a_min to a_max in steps of a_step. When a_zeroText is given, 0
+; has that special meaning: the slider's lowest value (0) shows as that text.
+function AddNumber(string a_label, string a_setting, float a_min, float a_max, float a_step, string a_format, string a_zeroText, string a_help)
 	float value = CHIM_Functions.getConfigNumber(a_setting)
-	int option
-	if a_zeroText != "" && value == 0.0
-		option = AddTextOption(a_label, a_zeroText, OPTION_FLAG_DISABLED)
-	else
-		option = AddSliderOption(a_label, value, a_format, OPTION_FLAG_DISABLED)
+	int option = AddSliderOption(a_label, value, NumberFormat(a_format, a_zeroText, value))
+	int row = AddRow(option, ROW_NUMBER, a_setting, a_label)
+	if row >= 0
+		rowMin[row] = a_min
+		rowMax[row] = a_max
+		rowStep[row] = a_step
+		rowFormats[row] = a_format
+		rowZeroTexts[row] = a_zeroText
 	endif
-	AddHelp(option, ConfigHelp(a_setting, a_help))
+	AddHelp(option, a_help + NextStartHelp(a_setting))
+endFunction
+
+; The slider's display format for a_value: a_zeroText (no number) when a_value is 0 and 0 has a meaning.
+string function NumberFormat(string a_format, string a_zeroText, float a_value)
+	if a_zeroText != "" && a_value == 0.0
+		return a_zeroText
+	endif
+	return a_format
+endFunction
+
+; Saves a number row's new value; chim.dll checks its range and step.
+function SaveNumber(int a_option, int a_row, float a_value)
+	string setting = rowSettings[a_row]
+	int result = CHIM_Functions.setConfigNumber(setting, a_value)
+	if result < 0
+		ShowMessage("chim.dll refused this value for " + rowLabels[a_row] + ". Check chim.log.", false)
+	elseif result == 0
+		ShowMessage(NotSavedText(), false)
+	endif
+	float value = CHIM_Functions.getConfigNumber(setting)
+	SetSliderOptionValue(a_option, value, NumberFormat(rowFormats[a_row], rowZeroTexts[a_row], value))
 endFunction
 
 ; An on/off setting. Selecting it saves the other value to chim.ini, for the next game start.
 function AddFlag(string a_label, string a_setting, string a_help)
 	int option = AddToggleOption(a_label, CHIM_Functions.getConfigFlag(a_setting))
-	if flagCount < MAX_PAGE_OPTIONS
-		flagOptions[flagCount] = option
-		flagSettings[flagCount] = a_setting
-		flagCount += 1
-	endif
-	AddHelp(option, a_help + " Saved to chim.ini's " + a_setting + " and used from the next time the game starts.")
+	AddRow(option, ROW_FLAG, a_setting, a_label)
+	AddHelp(option, a_help + NextStartHelp(a_setting))
 endFunction
 
-; Help for a configuration value: what it does, and where chim.dll took the value from. chim.dll
-; keeps its built-in default when chim.ini is missing, leaves the setting out or gives an unusable
-; value, so the help does not claim the file was read.
-string function ConfigHelp(string a_setting, string a_help)
-	return a_help + " In use since game start: chim.ini's " + a_setting + ", or the default when it is not set or not valid. Read-only here."
+function SaveFlag(int a_option, string a_setting, bool a_value)
+	if CHIM_Functions.setConfigFlag(a_setting, a_value)
+		SetToggleOptionValue(a_option, a_value)
+	else
+		ShowMessage(NotSavedText(), false)
+	endif
+endFunction
+
+; Rechat mode as a menu of the modes the server accepts. It applies at once.
+function AddRechatMode(string a_label, string a_setting, string a_help)
+	int option = AddMenuOption(a_label, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
+	AddRow(option, ROW_MENU, a_setting, a_label)
+	AddHelp(option, a_help + " Applies at once, like the chat's Rechat control, and is saved to chim.ini's " + a_setting + ". Default: Off.")
+endFunction
+
+function SaveMenu(int a_option, string a_setting, string a_mode)
+	int result = CHIM_Functions.setConfigText(a_setting, a_mode)
+	if result < 0
+		ShowMessage("chim.dll refused this mode. Check chim.log.", false)
+		return
+	elseif result == 3
+		ShowMessage("The mode works now, but chim.ini could not be saved, so it lasts only until you quit.", false)
+	endif
+	SetMenuOptionValue(a_option, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
+endFunction
+
+; Rechat modes as the menu lists them; chim.dll accepts these names in any case.
+string[] function RechatModes()
+	string[] modes = new string[5]
+	modes[0] = "Off"
+	modes[1] = "Tight"
+	modes[2] = "Conversational"
+	modes[3] = "Group"
+	modes[4] = "Random"
+	return modes
+endFunction
+
+; Index of a_mode in RechatModes (case ignored, as Papyrus compares strings); 0 (Off) when unknown.
+int function RechatModeIndex(string a_mode)
+	int index = RechatModes().Find(a_mode)
+	if index < 0
+		return 0
+	endif
+	return index
+endFunction
+
+string function RechatModeName(string a_mode)
+	string[] modes = RechatModes()
+	return modes[RechatModeIndex(a_mode)]
+endFunction
+
+; A server address, edited in SkyUI 5's text input dialog and saved for the next game start.
+function AddAddress(string a_label, string a_setting, string a_help)
+	int option = AddOption(OPTION_TYPE_INPUT_SKYUI5, a_label, AddressText(CHIM_Functions.getConfigText(a_setting)), 0.0, 0)
+	AddRow(option, ROW_ADDRESS, a_setting, a_label)
+	AddHelp(option, a_help + " Select to type a new address; the box opens empty, and an empty entry changes nothing. Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini's " + a_setting + "; the connection keeps its current address until the game restarts. Default restores the built-in address.")
+endFunction
+
+; How an address shows: the empty socket address is made from the API address.
+string function AddressText(string a_address)
+	if a_address == ""
+		return "From API URL"
+	endif
+	return a_address
+endFunction
+
+function SaveAddress(string a_setting, string a_address)
+	int result = CHIM_Functions.setConfigText(a_setting, a_address)
+	if result == -2
+		ShowMessage("https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).", false)
+		return
+	elseif result < 0
+		ShowMessage("\"" + a_address + "\" is not an address chim.dll can use.\n\nType it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chevo.", false)
+		return
+	elseif result == 0
+		ShowMessage(NotSavedText(), false)
+		return
+	endif
+	ShowMessage("Saved. Restart the game to connect to the new address.", false)
+	ForcePageReset()
+endFunction
+
+; Help ending for a setting saved for the next start.
+string function NextStartHelp(string a_setting)
+	return " Saved to chim.ini's " + a_setting + " and used from the next time the game starts. Default restores the built-in value."
+endFunction
+
+string function NotSavedText()
+	return "CHIM could not save this setting to chim.ini. Check that the file is not read-only."
 endFunction
 
 ; Picks the text for a live yes/no signal.

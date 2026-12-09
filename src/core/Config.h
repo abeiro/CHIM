@@ -1,5 +1,6 @@
 // Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini. CHIM's keys can also be
 // changed while the game runs (the MCM): the live key codes are kept apart from the settings below.
+// The MCM saves its other changes to chim.ini for the next start; the settings below are not changed.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -255,6 +257,35 @@ namespace chim {
         // a key that conflicts. Each changed key is written back to chim.ini in place.
         static KeyChange setKey(Hotkey argKey, std::uint32_t argCode);
 
+        // A numeric chim.ini setting the MCM may change: its "Section.Key" name, where it lives in chim.ini,
+        // the range load accepts and the finest step a saved value keeps. load reads these settings with
+        // the same range, so the MCM can never save a value the next start would ignore.
+        struct NumberSetting {
+            std::string_view name;
+            std::string_view section;
+            std::string_view iniKey;
+            float            min;
+            float            max;
+            float            step;
+        };
+
+        // The editable numeric setting named argName (case ignored); nullptr for any other name.
+        static const NumberSetting* numberSetting(std::string_view argName);
+
+        // argValue rounded to argSetting's step, or nothing when it is not finite, not close to a step
+        // or outside the range.
+        static std::optional<float> checkedNumber(const NumberSetting& argSetting, float argValue);
+
+        // argValue as chim.ini writes it: a whole number when the step is whole, else with the step's
+        // decimals and no trailing zeros (0.3, 6.5).
+        static std::string numberText(const NumberSetting& argSetting, float argValue);
+
+        // True for an address the plugin can connect to: scheme://host[:port][/path] with a scheme from
+        // argSchemes (lower case; the address may use any case), a host of letters, digits, dots and
+        // hyphens or a bracketed IPv6 address, a port of 1 to 65535 and a path of URL characters only.
+        // No spaces, quotes, control characters or line breaks, so it is always one chim.ini line.
+        static bool validServerUrl(std::string_view argUrl, std::initializer_list<std::string_view> argSchemes);
+
         // Rewrites the value of argSection's argKey in chim.ini, the file load read, keeping every other
         // line and comment as it is. A missing key is added at the end of its section, a missing section
         // at the end of the file. Returns false when the file could not be read back or written.
@@ -269,6 +300,9 @@ namespace chim {
 
         // Stores argValue in argTarget when it is a number within [argMin, argMax]; logs it otherwise.
         static void number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget);
+
+        // The same with the range of the editable setting argName.
+        static void number(const std::string& argKey, const std::string& argValue, std::string_view argName, float& argTarget);
 
         // Reads an on/off value.
         static bool flag(const std::string& argValue);

@@ -7,6 +7,7 @@
 #include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglLetterCourier.h"
@@ -22,6 +23,7 @@
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
@@ -360,7 +362,8 @@ namespace {
     };
 
     constexpr ReadableSetting<std::string> TEXT_SETTINGS[] = {
-        {"Dialogue.RechatMode", [](const chim::Config& argConfig) { return argConfig.rechatMode; }},
+        // The mode in use now: the chat's Rechat control and the MCM change it while the game runs.
+        {"Dialogue.RechatMode", [](const chim::Config&) { return std::string(chim::DialogueResults::rechatMode()); }},
         {"Connection.ApiUrl", [](const chim::Config& argConfig) { return argConfig.apiUrl; }},
         {"Connection.SocketUrl", [](const chim::Config& argConfig) { return argConfig.socketUrl; }},
     };
@@ -394,19 +397,62 @@ namespace {
         return argFallback;
     }
 
-    // On/off settings the MCM saved to chim.ini this session, by allowlisted name. They apply the next time
-    // the game starts; until then getConfigFlag reports the saved value, so the MCM shows what was chosen.
-    std::mutex                        savedFlagsLock;
-    std::vector<std::pair<std::string, bool>> savedFlags;
+    // Settings the MCM saved to chim.ini this session, by allowlisted name. They apply the next time the
+    // game starts; until then the getters report the saved value, so the MCM shows what was chosen.
+    template <class T>
+    class SavedValues {
+    public:
+        std::optional<T> find(std::string_view argName) {
+            std::lock_guard lock(mutex);
+            for (const auto& [name, value] : values) {
+                if (sameName(name, argName)) {
+                    return value;
+                }
+            }
+            return std::nullopt;
+        }
 
-    std::optional<bool> savedFlag(std::string_view argName) {
-        std::lock_guard lock(savedFlagsLock);
-        for (const auto& [name, value] : savedFlags) {
-            if (sameName(name, argName)) {
-                return value;
+        void store(std::string_view argName, T argValue) {
+            std::lock_guard lock(mutex);
+            const auto saved = std::ranges::find_if(values, [argName](const auto& argEntry) { return argEntry.first == argName; });
+            if (saved != values.end()) {
+                saved->second = std::move(argValue);
+            } else {
+                values.emplace_back(std::string(argName), std::move(argValue));
             }
         }
-        return std::nullopt;
+
+    private:
+        std::mutex                              mutex;
+        std::vector<std::pair<std::string, T>> values;
+    };
+
+    SavedValues<bool>        savedFlags;
+    SavedValues<float>       savedNumbers;
+    SavedValues<std::string> savedTexts;
+
+    // The built-in values, which chim.dll uses when chim.ini does not set a setting.
+    const chim::Config& builtInConfig() {
+        static const chim::Config defaults{};
+        return defaults;
+    }
+
+    // Rechat modes the server accepts, as chim.ini writes them; load and DialogueResults use the lower-case name.
+    constexpr std::array<std::string_view, 5> RECHAT_MODE_NAMES = {"Off", "Tight", "Conversational", "Group", "Random"};
+
+    // Writes one allowlisted setting ("Section.Key") to chim.ini.
+    bool writeSetting(std::string_view argName, std::string_view argValue) {
+        const auto dot = argName.find('.');
+        return chim::Config::writeIniValue(argName.substr(0, dot), argName.substr(dot + 1), argValue);
+    }
+
+    std::string trimmed(std::string_view argText) {
+        const auto first = argText.find_first_not_of(" \t");
+        if (first == std::string_view::npos) {
+            return {};
+        }
+        const auto last = argText.find_last_not_of(" \t");
+        return std::string(argText.substr(first, last - first + 1));
     }
 
     // Last check before CHIM_Helpers.RentRoomGrant changes the bed. False must leave the bed alone.
@@ -551,6 +597,11 @@ namespace chim {
         argVm->RegisterFunction("setConfigKey", SCRIPT_NAME, setConfigKey, false);
         argVm->RegisterFunction("getConfigKeyDefault", SCRIPT_NAME, getConfigKeyDefault, true);
         argVm->RegisterFunction("setConfigFlag", SCRIPT_NAME, setConfigFlag, false);
+        argVm->RegisterFunction("getConfigFlagDefault", SCRIPT_NAME, getConfigFlagDefault, true);
+        argVm->RegisterFunction("setConfigNumber", SCRIPT_NAME, setConfigNumber, false);
+        argVm->RegisterFunction("getConfigNumberDefault", SCRIPT_NAME, getConfigNumberDefault, true);
+        argVm->RegisterFunction("setConfigText", SCRIPT_NAME, setConfigText, false);
+        argVm->RegisterFunction("getConfigTextDefault", SCRIPT_NAME, getConfigTextDefault, true);
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
@@ -1149,11 +1200,14 @@ namespace chim {
     // may read it; keys are read from Config::key, whose codes are atomics. The allowlist keeps the MCM
     // from reaching anything else.
     float Papyrus::getConfigNumber(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedNumbers.find(argSetting)) {
+            return *saved;
+        }
         return readSetting(NUMBER_SETTINGS, argSetting, UNKNOWN_SETTING_NUMBER, "number");
     }
 
     bool Papyrus::getConfigFlag(RE::StaticFunctionTag*, std::string argSetting) {
-        if (const auto saved = savedFlag(argSetting)) {
+        if (const auto saved = savedFlags.find(argSetting)) {
             return *saved;
         }
         return readSetting(FLAG_SETTINGS, argSetting, false, "flag");
@@ -1202,23 +1256,124 @@ namespace chim {
             return false;
         }
         const auto name = found->name;
-        const auto dot = name.find('.');
-        if (!chim::Config::writeIniValue(name.substr(0, dot), name.substr(dot + 1), argValue ? "1" : "0")) {
+        if (!writeSetting(name, argValue ? "1" : "0")) {
             return false;
         }
-        std::lock_guard lock(savedFlagsLock);
-        const auto saved = std::ranges::find_if(savedFlags, [name](const auto& argEntry) { return argEntry.first == name; });
-        if (saved != savedFlags.end()) {
-            saved->second = argValue;
-        } else {
-            savedFlags.emplace_back(std::string(name), argValue);
-        }
+        savedFlags.store(name, argValue);
         spdlog::info("papyrus_config_flag_saved setting={} value={} applies=next_start", name, argValue);
         return true;
     }
 
+    bool Papyrus::getConfigFlagDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        for (const auto& setting : FLAG_SETTINGS) {
+            if (sameName(setting.name, argSetting)) {
+                return setting.read(builtInConfig());
+            }
+        }
+        spdlog::warn("papyrus_config_read_refused kind=flag_default setting={}", argSetting);
+        return false;
+    }
+
+    // Saves one editable number to chim.ini for the next start. Config stays as loaded: worker threads
+    // (speech, push-to-talk, registration) read it without a lock.
+    std::int32_t Papyrus::setConfigNumber(RE::StaticFunctionTag*, std::string argSetting, float argValue) {
+        const auto* setting = chim::Config::numberSetting(argSetting);
+        if (!setting) {
+            spdlog::warn("papyrus_config_write_refused kind=number setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        const auto value = chim::Config::checkedNumber(*setting, argValue);
+        if (!value) {
+            spdlog::warn("papyrus_config_write_refused kind=number setting={} value={} allowed={}..{} step={}", setting->name, argValue, setting->min,
+                setting->max, setting->step);
+            return -1;
+        }
+        if (!writeSetting(setting->name, chim::Config::numberText(*setting, *value))) {
+            return 0;
+        }
+        savedNumbers.store(setting->name, *value);
+        spdlog::info("papyrus_config_number_saved setting={} value={} applies=next_start", setting->name, *value);
+        return 1;
+    }
+
+    float Papyrus::getConfigNumberDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        const auto* setting = chim::Config::numberSetting(argSetting);
+        if (!setting) {
+            spdlog::warn("papyrus_config_read_refused kind=number_default setting={}", argSetting);
+            return UNKNOWN_SETTING_NUMBER;
+        }
+        for (const auto& readable : NUMBER_SETTINGS) {
+            if (readable.name == setting->name) {
+                return readable.read(builtInConfig());
+            }
+        }
+        return UNKNOWN_SETTING_NUMBER;
+    }
+
     std::string Papyrus::getConfigText(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedTexts.find(argSetting)) {
+            return *saved;
+        }
         return readSetting(TEXT_SETTINGS, argSetting, std::string{}, "text");
+    }
+
+    // Game thread. Rechat mode applies at once, like the chat's Rechat control, and is saved; the server
+    // addresses are saved for the next start, since the API client and socket take theirs when they start.
+    std::int32_t Papyrus::setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue) {
+        const auto value = trimmed(argValue);
+        if (sameName(argSetting, "Dialogue.RechatMode")) {
+            const auto mode = std::ranges::find_if(RECHAT_MODE_NAMES, [&value](auto argName) { return sameName(argName, value); });
+            if (mode == RECHAT_MODE_NAMES.end()) {
+                spdlog::warn("papyrus_config_write_refused kind=text setting=Dialogue.RechatMode reason=unknown_mode");
+                return -1;
+            }
+            std::string lowerMode(*mode);
+            std::ranges::transform(lowerMode, lowerMode.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            if (!chim::DialogueResults::setRechatMode(lowerMode)) {
+                return -1;
+            }
+            const auto saved = writeSetting("Dialogue.RechatMode", *mode);
+            spdlog::info("papyrus_config_rechat_mode_set mode={} saved={} applies=now", lowerMode, saved);
+            return saved ? 2 : 3;
+        }
+        const bool apiUrl = sameName(argSetting, "Connection.ApiUrl");
+        const bool socketUrl = sameName(argSetting, "Connection.SocketUrl");
+        if (!apiUrl && !socketUrl) {
+            spdlog::warn("papyrus_config_write_refused kind=text setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        // TLS is not built into chim.dll: the API client speaks plain http, the socket plain ws (an http
+        // address is read as ws). An empty SocketUrl is made from ApiUrl again at the next start.
+        const bool valid = apiUrl ? chim::Config::validServerUrl(value, {"http"})
+                                  : value.empty() || chim::Config::validServerUrl(value, {"http", "ws"});
+        if (!valid) {
+            const bool secure = chim::Config::validServerUrl(value, {"https", "wss"});
+            spdlog::warn("papyrus_config_write_refused kind=text setting={} reason={}", apiUrl ? "Connection.ApiUrl" : "Connection.SocketUrl",
+                secure ? "tls_not_supported" : "invalid_address");
+            return secure ? -2 : -1;
+        }
+        const std::string_view name = apiUrl ? "Connection.ApiUrl" : "Connection.SocketUrl";
+        if (!writeSetting(name, value)) {
+            return 0;
+        }
+        savedTexts.store(name, value);
+        spdlog::info("papyrus_config_text_saved setting={} transport={} applies=next_start", name, value.empty() ? std::string_view("from_api_url") : Log::transport(value));
+        return 1;
+    }
+
+    std::string Papyrus::getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        if (sameName(argSetting, "Dialogue.RechatMode")) {
+            return builtInConfig().rechatMode;
+        }
+        if (sameName(argSetting, "Connection.ApiUrl")) {
+            return builtInConfig().apiUrl;
+        }
+        if (sameName(argSetting, "Connection.SocketUrl")) {
+            // Empty: made from ApiUrl.
+            return {};
+        }
+        spdlog::warn("papyrus_config_read_refused kind=text_default setting={}", argSetting);
+        return {};
     }
 
     // Version from the SKSE plugin declaration and commit from BuildInfo, as the startup log shows them.
