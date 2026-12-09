@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
@@ -167,6 +168,7 @@ add_commonlibsse_plugin(
 		src/features/quests/QuestMilestones.cpp src/features/quests/QuestMilestones.h
 		src/features/bgl/BglRoster.cpp src/features/bgl/BglRoster.h
 		src/features/bgl/BglPlaces.cpp src/features/bgl/BglPlaces.h
+		src/features/bgl/TravelDestinations.cpp src/features/bgl/TravelDestinations.h
 		src/features/bgl/BglTerrain.cpp src/features/bgl/BglTerrain.h
 		src/features/bgl/BglMapTiles.cpp src/features/bgl/BglMapTiles.h
 		src/skyrim/WorldLod.cpp src/skyrim/WorldLod.h
@@ -184,6 +186,7 @@ add_commonlibsse_plugin(
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
+		src/features/orders/FollowPace.cpp src/features/orders/FollowPace.h
 		src/features/orders/OrderQuest.cpp src/features/orders/OrderQuest.h
 		src/features/orders/SeatOrder.cpp src/features/orders/SeatOrder.h
 		src/features/orders/SleepOrder.cpp src/features/orders/SleepOrder.h
@@ -264,6 +267,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/ConversationManners.cpp src/features/dialogue/ConversationManners.h
 		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h

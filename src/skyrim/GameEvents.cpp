@@ -40,6 +40,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/PluginDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/OpenMic.h"
@@ -56,6 +57,7 @@
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
 #include "features/quests/QuestMemory.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/QuestMilestones.h"
@@ -163,6 +165,8 @@ namespace chim {
                 // After push-to-talk, so a key press in the same update wins over open mic.
                 OpenMic::get().onInputPoll();
             }
+            // Before the comment and bark polls, so a bark asked for in this fight is queued behind the cancel.
+            ConversationManners::onPlayerUpdate(*argPlayer);
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
                 DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
@@ -473,6 +477,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
+            FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
             ConfirmedTrading::get().onDisconnected();
@@ -480,6 +485,9 @@ namespace chim {
             HireCarriage::get().cancel("cancelled");
             MakeFollower::get().cancel("cancelled");
             DialogueResults::resetRechat(true);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
+            }
             PushToTalk::get().cancel("disconnect");
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
@@ -679,6 +687,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();
@@ -727,6 +736,7 @@ namespace chim {
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
+                FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
                 ConfirmedTrading::get().onGameEnding();

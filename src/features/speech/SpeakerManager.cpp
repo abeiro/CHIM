@@ -21,6 +21,7 @@
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 
 #include <algorithm>
 #include <cctype>
@@ -118,6 +119,13 @@ namespace chim {
                 return RE::PlayerCharacter::GetSingleton();
             }
             return RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
+        }
+
+        // True while argActor, the voice of argSpeakerId, can speak. The player and the narrator, who is
+        // voiced through the player, only need to be alive; an NPC must also be conscious.
+        bool ableToSpeak(RE::Actor& argActor, RE::FormID argSpeakerId) {
+            const bool npc = argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID;
+            return npc ? SpeakerEligibility::conscious(argActor) : !argActor.IsDead();
         }
 
         // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
@@ -373,6 +381,25 @@ namespace chim {
         }
     }
 
+    void SpeakerManager::dropWaitingLines() {
+        // Comment lines stay: combat barks and combat comments are retired by their own witnesses. Every
+        // dropped line is reported skipped, outside the lock, so nobody keeps waiting for it.
+        std::deque<QueuedLine> dropped;
+        {
+            std::lock_guard lock(mutex);
+            ++dropGeneration;
+            std::deque<QueuedLine> kept;
+            for (auto& entry : queue) {
+                (entry.line.commentCurrent ? kept : dropped).push_back(std::move(entry));
+            }
+            queue.swap(kept);
+        }
+        for (const auto& entry : dropped) {
+            report(entry.line, SpeechOutcome::SKIPPED);
+        }
+        spdlog::info("speech_waiting_lines_dropped count={}", dropped.size());
+    }
+
     void SpeakerManager::stopObsoleteNarrator() {
         std::lock_guard lock(mutex);
         if (activeNarrator && !activeNarrator()) {
@@ -534,6 +561,7 @@ namespace chim {
                 entry = std::move(queue.front());
                 queue.pop_front();
                 processingOrdinaryLine = !entry.line.commentCurrent;
+                takenDropGeneration = dropGeneration.load();
                 generation = entry.group ? entry.group->generation : stopGeneration.load();
             }
             const auto& line = entry.line;
@@ -580,7 +608,8 @@ namespace chim {
         bool admitted = false;
         {
             std::lock_guard lock(mutex);
-            admitted = microphoneHolder == 0 && current() &&
+            // A narrator line combat dropped before it was heard never starts; one being heard finishes.
+            admitted = microphoneHolder == 0 && current() && dropGeneration.load() == takenDropGeneration &&
                 (!argLine.microphoneEpoch || *argLine.microphoneEpoch == currentMicrophoneEpoch.load());
             speaking = admitted;
             speakingActor = admitted ? argLine.speakerId : 0;
@@ -757,10 +786,20 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // dropWaitingLines() ran after this line was taken. A line not yet heard is dropped with the rest.
+        // One being heard is finished: the turn, exchange and scene that the cancel retired no longer end it.
+        bool       heard = false;
+        const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
-            return stopGeneration.load() != argGeneration || (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
+            if (stopGeneration.load() != argGeneration || (argLine.commentCurrent && !argLine.commentCurrent()) ||
+                (argLine.journalCurrent && !argLine.journalCurrent())) {
+                return true;
+            }
+            if (dropped()) {
+                return !heard;
+            }
+            return (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
                 (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) ||
-                (argLine.commentCurrent && !argLine.commentCurrent()) || (argLine.journalCurrent && !argLine.journalCurrent()) ||
                 (argLine.playbackCurrent && !argLine.playbackCurrent());
         };
         const auto& audio = Config::get().audio;
@@ -803,6 +842,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
             speaking = !stopped;
+            heard = !stopped;
             speakingActor = stopped ? 0 : argLine.speakerId;
         }
         if (stopped) {
@@ -894,7 +934,7 @@ namespace chim {
 
         if (!aborted && argLine.rechatActorsCurrent) {
             if (argLine.rechatChild) {
-                aborted = !argLine.rechatActorsCurrent();
+                aborted = !argLine.rechatActorsCurrent() && !dropped();
             } else {
                 argLine.rechatActorsCurrent();
             }
@@ -956,7 +996,7 @@ namespace chim {
                 hasSnapshot = state->hasSnapshot;
             }
             if (stoppedByInput() || (hasSnapshot && snapshot.speakerGone) ||
-                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent())) {
+                (argLine.rechatChild && argLine.rechatActorsCurrent && !argLine.rechatActorsCurrent() && !dropped())) {
                 aborted = true;
                 break;
             }
@@ -1028,7 +1068,7 @@ namespace chim {
                     auto* groupActor = groupActorId != 0 && groupActorId != speakerId
                         ? RE::TESForm::LookupByID<RE::Actor>(groupActorId) : nullptr;
                     const bool groupActorGone = groupActorId != 0 && groupActorId != speakerId &&
-                        (!groupActor || !groupActor->Is3DLoaded() || groupActor->IsDead());
+                        (!groupActor || !groupActor->Is3DLoaded() || !SpeakerEligibility::conscious(*groupActor));
                     if (groupActorGone) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
@@ -1329,12 +1369,12 @@ namespace chim {
         // A narration part is voiced by the player, so the reply's NPC is checked on its own.
         if (argLine.groupActorId != 0 && argLine.groupActorId != argLine.speakerId) {
             auto* owner = RE::TESForm::LookupByID<RE::Actor>(argLine.groupActorId);
-            if (!owner || !owner->Is3DLoaded() || owner->IsDead()) {
+            if (!owner || !owner->Is3DLoaded() || !SpeakerEligibility::conscious(*owner)) {
                 return false;
             }
         }
         auto* actor = speakerActor(argLine.speakerId);
-        if (!actor || !actor->Is3DLoaded() || actor->IsDead()) {
+        if (!actor || !actor->Is3DLoaded() || !ableToSpeak(*actor, argLine.speakerId)) {
             return false;
         }
         if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
@@ -1401,7 +1441,7 @@ namespace chim {
         Snapshot snapshot;
         auto*    actor = speakerActor(argSpeakerId);
         auto*    playerCharacter = RE::PlayerCharacter::GetSingleton();
-        if (!actor || !playerCharacter || !actor->Is3DLoaded() || actor->IsDead()) {
+        if (!actor || !playerCharacter || !actor->Is3DLoaded() || !ableToSpeak(*actor, argSpeakerId)) {
             snapshot.speakerGone = true;
             return snapshot;
         }

@@ -262,6 +262,14 @@ namespace chim {
         // Hands a proven party member back to the stock follower package.
         void releaseForRecruitment(RE::Actor& argActor);
 
+        // Game thread: the pace of argActor's applied CHIM Follow or Follow Actor order, or nothing when it holds
+        // neither (an active follower on its own package holds no CHIM order). set_pace is offered only then.
+        std::optional<OrderQuest::Pace> followPace(RE::Actor& argActor);
+
+        // Game thread: sets the pace of that order's own slot packages. Returns the receipt reason: pace_set,
+        // unchanged (already that pace) or no_follow_order (the order ended or changed meanwhile).
+        const char* setFollowPace(RE::Actor& argActor, OrderQuest::Pace argPace);
+
         // Game thread, SKSE save callback: writes one entry per slot holding a settled order (no
         // cleanup, change or block pending), so loading this save keeps those NPCs sitting, sleeping,
         // waiting or following. Nothing is written when no slot holds one.

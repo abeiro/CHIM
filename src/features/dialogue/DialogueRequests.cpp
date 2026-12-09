@@ -20,8 +20,11 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
+#include "features/bgl/TravelDestinations.h"
+#include "features/orders/FollowPace.h"
 #include "features/dialogue/Toast.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -63,6 +66,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "skyrim/ActorEffects.h"
 #include "skyrim/ActorFactions.h"
 #include "features/rpc/NearbyItemRpc.h"
@@ -228,6 +232,11 @@ namespace chim {
         bool canListen(RE::Actor* argActor) {
             return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::isAllowedKind(argActor) &&
                 !EndConversation::get().unavailable(argActor);
+        }
+
+        // True for a listener that can also reply: knocked-out NPCs are listed as present but never asked.
+        bool canAnswer(RE::Actor* argActor) {
+            return canListen(argActor) && SpeakerEligibility::conscious(*argActor);
         }
 
         // Recheck the exact registered actor on the game thread and retain the original cell.
@@ -656,7 +665,7 @@ namespace chim {
         const auto listener = argTarget.listenerHandle.get();
         if (!listener || listener->GetFormID() != argTarget.listenerId ||
             RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
-            !canListen(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
+            !canAnswer(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
@@ -684,7 +693,7 @@ namespace chim {
         // The same eligibility and identity a group member needs, so an idle line never names an NPC that
         // actors.present would leave out. The form must still resolve to this exact actor.
         auto member = groupCandidate(argActor, argSession);
-        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor) {
+        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor || !SpeakerEligibility::mayVolunteer(*argActor)) {
             return std::nullopt;
         }
         return SpeechCandidate{member->formId, member->handle, 0, std::move(member->registration), member->characterId, std::move(member->name),
@@ -705,7 +714,8 @@ namespace chim {
         constexpr std::size_t MAX_CANDIDATES = 8;
         std::vector<SpeechCandidate> candidates;
         const auto add = [&](RE::Actor* argActor, std::uint64_t argJoined) {
-            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled()) {
+            // Nobody was pointed at, so sleepers are not offered.
+            if (!canListen(argActor) || !SpeakerEligibility::awake(*argActor) || argActor->IsDeleted() || argActor->IsDisabled()) {
                 return;
             }
             const auto distance = distanceToPlayer(argActor);
@@ -757,7 +767,7 @@ namespace chim {
             const auto actor = candidate.handle.get();
             if (!actor || actor->GetFormID() != candidate.formId ||
                 RE::TESForm::LookupByID<RE::Actor>(candidate.formId) != actor.get() ||
-                !canListen(actor.get()) || actor->IsDeleted() || actor->IsDisabled()) {
+                !canListen(actor.get()) || !SpeakerEligibility::awake(*actor) || actor->IsDeleted() || actor->IsDisabled()) {
                 continue;
             }
             const auto distance = distanceToPlayer(actor.get());
@@ -808,7 +818,7 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=listener_replaced listener={:08X}", argTarget.listenerId);
             return false;
         }
-        return LoadEpoch::matches(argTarget.session) && canListen(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
+        return LoadEpoch::matches(argTarget.session) && canAnswer(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
                sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
     }
 
@@ -907,7 +917,7 @@ namespace chim {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
-        if (!canListen(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
+        if (!canAnswer(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
@@ -1290,6 +1300,11 @@ namespace chim {
         // and only for a loaded, awake, managed listener who is not in combat. The same generation is
         // required again immediately before the POST is written.
         const auto comeCloserGeneration = directPlayerLine ? ServerHandshake::get().comeCloserGeneration() : std::nullopt;
+        // Move to, set pace and travel to follow the same rule, each with its own capability. The same generation is
+        // required again immediately before the POST is written.
+        const auto moveToGeneration = directPlayerLine ? ServerHandshake::get().moveToGeneration() : std::nullopt;
+        const auto setPaceGeneration = directPlayerLine ? ServerHandshake::get().setPaceGeneration() : std::nullopt;
+        const auto travelToGeneration = directPlayerLine ? ServerHandshake::get().travelToGeneration() : std::nullopt;
         // Equipping is offered only while this connection's health answer still has the capability,
         // and only on a direct line that already carries the listener inventory. The same generation
         // is required again immediately before the POST is written.
@@ -1373,6 +1388,27 @@ namespace chim {
         }
         if (comeCloserGeneration && ComeCloser::get().offer(*argListener, argSession, chainId, *comeCloserGeneration)) {
             body[ComeCloser::CAPABILITY] = 1;
+        }
+        if (moveToGeneration) {
+            nlohmann::json targets = nlohmann::json::array();
+            if (ComeCloser::get().offerMove(*argListener, argSession, chainId, *moveToGeneration, targets)) {
+                body[ComeCloser::MOVE_CAPABILITY] = 1;
+                body[ComeCloser::MOVE_TARGETS] = std::move(targets);
+            }
+        }
+        if (setPaceGeneration) {
+            nlohmann::json paces = nlohmann::json::array();
+            if (FollowPace::get().offer(*argListener, argSession, chainId, *setPaceGeneration, paces)) {
+                body[FollowPace::CAPABILITY] = 1;
+                body[FollowPace::OPTIONS] = std::move(paces);
+            }
+        }
+        if (travelToGeneration) {
+            nlohmann::json places = nlohmann::json::array();
+            if (TravelDestinations::collect(*argListener, places)) {
+                body[TravelDestinations::CAPABILITY] = 1;
+                body[TravelDestinations::DESTINATIONS] = std::move(places);
+            }
         }
         if (giveGoldGeneration) {
             nlohmann::json recipients = nlohmann::json::array();
@@ -1520,7 +1556,9 @@ namespace chim {
                 body.contains(OpenInventory::OPEN_CAPABILITY) ? openInventoryGeneration : std::nullopt,
                 body.contains(OpenInventory::GIFT_CAPABILITY) ? acceptGiftGeneration : std::nullopt);
             Training::get().noteDirectLine(chainId, body.contains(Training::CAPABILITY) ? trainingGeneration : std::nullopt);
-            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt);
+            ComeCloser::get().noteDirectLine(chainId, body.contains(ComeCloser::CAPABILITY) ? comeCloserGeneration : std::nullopt,
+                body.contains(ComeCloser::MOVE_CAPABILITY) ? moveToGeneration : std::nullopt);
+            FollowPace::get().noteDirectLine(chainId, body.contains(FollowPace::CAPABILITY) ? setPaceGeneration : std::nullopt);
             GiveGoldTo::get().noteDirectLine(chainId, body.contains(GiveGoldTo::CAPABILITY) ? giveGoldGeneration : std::nullopt);
             GiveItemTo::get().noteDirectLine(chainId, body.contains(GiveItemTo::CAPABILITY) ? giveItemGeneration : std::nullopt);
             TakeHeldItem::get().noteDirectLine(chainId, body.contains(TakeHeldItem::CAPABILITY) ? takeHeldItemGeneration : std::nullopt);
@@ -1711,6 +1749,7 @@ namespace chim {
                 }
                 return;
             }
+            ConversationManners::onRequestRefused(chainId);
             onRefused(argResponse, listenerName, session);
         };
         if (!scene) {
@@ -1731,7 +1770,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
+            moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1741,7 +1780,8 @@ namespace chim {
                                narrationPartsGeneration = sendsNarration ? narrationPartsGeneration : std::nullopt,
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
-                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
+                               endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
+                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, followActorGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1827,6 +1867,27 @@ namespace chim {
                 if (comeCloserGeneration && ServerHandshake::get().comeCloserGeneration() != comeCloserGeneration) {
                     if (argBody.erase(ComeCloser::CAPABILITY) > 0) {
                         spdlog::info("come_closer_dropped reason=server_capability_changed");
+                    }
+                }
+                if (moveToGeneration && ServerHandshake::get().moveToGeneration() != moveToGeneration) {
+                    const bool hadFlag = argBody.erase(ComeCloser::MOVE_CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(ComeCloser::MOVE_TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        spdlog::info("move_to_dropped reason=server_capability_changed");
+                    }
+                }
+                if (setPaceGeneration && ServerHandshake::get().setPaceGeneration() != setPaceGeneration) {
+                    const bool hadFlag = argBody.erase(FollowPace::CAPABILITY) > 0;
+                    const bool hadOptions = argBody.erase(FollowPace::OPTIONS) > 0;
+                    if (hadFlag || hadOptions) {
+                        spdlog::info("set_pace_dropped reason=server_capability_changed");
+                    }
+                }
+                if (travelToGeneration && ServerHandshake::get().travelToGeneration() != travelToGeneration) {
+                    const bool hadFlag = argBody.erase(TravelDestinations::CAPABILITY) > 0;
+                    const bool hadPlaces = argBody.erase(TravelDestinations::DESTINATIONS) > 0;
+                    if (hadFlag || hadPlaces) {
+                        spdlog::info("travel_to_dropped reason=server_capability_changed");
                     }
                 }
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
@@ -1990,6 +2051,7 @@ namespace chim {
                 OpenInventory::get().withdrawOffer(chainId);
                 Training::get().withdrawOffer(chainId);
                 ComeCloser::get().withdrawOffer(chainId);
+                FollowPace::get().withdrawOffer(chainId);
                 EquipGear::get().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
@@ -2019,6 +2081,10 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
+            // Only the player's own turns: an observation the NPC comments on was not said to it.
+            if (directPlayerLine || continueTurn) {
+                ConversationManners::giveAttention(*argListener, chainId);
+            }
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
@@ -2038,6 +2104,7 @@ namespace chim {
             OpenInventory::get().withdrawOffer(chainId);
             Training::get().withdrawOffer(chainId);
             ComeCloser::get().withdrawOffer(chainId);
+            FollowPace::get().withdrawOffer(chainId);
             EquipGear::get().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
@@ -2371,6 +2438,7 @@ namespace chim {
 
     void DialogueRequests::cancelReplies() {
         VanillaQuestDialogue::get().invalidate("player_cancel");
+        ConversationManners::releaseAttention("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "player_cancel");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
@@ -2380,6 +2448,7 @@ namespace chim {
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
@@ -2416,6 +2485,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        ConversationManners::releaseAttention("push_to_talk");
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "push_to_talk");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
@@ -2425,6 +2495,7 @@ namespace chim {
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
         Training::get().noteDirectLine({}, std::nullopt);
         ComeCloser::get().noteDirectLine({}, std::nullopt);
+        FollowPace::get().noteDirectLine({}, std::nullopt);
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
@@ -2455,6 +2526,26 @@ namespace chim {
             return;
         }
         postCancel("push_to_talk", DialogueResults::holdOlderReplies(), originEpoch);
+    }
+
+    void DialogueRequests::cancelRepliesForCombat() {
+        // The speaker is told first, so the sentence being heard survives the cancellation that follows.
+        // Combat barks and post-combat comments use their own server scopes and are not touched.
+        SpeakerManager::get().dropWaitingLines();
+        // A voice take in progress cancelled the older replies when it began. Cancelling again now would
+        // throw away the words the player is saying.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return;
+            }
+        }
+        ConversationManners::releaseAttention("combat");
+        ChatView::setStatus({});
+        if (const auto originEpoch = LoadEpoch::ready()) {
+            postCancel("combat_started", DialogueResults::holdOlderReplies(), originEpoch);
+        }
     }
 
     void DialogueRequests::postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch) {
@@ -2505,11 +2596,12 @@ namespace chim {
                 RE::Actor*  nearest = nullptr;
                 for (const auto& member : group) {
                     const auto actor = member.handle.get();
-                    if (looked && looked.get() == actor.get()) {
+                    if (looked && looked.get() == actor.get() && canAnswer(actor.get())) {
                         argReason = "crosshair";
                         return actor.get();
                     }
-                    if (!nearest || distanceToPlayer(actor.get()) < distanceToPlayer(nearest)) {
+                    if (actor && SpeakerEligibility::awake(*actor) &&
+                        (!nearest || distanceToPlayer(actor.get()) < distanceToPlayer(nearest))) {
                         nearest = actor.get();
                     }
                 }
@@ -2520,7 +2612,7 @@ namespace chim {
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = pick->target.get();
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-            if (canListen(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
+            if (canAnswer(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
                 argReason = "crosshair";
                 return actor;
             }
@@ -2530,25 +2622,33 @@ namespace chim {
     }
 
     RE::Actor* DialogueRequests::nearestListener() {
-        // highActorHandles holds the actors fully processed near the player.
+        // highActorHandles holds the actors fully processed near the player. Sleepers answer only when
+        // looked at. An NPC in a scene is taken only when no awake NPC outside one is in reach.
         auto*      processLists = RE::ProcessLists::GetSingleton();
         RE::Actor* nearest = nullptr;
+        RE::Actor* nearestBusy = nullptr;
         float      nearestDistance = MAX_LISTENER_DISTANCE;
+        float      busyDistance = MAX_LISTENER_DISTANCE;
         if (!processLists) {
             return nullptr;
         }
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
-            if (!canListen(actor.get())) {
+            if (!canListen(actor.get()) || !SpeakerEligibility::awake(*actor)) {
                 continue;
             }
             const auto distance = distanceToPlayer(actor.get());
-            if (distance <= nearestDistance) {
-                nearestDistance = distance;
-                nearest = actor.get();
+            if (SpeakerEligibility::mayVolunteer(*actor)) {
+                if (distance <= nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = actor.get();
+                }
+            } else if (distance <= busyDistance) {
+                busyDistance = distance;
+                nearestBusy = actor.get();
             }
         }
-        return nearest;
+        return nearest ? nearest : nearestBusy;
     }
 
     nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,
