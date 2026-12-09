@@ -63,6 +63,29 @@ namespace chim {
         return QuestJournalReading{found->complete, std::move(rows)};
     }
 
+    std::optional<std::string> QuestJournal::objectiveText(const RE::BGSQuestObjective& argObjective, std::uint32_t argInstance) {
+        // The same checks as a journal row: only the qualified runtime, only plain text after substitution.
+        const auto* quest = argObjective.ownerQuest;
+        const auto* raw = argObjective.displayText.c_str();
+        if (!supported() || !ActorCondition::onMainThread() || !quest || !raw || !*raw) {
+            return std::nullopt;
+        }
+        auto text = expandAliases(raw, *quest, argInstance);
+        if (!isPlainText(text, MAX_OBJECTIVE_BYTES)) {
+            return std::nullopt;
+        }
+        return text;
+    }
+
+    std::string QuestJournal::expandAliases(const char* argRaw, const RE::TESQuest& argQuest, std::uint32_t argInstance) {
+        // The function the journal menu uses to name the people and places of one quest instance.
+        using Expand = void (*)(RE::BSString*, const RE::TESQuest*, std::uint32_t);
+        const REL::Relocation<Expand> expand{RELOCATION_ID(23429, 23897)};
+        RE::BSString resolved(argRaw);
+        expand(&resolved, &argQuest, argInstance);
+        return Text::from(resolved.c_str());
+    }
+
     std::optional<ActiveQuestReading> QuestJournal::readActive(RE::PlayerCharacter& argPlayer) {
         // 1. Only quests the engine flags as tracked, that run and are live quest forms, are admitted;
         //    a quest whose name is not plain text is left out and makes the reading partial.
@@ -119,8 +142,6 @@ namespace chim {
         if (entries.size() > 4096 || entries.size() > entries.capacity() || (entries.size() && !entries.data())) {
             return std::nullopt;
         }
-        using Expand = void (*)(RE::BSString*, const RE::TESQuest*, std::uint32_t);
-        const REL::Relocation<Expand> expand{RELOCATION_ID(23429, 23897)};
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
         std::vector<Row> rows;
         std::size_t bytes = 0;
@@ -149,9 +170,7 @@ namespace chim {
                 complete = complete && admission == Admission::Skip;
                 continue;
             }
-            RE::BSString resolved(raw);
-            expand(&resolved, quest, entry.instanceID);
-            auto text = Text::from(resolved.c_str());
+            auto text = expandAliases(raw, *quest, entry.instanceID);
             if (text.empty() || text.find_first_of("<>") != std::string::npos || text.size() > MAX_OBJECTIVE_BYTES ||
                 std::ranges::any_of(text, [](unsigned char ch) { return ch < 32 || ch == 127; })) {
                 complete = false;

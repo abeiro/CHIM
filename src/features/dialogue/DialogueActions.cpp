@@ -3,6 +3,7 @@
 #include "features/dialogue/DialogueActions.h"
 #include "skyrim/GameTask.h"
 
+#include "core/Config.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/actions/CastSpellReceipt.h"
 
@@ -46,6 +47,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/NpcSurroundings.h"
+#include "skyrim/PerceptionScan.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
@@ -872,7 +874,20 @@ namespace chim {
             }
             return;
         }
-        const auto observation = describeSurroundings(scan);
+        auto observation = describeSurroundings(scan);
+        // What the NPC can actually see from its eyes (people and objects in its line of sight), after the roster.
+        if (Config::get().perceptionEnabled) {
+            const auto& config = Config::get();
+            const auto* cell = npc->GetParentCell();
+            const auto view = PerceptionScan::read(npc, config.perceptionFovDegrees,
+                cell && cell->IsInteriorCell() ? config.perceptionInteriorRange : config.perceptionExteriorRange);
+            if (view && !view->tags.empty()) {
+                const auto seen = "In your line of sight: " + view->toText() + ".";
+                if (observation.size() + seen.size() + 1 <= 4000) {
+                    observation += (observation.empty() ? "" : "\n") + seen;
+                }
+            }
+        }
         spdlog::info("dialogue_action_observed message_id={} action=inspect_surroundings npc={:08X} actors={} truncated={} bytes={}",
             argMessageId, *npcId, scan.actors.size(), scan.truncated, observation.size());
         if (argReceipt) {
