@@ -64,7 +64,7 @@ exact effect:
 > Allow it?
 
 It is shown in the CHIM confirmation (kind `narrator`, buttons Cancel / Allow, Cancel focused,
-page version 6). The game's message box (Cancel / Allow) asks instead when the dialog cannot own
+page version 7). The game's message box (Cancel / Allow) asks instead when the dialog cannot own
 the screen. Only Allow runs it.
 
 These all run nothing and ask for no reply:
