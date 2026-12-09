@@ -12,6 +12,7 @@
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
+#include "skyrim/ActorFactions.h"
 
 #include <algorithm>
 #include <atomic>
@@ -404,6 +405,14 @@ namespace chim {
             agent.voiceId = Text::limit(voiceName, MAX_DETAIL_LENGTH);
             agent.voiceTypeRid = ReferenceResolver::toRid(voice->GetFormID());
         }
+        for (auto& membership : ActorFactions::readAll(*argActor)) {
+            // A faction without an owning plugin cannot be stored by the server.
+            auto owner = ReferenceResolver::owningPlugin(membership.formId);
+            if (!owner.empty()) {
+                agent.factions.push_back({ReferenceResolver::toRid(membership.formId), std::move(owner), std::move(membership.name),
+                    membership.rank, membership.vendor, membership.crime});
+            }
+        }
         return agent;
     }
 
@@ -598,6 +607,20 @@ namespace chim {
             npc[VOICE_FIELD] = argAgent.voiceId;
             npc[VOICE_TYPE_FIELD] = argAgent.voiceTypeRid;
         }
+
+        // Always sent, also when empty, so the server replaces what it stored for this NPC before.
+        auto factions = nlohmann::json::array();
+        for (const auto& faction : argAgent.factions) {
+            nlohmann::json entry = {{"rid", faction.rid}, {"plugin", faction.plugin}, {"name", faction.name}, {"rank", faction.rank}};
+            if (faction.vendor) {
+                entry["vendor"] = true;
+            }
+            if (faction.crime) {
+                entry["crime"] = true;
+            }
+            factions.push_back(std::move(entry));
+        }
+        npc[FACTIONS_FIELD] = std::move(factions);
 
         // An NPC met during a load has no time yet; it is placed at the moment it is first sent.
         const auto gamets = argAgent.gamets > 0 ? argAgent.gamets : SaveState::currentGamets();

@@ -41,6 +41,11 @@ namespace chim {
         static bool supported();
         static std::optional<QuestJournalReading> read(RE::PlayerCharacter& player);
 
+        // Game thread: the text of argObjective as the journal words it for argInstance, with its aliases
+        // filled in. Nothing when the runtime is not the qualified one, the call is off the game thread or
+        // the text is not plain text of at most MAX_OBJECTIVE_BYTES, such as one with an unfilled alias.
+        static std::optional<std::string> objectiveText(const RE::BGSQuestObjective& argObjective, std::uint32_t argInstance);
+
         // True when argText is 1 to argLimit bytes of valid UTF-8, holds no ASCII or C1 control
         // character and no < or >, and is not only white space. Any thread; other Unicode text is kept as is.
         static bool isPlainText(std::string_view argText, std::size_t argLimit);
@@ -66,6 +71,9 @@ namespace chim {
             bool complete;
             std::vector<Row> rows;
         };
+
+        // Game thread, on the qualified runtime: the engine's journal substitution of argRaw for one instance.
+        static std::string expandAliases(const char* argRaw, const RE::TESQuest& argQuest, std::uint32_t argInstance);
 
         // Game thread: walks the qualified journal array within its index, time and text bounds and
         // asks argAdmit about the quest of every displayed, incomplete row before expanding its text.
