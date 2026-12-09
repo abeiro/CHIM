@@ -6,6 +6,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
+#include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglRoster.h"
 #include "features/context/VanillaDialogue.h"
@@ -20,12 +21,48 @@
 #include "features/speech/VanillaVoiceMute.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
+#include "skyrim/QuestJournal.h"
 
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace chim {
+    namespace {
+        // The SKSE save name carried by kSaveGame and kPreLoadGame: argLength bytes, cut at the first
+        // NUL if one comes earlier. Empty when SKSE sent none.
+        std::string saveFileName(const void* argData, std::uint32_t argLength) {
+            if (!argData || argLength == 0) {
+                return {};
+            }
+            std::string_view name(static_cast<const char*>(argData), argLength);
+            if (const auto end = name.find('\0'); end != std::string_view::npos) {
+                name = name.substr(0, end);
+            }
+            return std::string(name);
+        }
+
+        // The display name of where the player stands: the current location ("Whiterun"), else the
+        // cell's name (named interiors), else the worldspace's. Empty when none has a name.
+        std::string locationName(RE::PlayerCharacter& argPlayer) {
+            if (const auto* location = argPlayer.GetCurrentLocation()) {
+                if (auto name = Text::from(location->GetName()); !name.empty()) {
+                    return name;
+                }
+            }
+            if (const auto* cell = argPlayer.GetParentCell()) {
+                if (auto name = Text::from(cell->GetName()); !name.empty()) {
+                    return name;
+                }
+            }
+            if (const auto* worldspace = argPlayer.GetWorldspace()) {
+                return Text::from(worldspace->GetName());
+            }
+            return {};
+        }
+    }
+
     bool SaveState::install() {
         // SKSE calls these on the main thread: onSave while writing a save, onRevert before a load
         // or a new game, and onLoad for each record of the loaded save's co-save.
@@ -84,6 +121,16 @@ namespace chim {
         endingHandler = std::move(argHandler);
     }
 
+    void SaveState::noteSaveFile(const void* argData, std::uint32_t argLength) {
+        // kSaveGame comes right before the co-save callback of the same save.
+        pendingSaveFile = saveFileName(argData, argLength);
+    }
+
+    void SaveState::noteLoadFile(const void* argData, std::uint32_t argLength) {
+        // kPreLoadGame comes before onRevert and onLoad; onRevert leaves this name alone.
+        loadingSaveFile = saveFileName(argData, argLength);
+    }
+
     void SaveState::onNewGame() {
         // The server notices a new playthrough at its first save or load; a save/created right away
         // is the earliest point the game allows.
@@ -99,9 +146,22 @@ namespace chim {
     void SaveState::onGameLoaded() {
         // onLoad already ran for this save. Without a stored ID the save predates this feature, so
         // it starts a new playthrough; its gamets is then unknown and the current time is sent.
+        // Loading the same such save file again in this game session keeps the UUID it got the first
+        // time, so one old save does not turn into several playthroughs. Without a file name there is
+        // nothing to match, and a new UUID is made as before.
         if (currentPlaythroughId.empty()) {
-            currentPlaythroughId = Uuid::random();
-            spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
+            const auto known = loadingSaveFile.empty() ? unrecordedSaves.end() : unrecordedSaves.find(loadingSaveFile);
+            if (known != unrecordedSaves.end()) {
+                currentPlaythroughId = known->second;
+                spdlog::info("playthrough_reused playthrough_id={} reason=save_without_state save_file=\"{}\"", currentPlaythroughId,
+                    Text::limit(loadingSaveFile, SAVE_FILE_BYTES));
+            } else {
+                currentPlaythroughId = Uuid::random();
+                spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
+                if (!loadingSaveFile.empty() && unrecordedSaves.size() < UNRECORDED_SAVE_LIMIT) {
+                    unrecordedSaves.emplace(loadingSaveFile, currentPlaythroughId);
+                }
+            }
         }
         activate(false, loadedGamets >= 0 ? loadedGamets : currentGamets());
     }
@@ -128,10 +188,12 @@ namespace chim {
         // Before save/loaded is queued, so its answer always finds this session: quest milestones forget
         // the old game and read their watch once the server answers it.
         QuestMilestones::get().onLoadStarted({epoch, sessionId, currentPlaythroughId});
+        // A new game has no player object: the character is only named, and its race chosen, in
+        // character creation, so the first save after that carries them.
         if (argNewGame) {
-            post(CREATED_PATH, "save.created", argGamets, sessionId, epoch);
+            post(CREATED_PATH, "save.created", argGamets, sessionId, epoch, nlohmann::json::object());
         } else {
-            post(LOADED_PATH, "save.loaded", argGamets, sessionId, epoch);
+            post(LOADED_PATH, "save.loaded", argGamets, sessionId, epoch, readPlayer(loadingSaveFile));
         }
         {
             std::lock_guard lock(LoadEpoch::sessionMutex);
@@ -187,6 +249,31 @@ namespace chim {
         return currentGamets();
     }
 
+    nlohmann::json SaveState::readPlayer(const std::string& argSaveFile) {
+        // Runs from kPostLoadGame (the loaded save's player data is in place) and from the co-save
+        // save callback, both on the game thread. Only plain UTF-8 text is sent; anything else, an
+        // empty value or a level outside 1-1000 leaves its key out. Nothing is cached.
+        auto player = nlohmann::json::object();
+        const auto addText = [&player](const char* argKey, std::string argText, std::size_t argLimit) {
+            argText = Text::limit(std::move(argText), argLimit);
+            if (QuestJournal::isPlainText(argText, argLimit)) {
+                player[argKey] = std::move(argText);
+            }
+        };
+        if (auto* character = RE::PlayerCharacter::GetSingleton()) {
+            addText("name", Text::from(character->GetDisplayFullName()), PLAYER_NAME_BYTES);
+            if (const auto* race = character->GetRace()) {
+                addText("race", Text::from(race->GetName()), PLAYER_RACE_BYTES);
+            }
+            if (const auto level = character->GetLevel(); level >= 1 && level <= PLAYER_LEVEL_MAX) {
+                player["level"] = level;
+            }
+            addText("location", locationName(*character), PLAYER_LOCATION_BYTES);
+        }
+        addText("save_file", argSaveFile, SAVE_FILE_BYTES);
+        return player;
+    }
+
     void SaveState::onSave(SKSE::SerializationInterface* argInterface) {
         const auto narrator = NarratorCheckpoint::snapshot();
         const auto relationships = RelationshipCheckpoint::snapshot();
@@ -218,8 +305,11 @@ namespace chim {
             spdlog::warn("save_state_save_unsynchronized gamets={} reason=epoch_exhausted", gamets);
             return;
         }
+        // The save name was noted by kSaveGame just before this callback; it belongs to this save only.
+        auto player = readPlayer(pendingSaveFile);
+        pendingSaveFile.clear();
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        post(CREATED_PATH, "save.created", gamets, session ? session->sessionId : std::string(), 0);
+        post(CREATED_PATH, "save.created", gamets, session ? session->sessionId : std::string(), 0, std::move(player));
         if (auto* tasks = SKSE::GetTaskInterface(); session && tasks) {
             GameTask::add(tasks, [epoch = session->localEpoch]() {
                 if (LoadEpoch::isReady(epoch)) {
@@ -300,13 +390,23 @@ namespace chim {
         loadedGamets = -1;
     }
 
-    void SaveState::post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch) {
+    void SaveState::post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch,
+        nlohmann::json argPlayer) {
         // A plain message: the server answers once its data matches the save, but nothing here waits
         // for or retries that answer. ApiClient sends in order, so requests queued after this one reach
         // the server after it.
         nlohmann::json body = {{"type", argType}, {"playthrough_id", currentPlaythroughId}, {"gamets", argGamets}};
         if (!argSessionId.empty()) {
             body["session_id"] = argSessionId;
+        }
+        // The character's name for the "Continuing" notice; "your game" when it could not be read.
+        std::string continuing = "your game";
+        if (const auto name = argPlayer.find("name"); name != argPlayer.end() && name->is_string()) {
+            continuing = name->get<std::string>();
+        }
+        const auto playerKeys = argPlayer.size();
+        if (!argPlayer.empty()) {
+            body["player"] = std::move(argPlayer);
         }
         const std::string path = argPath;
         const LoadSession postedSession{argOriginEpoch, argSessionId, currentPlaythroughId};
@@ -329,7 +429,8 @@ namespace chim {
         // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
         // only asked in the game it was made in.
         const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets,
+                                                                             continuing](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
@@ -344,6 +445,19 @@ namespace chim {
                     NarratorDialogue::onSaveServerReady(postedSession);
                     // The server now plays this save, so its quest watch can be read at the save's time.
                     QuestMilestones::get().onSaveServerReady(postedSession, argGamets);
+                    // The player sees which character the server now follows. Shown on the game thread,
+                    // and only while the load it belongs to is still the one being played.
+                    if (path == LOADED_PATH) {
+                        if (const auto* tasks = SKSE::GetTaskInterface()) {
+                            GameTask::add(tasks, [postedSession, continuing]() {
+                                if (LoadEpoch::matches(postedSession)) {
+                                    const auto text = "Continuing " + continuing;
+                                    RE::DebugNotification(text.c_str(), nullptr, false);
+                                    spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
+                                }
+                            });
+                        }
+                    }
                 }
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
                     const auto& reply = argResponse.body["relationship_checkpoint"];
@@ -377,7 +491,8 @@ namespace chim {
             }
         }, argOriginEpoch);
         if (queued) {
-            spdlog::info("save_state_queued path={} playthrough_id={} gamets={} session_id={}", path, currentPlaythroughId, argGamets, Log::shown(sessionId));
+            spdlog::info("save_state_queued path={} playthrough_id={} gamets={} session_id={} player_keys={}", path, currentPlaythroughId, argGamets,
+                Log::shown(sessionId), playerKeys);
         } else {
             spdlog::error("save_state_not_queued path={} playthrough_id={} gamets={} session_id={}", path, currentPlaythroughId, argGamets,
                 Log::shown(sessionId));
