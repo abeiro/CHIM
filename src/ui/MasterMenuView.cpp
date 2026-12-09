@@ -15,6 +15,7 @@
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/SettingsView.h"
+#include "core/Config.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
@@ -39,16 +40,14 @@ namespace chim {
         }
     }
 
-    void MasterMenuView::init(std::uint32_t argToggleKey) {
-        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens.
-        toggleKey = argToggleKey;
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggleFromKey();
-                }
-            });
-        }
+    void MasterMenuView::init() {
+        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
+        // without a key, since the MCM can bind [Menu] ToggleKey while the game runs.
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::MenuToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggleFromKey();
+            }
+        });
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
             spdlog::warn("master_menu_disabled reason=prisma_missing");

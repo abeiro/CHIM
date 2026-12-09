@@ -105,7 +105,7 @@ namespace chim {
 
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key) and
         // to [Chat] ContextKey. Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
-        static void init(std::uint32_t argToggleKey, SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
+        static void init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
@@ -363,8 +363,6 @@ namespace chim {
         // arrived while the chat was closed, shown at the next opening. Game thread only; a load clears both.
         static inline std::string         applyingWebOperation;
         static inline std::string         webOutcome;
-        static inline std::uint32_t       toggleKey = 0;
-        static inline std::uint32_t       contextKey = 0;
         // Set by openFromWindow(DIRECTOR) and taken by the next open(): that opening arms Direct.
         static inline bool                directPending = false;
         static inline SubmitHandler       onSubmit;

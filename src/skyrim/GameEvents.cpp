@@ -304,14 +304,19 @@ namespace chim {
 
         // An input sink for one NPC key. The engine's input thread is not assumed to be the game thread:
         // the key-down is only matched and logged here, and argAction runs as a game-thread task.
-        void addNpcKeySink(RE::BSInputDeviceManager& argInput, std::uint32_t argKey, const char* argKeyName, void (*argAction)()) {
+        // The key is read on every batch, so a key the MCM changes or binds applies at once.
+        void addNpcKeySink(RE::BSInputDeviceManager& argInput, Hotkey argKey, const char* argKeyName, void (*argAction)()) {
             argInput.AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([argKey, argKeyName, argAction](RE::InputEvent* const& argEvents) {
+                const auto code = Config::key(argKey);
+                if (code == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != argKey) {
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != code) {
                         continue;
                     }
-                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, argKey, ActorCondition::onMainThread());
+                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, code, ActorCondition::onMainThread());
                     auto* tasks = SKSE::GetTaskInterface();
                     if (!tasks) {
                         spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
@@ -359,12 +364,15 @@ namespace chim {
 
         // An empty batch may still service pending dialogue work. Process keys first so a
         // new press can invalidate an earlier exchange.
+        // The keys are read on every batch, so keys the MCM changes apply at once. The open mic key counts
+        // only while open mic is installed.
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            PushToTalkInputSink(std::uint32_t argTalkKey, std::uint32_t argChatKey, std::uint32_t argVisionKey, std::uint32_t argOpenMicKey) :
-                talkKey(argTalkKey), chatKey(argChatKey), visionKey(argVisionKey), openMicKey(argOpenMicKey) {}
-
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                const auto talkKey = Config::key(Hotkey::PushToTalk);
+                const auto chatKey = Config::key(Hotkey::ChatToggle);
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                const auto openMicKey = OpenMic::get().installed() ? Config::key(Hotkey::OpenMic) : 0;
                 auto& ptt = PushToTalk::get();
                 bool deferDelivery = false;
                 std::optional<bool> actorThread;
@@ -444,12 +452,6 @@ namespace chim {
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
-
-        private:
-            std::uint32_t talkKey;
-            std::uint32_t chatKey;
-            std::uint32_t visionKey;
-            std::uint32_t openMicKey;
         };
     }
 
@@ -592,7 +594,6 @@ namespace chim {
                 // connection. A typed line carries the session of the epoch the chat captured before its
                 // game-thread queue, looked up here synchronously on the game thread.
                 ChatView::init(
-                    static_cast<std::uint32_t>(Config::get().chatToggleKey),
                     [](const std::string& argText, std::uint64_t argOriginEpoch, bool argDirector) {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("typed_line");
@@ -624,7 +625,7 @@ namespace chim {
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
-                MasterMenuView::init(static_cast<std::uint32_t>(Config::get().menuToggleKey));
+                MasterMenuView::init();
                 HistoryView::init();
                 BackgroundLifeView::init();
                 NpcView::init();
@@ -845,7 +846,7 @@ namespace chim {
                 argState.limit, argState.message});
         });
         UtilitiesView::init(
-            static_cast<std::uint32_t>(Config::get().utilitiesToggleKey), []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
+            []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
             [showProgress, showLocations, showMapTiles]() {
                 showProgress(VoiceExport::get().getProgress());
                 showLocations(LocationExport::get().getProgress());
@@ -971,27 +972,30 @@ namespace chim {
             QuestMemory::markJournalStale();
         });
 
+        // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
+        // a key while the game runs; each sink reads its key on every batch of input events.
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
-        const auto activateKey = static_cast<std::uint32_t>(Config::get().npcActivateKey);
-        auto*      input = RE::BSInputDeviceManager::GetSingleton();
-        if (activateKey != 0 && input) {
-            addNpcKeySink(*input, activateKey, "activate", activateCrosshairActor);
+        auto* input = RE::BSInputDeviceManager::GetSingleton();
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }
 
         // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
         // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
         // run again.
-        const auto resetKey = static_cast<std::uint32_t>(Config::get().npcResetKey);
-        if (resetKey != 0 && input) {
-            addNpcKeySink(*input, resetKey, "reset", resetCrosshairActor);
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
-        spdlog::info("npc_keys_registered activate={} reset={} input={}", activateKey, resetKey, input != nullptr);
+        spdlog::info("npc_keys_registered activate={} reset={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset), input != nullptr);
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
-        const auto interactKey = static_cast<std::uint32_t>(Config::get().interactKey);
-        if (interactKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([interactKey](RE::InputEvent* const& argEvents) {
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto interactKey = Config::key(Hotkey::Interact);
+                if (interactKey == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == interactKey) {
@@ -1000,19 +1004,20 @@ namespace chim {
                 }
             }));
         }
-        spdlog::info("interact_key_registered key={} input={}", interactKey, input != nullptr);
+        spdlog::info("interact_key_registered key={} input={}", Config::key(Hotkey::Interact), input != nullptr);
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
-        const auto talkKey = static_cast<std::uint32_t>(Config::get().voice.pushToTalkKey);
-        const auto visionKey = static_cast<std::uint32_t>(Config::get().soulgazeKey);
         if (input) {
-            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink(talkKey, static_cast<std::uint32_t>(Config::get().chatToggleKey), visionKey,
-                OpenMic::get().installed() ? static_cast<std::uint32_t>(Config::get().voice.openMicKey) : 0));
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink());
         }
 
-        if (visionKey != 0 && input) {
-            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([visionKey](RE::InputEvent* const& argEvents) {
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                if (visionKey == 0) {
+                    return;
+                }
                 for (auto* event = argEvents; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
                     // Press, hold and release go to SoulgazeKey: tap, double-tap and hold, or a plain press with

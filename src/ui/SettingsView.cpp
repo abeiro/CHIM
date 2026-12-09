@@ -247,8 +247,8 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
         } else if (!openingListener) {
             soulgazeProblem = nobody;
         }

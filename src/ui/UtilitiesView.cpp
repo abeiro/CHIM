@@ -3,6 +3,7 @@
 
 #include "ui/UtilitiesView.h"
 
+#include "core/Config.h"
 #include "core/Text.h"
 #include "core/LoadEpoch.h"
 #include "ui/MasterMenuView.h"
@@ -24,19 +25,17 @@ namespace chim {
         }
     }
 
-    void UtilitiesView::init(std::uint32_t argToggleKey, ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
-        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens.
-        toggleKey = argToggleKey;
+    void UtilitiesView::init(ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
+        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
+        // without a key, since the MCM can bind [Utilities] ToggleKey while the game runs.
         onExportVoices = std::move(argOnExportVoices);
         onStopVoices = std::move(argOnStopVoices);
         onOpen = std::move(argOnOpen);
-        if (toggleKey != 0) {
-            ViewSupport::listenForKeys([](std::uint32_t argKey) {
-                if (argKey == toggleKey) {
-                    toggle();
-                }
-            });
-        }
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::UtilitiesToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
 
         prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
         if (!prisma) {
@@ -59,7 +58,7 @@ namespace chim {
             const auto generation = latestDomGeneration.load();
             ViewSupport::onGameThread([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
         });
-        spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, toggleKey);
+        spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::UtilitiesToggle));
     }
 
     void UtilitiesView::onDomReady(std::uint64_t argGeneration) {

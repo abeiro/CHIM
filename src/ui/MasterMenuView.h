@@ -28,7 +28,7 @@ namespace chim {
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
-        static void init(std::uint32_t argToggleKey);
+        static void init();
 
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
@@ -83,6 +83,5 @@ namespace chim {
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
         // [Menu] ToggleKey as DirectInput code; 0 when no key is set.
-        static inline std::uint32_t toggleKey = 0;
     };
 }

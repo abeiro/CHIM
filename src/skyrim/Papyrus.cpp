@@ -23,6 +23,8 @@
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/ArrestPlayer.h"
+#include "features/dialogue/OpenMic.h"
+#include "features/dialogue/PushToTalk.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/CarriageTravel.h"
@@ -47,6 +49,8 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <optional>
+#include <vector>
 #include <cctype>
 #include <format>
 #include <regex>
@@ -318,15 +322,18 @@ namespace {
         T (*read)(const chim::Config&);
     };
 
+    // The keys come from Config::key, the codes in use now, which setConfigKey may have changed.
     constexpr ReadableSetting<float> NUMBER_SETTINGS[] = {
-        {"Chat.ToggleKey", [](const chim::Config& argConfig) { return argConfig.chatToggleKey; }},
-        {"Utilities.ToggleKey", [](const chim::Config& argConfig) { return argConfig.utilitiesToggleKey; }},
-        {"Menu.ToggleKey", [](const chim::Config& argConfig) { return argConfig.menuToggleKey; }},
-        {"Chat.ContextKey", [](const chim::Config& argConfig) { return argConfig.chatContextKey; }},
-        {"Voice.PushToTalkKey", [](const chim::Config& argConfig) { return argConfig.voice.pushToTalkKey; }},
-        {"Soulgaze.Key", [](const chim::Config& argConfig) { return argConfig.soulgazeKey; }},
-        {"Npcs.ActivateKey", [](const chim::Config& argConfig) { return argConfig.npcActivateKey; }},
-        {"Npcs.ResetKey", [](const chim::Config& argConfig) { return argConfig.npcResetKey; }},
+        {"Chat.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::ChatToggle)); }},
+        {"Utilities.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::UtilitiesToggle)); }},
+        {"Menu.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::MenuToggle)); }},
+        {"Chat.ContextKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::ChatContext)); }},
+        {"Voice.PushToTalkKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::PushToTalk)); }},
+        {"Voice.OpenMicKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::OpenMic)); }},
+        {"Soulgaze.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Soulgaze)); }},
+        {"Npcs.ActivateKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcActivate)); }},
+        {"Npcs.ResetKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcReset)); }},
+        {"Interact.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Interact)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
@@ -383,6 +390,21 @@ namespace {
         }
         spdlog::warn("papyrus_config_read_refused kind={} setting={}", argKind, argName);
         return argFallback;
+    }
+
+    // On/off settings the MCM saved to chim.ini this session, by allowlisted name. They apply the next time
+    // the game starts; until then getConfigFlag reports the saved value, so the MCM shows what was chosen.
+    std::mutex                        savedFlagsLock;
+    std::vector<std::pair<std::string, bool>> savedFlags;
+
+    std::optional<bool> savedFlag(std::string_view argName) {
+        std::lock_guard lock(savedFlagsLock);
+        for (const auto& [name, value] : savedFlags) {
+            if (sameName(name, argName)) {
+                return value;
+            }
+        }
+        return std::nullopt;
     }
 
     // Last check before CHIM_Helpers.RentRoomGrant changes the bed. False must leave the bed alone.
@@ -523,6 +545,10 @@ namespace chim {
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
         argVm->RegisterFunction("getConfigFlag", SCRIPT_NAME, getConfigFlag, true);
         argVm->RegisterFunction("getConfigText", SCRIPT_NAME, getConfigText, true);
+        // Writers run on the game thread, like the input sinks and the views they change.
+        argVm->RegisterFunction("setConfigKey", SCRIPT_NAME, setConfigKey, false);
+        argVm->RegisterFunction("getConfigKeyDefault", SCRIPT_NAME, getConfigKeyDefault, true);
+        argVm->RegisterFunction("setConfigFlag", SCRIPT_NAME, setConfigFlag, false);
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
@@ -1118,13 +1144,75 @@ namespace chim {
     }
 
     // Config is loaded before the virtual machine exists and never written afterwards, so any thread
-    // may read it; the allowlist keeps the MCM from reaching anything else.
+    // may read it; keys are read from Config::key, whose codes are atomics. The allowlist keeps the MCM
+    // from reaching anything else.
     float Papyrus::getConfigNumber(RE::StaticFunctionTag*, std::string argSetting) {
         return readSetting(NUMBER_SETTINGS, argSetting, UNKNOWN_SETTING_NUMBER, "number");
     }
 
     bool Papyrus::getConfigFlag(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedFlag(argSetting)) {
+            return *saved;
+        }
         return readSetting(FLAG_SETTINGS, argSetting, false, "flag");
+    }
+
+    // Game thread (registered without tasklets). The input sinks read Config::key on every event batch, so
+    // the new key works at once. Push-to-talk and open mic start their workers only when a key is set at
+    // load, so binding one of them for the first time starts its worker here.
+    std::int32_t Papyrus::setConfigKey(RE::StaticFunctionTag*, std::string argSetting, std::int32_t argKeyCode) {
+        const auto key = chim::Config::hotkeyNamed(argSetting);
+        if (!key) {
+            spdlog::warn("papyrus_config_write_refused kind=key setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        // SkyUI reports an unmapped key as -1.
+        const auto code = argKeyCode < 0 ? 0u : static_cast<std::uint32_t>(argKeyCode);
+        const auto change = chim::Config::setKey(*key, code);
+        if (!change.applied) {
+            return -1;
+        }
+        if (code != 0 && change.previous == 0) {
+            if (*key == chim::Hotkey::PushToTalk) {
+                chim::PushToTalk::get().start(chim::OpenMic::get().installed());
+            } else if (*key == chim::Hotkey::OpenMic && !chim::OpenMic::get().installed() && chim::OpenMic::get().start()) {
+                chim::PushToTalk::get().start(true);
+                chim::OpenMic::get().refreshSettings("mcm_key_bound");
+            }
+        }
+        return change.saved ? 1 : 0;
+    }
+
+    std::int32_t Papyrus::getConfigKeyDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        const auto key = chim::Config::hotkeyNamed(argSetting);
+        if (!key) {
+            spdlog::warn("papyrus_config_read_refused kind=key_default setting={}", argSetting);
+            return -1;
+        }
+        return static_cast<std::int32_t>(chim::Config::defaultKey(*key));
+    }
+
+    // Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts.
+    bool Papyrus::setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
+        const auto found = std::ranges::find_if(FLAG_SETTINGS, [&argSetting](const auto& argEntry) { return sameName(argEntry.name, argSetting); });
+        if (found == std::end(FLAG_SETTINGS)) {
+            spdlog::warn("papyrus_config_write_refused kind=flag setting={} reason=not_allowlisted", argSetting);
+            return false;
+        }
+        const auto name = found->name;
+        const auto dot = name.find('.');
+        if (!chim::Config::writeIniValue(name.substr(0, dot), name.substr(dot + 1), argValue ? "1" : "0")) {
+            return false;
+        }
+        std::lock_guard lock(savedFlagsLock);
+        const auto saved = std::ranges::find_if(savedFlags, [name](const auto& argEntry) { return argEntry.first == name; });
+        if (saved != savedFlags.end()) {
+            saved->second = argValue;
+        } else {
+            savedFlags.emplace_back(std::string(name), argValue);
+        }
+        spdlog::info("papyrus_config_flag_saved setting={} value={} applies=next_start", name, argValue);
+        return true;
     }
 
     std::string Papyrus::getConfigText(RE::StaticFunctionTag*, std::string argSetting) {
