@@ -179,7 +179,8 @@ namespace chim {
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
         static SpeakerManager& get();
 
-        // Starts the worker. Returns false, and logs why, when the thread cannot be created.
+        // Starts the worker and the audio prefetch thread. Returns false, and logs why, when the worker cannot be
+        // created; without the prefetch thread each line downloads its own audio as it starts.
         bool start();
 
         // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
@@ -277,11 +278,22 @@ namespace chim {
         // The parts of one SpeechGroup collecting their outcomes; defined in the source file.
         struct GroupState;
 
-        // One queued line. A group part also holds its group and the place its proof is written.
+        // A line's audio downloaded by the prefetch thread while the line before it plays. done is set once the
+        // download ended; wav is then the audio, or nullptr when the download failed, as download() returns it.
+        struct AudioPrefetch {
+            std::mutex                     mutex;
+            std::condition_variable        finished;
+            bool                           done = false;
+            std::shared_ptr<const WavData> wav;
+        };
+
+        // One queued line. A group part also holds its group and the place its proof is written. prefetch is set,
+        // under mutex, once the prefetch thread has started downloading the line's audio.
         struct QueuedLine {
             SpeechLine                                       line;
             std::shared_ptr<GroupState>                      group;
             std::shared_ptr<std::atomic<SpeechOutputProof>> proof;
+            std::shared_ptr<AudioPrefetch>                   prefetch;
         };
 
         SpeakerManager() = default;
@@ -289,9 +301,14 @@ namespace chim {
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
+        // Prefetch loop: downloads the audio of the line that plays next while the worker is busy, for the whole process.
+        void runPrefetch();
+
         // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
-        // set before the line's report when its audio or subtitle proved delivered.
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr);
+        // set before the line's report when its audio or subtitle proved delivered. argPrefetch, when set, holds
+        // the line's audio download that the prefetch thread already started.
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr,
+            const std::shared_ptr<AudioPrefetch>& argPrefetch = nullptr);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.
@@ -347,6 +364,9 @@ namespace chim {
         std::condition_variable wakeUp;
         std::deque<QueuedLine>  queue;
         std::thread             worker;
+        // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
+        std::condition_variable prefetchWakeUp;
+        std::thread             prefetcher;
         bool                    running = false;
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};

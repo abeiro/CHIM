@@ -148,6 +148,14 @@ attenuation) and `_bfa_dialogue`.
    are not affected.
 8. `SpeakerEligibility` is the one test of who may speak: an unconscious or dead NPC says no queued line,
    and a sleeping or in-scene NPC never starts a comment of its own.
+9. The next line's audio downloads while the current line plays (2026-12-09). A prefetch thread takes the
+   line at the front of the queue, marks it under the speaker lock and downloads its WAV; the worker then
+   takes that download instead of fetching the file as the line starts, so consecutive lines of a reply
+   follow each other without a download pause. Only one line is fetched ahead. A line dropped meanwhile
+   (stop, combat, microphone hold, new load) never plays: every check in `speak()` still runs, and the
+   download is simply discarded. Without the thread, each line downloads its own audio as before. The
+   server voices the next line while the current one is generated (chevo `api/v1/dialogue/PLAN.md`,
+   "Next line voiced ahead"), so the file is usually ready before it is fetched.
 
 ## Former open questions
 
