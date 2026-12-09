@@ -1340,6 +1340,10 @@
         var canEdit = editable(scope);
         byId('npc-name').value = npc.name;
         byId('npc-base').value = npc.shown.base;
+        // From the game; an older plugin sends none of the three.
+        byId('npc-gender').value = typeof npc.shown.gender === 'string' ? npc.shown.gender : '';
+        byId('npc-race').value = typeof npc.shown.race === 'string' ? npc.shown.race : '';
+        byId('npc-ref').value = typeof npc.shown.refId === 'string' ? npc.shown.refId : '';
         byId('npc-goals').value = npc.shown.goals;
 
         // The voice filter is a choice among the filters the server lists; a stored filter outside

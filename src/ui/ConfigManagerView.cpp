@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -1057,6 +1058,13 @@ namespace chim {
                         reconcile(loaded.owner);
                         // Whether the NPC is in this game for Visit and Teleport, and has a place to return to.
                         auto* actor = editorActor(argId);
+                        // Gender, race and reference come from the game, as Terminator View showed them: the
+                        // server does not keep them with the NPC. Empty when the NPC is not placed in this game.
+                        const auto* base = actor ? actor->GetActorBase() : nullptr;
+                        const auto* race = actor ? actor->GetRace() : nullptr;
+                        shown["gender"] = base ? (base->IsFemale() ? "Female" : "Male") : "";
+                        shown["race"] = race ? Text::limit(Text::from(race->GetFullName()), MAX_LABEL_LENGTH) : std::string();
+                        shown["refId"] = actor ? std::format("{:08X}", actor->GetFormID()) : std::string();
                         const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                             {"travel", travel},
