@@ -917,8 +917,16 @@ namespace chim {
 
         // Cell transitions can happen within one named location. Use the event payload as
         // an invalidation signal without trying to re-read the actor or the scene here.
+        // Skyrim 1.7.99 added a base class to PlayerCharacter, so its cell event source moved from 0x2D8 to
+        // 0x2E0. The pinned CommonLib only knows 0x2D0 and 0x2D8 and would add the sink into the wrong object,
+        // so the flat runtimes read 0x2D0 / 0x2D8 / 0x2E0 by version, as current CommonLibSSE-NG does.
         if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-            player->AsBGSActorCellEventSource()->AddEventSink(
+            auto* cellEvents = player->AsBGSActorCellEventSource();
+            constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);
+            if (!REL::Module::IsVR() && REL::Module::get().version() >= RUNTIME_SSE_1_7_99) {
+                cellEvents = &REL::RelocateMember<RE::BSTEventSource<RE::BGSActorCellEvent>>(player, 0x2E0);
+            }
+            cellEvents->AddEventSink(
                 new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
                     DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
                     BackgroundVision::get().onPlayerCellChanged();

@@ -837,9 +837,12 @@ namespace chim {
             }
             const RE::BGSEquipSlot* equipSlot = nullptr;
             if (disarm) {
-                auto* defaults = RE::BGSDefaultObjectManager::GetSingleton();
-                equipSlot = defaults ? defaults->GetObject<RE::BGSEquipSlot>(slot == 1 ? RE::DEFAULT_OBJECT::kLeftHandEquip : RE::DEFAULT_OBJECT::kRightHandEquip)
-                                     : nullptr;
+                // The hand slots are read by their Skyrim.esm forms (LeftHand 0x13F43, RightHand 0x13F42). The
+                // pinned CommonLib reads the default object table's ready flags at 0xB80 on every flat runtime,
+                // but they sit at 0xB90 on 1.6.629+ and 0xBC0 on 1.7.99+, so there it reads the wrong bytes.
+                constexpr RE::FormID LEFT_HAND_SLOT = 0x13F43;
+                constexpr RE::FormID RIGHT_HAND_SLOT = 0x13F42;
+                equipSlot = RE::TESForm::LookupByID<RE::BGSEquipSlot>(slot == 1 ? LEFT_HAND_SLOT : RIGHT_HAND_SLOT);
             }
             manager->UnequipObject(actor, object, extra, 1, equipSlot, false, false, true, true);
             if (stillWorn(actor, object)) {

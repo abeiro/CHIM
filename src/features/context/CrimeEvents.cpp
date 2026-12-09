@@ -340,7 +340,7 @@ namespace chim {
         }
         const RE::TESFaction* best = nullptr;
         std::int32_t          bestDelta = 0;
-        for (const auto& entry : player->GetCrimeValue().crimeGoldMap) {
+        for (const auto& entry : crimeValue(*player).crimeGoldMap) {
             const auto* faction = entry.first;
             if (!faction || !(faction->data.flags & RE::FACTION_DATA::kTrackCrime)) {
                 continue;
@@ -365,6 +365,24 @@ namespace chim {
         return std::max(0, argFaction->GetCrimeGold() - base);
     }
 
+    const RE::PlayerCharacter::CrimeValue& CrimeEvents::crimeValue(RE::PlayerCharacter& argPlayer) {
+        // Skyrim 1.7.99 grew PlayerCharacter by 8 bytes ahead of the crime values, and the pinned CommonLib only
+        // knows 0x3E0 and 0x3E8, so there it reads the map 8 bytes early. The flat runtimes read 0x3E0 / 0x3E8 /
+        // 0x3F0 by version, as current CommonLibSSE-NG does. VR keeps CommonLib's own 0x9D0.
+        if (REL::Module::IsVR()) {
+            return argPlayer.GetCrimeValue();
+        }
+        constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);
+        const auto version = REL::Module::get().version();
+        std::ptrdiff_t offset = 0x3E0;
+        if (version >= RUNTIME_SSE_1_7_99) {
+            offset = 0x3F0;
+        } else if (version >= SKSE::RUNTIME_SSE_1_6_629) {
+            offset = 0x3E8;
+        }
+        return REL::RelocateMember<RE::PlayerCharacter::CrimeValue>(&argPlayer, offset);
+    }
+
     void CrimeEvents::snapshotBounties() {
         // Every faction the player has ever had crime gold with is in the game's crime gold map.
         bountyBase.clear();
@@ -373,7 +391,7 @@ namespace chim {
         if (!player) {
             return;
         }
-        for (const auto& entry : player->GetCrimeValue().crimeGoldMap) {
+        for (const auto& entry : crimeValue(*player).crimeGoldMap) {
             if (entry.first) {
                 bountyBase[entry.first->GetFormID()] = entry.first->GetCrimeGold();
             }
