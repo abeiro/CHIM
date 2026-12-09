@@ -17,6 +17,8 @@
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
+#include "features/context/KillDetails.h"
+#include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
@@ -177,6 +179,8 @@ namespace chim {
                 DialogueRequests::pollJournalFollower(*argPlayer);
                 RpcDispatcher::get().pollBoundGameCall(true);
             }
+            // Reanimations that began or ended are noticed here; it returns at once between its checks.
+            Reanimations::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
             // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
             ComeCloser::get().onPlayerUpdate(*argPlayer);
@@ -664,6 +668,7 @@ namespace chim {
                     if (session) {
                         ActionEvents::onLoadReady(*session);
                     }
+                    Reanimations::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
@@ -1076,6 +1081,9 @@ namespace chim {
                 }
             }
         });
+        // The newest hits tell what brought a dying actor down; reanimation magic raises it again.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) { KillDetails::onHit(argEvent); });
+        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) { Reanimations::get().onEffectApplied(argEvent); });
         listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
             const auto state = argEvent.newState.get();
             if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
@@ -1271,7 +1279,7 @@ namespace chim {
             }
         });
 
-        spdlog::info("script_events_registered count=21");
+        spdlog::info("script_events_registered count=23");
 
         // A quest objective changed state. This is the engine's own objective source, not a script event; it is
         // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
