@@ -317,6 +317,7 @@ target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobjec
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
+target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)

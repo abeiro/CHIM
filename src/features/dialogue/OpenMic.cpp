@@ -9,6 +9,7 @@
 #include "audio/Microphone.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -609,7 +610,7 @@ namespace chim {
         const auto  session = LoadEpoch::sessionOf(epoch);
         const bool  pausedNow = epoch == 0 || !player || PushToTalk::inputBlocked() || !PushToTalk::gameInForeground() || (main && !main->gameActive) ||
                                (pauseInCombat && player->IsInCombat()) || (session && NarratorDialogue::isTarget(*session)) ||
-                               PushToTalk::get().keyTakeActive();
+                               (session && AssistantDialogue::isTarget(*session)) || PushToTalk::get().keyTakeActive();
         paused = pausedNow;
 
         takeBusy = PushToTalk::get().openMicTakeActive();

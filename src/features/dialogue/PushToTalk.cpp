@@ -9,6 +9,7 @@
 #include "core/Config.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/references/ReferenceResolver.h"
@@ -192,14 +193,21 @@ namespace chim {
         if (argPress) {
             Soulgaze::get().cancel();
         }
-        std::string problem;
-        // Pinned, and limited to the group conversation's members like a typed line.
-        const auto target = DialogueRequests::prepareTarget(problem, true, true);
-        if (!target) {
-            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
-            return;
+        // While the in-game assistant is the chat target the take goes to it: no NPC is chosen and NPC replies are
+        // left alone, as for the narrator. The press names who hears it, since nothing else shows it outside the chat.
+        const auto readySession = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const bool toAssistant = readySession && AssistantDialogue::isTarget(*readySession);
+        std::optional<DialogueTarget> target;
+        if (!toAssistant) {
+            std::string problem;
+            // Pinned, and limited to the group conversation's members like a typed line.
+            target = DialogueRequests::prepareTarget(problem, true, true);
+            if (!target) {
+                RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+                return;
+            }
+            DialogueRequests::cancelRepliesForMicrophone();
         }
-        DialogueRequests::cancelRepliesForMicrophone();
         std::uint64_t    takeId = 0;
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
         {
@@ -212,12 +220,19 @@ namespace chim {
             openMicTake = 0;
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto* cell = player ? player->GetParentCell() : nullptr;
-            pending = Take{takeId, *target, std::nullopt, maxLength,
+            pending = Take{takeId, target ? *target : DialogueTarget{}, std::nullopt, maxLength,
                 ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0};
+            if (toAssistant) {
+                pending->assistant = *readySession;
+            }
             transcript.reset();
             notice.clear();
         }
         wakeUp.notify_all();
+        if (toAssistant) {
+            spdlog::info("push_to_talk_pressed take={} mode=assistant", takeId);
+            return;
+        }
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={}", takeId, target->listenerId, target->reason);
     }
 
@@ -455,6 +470,22 @@ namespace chim {
             }
             return;
         }
+        // An assistant take is sent from this worker as its own turn; the assistant lane is safe from any thread.
+        if (argTake.assistant) {
+            speaker.releaseMicrophone(argTake.id);
+            std::string refusal;
+            if (text) {
+                // Decided under the take lock, so a cancel either comes first and nothing is sent, or after.
+                std::lock_guard lock(mutex);
+                if (takeCurrent(argTake) && AssistantDialogue::send(*argTake.assistant, std::move(*text), "ptt", refusal)) {
+                    spdlog::info("push_to_talk_assistant_enqueued take={}", argTake.id);
+                }
+            }
+            if (!refusal.empty()) {
+                notify(argTake, refusal);
+            }
+            return;
+        }
         if (text) {
             std::unique_lock lock(mutex);
             if (isCurrent(argTake.id)) {
@@ -471,7 +502,8 @@ namespace chim {
 
     // The worker holds only the frozen turn and never consults engine objects for narrator voice.
     bool PushToTalk::takeCurrent(const Take& argTake) const {
-        return isCurrent(argTake.id) && (!argTake.narrator || NarratorDialogue::voiceCurrent(*argTake.narrator));
+        return isCurrent(argTake.id) && (!argTake.narrator || NarratorDialogue::voiceCurrent(*argTake.narrator)) &&
+               (!argTake.assistant || AssistantDialogue::isTarget(*argTake.assistant));
     }
 
     std::optional<std::string> PushToTalk::listen(const Take& argTake) {
@@ -510,7 +542,11 @@ namespace chim {
                 recording.discarded = true;
             }
         } else {
-            if (!argTake.narrator) {
+            if (argTake.assistant) {
+                // Outside the chat nothing else shows that the key now talks to the assistant.
+                const auto name = AssistantDialogue::name();
+                notify(argTake, "Speaking to " + (name.empty() ? std::string("the assistant") : name) + ".");
+            } else if (!argTake.narrator) {
                 notify(argTake, "Listening...");
             }
             recording = Microphone::record(
@@ -616,7 +652,13 @@ namespace chim {
                     std::this_thread::sleep_for(Microphone::POLL_INTERVAL);
                 }
             });
-            response = ApiClient::get().postWav(argTake.narrator ? NarratorDialogue::TRANSCRIBE_PATH : TRANSCRIBE_PATH, recording.wav, stop.get_token(), uploadHeaders);
+            const char* path = TRANSCRIBE_PATH;
+            if (argTake.narrator) {
+                path = NarratorDialogue::TRANSCRIBE_PATH;
+            } else if (argTake.assistant) {
+                path = AssistantDialogue::TRANSCRIBE_PATH;
+            }
+            response = ApiClient::get().postWav(path, recording.wav, stop.get_token(), uploadHeaders);
         }
         {
             std::lock_guard lock(mutex);

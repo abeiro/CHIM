@@ -85,7 +85,10 @@ namespace chim {
         // which every automatic narrator feature needs, is missing) and "retire" (the server takes retire), plus
         // {"action": "narratorRetire", "narrator", "checkpoint"} from the panel's confirmed Retire button; Approve
         // of a web edit keeps the chat open until its outcome. A version 34 page would show neither.
-        static constexpr auto PAGE_VERSION = "35";
+        // Version 36 adds the in-game assistant: the target's "assistant" {"offered", "active", "name"}, the Assistant
+        // mode tile, the "Talk to <name>" toggle, the ? shortcut, {"action": "assistantTarget", "target": "assistant" |
+        // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
+        static constexpr auto PAGE_VERSION = "36";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -146,7 +149,8 @@ namespace chim {
         // Game-thread borrow for immediate validation only; null outside this opening's paused focus.
         static const NarratorObjectSelection* objectSelection();
 
-        // Appends a line to the window's log. argKind is "player", "npc" or "system".
+        // Appends a line to the window's log. argKind is "player", "npc", "system" or "assistant" (an answer of the
+        // in-game assistant, shown only, never part of the public history).
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
 
         // Shows argText as the status line under the conversation; an empty text hides it.
@@ -195,9 +199,13 @@ namespace chim {
         // Why the selected private narrator cannot be addressed in argSession, or nullptr when it can. A
         // missing checkpoint asks the server for it again, so a later try may succeed.
         static const char* narratorUnready(const LoadSession& argSession);
-        // Addresses the private narrator (argNarrator, with argObject naming a bound object or empty) or
-        // the NPCs in argSession; a push-to-talk take and, for the NPCs, a narrator turn end first.
-        static void switchTarget(const LoadSession& argSession, bool argNarrator, const std::string& argObject);
+        // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
+        // addressed, and neither while the NPCs are.
+        enum class TalkTarget { NPC, NARRATOR, ASSISTANT };
+        // Addresses argTarget in argSession: the NPCs, the private narrator (argObject naming a bound object or
+        // empty) or the assistant. A push-to-talk take ends first, and the narrator or assistant lane being left is
+        // cancelled.
+        static void switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject);
         // Wait Here and Halt AI Actions from the page (game thread), for the game of argOriginEpoch.
         static void onOrderCommand(const std::string& argAction, std::uint64_t argToken, std::uint64_t argOriginEpoch);
         // Continue Speaking from the page (game thread), for the game of argOriginEpoch: the NPC a typed line would
