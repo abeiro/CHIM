@@ -2,6 +2,7 @@
 
 #include "features/saves/SaveState.h"
 #include "features/quests/VanillaQuestDialogue.h"
+#include "features/speech/SilentLineVoice.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
@@ -143,6 +144,7 @@ namespace chim {
         // A load forgets the old game's vanilla quest runs and links, and reads the server's switches
         // again, after save/loaded.
         VanillaQuestDialogue::get().onLoadStarted();
+        SilentLineVoice::get().onLoadStarted();
         VanillaQuestDialogue::get().refreshSettings("load");
         if (readyHandler) {
             readyHandler();

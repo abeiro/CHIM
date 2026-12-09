@@ -73,6 +73,7 @@
 #include "features/saves/RollbackPrompt.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
+#include "features/speech/SilentLineVoice.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -961,6 +962,9 @@ namespace chim {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 MenuVoice::get().onTopicEnded();
             }
+            // A game line without a voice file may be voiced with the NPC's own CHIM voice.
+            SilentLineVoice::get().onTopicInfo(topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID,
+                argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
             CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
         });
         listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
@@ -1071,9 +1075,11 @@ namespace chim {
                     MakeFollower::get().cancel("interrupted");
                     ContextEvents::onDialogueMenuOpened();
                     MenuVoice::get().onMenuOpened();
+                    SilentLineVoice::get().onMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
                     // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
                     MenuVoice::get().onMenuClosed();
+                    SilentLineVoice::get().onMenuClosed();
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {

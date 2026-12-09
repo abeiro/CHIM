@@ -52,6 +52,10 @@ namespace chim {
         // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
         // no subtitle is shown for it.
         bool hideSubtitle = false;
+        // True for a game dialogue line CHIM only gives a voice to (SilentLineVoice): the game is already saying it,
+        // so the NPC's vanilla voice is not muted (muting stops the line being said), no fake dialogue is started
+        // and the line is not added to the chat. Head tracking, lip sync and the expression still apply.
+        bool gameLine = false;
         // Latin-alphabet version of text for lip sync, for languages written in other scripts.
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
@@ -313,7 +317,8 @@ namespace chim {
         static bool ownsActor(std::uint64_t argOriginEpoch);
 
         // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
-        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth);
+        // argGameLine: a game line (SpeechLine::gameLine) started no fake dialogue, so none is ended.
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
