@@ -27,6 +27,11 @@ namespace chim {
         // Game thread. The object the player holds, or an empty ref. On VR the right hand is read first.
         static Held held();
 
+        // Game thread. The object held with the SE/AE grab key, or an empty ref. Read by the runtime's own offset
+        // because the pinned CommonLib predates Skyrim 1.7.99. Polling it never changes the player. On VR this is
+        // CommonLib's answer, which is always empty: VR hands are read through held().
+        static RE::NiPointer<RE::TESObjectREFR> grabKeyRef();
+
         // Game thread. Every object the player holds: the grab-key object first on SE/AE (the second is empty),
         // the right then the left hand on VR. Empty refs where nothing is held.
         static std::array<RE::NiPointer<RE::TESObjectREFR>, 2> heldRefs();
