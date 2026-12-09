@@ -240,6 +240,12 @@ namespace chim {
             spdlog::error("speech_disabled reason=thread_start_failed code={}", argError.code().value());
             return false;
         }
+        // Speech works without it: each line then downloads its own audio as it starts, as before.
+        try {
+            prefetcher = std::thread(&SpeakerManager::runPrefetch, this);
+        } catch (const std::system_error& argError) {
+            spdlog::warn("speech_prefetch_disabled reason=thread_start_failed code={}", argError.code().value());
+        }
         running = true;
         return true;
     }
@@ -272,6 +278,7 @@ namespace chim {
             return false;
         }
         wakeUp.notify_one();
+        prefetchWakeUp.notify_one();
         return true;
     }
 
@@ -359,6 +366,7 @@ namespace chim {
             return false;
         }
         wakeUp.notify_one();
+        prefetchWakeUp.notify_one();
         return true;
     }
 
@@ -564,6 +572,8 @@ namespace chim {
                 takenDropGeneration = dropGeneration.load();
                 generation = entry.group ? entry.group->generation : stopGeneration.load();
             }
+            // The line after this one is now at the front, so its audio can download while this one plays.
+            prefetchWakeUp.notify_one();
             const auto& line = entry.line;
             try {
                 if (entry.group && generation != stopGeneration.load()) {
@@ -571,7 +581,7 @@ namespace chim {
                 } else if (line.narrator) {
                     speakNarrator(line, generation);
                 } else {
-                    speak(line, generation, entry.proof.get());
+                    speak(line, generation, entry.proof.get(), entry.prefetch);
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={} {}", line.utteranceId, argError.what(), playbackIds(line));
@@ -590,6 +600,44 @@ namespace chim {
                 activeComment = nullptr;
                 processingOrdinaryLine = false;
             }
+        }
+    }
+
+    void SpeakerManager::runPrefetch() {
+        // Only the line at the front of the queue is fetched, one at a time, so at most one line's audio waits in
+        // memory. The line is marked under mutex before its download begins, so the worker never downloads it a
+        // second time: it waits for this download instead. A line dropped meanwhile (stop, combat, microphone hold)
+        // keeps its download to itself, and nothing of it is played. Narrator lines carry their audio already.
+        const auto waitingDownload = [this]() -> QueuedLine* {
+            if (queue.empty()) {
+                return nullptr;
+            }
+            auto& front = queue.front();
+            return front.prefetch || front.line.narrator || front.line.audioPath.empty() ? nullptr : &front;
+        };
+        while (true) {
+            std::shared_ptr<AudioPrefetch> prefetch;
+            SpeechLine                     line;
+            {
+                std::unique_lock lock(mutex);
+                prefetchWakeUp.wait(lock, [&]() { return waitingDownload() != nullptr; });
+                auto* entry = waitingDownload();
+                entry->prefetch = std::make_shared<AudioPrefetch>();
+                prefetch = entry->prefetch;
+                line = entry->line;
+            }
+            std::shared_ptr<const WavData> wav;
+            try {
+                wav = download(line);
+            } catch (const std::exception& argError) {
+                spdlog::warn("speech_prefetch_failed utterance_id={} error={} {}", line.utteranceId, argError.what(), playbackIds(line));
+            }
+            {
+                std::lock_guard lock(prefetch->mutex);
+                prefetch->wav = std::move(wav);
+                prefetch->done = true;
+            }
+            prefetch->finished.notify_all();
         }
     }
 
@@ -760,8 +808,10 @@ namespace chim {
                                   : SpeechOutcome::INTERRUPTED);
     }
 
-    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof) {
-        // 1. Download the audio (a failed download falls back to timed subtitles, as before).
+    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof,
+        const std::shared_ptr<AudioPrefetch>& argPrefetch) {
+        // 1. Download the audio, or take the download the prefetch thread made while the line before played
+        //    (a failed download falls back to timed subtitles, as before).
         // 2. Begin on the game thread: subtitle and expression; skip the line if the speaker is gone.
         // 3. Play and tick: each tick moves the mouth and reads positions, pause and speaker state.
         // 4. End: close the mouth and stop the audio.
@@ -808,7 +858,15 @@ namespace chim {
         if (argLine.rechatBetweenParts) {
             argLine.rechatBetweenParts();
         }
-        const auto wav = download(argLine);
+        std::shared_ptr<const WavData> wav;
+        if (argPrefetch) {
+            // Already running or done: waiting for it is never slower than downloading the file again.
+            std::unique_lock lock(argPrefetch->mutex);
+            argPrefetch->finished.wait(lock, [&]() { return argPrefetch->done; });
+            wav = argPrefetch->wav;
+        } else {
+            wav = download(argLine);
+        }
         if (argLine.journalActorsCurrent && !argLine.journalActorsCurrent()) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
