@@ -66,6 +66,7 @@
 #include "features/quests/QuestMemory.h"
 #include "features/quests/QuestObjectiveComments.h"
 #include "features/quests/QuestMilestones.h"
+#include "features/quests/QuestStop.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -880,6 +881,7 @@ namespace chim {
                 showMapTiles(BglMapTiles::get().getProgress());
                 // Opening the window asks which named place the player stands in.
                 NamedPlaces::get().look();
+                QuestStop::get().show();
             });
         UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
         UtilitiesView::setMapTileActions([]() { BglMapTiles::get().start(); }, []() { BglMapTiles::get().stop(); });
@@ -891,6 +893,8 @@ namespace chim {
                 NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
             },
             [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
+        QuestStop::get().setStateHandler([](const QuestStop::State& argState) { UtilitiesView::setQuestStop({argState.busy, argState.message}); });
+        UtilitiesView::setQuestStopAction([]() { QuestStop::get().stopAll(); });
     }
 
     void GameEvents::registerScriptEvents() {

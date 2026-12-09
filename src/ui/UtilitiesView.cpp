@@ -181,6 +181,21 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_NAMED_PLACE_FUNCTION, json.c_str());
     }
 
+    void UtilitiesView::setQuestStopAction(ActionHandler argOnStopQuests) {
+        // Kept apart from init() so each tool wires its own buttons.
+        onStopQuests = std::move(argOnStopQuests);
+    }
+
+    void UtilitiesView::setQuestStop(const QuestStopState& argState) {
+        // Same rule as the exports: nothing is sent before the page is ready.
+        if (!prisma || !view || !domReady) {
+            return;
+        }
+        const auto json = nlohmann::json{{"busy", argState.busy}, {"message", Text::limit(argState.message, 1000)}}
+                              .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_QUEST_STOP_FUNCTION, json.c_str());
+    }
+
     void UtilitiesView::toggle() {
         // Ignored while a game menu is open, like the chat key.
         if (isOpen) {
@@ -296,6 +311,20 @@ namespace chim {
         } else if (action == "stop_map_tiles") {
             if (onStopMapTiles) {
                 onStopMapTiles();
+            }
+        } else if (action == "stop_ai_quests") {
+            // Stopping quests changes server data, so, like the place commands, it is taken only from the
+            // window open now, in the load this opening began in. The page asked for a second press first.
+            const auto currentEpoch = LoadEpoch::current();
+            if (!isOpen || argGeneration != domGeneration || argGeneration != latestDomGeneration.load() || argEpoch != openEpoch ||
+                currentEpoch != openEpoch) {
+                if (isOpen && argGeneration == domGeneration && argGeneration == latestDomGeneration.load()) {
+                    setQuestStop({false, "No quest was stopped: a game was loaded since this window opened. Close and reopen Utilities."});
+                }
+                return;
+            }
+            if (onStopQuests) {
+                onStopQuests();
             }
         } else if (action == "create_place" || action == "update_place" || action == "remove_place") {
             // Place commands change server data, so they are taken only from the window the player

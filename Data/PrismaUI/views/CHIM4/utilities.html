@@ -4,10 +4,10 @@
     original CHIM master menu: the same centred panel, header (icon and title in the middle, close on
     the right) and footer help line. The original's Tools foldout is left out: this window exists for
     its tools, so they are shown at once under the Utilities heading. A compact tip beside the control
-    repeats its help (help_tip.js). CHIM 4 has four tools: the location export, Build map tiles (the
-    Background Life map of the player's worldspace, sent to the server), the game voice export, and
-    the Custom location card that saves the spot the player stands on (name, size, types,
-    description). The progress, counts, status line and Stop button under each tool are CHIM 4
+    repeats its help (help_tip.js). CHIM 4 has five tools: the location export, Build map tiles (the
+    Background Life map of the player's worldspace, sent to the server), the game voice export, Stop
+    all AI quests (asked twice, like Remove), and the Custom location card that saves the spot the
+    player stands on (name, size, types, description). The progress, counts, status line and Stop button under each tool are CHIM 4
     additions: the original menu closed and showed no progress. The title is a button that opens the
     CHIM menu, also a CHIM 4 addition. Behaviour is in utilities.js; the element IDs are part of its
     wiring.
@@ -93,6 +93,17 @@
                         </div>
                     </section>
 
+                    <section class="layout-card" aria-labelledby="quests-stop" data-help-id="quests-stop-help">
+                        <button type="button" class="setting-btn" id="quests-stop"
+                                aria-describedby="quests-stop-help">Stop all AI quests</button>
+                        <div class="tool-readback" role="group" aria-labelledby="quests-readback-label">
+                            <div class="tool-readback-head">
+                                <span class="layout-label" id="quests-readback-label">AI quests</span>
+                            </div>
+                            <p id="quests-status" class="tool-status" role="status" aria-live="polite">Stops every AI quest of this playthrough.</p>
+                        </div>
+                    </section>
+
                     <section class="layout-card tool-card-wide" aria-labelledby="place-create" data-help-id="place-help">
                         <span class="layout-label tool-card-title" id="place-card-title">Custom location</span>
                         <label class="layout-label" for="place-name">Name</label>
@@ -170,6 +181,7 @@
             <p id="place-remove-help">Forgets the custom location you are in. NPCs no longer know it.</p>
             <p id="voices-help" data-tip="Send one sample of each game voice for voice cloning.">Sends one sample of every voice type in your load order to the CHIM server, so voices cloned from a sample sound like the game's own. Run it once, and again after adding voice mods. The game keeps running while samples are sent.</p>
             <p id="voices-stop-help">Stops the game voice export that is running.</p>
+            <p id="quests-stop-help" data-tip="Stop every AI quest running in this playthrough.">Stops every AI quest running in this playthrough. Its NPCs and the items and letters it placed in the world go once nobody sees them; items and letters you already carry stay yours. The quests stay saved in the AI Quest Manager, where they can be activated again. Loading an earlier save does not restart them. Press twice to confirm.</p>
             <p id="menu-help">Open the CHIM menu. A running export goes on.</p>
             <p id="close-help">Close the Utilities window (Esc). A running export goes on.</p>
         </div>
