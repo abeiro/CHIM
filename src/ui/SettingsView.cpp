@@ -4,6 +4,7 @@
 // original menu did.
 
 #include "ui/SettingsView.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -130,7 +131,7 @@ namespace chim {
         // The actor under the crosshair, read from the settled pick; never the player.
         RE::NiPointer<RE::TESObjectREFR> crosshairActor() {
             const auto* pick = RE::CrosshairPickData::GetSingleton();
-            const auto ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            const auto ref = Crosshair::target(pick);
             return ref && ref.get() != RE::PlayerCharacter::GetSingleton() && ref->As<RE::Actor>() ? ref : RE::NiPointer<RE::TESObjectREFR>();
         }
 

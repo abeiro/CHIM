@@ -1537,7 +1537,7 @@ namespace chim {
         }
         // The reading starts from the player update; without that hook it would never begin.
         if (!GameEvents::playerUpdateHooked()) {
-            return refuse("no_player_update", "Narrator book readings need Skyrim 1.6.1170.");
+            return refuse("no_player_update", "Narrator book readings need Skyrim 1.6.1170 or Skyrim VR 1.4.15.");
         }
         if (admission == 0) {
             return refuse("no_admission", view->name + " cannot read right now.");
@@ -2230,7 +2230,7 @@ namespace chim {
         if (GameEvents::playerUpdateHooked()) {
             return {};
         }
-        return "Automatic narrator features (welcome, books, random/bored, quest comments, Smart Wait) need Skyrim 1.6.1170.";
+        return "Automatic narrator features (welcome, books, random/bored, quest comments, Smart Wait) need Skyrim 1.6.1170 or Skyrim VR 1.4.15.";
     }
 
     std::string NarratorDialogue::targetName(const LoadSession& argSession) {

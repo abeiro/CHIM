@@ -91,9 +91,9 @@ namespace chim {
 
     std::optional<Toast::Gate> Toast::gate(RE::Actor& argActor, const LoadSession& argSession, std::int64_t argCharacterId, Block& argBlock) {
         // Game thread. Ordinary NPCs and followers both qualify. The player does not. A package is not read.
-        // VR is refused because the plugin does not request idles there (see NamedGesture).
+        // VR is allowed: the idle calls have VR addresses (docs/design/vr.md).
         argBlock = Block::Unavailable;
-        if (REL::Module::IsVR() || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || argActor.IsPlayerRef() || argActor.IsDeleted() ||
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || argActor.IsPlayerRef() || argActor.IsDeleted() ||
             argActor.IsDisabled() || !argActor.Is3DLoaded() || !argActor.GetParentCell() || !argActor.GetActorRuntimeData().currentProcess) {
             return std::nullopt;
         }

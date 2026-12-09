@@ -20,10 +20,10 @@ and puts its own handlers in front of `TopicClicked` and `SkipText`:
 - No dialoguemenu.swf replacement is needed, and menu replacers keep working while they still call
   `TopicClicked`.
 
-The wrap is installed only on 1.6.1170 (flat) and only when slot 0x01 still holds the game's own Accept
-(Address Library ID 51507). Otherwise it logs `menu_voice_hook_refused` and the menu works as before.
-VR is refused for now: its table and menu were checked offline (same `TopicClicked` call), but it needs
-its own runtime check before the wrap is allowed there.
+The wrap is installed only on 1.6.1170 (flat) and Skyrim VR 1.4.15, and only when slot 0x01 still holds
+the game's own Accept (Address Library ID 51507 on 1.6.1170; SE ID 50613 in the VR Address Library on VR,
+which is the value slot 0x01 of SkyrimVR.exe's DialogueMenu table holds). Otherwise it logs
+`menu_voice_hook_refused` and the menu works as before. The VR menu makes the same `TopicClicked` call.
 
 ## Flow
 

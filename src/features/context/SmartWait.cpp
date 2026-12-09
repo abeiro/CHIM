@@ -15,7 +15,7 @@
 namespace chim {
     namespace {
         // The game's own Wait menu, as the Wait key opens it (argSleeping false: waiting, not a bed). The address IDs
-        // (SE 51618, AE 52490) and signature are mainline: powerof3/CommonLibSSE RE::SleepWaitMenu::ToggleOpenMenu, which
+        // (SE 51618, AE 52490; VR through SE 51618, bit-identical in the VR Address Library) and signature are mainline: powerof3/CommonLibSSE RE::SleepWaitMenu::ToggleOpenMenu, which
         // powerof3's Papyrus Extender calls; this repository's CommonLib copy does not have it yet.
         void toggleSleepWaitMenu(bool argSleeping) {
             using Toggle = void(bool);
@@ -38,12 +38,9 @@ namespace chim {
         if (!ServerHandshake::get().smartWaitGeneration()) {
             return "This CHIM server does not offer Smart Wait. Update the server to use it.";
         }
-        if (REL::Module::IsVR()) {
-            return "Smart Wait is not offered in VR.";
-        }
         // The narrator's account of the wait starts from the player update, so without that hook it would never be told.
         if (!GameEvents::playerUpdateHooked()) {
-            return "Smart Wait needs Skyrim 1.6.1170: the private narrator could not tell of the wait on this game version.";
+            return "Smart Wait needs Skyrim 1.6.1170 or Skyrim VR 1.4.15: the private narrator could not tell of the wait on this game version.";
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());

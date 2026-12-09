@@ -1,6 +1,7 @@
 // Interact targeting, pickers and snapshot. See InteractSnapshot.h.
 
 #include "features/interact/InteractSnapshot.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
@@ -447,7 +448,7 @@ namespace chim {
         }
         Target target;
         const auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto lookedAt = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto lookedAt = Crosshair::target(pick);
         RE::TESObjectREFR* reference = usable(lookedAt.get()) ? lookedAt.get() : nullptr;
         target.source = "crosshair";
         if (!reference && argMaxRange > 0) {

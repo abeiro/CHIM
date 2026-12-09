@@ -6,6 +6,7 @@
 #include "net/ApiClient.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
+#include "skyrim/Crosshair.h"
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -25,11 +26,11 @@ namespace chim {
             if (!pick) {
                 return {};
             }
-            const auto ref = pick->target.get();
+            const auto ref = Crosshair::target(pick);
             if (!ref || ref.get() == RE::PlayerCharacter::GetSingleton() || !ref->As<RE::Actor>()) {
                 return {};
             }
-            return pick->target;
+            return Crosshair::targetHandle(pick);
         }
 
         // Accept only a registration already acknowledged for this load.

@@ -86,9 +86,6 @@ namespace chim {
             return skip("already_attempted");
         }
         argGuard.attempted = true;
-        if (REL::Module::IsVR()) {
-            return skip("vr");
-        }
         if (argGuard.ended || !argLineCurrent || !argLineCurrent()) {
             return skip("line_not_current");
         }
