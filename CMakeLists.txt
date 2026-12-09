@@ -131,6 +131,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Subtitles.cpp src/skyrim/Subtitles.h
 		src/skyrim/ActorInventory.cpp src/skyrim/ActorInventory.h
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
+		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
@@ -264,6 +265,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
+		src/features/dialogue/ConversationManners.cpp src/features/dialogue/ConversationManners.h
 		src/features/dialogue/OpenMic.cpp src/features/dialogue/OpenMic.h
 		src/features/dialogue/PushToTalk.cpp src/features/dialogue/PushToTalk.h
 		src/features/vision/WindowCapture.cpp src/features/vision/WindowCapture.h

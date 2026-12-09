@@ -17,6 +17,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include <cmath>
 #include <map>
 #include <thread>
@@ -222,7 +223,8 @@ namespace chim {
                 }
             } else if (comment.roster.empty()) {
                 const auto actor = comment.speaker.get();
-                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor)) {
+                if (!actor || ReferenceResolver::toRid(actor->GetFormID()) != comment.rid || !nearbyCompanion(player, *actor) ||
+                    !SpeakerEligibility::mayVolunteer(*actor)) {
                     return false;
                 }
                 const auto registered = AgentRegistry::get().find(comment.rid);
@@ -499,6 +501,17 @@ namespace chim {
         }
     }
 
+    void DialogueRequests::dropHeldEventComments(const char* argReason) {
+        // Comments already asked for are retired by the encounter poll; these have not been sent yet.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        for (const auto& held : heldEvents) {
+            spdlog::info("event_comment_skipped event={} reason={}", held.event, argReason);
+        }
+        heldEvents.clear();
+    }
+
     void DialogueRequests::noteLocationChange() {
         if (!ActorCondition::onMainThread()) {
             return;
@@ -614,9 +627,13 @@ namespace chim {
         }
 
         const bool playerBusy = fighting(player);
+        // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
+        const auto finishing = [playerBusy](const Comment& argComment) {
+            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+        };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
-            if (playerBusy || !current(comment)) {
+            if ((playerBusy && !finishing(*comment)) || !current(comment)) {
                 retire(comment, true);
             } else if (request != comment->validationPassed.load()) {
                 // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
@@ -638,7 +655,7 @@ namespace chim {
             return;
         }
         encounter.nextSample = now + SAMPLE_INTERVAL;
-        if (const auto comment = pending.load(); comment && (!actorsCurrent(*comment, player) ||
+        if (const auto comment = pending.load(); comment && ((!finishing(*comment) && !actorsCurrent(*comment, player)) ||
             SpeakerManager::get().busyForCompanionComment() || narratorBlocks(*comment))) {
             retire(comment, true);
         }
@@ -747,7 +764,7 @@ namespace chim {
         float nearest = std::numeric_limits<float>::max();
         for (const auto& handle : companions) {
             const auto actor = handle.get();
-            if (!actor || !nearbyCompanion(player, *actor)) {
+            if (!actor || !nearbyCompanion(player, *actor) || !SpeakerEligibility::mayVolunteer(*actor)) {
                 continue;
             }
             const auto id = actor->GetFormID();

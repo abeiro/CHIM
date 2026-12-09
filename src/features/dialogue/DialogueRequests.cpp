@@ -20,6 +20,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/bgl/TravelDestinations.h"
@@ -65,6 +66,7 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "skyrim/ActorEffects.h"
 #include "skyrim/ActorFactions.h"
 #include "features/rpc/NearbyItemRpc.h"
@@ -230,6 +232,11 @@ namespace chim {
         bool canListen(RE::Actor* argActor) {
             return argActor && !argActor->IsPlayerRef() && !argActor->IsDead() && argActor->Is3DLoaded() && NpcRegistration::isAllowedKind(argActor) &&
                 !EndConversation::get().unavailable(argActor);
+        }
+
+        // True for a listener that can also reply: knocked-out NPCs are listed as present but never asked.
+        bool canAnswer(RE::Actor* argActor) {
+            return canListen(argActor) && SpeakerEligibility::conscious(*argActor);
         }
 
         // Recheck the exact registered actor on the game thread and retain the original cell.
@@ -658,7 +665,7 @@ namespace chim {
         const auto listener = argTarget.listenerHandle.get();
         if (!listener || listener->GetFormID() != argTarget.listenerId ||
             RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
-            !canListen(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
+            !canAnswer(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
@@ -686,7 +693,7 @@ namespace chim {
         // The same eligibility and identity a group member needs, so an idle line never names an NPC that
         // actors.present would leave out. The form must still resolve to this exact actor.
         auto member = groupCandidate(argActor, argSession);
-        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor) {
+        if (!member || RE::TESForm::LookupByID<RE::Actor>(member->formId) != argActor || !SpeakerEligibility::mayVolunteer(*argActor)) {
             return std::nullopt;
         }
         return SpeechCandidate{member->formId, member->handle, 0, std::move(member->registration), member->characterId, std::move(member->name),
@@ -707,7 +714,8 @@ namespace chim {
         constexpr std::size_t MAX_CANDIDATES = 8;
         std::vector<SpeechCandidate> candidates;
         const auto add = [&](RE::Actor* argActor, std::uint64_t argJoined) {
-            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled()) {
+            // Nobody was pointed at, so sleepers are not offered.
+            if (!canListen(argActor) || !SpeakerEligibility::awake(*argActor) || argActor->IsDeleted() || argActor->IsDisabled()) {
                 return;
             }
             const auto distance = distanceToPlayer(argActor);
@@ -759,7 +767,7 @@ namespace chim {
             const auto actor = candidate.handle.get();
             if (!actor || actor->GetFormID() != candidate.formId ||
                 RE::TESForm::LookupByID<RE::Actor>(candidate.formId) != actor.get() ||
-                !canListen(actor.get()) || actor->IsDeleted() || actor->IsDisabled()) {
+                !canListen(actor.get()) || !SpeakerEligibility::awake(*actor) || actor->IsDeleted() || actor->IsDisabled()) {
                 continue;
             }
             const auto distance = distanceToPlayer(actor.get());
@@ -810,7 +818,7 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=listener_replaced listener={:08X}", argTarget.listenerId);
             return false;
         }
-        return LoadEpoch::matches(argTarget.session) && canListen(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
+        return LoadEpoch::matches(argTarget.session) && canAnswer(listener) && distanceToPlayer(listener) <= MAX_LISTENER_DISTANCE &&
                sendTo(listener, argTarget.reason, argDescription, "soulgaze", argTarget.session);
     }
 
@@ -909,7 +917,7 @@ namespace chim {
         if (argActionMessageId <= 0 || argObservation.empty() || !LoadEpoch::matches(argSession)) {
             return false;
         }
-        if (!canListen(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
+        if (!canAnswer(argNpc) || distanceToPlayer(argNpc) > MAX_LISTENER_DISTANCE) {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
@@ -1741,6 +1749,7 @@ namespace chim {
                 }
                 return;
             }
+            ConversationManners::onRequestRefused(chainId);
             onRefused(argResponse, listenerName, session);
         };
         if (!scene) {
@@ -2072,6 +2081,10 @@ namespace chim {
         // The player's line is shown only once it is really on its way, so a refused line never
         // appears as said and a retry never shows it twice.
         if (*queued) {
+            // Only the player's own turns: an observation the NPC comments on was not said to it.
+            if (directPlayerLine || continueTurn) {
+                ConversationManners::giveAttention(*argListener, chainId);
+            }
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
@@ -2425,6 +2438,7 @@ namespace chim {
 
     void DialogueRequests::cancelReplies() {
         VanillaQuestDialogue::get().invalidate("player_cancel");
+        ConversationManners::releaseAttention("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "player_cancel");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
@@ -2471,6 +2485,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        ConversationManners::releaseAttention("push_to_talk");
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "push_to_talk");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
@@ -2511,6 +2526,26 @@ namespace chim {
             return;
         }
         postCancel("push_to_talk", DialogueResults::holdOlderReplies(), originEpoch);
+    }
+
+    void DialogueRequests::cancelRepliesForCombat() {
+        // The speaker is told first, so the sentence being heard survives the cancellation that follows.
+        // Combat barks and post-combat comments use their own server scopes and are not touched.
+        SpeakerManager::get().dropWaitingLines();
+        // A voice take in progress cancelled the older replies when it began. Cancelling again now would
+        // throw away the words the player is saying.
+        auto& ptt = PushToTalk::get();
+        {
+            std::lock_guard lock(ptt.mutex);
+            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                return;
+            }
+        }
+        ConversationManners::releaseAttention("combat");
+        ChatView::setStatus({});
+        if (const auto originEpoch = LoadEpoch::ready()) {
+            postCancel("combat_started", DialogueResults::holdOlderReplies(), originEpoch);
+        }
     }
 
     void DialogueRequests::postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch) {
@@ -2561,11 +2596,12 @@ namespace chim {
                 RE::Actor*  nearest = nullptr;
                 for (const auto& member : group) {
                     const auto actor = member.handle.get();
-                    if (looked && looked.get() == actor.get()) {
+                    if (looked && looked.get() == actor.get() && canAnswer(actor.get())) {
                         argReason = "crosshair";
                         return actor.get();
                     }
-                    if (!nearest || distanceToPlayer(actor.get()) < distanceToPlayer(nearest)) {
+                    if (actor && SpeakerEligibility::awake(*actor) &&
+                        (!nearest || distanceToPlayer(actor.get()) < distanceToPlayer(nearest))) {
                         nearest = actor.get();
                     }
                 }
@@ -2576,7 +2612,7 @@ namespace chim {
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = pick->target.get();
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-            if (canListen(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
+            if (canAnswer(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
                 argReason = "crosshair";
                 return actor;
             }
@@ -2586,25 +2622,33 @@ namespace chim {
     }
 
     RE::Actor* DialogueRequests::nearestListener() {
-        // highActorHandles holds the actors fully processed near the player.
+        // highActorHandles holds the actors fully processed near the player. Sleepers answer only when
+        // looked at. An NPC in a scene is taken only when no awake NPC outside one is in reach.
         auto*      processLists = RE::ProcessLists::GetSingleton();
         RE::Actor* nearest = nullptr;
+        RE::Actor* nearestBusy = nullptr;
         float      nearestDistance = MAX_LISTENER_DISTANCE;
+        float      busyDistance = MAX_LISTENER_DISTANCE;
         if (!processLists) {
             return nullptr;
         }
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
-            if (!canListen(actor.get())) {
+            if (!canListen(actor.get()) || !SpeakerEligibility::awake(*actor)) {
                 continue;
             }
             const auto distance = distanceToPlayer(actor.get());
-            if (distance <= nearestDistance) {
-                nearestDistance = distance;
-                nearest = actor.get();
+            if (SpeakerEligibility::mayVolunteer(*actor)) {
+                if (distance <= nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = actor.get();
+                }
+            } else if (distance <= busyDistance) {
+                busyDistance = distance;
+                nearestBusy = actor.get();
             }
         }
-        return nearest;
+        return nearest ? nearest : nearestBusy;
     }
 
     nlohmann::json DialogueRequests::actorsAround(nlohmann::json* argPowerTargets, RE::FormID argObserverRef, bool argDirectPlayerLine,

@@ -57,6 +57,9 @@ namespace chim {
         // Any thread: retire the owned automatic comment on new input or lifecycle changes.
         static void invalidateCompanionComment();
 
+        // Game thread. Forgets game events still waiting for a quiet moment to be commented on.
+        static void dropHeldEventComments(const char* argReason);
+
         // Any thread, read-only for CombatBark: true while an automatic companion comment owns its slot.
         static bool companionCommentPending();
 
@@ -340,6 +343,11 @@ namespace chim {
         // fence first; the server's 200, or a later accepted line or cancel, drops it. Local voices are
         // silenced by the push-to-talk hold, not here. Game thread; never waits.
         static void cancelRepliesForMicrophone();
+
+        // The player entered combat: the sentence being spoken is finished, waiting lines are dropped and
+        // the server is asked to drop pending replies (reason "combat_started"). Combat barks and
+        // post-combat comments are not affected. Game thread.
+        static void cancelRepliesForCombat();
 
         // Take the one-use request-time faction snapshot for this exact admitted direct turn.
         static RpcOutcome takeJournalSnapshot(const nlohmann::json& params);
