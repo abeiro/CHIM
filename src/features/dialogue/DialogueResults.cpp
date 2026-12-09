@@ -49,6 +49,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <limits>
 #include <map>
@@ -584,6 +585,20 @@ namespace chim {
         // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
         // once it changes. Written under rechatMutex; read without it by the speaker.
         std::atomic<std::uint64_t> rechatResets{0};
+        // The chains of the last exchanges a reset ended, oldest first. A reply of one that arrives after the
+        // reset is reported skipped instead of playing as an ordinary line. Guarded by rechatMutex.
+        struct EndedRechatChain {
+            std::string chain;
+            std::string sessionId;
+        };
+        std::deque<EndedRechatChain> endedRechatChains;
+        constexpr std::size_t MAX_ENDED_RECHAT_CHAINS = 16;
+
+        // Called only while holding rechatMutex. True when a reset ended the exchange of argChain in argSessionId.
+        bool rechatChainEnded(const std::string& argChain, const std::string& argSessionId) {
+            return std::any_of(endedRechatChains.begin(), endedRechatChains.end(),
+                [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
+        }
         // Set while a follow-up waits for, or is parked by, a random narrator line with no line playing, so the
         // player update polls it each game tick (see pollNarratorWait); cleared when the wait ends or the exchange does.
         std::atomic_bool rechatNarratorWaiting{false};
@@ -1220,9 +1235,9 @@ namespace chim {
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
             }
             if (!matches) {
-                // A well-formed root that is no longer this exchange plays as an ordinary group. A follow-up
-                // that does not match, and any malformed rechat object, is refused instead.
-                if (index > 0) {
+                // A well-formed root that is no longer this exchange plays as an ordinary group, unless a reset
+                // ended its chain. A follow-up that does not match, and any malformed rechat object, is refused instead.
+                if (index > 0 || rechatChainEnded(argChain, argSessionId)) {
                     result.match = RechatMatch::StaleChild;
                 }
                 return result;
@@ -1402,6 +1417,12 @@ namespace chim {
             // Clear every stored offer: a normal end has already dropped the exchange and kept them.
             CompanionOrders::get().clearRechatSleepOffers();
             Toast::get().clearRechatOffers();
+            if (exchange && !exchange->chain.empty()) {
+                endedRechatChains.push_back({exchange->chain, exchange->session.sessionId});
+                if (endedRechatChains.size() > MAX_ENDED_RECHAT_CHAINS) {
+                    endedRechatChains.pop_front();
+                }
+            }
             clearRechat();
             ++rechatResets;
         }
@@ -1570,6 +1591,10 @@ namespace chim {
             if (!roster.empty()) {
                 argRequest["rechat_roster"] = std::move(roster);
             }
+            // A chain that starts a new exchange is live again, so its replies are matched as usual.
+            std::erase_if(endedRechatChains, [&](const EndedRechatChain& argEnded) {
+                return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
+            });
             exchange = std::move(fresh);
         }
     }
@@ -2276,7 +2301,10 @@ namespace chim {
                     if (rechat->value("completion", nlohmann::json()) == true) {
                         playback->completion = true;
                     }
-                } else if (index > 0) {
+                } else if (index > 0 || rechatChainEnded(line->chainId, sessionId)) {
+                    // A late root or segment of an exchange a reset ended is skipped like a stale follow-up.
+                    spdlog::info("dialogue_line_skipped reason={} ordinal={} {}", index > 0 ? "stale_rechat" : "rechat_ended", index,
+                        turnIds(line->requestId, line->chainId, sessionId));
                     line->onEnded(SpeechOutcome::SKIPPED);
                     return;
                 }
