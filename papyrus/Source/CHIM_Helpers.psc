@@ -847,6 +847,34 @@ function LetterNoteToCourier(Book noteBase, String title, String token) global
 	CHIM_Functions.letterNoteHandedOff(token)
 endFunction
 
+function QuestAssetGive(Form base, int count, String name) global
+	; Called by chim.dll for an AI quest step's item or letter given to the player. A named asset is one
+	; placed copy, renamed and then added, so the name stays on the player's copy (a letter's name is its
+	; title, which chim.dll uses to show the letter's text).
+	Actor player = Game.GetPlayer()
+	if (!base || count < 1)
+		return
+	endIf
+	if (name)
+		ObjectReference item = player.PlaceAtMe(base, 1, true, true)
+		if (!item)
+			Debug.Trace("[CHIM] QuestAssetGive: not placed")
+			return
+		endIf
+		item.SetDisplayName(name, true)
+		player.AddItem(item)
+	else
+		player.AddItem(base, count)
+	endIf
+endFunction
+
+function QuestAssetDelete(ObjectReference ref) global
+	; Called by chim.dll when an AI quest ends: the quest's NPC or placed object goes once nobody sees it.
+	if (ref)
+		ref.Delete()
+	endIf
+endFunction
+
 ; ---- Combat dialogue actions (attack, brawl, surrender). chim.dll calls these only after the player
 ; confirmed the action in the CHIM confirmation dialog. Each one reports once through notifyCombatAction.
 

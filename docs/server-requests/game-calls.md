@@ -58,6 +58,8 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `ai_quest.progress.advance` | game thread, bound | `QuestProgressRpc` → `QuestProgress::advance` |
 | `quests.active.get` | game thread, bound | `ActiveQuestsRpc` → `QuestJournal::readActive` |
 | `book.lookup` | game thread | `BookLookupRpc` |
+| `ai_quest.assets.sync` | game thread | `QuestAssets` → places an AI quest step's NPCs, items and letters (see `docs/design/quest-assets.md`) |
+| `ai_quest.assets.retain` | game thread | `QuestAssets` → deletes the world objects of quests no longer activated |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
