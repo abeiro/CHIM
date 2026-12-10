@@ -17,29 +17,45 @@ All run inside chevo, in WSL: `php bin/extensions.php <command>`.
 | `settings <id> [name=value …]` | built | Reads or writes settings |
 | `uninstall <id> [--delete-data]` | built | Removes a disabled extension |
 | `pack <folder>` | built (step 1) | Checks the manifest and the [layout limits](layout.md#limits), and prints the folder hash |
-| `new <id> [--with section,action,page,event,worker,papyrus]` | planned (step 4) | Writes a working plugin skeleton |
-| `link <folder>`, `unlink <id>` | planned (step 4) | Dev mode: run an extension straight from a local folder |
+| `new <id> [--with section,action,page,event,worker,papyrus] [<target>]` | built (API 1.8.2) | Writes a working plugin skeleton |
+| `link <folder>`, `unlink <id>` | built (API 1.8.2) | Dev mode: run an extension straight from a local folder |
 | `try <id> <hook> --fixture <file.json>` | later | Runs one hook with a saved payload |
 
 ## Scaffold
 
-Planned (step 4). `php bin/extensions.php new my-mod --with section,action,page,papyrus` writes:
+Built (API 1.8.2). `php bin/extensions.php new my-mod --with section,action,page,event,worker,papyrus
+/mnt/c/Mods` writes `/mnt/c/Mods/my-mod/` (the current folder when no target is given). It needs no
+database, and it refuses chevo's own `extensions/` folder, the extension store and an existing
+`my-mod` folder. The skeleton loads and runs as it is:
 
 ```text
 my-mod/
   SKSE/Plugins/CHIM/Extensions/my-mod/
-    extension.json          with "$schema" pointing at extension.schema.json
-    src/MyModExtension.php  entry class with one handler per --with part
-    migrations/0001_init.sql
-    ui/main.twig            when --with page
+    extension.json            with "$schema" pointing at extension.schema.json
+    src/MyModExtension.php    entry class with one handler per --with part
+    src/MyModAction.php       when --with action
+    src/MyModWorker.php       when --with worker
+    migrations/0001_init.sql  the ext_my_mod_notes table, and 0001_init.down.sql
+    ui/main.twig              when --with page
     assets/main.js
     README.md
   Scripts/Source/MyModChim.psc   when --with papyrus: OnChimAction and a SendContextEvent call
-  build.ps1                 runs pack and copies the folder into an MO2 mod folder
+  build.ps1                 runs pack in WSL and copies the mod into an MO2 mod folder
 ```
 
-Without the command, copy [examples/shrine-blessings](examples/shrine-blessings/README.md) and
-rename.
+| Part | Adds |
+|---|---|
+| always | The notes table, and a `save.loaded` handler that deletes notes after the loaded moment |
+| `section` | A prompt section named after the id: the `prompt_line` setting and the newest notes |
+| `action` | `MyModAction`, a versioned server action with a 60-second cooldown |
+| `page` | Page `main` and route `GET notes`, with `http.routes` |
+| `event` | Context event type `noticed`, stored as a note by `game.event.recorded` |
+| `worker` | Worker `my-mod-tidy`, every hour, deleting old notes |
+| `papyrus` | The script; brings `event` along. With `action`, the action gets `game.script` and a follow-up line |
+
+The command prints the `link` command for the new folder. The full reference is chevo's
+`extensions/README.md`, "Author kit". [examples/shrine-blessings](examples/shrine-blessings/README.md)
+is a finished plugin started from this scaffold.
 
 ## Folder hash
 
@@ -72,20 +88,27 @@ $list = [Text.Encoding]::UTF8.GetBytes(($lines | ForEach-Object { "$_`n" }) -joi
 
 ## Dev mode
 
-Planned (step 4). Edit PHP, Twig or the manifest and see the change on the next request, without
-packing or restarting Skyrim.
+Built (API 1.8.2). Edit PHP, Twig, the manifest or the migrations and see the change on the next
+request, without packing or restarting Skyrim.
 
-1. Set `CHEVO_EXTENSIONS_DEV=1` in chevo's environment.
-2. Run `php bin/extensions.php link /mnt/c/Mods/my-mod/SKSE/Plugins/CHIM/Extensions/my-mod`.
+```bash
+php bin/extensions.php link /mnt/c/Mods/my-mod/SKSE/Plugins/CHIM/Extensions/my-mod
+```
+
+Give the extension folder itself (named after the id). `link` installs it at once like a mod copy
+(migrations, then `install()` or `upgrade()`) and enables it unless you switched it off.
 
 While linked:
 
-- chevo runs the extension straight from that folder. Its source is `linked`.
-- The registry is rebuilt when the manifest's modification time changes. PHP is read fresh on every
-  request, so code edits need nothing.
-- Sync never uploads over a linked id.
-- Migrations do not rerun on their own. Run `php bin/extensions.php upgrade <id>` after adding one.
-- `unlink <id>` goes back to the synced copy.
+- chevo runs the extension straight from that folder. Its source is `dev`, shown on the Extensions
+  page as **Dev (linked folder)** and in health.
+- PHP and Twig files are read fresh on every request, so code edits need nothing.
+- On the next request after the manifest changes or a migration file is added, chevo links the folder
+  again: new migrations run, then `upgrade()`, and the registry is rebuilt. A broken manifest is
+  logged and the previous state stays.
+- Sync never uploads over a linked id, and a full sync does not disable it.
+- `unlink <id>` goes back to chevo's bundled copy if there is one. Otherwise the extension waits,
+  disabled with reason `unlinked`, and the next game connect installs the game's copy. Data stays.
 
 For Papyrus, recompile and reload the save as usual.
 
@@ -107,12 +130,15 @@ No new harness is required. In order of cost:
 1. **Manifest:** validate `extension.json` against [extension.schema.json](extension.schema.json)
    in your editor, then `pack`, which runs chevo's own checks.
 2. **Syntax:** `php -l` on every PHP file.
-3. **Hooks:** call your handler from a small PHP script with a payload you build by hand, for
-   example `new ContextSectionsPayload('pt-1', 12, 1000, null, [])`.
+3. **Hooks:** extend `Chevo\Testing\ExtensionTestCase` (built, API 1.8.2) in PHPUnit, with a chevo
+   checkout that has its dev dependencies. `loadExtension($folder)` loads your folder on a real
+   extension host with an in-memory context; `filter()`, `notify()`, `deliver()`, `route()`,
+   `page()` and `runWorker()` run your handlers and fail the test when one fails; payload builders
+   such as `contextSections()` and `gameEventRecorded()` fill the fields you do not care about.
+   `useService('database', $stub)` supplies the database. chevo's `extensions/README.md` lists every
+   method.
 4. **Live:** link the folder in dev mode, play, and read the Log tab.
 5. **Deferred events:** `php bin/extensions.php events` shows what waits.
-
-Later: `Chevo\Testing\ExtensionTestCase` with payload builders and an in-memory store.
 
 ## IDE support
 

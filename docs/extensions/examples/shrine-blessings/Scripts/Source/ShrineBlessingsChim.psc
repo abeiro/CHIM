@@ -1,7 +1,6 @@
 Scriptname ShrineBlessingsChim extends ReferenceAlias
 {Game half of the Shrine Blessings sample. Attach to the player alias of the quest ShrineBlessingsQuest
-(start game enabled). Tells CHIM about prayers and runs the GrantBlessing action.
-Docs only: uses CHIM_API, planned for build step 3.}
+(start game enabled). Tells CHIM about prayers and runs the GrantBlessing action.}
 
 ; Blessing magic effects of the vanilla shrines, in the same order as DeityNames.
 FormList Property BlessingEffects Auto

@@ -3,7 +3,7 @@
 /**
  * The GrantBlessing action: a priest or follower blesses the player. The game half casts the spell.
  *
- * Docs only: the game part (manifest "actions.GrantBlessing.game") is planned for chevo extension API 1.6.
+ * The scaffold names this class ShrineBlessingsAction; the sample renames it after its wire name.
  */
 declare(strict_types=1);
 

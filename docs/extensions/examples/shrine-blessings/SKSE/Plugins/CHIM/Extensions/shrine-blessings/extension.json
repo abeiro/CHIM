@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
+  "$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/extensions/extension.schema.json",
   "id": "shrine-blessings",
   "name": "Shrine Blessings for CHIM",
   "version": "1.0.0",
