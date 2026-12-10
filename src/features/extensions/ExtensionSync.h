@@ -2,9 +2,10 @@
 // are scanned on a background thread (ExtensionScan). Each time a compatible server reports
 // capabilities.extension_sync, the scan is sent (POST extensions/sync); the folders the server asks for
 // are uploaded in 1 MiB chunks and installed, one extension at a time, on this class's own worker, never
-// on the ordered request queue. The outcome fills a status cache, is logged and shown as one HUD line.
+// on the ordered request queue. The outcome fills a status cache, is logged and shown as plain HUD lines.
 // A reconnect or a lost link cancels the running upload; the next sync resumes it. The protocol is
 // docs/extensions/sync.md. The answer's removed list becomes CHIM_ExtensionRemoved, sent once per removal.
+// A failed upload is reported to POST extensions/sync/problem (extension API 1.9.2), so Server Plugins shows it.
 
 #pragma once
 
@@ -34,8 +35,16 @@ namespace chim {
         static constexpr auto EXTENSIONS_FOLDER = "Data/SKSE/Plugins/CHIM/Extensions";
         static constexpr auto HASH_CACHE_FILE = "chim_extension_hashes.json";
         static constexpr std::size_t CHUNK_BYTES = 1024 * 1024;
-        // Most extra HUD lines for failed, incompatible or missing_plugin extensions after the summary.
+        // Most plugin HUD lines (installed, updated or a problem) after the summary; the rest become one "more" line.
         static constexpr std::size_t MAX_DETAIL_LINES = 5;
+        // Most HUD lines kept while no game is on screen; the oldest are dropped first.
+        static constexpr std::size_t MAX_PENDING_LINES = 2 * (MAX_DETAIL_LINES + 2);
+        // The extension API that saves game problems (POST extensions/sync/problem).
+        static constexpr int PROBLEMS_API_MAJOR = 1;
+        static constexpr int PROBLEMS_API_MINOR = 9;
+        static constexpr int PROBLEMS_API_PATCH = 2;
+        // The last version this game saw running for each mod extension, so a new install can say "updated to".
+        static constexpr auto INSTALLED_VERSIONS_FILE = "Data/SKSE/Plugins/chim_extensions_installed.json";
         // Removals already announced, next to chim.ini, so each is sent once across game sessions.
         static constexpr auto REMOVED_SENT_FILE = "Data/SKSE/Plugins/chim_extensions_removed.json";
         static constexpr std::size_t MAX_REMOVED = 256;
@@ -125,8 +134,21 @@ namespace chim {
         // True while argGeneration is still the current handshake generation with the capability.
         bool isCurrent(std::uint64_t argGeneration, std::stop_token argStop) const;
 
-        // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines.
-        void report(const nlohmann::json& argStatus, bool argSyncFailed);
+        // Worker: sends one problem report for argExtension (reason upload_failed) and logs the answer. One attempt.
+        void sendProblem(const ScannedExtension& argExtension, const std::string& argDetail, std::stop_token argStop);
+
+        // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines. argInstalled
+        // holds the ids this sync uploaded and installed, which get an "installed" or "updated to" line.
+        void report(const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled = {});
+
+        // Under mutex: argLine when it is new for argId in this game session, else "". Remembers it as shown.
+        std::string takeNotice(const std::string& argId, const std::string& argLine);
+
+        // Under mutex: reads INSTALLED_VERSIONS_FILE the first time it is needed.
+        void loadInstalledVersions();
+
+        // Under mutex: writes installedVersions to INSTALLED_VERSIONS_FILE, or logs why it could not.
+        void saveInstalledVersions() const;
 
         // Replaces the settings of each extension in argSettings ({"<id>": {"<key>": value}}). Locks mutex itself.
         void mergeSettings(const nlohmann::json& argSettings);
@@ -166,8 +188,13 @@ namespace chim {
         std::map<std::string, nlohmann::json> settingsCache;
         // Under mutex: HUD lines waiting for a game on screen.
         std::vector<std::string> pendingLines;
-        // Under mutex: the last lines shown, so a reconnect with the same outcome stays quiet.
-        std::vector<std::string> lastShownLines;
+        // Under mutex: the last summary line shown and each plugin's last line, so a reconnect with the same
+        // outcome stays quiet and each plugin gets one line per outcome in a game session.
+        std::string             lastSummary;
+        std::map<std::string, std::string> shownNotices;
+        // Under mutex: id to the last version seen running, from INSTALLED_VERSIONS_FILE.
+        std::map<std::string, std::string> installedVersions;
+        bool                    installedLoaded = false;
         bool                    hudReady = false;
         // Under mutex: (id, since) pairs the last sync answer listed as removed, and the pairs already announced.
         std::vector<std::pair<std::string, std::string>> removedListed;

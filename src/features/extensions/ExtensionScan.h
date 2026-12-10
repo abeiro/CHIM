@@ -31,6 +31,8 @@ namespace chim {
         std::string                id;
         // From the manifest; empty when the manifest could not be read.
         std::string                version;
+        // The manifest's display name for HUD lines; empty when the manifest has none.
+        std::string                name;
         std::filesystem::path      folder;
         std::vector<ExtensionFile> files;
         std::uint64_t              size = 0;

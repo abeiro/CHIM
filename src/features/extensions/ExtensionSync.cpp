@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -70,6 +72,81 @@ namespace chim {
                 return argResponse.body["received"].get<std::uint64_t>();
             }
             return std::nullopt;
+        }
+
+        // True when argVersion (major.minor.patch, anything after the patch ignored) is at least the extension
+        // API that saves game problems. "unknown" or any other text is false.
+        bool savesProblems(const std::string& argVersion) {
+            std::array<int, 3> parts{};
+            const char* cursor = argVersion.data();
+            const char* end = cursor + argVersion.size();
+            for (std::size_t index = 0; index < parts.size(); ++index) {
+                const auto [next, error] = std::from_chars(cursor, end, parts[index]);
+                if (error != std::errc()) {
+                    return false;
+                }
+                cursor = next;
+                if (index + 1 < parts.size()) {
+                    if (cursor == end || *cursor != '.') {
+                        return false;
+                    }
+                    ++cursor;
+                }
+            }
+            const std::array<int, 3> minimum = {ExtensionSync::PROBLEMS_API_MAJOR, ExtensionSync::PROBLEMS_API_MINOR, ExtensionSync::PROBLEMS_API_PATCH};
+            return parts >= minimum;
+        }
+
+        // One plain HUD line for one extension: what happened and what the player can do, named by argName. ""
+        // when nothing needs saying (running as before, waiting, or switched off by the user).
+        std::string noticeLine(const std::string& argName, const nlohmann::json& argEntry, const std::vector<std::string>& argMissing,
+            bool argInstalledNow, const std::string& argPreviousVersion) {
+            const auto state = argEntry.value("state", std::string());
+            const auto reason = argEntry.contains("reason") && argEntry["reason"].is_string() ? argEntry["reason"].get<std::string>() : std::string();
+            const auto version = argEntry.contains("version") && argEntry["version"].is_string() ? argEntry["version"].get<std::string>() : std::string();
+            constexpr auto SEE_PAGE = " - see Settings > Server Plugins";
+            if (argInstalledNow && (state == "enabled" || state == "user_disabled")) {
+                if (!argPreviousVersion.empty() && argPreviousVersion != version) {
+                    return std::format("{} updated to {}", argName, version);
+                }
+                return std::format("{} {} installed", argName, version);
+            }
+            if (state == "missing_plugin") {
+                if (argMissing.empty()) {
+                    return std::format("{} needs a game plugin that is not loaded{}", argName, SEE_PAGE);
+                }
+                // At most three names keep the line short; Server Plugins lists them all.
+                std::string names;
+                for (std::size_t index = 0; index < argMissing.size() && index < 3; ++index) {
+                    names += (index == 0 ? "" : ", ") + argMissing[index];
+                }
+                if (argMissing.size() > 3) {
+                    names += std::format(" and {} more", argMissing.size() - 3);
+                }
+                return std::format("{} needs {}", argName, names);
+            }
+            if (state == "incompatible") {
+                if (reason == "server_too_old" || reason == "needs_newer_server_api") {
+                    return std::format("{} needs a newer CHIM server - update DwemerDistro", argName);
+                }
+                if (reason == "cannot_downgrade") {
+                    return std::format("{}: newer version already installed - reinstall the newer mod", argName);
+                }
+                if (reason == "missing_extension") {
+                    return std::format("{} needs another CHIM plugin first{}", argName, SEE_PAGE);
+                }
+                if (reason == "conflict") {
+                    return std::format("{} conflicts with another CHIM plugin{}", argName, SEE_PAGE);
+                }
+                return std::format("{} cannot run on this server{}", argName, SEE_PAGE);
+            }
+            if (state == "failed") {
+                if (reason == "auto_disabled") {
+                    return std::format("{} was switched off after repeated errors{}", argName, SEE_PAGE);
+                }
+                return std::format("{} could not be installed{}", argName, SEE_PAGE);
+            }
+            return {};
         }
     }
 
@@ -196,7 +273,7 @@ namespace chim {
     }
 
     void ExtensionSync::onStatusPush(const nlohmann::json& argData) {
-        // Only failed entries are worth a HUD line: the player did the rest on the Extensions page.
+        // Only failed entries are worth a HUD line: the player did the rest on Server Plugins.
         const auto status = argData.value("status", nlohmann::json());
         if (!status.is_object()) {
             spdlog::warn("extension_status_push_ignored reason=no_status");
@@ -213,8 +290,15 @@ namespace chim {
                 const auto previous = statusCache.find(id);
                 const bool wasFailed = previous != statusCache.end() && previous->second.value("state", std::string()) == "failed";
                 if (state == "failed" && !wasFailed) {
-                    const auto message = entry.value("message", std::string());
-                    lines.push_back(std::format("CHIM: {} failed{}{}", id, message.empty() ? "" : ": ", message));
+                    // A bundled or manual extension has no scanned folder, so its id names it.
+                    const auto scanned = std::find_if(extensions.begin(), extensions.end(), [&id](const ScannedExtension& argExtension) {
+                        return argExtension.id == id;
+                    });
+                    const auto name = scanned == extensions.end() || scanned->name.empty() ? id : scanned->name;
+                    const auto line = takeNotice(id, noticeLine(name, entry, {}, false, {}));
+                    if (!line.empty()) {
+                        lines.push_back(line);
+                    }
                 }
                 statusCache[id] = entry;
                 spdlog::info("extension_status_pushed id={} state={}", id, state);
@@ -319,8 +403,10 @@ namespace chim {
             noteRemoved(body["removed"]);
         }
         const auto need = body.contains("need") && body["need"].is_array() ? body["need"] : nlohmann::json::array();
-        spdlog::info("extension_sync_answered need={} status={} extension_api={}", need.size(), status.size(),
-            body.contains("extension_api") && body["extension_api"].is_string() ? body["extension_api"].get<std::string>() : "unknown");
+        const auto extensionApi = body.contains("extension_api") && body["extension_api"].is_string() ? body["extension_api"].get<std::string>() : "unknown";
+        spdlog::info("extension_sync_answered need={} status={} extension_api={}", need.size(), status.size(), extensionApi);
+        std::set<std::string> installed;
+        std::vector<std::pair<const ScannedExtension*, std::string>> uploadFailures;
         for (const auto& id : need) {
             if (!id.is_string()) {
                 continue;
@@ -342,13 +428,29 @@ namespace chim {
             if (!outcome.failure.empty()) {
                 spdlog::warn("extension_upload_failed id={} detail=\"{}\"", found->id, outcome.failure);
                 status[found->id] = gameStatus("failed", STATUS_FAILED, found->version, "upload_failed");
+                uploadFailures.emplace_back(&*found, outcome.failure);
                 continue;
             }
             spdlog::info("extension_installed id={} state={} reason={}", found->id, outcome.status.value("state", "unknown"),
                 outcome.status.contains("reason") && outcome.status["reason"].is_string() ? outcome.status["reason"].get<std::string>() : "none");
             status[found->id] = std::move(outcome.status);
+            installed.insert(found->id);
         }
-        report(status, false);
+
+        // Problems found in the sync request are saved by the server; only failed uploads are sent here, after
+        // every upload, and only to a server that saves them. A sync that does not list an id forgets its problem.
+        if (!uploadFailures.empty() && !savesProblems(extensionApi)) {
+            spdlog::info("extension_problems_not_sent count={} reason=server_too_old extension_api={}", uploadFailures.size(), extensionApi);
+        } else {
+            for (const auto& [extension, detail] : uploadFailures) {
+                if (!isCurrent(argGeneration, argStop)) {
+                    spdlog::info("extension_sync_cancelled id={} generation={} stage=problem", extension->id, argGeneration);
+                    return;
+                }
+                sendProblem(*extension, detail, argStop);
+            }
+        }
+        report(status, false, installed);
         sendRemovedEvents();
     }
 
@@ -631,13 +733,86 @@ namespace chim {
         return !argStop.stop_requested() && ServerHandshake::get().extensionSyncGeneration() == argGeneration;
     }
 
-    void ExtensionSync::report(const nlohmann::json& argStatus, bool argSyncFailed) {
-        // Counts only the extensions this game sent; bundled and manual ones are cached but not counted.
+    void ExtensionSync::sendProblem(const ScannedExtension& argExtension, const std::string& argDetail, std::stop_token argStop) {
+        // One attempt, no retry: a lost report only means Server Plugins shows the problem after the next failed sync.
+        const nlohmann::json body = {
+            {"type", "extensions.problem"},
+            {"sync", SYNC_PROTOCOL},
+            {"id", argExtension.id},
+            {"version", argExtension.version},
+            {"folder_hash", argExtension.folderHash},
+            {"reason", "upload_failed"},
+            {"message", "The game could not upload this plugin to the server (" + argDetail + "). Restart Skyrim to try again."},
+        };
+        // The detail may hold a file path; invalid UTF-8 is replaced instead of throwing.
+        const auto answer = ApiClient::get().postExtensionProblem(body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), argStop);
+        if (answer.status == 200 && answer.body.is_object() && answer.body.value("type", "") == "extensions.problem_saved") {
+            spdlog::info("extension_problem_saved id={} reason=upload_failed", argExtension.id);
+        } else {
+            spdlog::warn("extension_problem_not_saved id={} {}", argExtension.id, describe(answer));
+        }
+    }
+
+    std::string ExtensionSync::takeNotice(const std::string& argId, const std::string& argLine) {
+        // The same line for the same plugin is shown once per game session; a different outcome is shown again.
+        if (argLine.empty()) {
+            return {};
+        }
+        auto& shown = shownNotices[argId];
+        if (shown == argLine) {
+            return {};
+        }
+        shown = argLine;
+        return argLine;
+    }
+
+    void ExtensionSync::loadInstalledVersions() {
+        // A missing or unreadable file means no version was seen yet, so the next install says "installed".
+        if (installedLoaded) {
+            return;
+        }
+        installedLoaded = true;
+        std::ifstream file(INSTALLED_VERSIONS_FILE, std::ios::binary);
+        if (!file) {
+            return;
+        }
+        const auto saved = nlohmann::json::parse(file, nullptr, false);
+        if (saved.is_discarded() || !saved.is_object() || !saved.contains("versions") || !saved["versions"].is_object()) {
+            spdlog::warn("extension_versions_file_ignored path={} reason=malformed", INSTALLED_VERSIONS_FILE);
+            return;
+        }
+        for (const auto& [id, version] : saved["versions"].items()) {
+            if (installedVersions.size() >= ExtensionScan::MAX_EXTENSIONS) {
+                break;
+            }
+            if (version.is_string()) {
+                installedVersions[id] = version.get<std::string>();
+            }
+        }
+    }
+
+    void ExtensionSync::saveInstalledVersions() const {
+        // A small file rewritten whole; a failed write only means a later update may say "installed".
+        auto versions = nlohmann::json::object();
+        for (const auto& [id, version] : installedVersions) {
+            versions[id] = version;
+        }
+        std::ofstream file(INSTALLED_VERSIONS_FILE, std::ios::binary | std::ios::trunc);
+        if (!file || !(file << nlohmann::json{{"versions", std::move(versions)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace))) {
+            spdlog::warn("extension_versions_file_not_written path={}", INSTALLED_VERSIONS_FILE);
+        }
+    }
+
+    void ExtensionSync::report(const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled) {
+        // Counts only the extensions this game sent; bundled and manual ones are cached but not counted. Each
+        // plugin gets one plain line for a new install, update or problem, once per outcome in a game session.
         std::size_t enabled = 0;
         std::size_t failed = 0;
         std::size_t incompatible = 0;
         std::size_t waiting = 0;
+        std::size_t hidden = 0;
         std::vector<std::string> details;
+        std::string summary;
         {
             std::lock_guard lock(mutex);
             for (const auto& [id, entry] : argStatus.items()) {
@@ -645,9 +820,13 @@ namespace chim {
                     statusCache[id] = entry;
                 }
             }
+            loadInstalledVersions();
+            bool versionsChanged = false;
+            std::map<std::string, std::string> keptVersions;
             for (const auto& extension : extensions) {
                 const auto found = statusCache.find(extension.id);
-                const auto state = found == statusCache.end() ? std::string("unknown") : found->second.value("state", "unknown");
+                const auto entry = found == statusCache.end() ? nlohmann::json::object() : found->second;
+                const auto state = entry.value("state", std::string("unknown"));
                 if (state == "enabled") {
                     ++enabled;
                 } else if (state == "failed") {
@@ -657,49 +836,63 @@ namespace chim {
                 } else if (state == "pending") {
                     ++waiting;
                 }
-                if ((state == "failed" || state == "incompatible" || state == "missing_plugin") && details.size() < MAX_DETAIL_LINES) {
-                    std::string reason = found->second.contains("message") && found->second["message"].is_string() ?
-                        found->second["message"].get<std::string>() : std::string();
-                    if (reason.empty() && found->second.contains("reason") && found->second["reason"].is_string()) {
-                        reason = found->second["reason"].get<std::string>();
+                const auto previous = installedVersions.find(extension.id);
+                const auto previousVersion = previous == installedVersions.end() ? std::string() : previous->second;
+                if (!argSyncFailed) {
+                    const auto name = extension.name.empty() ? extension.id : extension.name;
+                    const auto line = takeNotice(extension.id, noticeLine(name, entry, extension.missing, argInstalled.contains(extension.id), previousVersion));
+                    if (!line.empty() && details.size() < MAX_DETAIL_LINES) {
+                        details.push_back(line);
+                    } else if (!line.empty()) {
+                        ++hidden;
                     }
-                    details.push_back(std::format("CHIM: {} {}{}{}", extension.id, state, reason.empty() ? "" : ": ", reason));
                 }
+                // The version the server runs from this game's mod, so the next install of a newer one says "updated to".
+                const auto runningVersion = entry.contains("version") && entry["version"].is_string() ? entry["version"].get<std::string>() : std::string();
+                const bool running = (state == "enabled" || state == "user_disabled") && entry.value("source", std::string()) == "mod";
+                keptVersions[extension.id] = running && !runningVersion.empty() ? runningVersion : previousVersion;
+                versionsChanged = versionsChanged || keptVersions[extension.id] != previousVersion;
+            }
+            // Plugins no longer in the game are forgotten, which also keeps the file bounded by the scan limit.
+            std::erase_if(keptVersions, [](const auto& argEntry) { return argEntry.second.empty(); });
+            if (versionsChanged || keptVersions.size() != installedVersions.size()) {
+                installedVersions = std::move(keptVersions);
+                saveInstalledVersions();
+            }
+
+            if (argSyncFailed) {
+                summary = "CHIM: plugin sync failed, it will retry on the next connect.";
+            } else {
+                summary = std::format("CHIM: {} plugin{} running", enabled, enabled == 1 ? "" : "s");
+                if (failed + incompatible > 0) {
+                    summary += std::format(", {} need{} attention", failed + incompatible, failed + incompatible == 1 ? "s" : "");
+                }
+                if (waiting > 0) {
+                    summary += std::format(", {} waiting", waiting);
+                }
+                summary += ".";
+            }
+            // The same outcome after a reconnect is not shown again.
+            if (summary == lastSummary && details.empty() && hidden == 0) {
+                summary.clear();
+            } else {
+                lastSummary = summary;
             }
         }
-        spdlog::info("extension_sync_done enabled={} failed={} incompatible={} pending={} sync_failed={}", enabled, failed, incompatible, waiting,
-            argSyncFailed);
+        spdlog::info("extension_sync_done enabled={} failed={} incompatible={} pending={} installed={} sync_failed={}", enabled, failed, incompatible,
+            waiting, argInstalled.size(), argSyncFailed);
         if (!argSyncFailed) {
             announceReady();
         }
-        if (extensions.empty()) {
+        if (extensions.empty() || summary.empty()) {
             return;
         }
 
         std::vector<std::string> lines;
-        if (argSyncFailed) {
-            lines.push_back("CHIM: extension sync failed, it will retry on the next connect.");
-        } else {
-            auto summary = std::format("CHIM: {} extension{} enabled", enabled, enabled == 1 ? "" : "s");
-            if (failed > 0) {
-                summary += std::format(", {} failed", failed);
-            }
-            if (incompatible > 0) {
-                summary += std::format(", {} incompatible", incompatible);
-            }
-            if (waiting > 0) {
-                summary += std::format(", {} waiting", waiting);
-            }
-            lines.push_back(summary + ".");
-            lines.insert(lines.end(), details.begin(), details.end());
-        }
-        // The same outcome after a reconnect is not shown again.
-        {
-            std::lock_guard lock(mutex);
-            if (lines == lastShownLines) {
-                return;
-            }
-            lastShownLines = lines;
+        lines.push_back(std::move(summary));
+        lines.insert(lines.end(), details.begin(), details.end());
+        if (hidden > 0) {
+            lines.push_back(std::format("CHIM: {} more plugin message{} - see Settings > Server Plugins", hidden, hidden == 1 ? "" : "s"));
         }
         showLines(std::move(lines));
     }
@@ -709,7 +902,11 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             if (!hudReady) {
-                pendingLines = std::move(argLines);
+                // Each plugin line is shown once, so lines kept from an earlier sync stay; the oldest go past the limit.
+                pendingLines.insert(pendingLines.end(), std::make_move_iterator(argLines.begin()), std::make_move_iterator(argLines.end()));
+                if (pendingLines.size() > MAX_PENDING_LINES) {
+                    pendingLines.erase(pendingLines.begin(), pendingLines.end() - static_cast<std::ptrdiff_t>(MAX_PENDING_LINES));
+                }
                 return;
             }
         }

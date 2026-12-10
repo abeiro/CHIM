@@ -31,7 +31,8 @@ answer.need        for each needed id, in order:
                      PUT .../upload/<id>/<hash>?path=checksums.sha256    the generated file list; answer: files the server lacks
                      PUT .../upload/<id>/<hash>?path=<file>&offset=<n>   each file, 1 MiB chunks
                      POST .../upload/<id>/<hash>/install                 answer: final status
-done               status cache, HUD line, CHIM_ExtensionsReady
+failed uploads     POST /api/v1/extensions/sync/problem       one per failed upload (API 1.9.2)
+done               status cache, HUD lines, CHIM_ExtensionsReady
 ```
 
 ## 1. Scan (game)
@@ -225,15 +226,72 @@ Body `{"type": "error", "error": "<code>", "message": "…", "received": N}`:
 A disconnect or a new sync cancels the running upload. The next sync's `need` restarts it, and
 files already received are not sent again.
 
+### 5.4 Problem report (API 1.9.2)
+
+Problems the game finds while scanning (`error`, `missing`) travel in the sync request, and the
+server saves them for Server Plugins. A problem found **after** the sync answer is sent on its own,
+so Server Plugins shows it too. Today that is only `upload_failed`.
+
+```http
+POST /api/v1/extensions/sync/problem
+Content-Type: application/json
+
+{"type": "extensions.problem", "sync": 1, "id": "shrine-blessings", "version": "1.0.0",
+ "folder_hash": "<64 hex>", "reason": "upload_failed",
+ "message": "The game could not upload this plugin to the server (<detail>). Restart Skyrim to try again."}
+```
+
+- `reason` is one of `bad_manifest`, `bad_layout`, `too_large`, `missing_plugin`, `upload_failed`.
+  `missing` (a list of names) is optional. The server cuts `message` to 200 characters.
+- Answer `200 {"type": "extensions.problem_saved", "id": …, "status": {…}}`, or `400` with
+  `{"type": "error", …}`.
+- The game sends it after every upload of that sync has finished or stopped, on the sync worker,
+  outside the ordered queue. One attempt, no retry; the answer is only logged
+  (`extension_problem_saved` or `extension_problem_not_saved`).
+- Only when the sync answer's `extension_api` is `1.9.2` or newer. Older servers get nothing
+  (`extension_problems_not_sent`).
+- A sync that does not list an id forgets its saved problem, and a clean listing or a successful
+  install clears it. The game reports the problem again after each sync where it happens.
+
 ## 6. Report (game)
 
 When the answer has no `need`, or every upload has finished or stopped:
 
 1. The game fills its status cache from the answer and the install answers.
-2. It shows **one** HUD line, for example `CHIM: 2 extensions installed, 1 failed.` Then one line
-   per `failed`, `incompatible` or `missing_plugin` extension, at most 5, with its `message`.
-3. It logs `extension_sync_done enabled=<n> failed=<n> incompatible=<n>`.
+2. It shows one summary line, for example `CHIM: 3 plugins running, 1 needs attention.` Then one
+   plain line per plugin that was installed, updated or has a problem, at most 5, named by the
+   manifest `name` (the id when there is none). More than 5 become one line
+   `CHIM: <n> more plugin messages - see Settings > Server Plugins`.
+3. It logs `extension_sync_done enabled=<n> failed=<n> incompatible=<n> pending=<n> installed=<n>`.
 4. It sends `CHIM_ExtensionsReady` (built, step 3).
+
+A failed sync shows only `CHIM: plugin sync failed, it will retry on the next connect.`
+
+### HUD lines
+
+| When | Line |
+|---|---|
+| Uploaded and installed, first time or same version | `<name> <version> installed` |
+| Uploaded and installed, another version was running before | `<name> updated to <version>` |
+| `missing_plugin` | `<name> needs <plugin>, <plugin>, <plugin> and <n> more` (the scan's `missing` list) |
+| `incompatible`, `server_too_old` or `needs_newer_server_api` | `<name> needs a newer CHIM server - update DwemerDistro` |
+| `incompatible`, `cannot_downgrade` | `<name>: newer version already installed - reinstall the newer mod` |
+| `incompatible`, `missing_extension` | `<name> needs another CHIM plugin first - see Settings > Server Plugins` |
+| `incompatible`, `conflict` | `<name> conflicts with another CHIM plugin - see Settings > Server Plugins` |
+| `incompatible`, any other reason | `<name> cannot run on this server - see Settings > Server Plugins` |
+| `failed`, `auto_disabled` | `<name> was switched off after repeated errors - see Settings > Server Plugins` |
+| `failed`, any other reason | `<name> could not be installed - see Settings > Server Plugins` |
+
+- A plugin that runs as before, waits, or was switched off by the user gets no line.
+- Each plugin gets each line once per game session. A reconnect with the same outcome shows
+  nothing; a changed outcome shows its new line. The summary repeats only when it changes or a
+  plugin line is new.
+- Lines that arrive before the first loading screen are kept, at most 14, and shown after it.
+- "Updated to" needs the version that ran before. The game keeps the last running version of each
+  of its `mod` plugins in `Data/SKSE/Plugins/chim_extensions_installed.json`
+  (`{"versions": {"<id>": "<version>"}}`), and drops plugins the game no longer has. Without an
+  entry (first launch with this file) an update reads as `installed`.
+- Lines are plain ASCII, because the HUD font may not draw dashes or arrows.
 
 Status changes outside a sync (the user disables an extension, chevo auto-disables one) are pushed
 on the game socket:
@@ -244,7 +302,8 @@ on the game socket:
                                   "source": "mod", "reason": "user", "message": ""}}}}
 ```
 
-The game merges them into its cache. It shows a HUD line only for `failed`.
+The game merges them into its cache. It shows a HUD line only for `failed`, with the same text
+and once-per-session rule as the [HUD lines](#hud-lines) table.
 
 ## States
 

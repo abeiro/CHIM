@@ -27,6 +27,8 @@ namespace chim {
         constexpr std::size_t   READ_CHUNK_BYTES = 1024 * 1024;
         constexpr std::uint32_t MAX_REQUIRES_PLUGINS = 32;
         constexpr std::uint32_t MAX_REQUIRES_SKSE = 16;
+        // The manifest allows 1-100 characters; a longer name is ignored and the id is shown instead.
+        constexpr std::size_t   MAX_NAME_BYTES = 400;
 
         // SHA-256 through Windows CNG; the handles are released when it goes out of scope.
         class Sha256 {
@@ -229,6 +231,10 @@ namespace chim {
             const auto version = manifest.find("version");
             if (version != manifest.end() && version->is_string() && version->get_ref<const std::string&>().size() <= 64) {
                 argExtension.version = version->get<std::string>();
+            }
+            const auto name = manifest.find("name");
+            if (name != manifest.end() && name->is_string() && name->get_ref<const std::string&>().size() <= MAX_NAME_BYTES) {
+                argExtension.name = name->get<std::string>();
             }
 
             // requires.plugins and requires.skse are checked here because only the game knows what is loaded.
