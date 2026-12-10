@@ -71,7 +71,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `functions.php` | Register actions, server handlers, cooldowns | `action()` with `VersionedActionProvider`, manifest `actions` (`cooldown_seconds`, `cooldown_scope`, `available_to`) |
 | `json_response_custom.php` | Extra reply fields | `dialogue.response.schema` `withField()` |
 | `postrequest.php` | Read the reply | `dialogue.reply.completed` (deferred). Avoid `dialogue.reply.parsed`: it turns off streaming. |
-| `index.php`, `config_*.php` | Settings and admin UI | manifest `settings`, `pages`, routes |
+| `index.php`, `config_*.php` | Settings and admin UI | manifest `settings`; the pages as they are in a [`web`](manifest.md#web) folder with a page `url` (API 1.9.0), or Twig `pages` and routes |
 | Background daemons (`pcntl_fork`, cron) | Long work | `worker()` under the supervisor; `interval_seconds` and `wakeWorker()` (1.8.0) |
 | `manifest.json` | Name and version | `extension.json` ([manifest.md](manifest.md)) |
 
@@ -197,7 +197,8 @@ These come from the 2026-12-09 port check of each add-on against this plan.
 
 ### MindMap
 
-- UI only. Move `index.html` into a page template and `api.php` into a route.
+- UI only. Copy `index.html` and `api.php` into a `web` folder and add a page with `url`
+  `web/index.html` (API 1.9.0). `api.php` then runs at `web/api.php` with `$context` and `$web`.
 - Read memories through `core()->memories()` instead of the old memory table and hard-coded
   database credentials.
 

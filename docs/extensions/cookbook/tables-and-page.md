@@ -6,6 +6,7 @@ Goal: keep a journal of every location the player visits and show it on a page.
 |---|---|
 | Migrations, `database()`, routes, `game.event.recorded`, `save.loaded` | built |
 | `pages`, `page()`, served `assets/` | built (API 1.5, step 2) |
+| Own HTML and PHP instead of Twig (`web`, page `url`) | built (API 1.9.0), see [ui-pages.md](../ui-pages.md#custom-web-pages) |
 | Any SQL in migrations (views, functions) | built (API 1.5, step 2) |
 | `playthrough.deleted`, `playthrough.copied` | built (API 1.8.0) |
 

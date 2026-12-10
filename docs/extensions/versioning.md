@@ -5,7 +5,7 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.8.2) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.9.0) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
@@ -31,6 +31,7 @@ an extension that uses them raises its `api` range.
 | 1.8.0 | The port gaps: `withoutActions()`, `withEmotions()`, `withEnforcedActions()`, `withListener()`, `game()->say()` and `interrupt()` (`ext.say`, `ext.interrupt`), `tts()`, NPC profile fields, later action results, `cooldown_scope`, `withProviderParams()`, `relationship.changed`, `playthrough.copied`, `playthrough.deleted`, interval workers with `wakeWorker()`, services, `content.lore`, the sync answer's `removed` | built |
 | 1.8.1 | `content.bios`; memories owned by the extension that adds them, recalled only while it is enabled | built |
 | 1.8.2 | The author kit: `new`, dev-mode `link` and `unlink` (source `dev`, capability `dev_links`), `ExtensionTestCase` | built |
+| 1.9.0 | Custom web pages: the manifest `web` folder served at `/ui/ext/<id>/web/`, page `url` and `frame` (`none`, `nav`, `shell`), reserved page ids `web` and `assets`, `ExtensionWebRequest`, `window.chimExtension`, the `new --with web` part. Capability: `web_pages` | built |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
