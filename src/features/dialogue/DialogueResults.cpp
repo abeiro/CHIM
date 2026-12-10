@@ -599,6 +599,25 @@ namespace chim {
             return std::any_of(endedRechatChains.begin(), endedRechatChains.end(),
                 [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
         }
+
+        // Called only while holding rechatMutex. An extension may send the player's line to another present NPC (chevo
+        // withListener), so the root reply of the exchange comes from that NPC instead of the one addressed. When it
+        // belongs to this exchange and the speaker hears it as the same character, the speaker becomes the responder,
+        // and the reply is tracked like any root.
+        void adoptRetargetedRoot(const nlohmann::json& argResult, const std::string& argSpeaker, unsigned argIndex, const std::string& argChain,
+            const std::string& argSessionId, std::uint64_t argOriginEpoch) {
+            if (!exchange || argIndex != 0 || exchange->ordinal != 0 || argSpeaker.empty() || exchange->responder == argSpeaker ||
+                exchange->chain != argChain || exchange->session.sessionId != argSessionId || exchange->session.localEpoch != argOriginEpoch) {
+                return;
+            }
+            const auto actor = exchange->audience.find(argSpeaker);
+            const auto character = argResult.find("speaker_character_id");
+            if (actor == exchange->audience.end() || character == argResult.end() || *character != actor->second.characterId) {
+                return;
+            }
+            spdlog::info("rechat_root_retargeted from={} to={} chain_id={}", exchange->responder, argSpeaker, argChain);
+            exchange->responder = argSpeaker;
+        }
         // Set while a follow-up waits for, or is parked by, a random narrator line with no line playing, so the
         // player update polls it each game tick (see pollNarratorWait); cleared when the wait ends or the exchange does.
         std::atomic_bool rechatNarratorWaiting{false};
@@ -1226,6 +1245,7 @@ namespace chim {
             }
             const auto index = ordinal->get<unsigned>();
             std::lock_guard lock(rechatMutex);
+            adoptRetargetedRoot(argResult, speaker, index, argChain, argSessionId, argOriginEpoch);
             bool matches = false;
             if (exchange && exchange->narrationV2Generation) {
                 const auto actor = exchange->audience.find(speaker);
@@ -2270,6 +2290,7 @@ namespace chim {
             if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
                 std::lock_guard lock(rechatMutex);
+                adoptRetargetedRoot(result, speaker, index, line->chainId, sessionId, argOriginEpoch);
                 const bool matches = exchange && exchange->chain == line->chainId && exchange->session.sessionId == sessionId &&
                     exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
                     speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&

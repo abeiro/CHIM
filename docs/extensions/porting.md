@@ -29,7 +29,7 @@ moves across unchanged.
 | `AIAgentAIMind.ResetPackages(npc)`, `setDrivenByAIA` | `ReleaseActor` / `ResumeActor` | built (step 3) |
 | Mod event `CHIM_CommandReceived`, `SPG_CommandReceived` | `OnChimAction` on the script named in the manifest | built (step 3) |
 | Prisma consent prompt | `CHIM_API.Confirm`, or `confirmation: "prisma_action"` on the action | built (step 3) |
-| Own HTTP client in a DLL (WinHTTP, INI address, polling) | C++ API `ChimApiV1` | planned (step 4) |
+| Own HTTP client in a DLL (WinHTTP, INI address, polling) | C++ API `ChimApiV1` | built (game API level 1) |
 
 ## `ext/` hook files
 

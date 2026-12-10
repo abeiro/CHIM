@@ -76,8 +76,13 @@ The reference copy is [CHIM_API.psc](CHIM_API.psc). Authors compile against it a
 
 ```papyrus
 Int Function GetApiVersion() Global Native   ; 1, or 0 when chim.dll is not loaded
-Int Function GetApiLevel() Global Native     ; 0 at step 3; each later release that adds functions adds 1
+Int Function GetApiLevel() Global Native     ; 0 at step 3, 1 from the plugin parity release; each later release that adds functions adds 1
 ```
+
+| Level | Adds |
+|---|---|
+| 0 | Step 3: everything in this section not marked otherwise |
+| 1 | `GetHostilesNearPlayer`, `IsInputCaptured`, the mod events `CHIM_LineSpoken`, `CHIM_MenuOpened`, `CHIM_MenuClosed` and `CHIM_ExtensionRemoved`, the C++ API, and the pushes `ext.say` and `ext.interrupt` |
 
 Check for CHIM 4 without a Papyrus error when CHIM is missing:
 `SKSE.GetPluginVersion("CHIM") > 0`.
@@ -199,6 +204,22 @@ The dynamic action functions of `CHIMInteractExtensions` are also on `CHIM_API` 
 names and rules: `RegisterAction`, `RegisterDialogueAction`, `UnregisterAction`,
 `IsActionPending`, `CompleteAction`.
 
+### Player surroundings and input (level 1)
+
+```papyrus
+Int Function GetHostilesNearPlayer(Float radius) Global Native
+Bool Function IsInputCaptured() Global Native
+```
+
+- `GetHostilesNearPlayer`: how many living, loaded actors within `radius` game units of the player are hostile to
+  the player or in combat. `radius` is 1–8,192. Returns -1 for a radius out of range or while no game is loaded. It
+  reads the game's loaded actors (the high process list), the same list CHIM's own nearby checks use. Use it to hold
+  back a scene while a fight goes on nearby.
+- `IsInputCaptured`: `True` while a CHIM window has the keyboard: the chat, an Allow and Cancel prompt, the Interact
+  window or one of CHIM's menus. A hotkey mod should not act then.
+
+Both run on the game thread (normal Papyrus scheduling).
+
 ### Logging
 
 ```papyrus
@@ -221,17 +242,25 @@ survive a load; register again in `OnPlayerLoadGame`.
 | `CHIM_ServerLost` | The server socket goes away | none |
 | `CHIM_Confirmed` | The player answered `Confirm` | see [Confirm](#player-confirmation) |
 | `CHIM_Ext_<snake>_<name>` | `game()->sendModEvent()` from that extension | `strArg` = JSON object (at most 4 KiB), `numArg` = number |
-| `CHIM_ExtensionRemoved` | First load after the server disabled an extension because its mod was removed | `strArg` = extension id. **Planned**: not sent yet; the sync answer does not list removed ids. |
+| `CHIM_ExtensionRemoved` | Level 1. In a loaded game, after a sync answer lists an extension as removed (its mod folder is gone) | `strArg` = extension id |
+| `CHIM_LineSpoken` | Level 1. An AI line starts: an NPC's, the player's voiced line or a narration line on the speech queue | `strArg` = the line's text as shown; `sender` = the speaker, `None` for the narrator |
+| `CHIM_MenuOpened`, `CHIM_MenuClosed` | Level 1. Any game or SKSE menu opens or closes while a game is loaded | `strArg` = the menu name, for example `InventoryMenu` |
 
 `CHIM_ExtensionRemoved` lets a plugin's leftover scripts clean up, for example remove its spells,
-before the user deletes the plugin's ESP.
+before the user deletes the plugin's ESP. The sync answer (chevo extension API 1.8) repeats its `removed` list
+(`[{id, version, since}]`) on every sync, so `chim.dll` sends the event once per `(id, since)` and remembers the
+pairs it sent in `Data/SKSE/Plugins/chim_extensions_removed.json` (next to `chim.ini`). A pair the server stops
+listing is forgotten, so a later removal of the same extension is sent again. A removal listed while no game is loaded
+is sent after `CHIM_Ready` of the next load.
 
-Later (not in version 1): `CHIM_LineSpoken` with the line text, `CHIM_MenuOpened`,
-`CHIM_MenuClosed` and `IsInputCaptured()`.
+`CHIM_LineSpoken` is sent once per line as its subtitle shows, next to `CHIM_SpeechStarted` (which carries only the
+NPC). Game-authored lines CHIM only voices are not sent. The narrator's private window (a direct narrator reply) is not
+sent either; narration lines inside an NPC reply are.
 
-## C++ API (planned, step 4)
+## C++ API (built, level 1)
 
-For SKSE plugins. It replaces private HTTP clients. Header: [CHIM_API.h](CHIM_API.h).
+For SKSE plugins. It replaces private HTTP clients. Header: [CHIM_API.h](CHIM_API.h); `chim.dll` builds against a
+byte copy of it (`src/features/extensions/CHIM_API.h`).
 
 1. At `SKSE::MessagingInterface::kPostLoad`, register a listener for sender `"CHIM"`.
 2. At `kPostPostLoad`, `chim.dll` sends one message: type `ChimApi::MESSAGE_INTERFACE`
@@ -255,20 +284,70 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 | `size`, `level` | `sizeof` the struct `chim.dll` built; `CHIM_API.GetApiLevel()` |
 | `sendContextEvent(eventType, actors, roles, count, payloadJson)` | `SendContextEvent` |
 | `requestComment(speaker, eventType, detailsJson)` | `RequestComment` |
-| `setMouthBusy(actor, busy)` | `SetMouthBusy` |
-| `setActorState(actor, key, text, ttlSeconds)` | `SetActorState`; `text` null or `""` clears |
+| `setMouthBusy(actor, busy)`, `isMouthBusy(actor)` | `SetMouthBusy`, `IsMouthBusy`; `setMouthBusy` is `false` only for a null actor |
+| `setActorState(actor, key, text, ttlSeconds)`, `clearActorState(actor, key)` | `SetActorState`, `ClearActorState`; `text` null or `""` clears |
+| `beginOverride(actor, key, value, scopeId)`, `endOverride(scopeId)` | `BeginOverride`, `EndOverride` |
+| `releaseActor(actor, scopeId)`, `resumeActor(scopeId)` | `ReleaseActor`, `ResumeActor` |
+| `confirm(actor, text, token, callback, context)` | `Confirm`. With a `callback` the answer goes to it on the game thread instead of `CHIM_Confirmed`. |
 | `extensionStatus(id)` | `GetExtensionStatus` |
+| `extensionVersion(id, buffer, bufferSize)` | `GetExtensionVersion`, written like `extensionSetting` |
+| `isExtensionEnabled(id, minVersion)` | `IsExtensionEnabled` |
 | `extensionSetting(id, key, buffer, bufferSize)` | `GetExtensionSetting`; returns the full length, writes a NUL-terminated copy |
-| `addPushListener(extensionId, callback, context)` | Receives `CHIM_Ext_*` pushes and action calls for that extension. Returns a handle, or 0. |
+| `completeRequest(requestId, status, detail)` | `CompleteRequest` |
+| `hostilesNearPlayer(radius)` | `GetHostilesNearPlayer`; game thread only, -1 elsewhere |
+| `isInputCaptured()` | `IsInputCaptured`; game thread only, `false` elsewhere |
+| `addPushListener(extensionId, callback, context)` | Receives that extension's pushes. Returns a handle, or 0 (bad id, null callback, or 64 listeners already). |
 | `removePushListener(handle)` | Unknown handles are ignored. |
+
+Pushes (`callback(kind, name, json, context)`):
+
+| `kind` | `name` | `json` |
+|---|---|---|
+| `PushKind::MOD_EVENT` | The part after `CHIM_Ext_<snake>_` | `{"str_arg": "<text>", "num_arg": <number>}`. The Papyrus mod event is sent as well. |
+| `PushKind::ACTION` | The action's wire name | `{"request_id", "actor_form_id", "target_form_id" (0 for none), "value", "args_json"}` |
+
+While an extension has a listener, its actions run in game go to the listener instead of `<script>.OnChimAction`,
+after the same confirmation. Answer each with `completeRequest`, within the action's timeout. The manifest still needs
+`game.script`, because the server only sends `ext.action` for actions that have one.
+
+Registered (handler `Form`) actions of `CHIMInteractExtensions` stay Papyrus only.
 
 Thread rules:
 
-- Every function may be called from any thread. Arguments are copied and queued on bounded queues.
-  A full queue returns `false`.
-- `RE::Actor*` arguments are read later on the game thread. An actor gone by then is skipped.
-- Push callbacks run on the game thread. Keep them short. Strings are valid only during the call.
+- Every function may be called from any thread unless the table says otherwise. Arguments are copied. Context events
+  and comments wait on one bounded game-thread queue (64 calls); a full queue returns `false`.
+- `RE::Actor*` arguments must be valid during the call. Only the form ID is read then; the actor is looked up again on
+  the game thread. An actor gone by then is skipped.
+- Push and confirm callbacks run on the game thread. Keep them short. Strings are valid only during the call. A callback
+  must not throw; `chim.dll` logs one that does and keeps the listener.
 - `ChimApiV1` only gains fields at the end. Check `size` before reading a newer field.
+
+### Example
+
+```cpp
+#include "CHIM_API.h"
+
+// Keeps the table chim.dll sends once at kPostPostLoad.
+static const ChimApi::ChimApiV1* g_chim = nullptr;
+
+// Hears pushes for "my-mod" on the game thread.
+void onPush(ChimApi::PushKind argKind, const char* argName, const char* argJson, void*) {
+    if (argKind == ChimApi::PushKind::ACTION) {
+        // Read request_id from argJson, run the action, then:
+        // g_chim->completeRequest(requestId, "succeeded", "");
+    }
+}
+
+// Takes the table and adds the listener.
+void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
+    if (argMessage->type == ChimApi::MESSAGE_INTERFACE && argMessage->data && argMessage->dataLen >= sizeof(ChimApi::ChimApiV1)) {
+        g_chim = static_cast<const ChimApi::ChimApiV1*>(argMessage->data);
+        g_chim->addPushListener("my-mod", onPush, nullptr);
+    }
+}
+
+// At kPostLoad: SKSE::GetMessagingInterface()->RegisterListener(ChimApi::SENDER_CHIM, onChimMessage);
+```
 
 ## Aliases and deprecation
 
@@ -317,12 +396,21 @@ RPC calls (`rpc.request`) on the game socket. Each runs on the game thread. Ever
 | `ext.action` | `action`, `script`, `actor`, `actor_character_id`, `target` (actor or null), `value`, `args_json` (string), `confirmation` (`none` or `prisma_action`), `timeout_seconds` | [Actions run in game](#actions-run-in-game) |
 | `ext.mod_event` | `event` (`CHIM_Ext_<snake id>_<name>` of the caller), `str_arg` (JSON text up to 4 KiB), `num_arg` | Sends the mod event |
 | `ext.override` | `op: "begin"` with `scope_id`, `actor`, `character_id`, `key`, `value`; or `op: "end"` with `scope_id` | Begins or ends the scoped override in game. Not reported back: the server already has it. |
+| `ext.say` | `speaker: {actor, character_id}` or `speaker: {"narrator": true}`, `text` (1–500 characters), `audio_file` (cache file name, or `""`) | Level 1 (chevo API 1.8). Queues one line on the speech queue, after any line already waiting. The audio is fetched like a dialogue result's `speech.audio_file`; `""` shows the subtitle only. The narrator speaks with the centered voice. A muted or busy-mouthed NPC skips it like any line. A full queue answers `busy`. Nothing is sent back to the server. |
+| `ext.interrupt` | `target: {"all": true}`, `{"narrator": true}` or `{actor, character_id}` | Level 1 (chevo API 1.8). `all` stops the line playing and drops every waiting line. `narrator` cancels a narrator reply being prepared and stops and drops narration lines. An NPC target stops that NPC's line and drops its waiting lines and the reply parts it owns; other speakers keep theirs. |
 
 Actions chosen in dialogue send `target: null`. With `confirmation: "prisma_action"` the player sees
 Allow and Cancel first, for up to `timeout_seconds`. Cancel or no answer ends the request as `skipped`
 (`detail` `cancelled` or `no_answer`); a prompt that cannot be shown gives `skipped`
 (`confirmation_unavailable`). After Allow, or without confirmation, the script is called and has
 `timeout_seconds` to answer.
+
+#### Replies from another NPC than the one addressed
+
+An extension may send the player's line to another present NPC (`DialogueRequestPayload::withListener()`, chevo API
+1.8). The reply then names that NPC as `speaker_rid`. `chim.dll` plays it like any reply. When the player's line
+started a Rechat exchange, the first reply from that NPC becomes the exchange's responder if the NPC is in the
+exchange's audience as the same `speaker_character_id`; otherwise the reply plays as an ordinary line without Rechat.
 
 #### Asking for a waiting turn
 

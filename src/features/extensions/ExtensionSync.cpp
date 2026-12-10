@@ -4,6 +4,7 @@
 
 #include "features/extensions/ExtensionSync.h"
 
+#include "core/LoadEpoch.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/extensions/ExtensionApi.h"
 #include "skyrim/GameTask.h"
@@ -313,6 +314,10 @@ namespace chim {
         if (body.contains("settings") && body["settings"].is_object()) {
             mergeSettings(body["settings"]);
         }
+        // Servers before extension API 1.8 send no removed list; what was sent stays remembered then.
+        if (body.contains("removed") && body["removed"].is_array()) {
+            noteRemoved(body["removed"]);
+        }
         const auto need = body.contains("need") && body["need"].is_array() ? body["need"] : nlohmann::json::array();
         spdlog::info("extension_sync_answered need={} status={} extension_api={}", need.size(), status.size(),
             body.contains("extension_api") && body["extension_api"].is_string() ? body["extension_api"].get<std::string>() : "unknown");
@@ -344,6 +349,98 @@ namespace chim {
             status[found->id] = std::move(outcome.status);
         }
         report(status, false);
+        sendRemovedEvents();
+    }
+
+    void ExtensionSync::noteRemoved(const nlohmann::json& argRemoved) {
+        // Entries without a string id and since are skipped; the list is bounded like everything the server sends.
+        std::vector<std::pair<std::string, std::string>> listed;
+        for (const auto& entry : argRemoved) {
+            if (listed.size() >= MAX_REMOVED) {
+                break;
+            }
+            if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string() || !entry.contains("since") || !entry["since"].is_string()) {
+                continue;
+            }
+            const auto& id = entry["id"].get_ref<const std::string&>();
+            const auto& since = entry["since"].get_ref<const std::string&>();
+            if (!id.empty() && id.size() <= 64 && !since.empty() && since.size() <= 64) {
+                listed.emplace_back(id, since);
+            }
+        }
+        std::lock_guard lock(mutex);
+        loadRemovedSent();
+        const auto before = removedSent.size();
+        std::erase_if(removedSent, [&listed](const auto& argSent) { return std::find(listed.begin(), listed.end(), argSent) == listed.end(); });
+        if (removedSent.size() != before) {
+            saveRemovedSent();
+        }
+        removedListed = std::move(listed);
+        spdlog::info("extension_removed_listed count={} already_sent={}", removedListed.size(), removedSent.size());
+    }
+
+    void ExtensionSync::sendRemovedEvents() {
+        // Scripts listen only in a loaded game, so a removal waits for one; it is remembered before the event leaves.
+        if (!LoadEpoch::isReady(LoadEpoch::ready())) {
+            return;
+        }
+        std::vector<std::string> ids;
+        {
+            std::lock_guard lock(mutex);
+            if (removedListed.empty()) {
+                return;
+            }
+            loadRemovedSent();
+            for (const auto& removal : removedListed) {
+                if (removedSent.insert(removal).second) {
+                    ids.push_back(removal.first);
+                }
+            }
+            if (!ids.empty()) {
+                saveRemovedSent();
+            }
+        }
+        for (const auto& id : ids) {
+            spdlog::info("extension_removed_announced id={}", id);
+            ExtensionApi::sendModEvent(ExtensionApi::EXTENSION_REMOVED_EVENT, id, 0.0f);
+        }
+    }
+
+    void ExtensionSync::loadRemovedSent() {
+        // A missing or unreadable file means nothing was sent yet.
+        if (removedLoaded) {
+            return;
+        }
+        removedLoaded = true;
+        std::ifstream file(REMOVED_SENT_FILE, std::ios::binary);
+        if (!file) {
+            return;
+        }
+        const auto saved = nlohmann::json::parse(file, nullptr, false);
+        if (saved.is_discarded() || !saved.is_object() || !saved.contains("sent") || !saved["sent"].is_array()) {
+            spdlog::warn("extension_removed_file_ignored path={} reason=malformed", REMOVED_SENT_FILE);
+            return;
+        }
+        for (const auto& entry : saved["sent"]) {
+            if (removedSent.size() >= MAX_REMOVED) {
+                break;
+            }
+            if (entry.is_object() && entry.value("id", nlohmann::json()).is_string() && entry.value("since", nlohmann::json()).is_string()) {
+                removedSent.emplace(entry["id"].get<std::string>(), entry["since"].get<std::string>());
+            }
+        }
+    }
+
+    void ExtensionSync::saveRemovedSent() const {
+        // A small file rewritten whole; a failed write only means a removal may be announced once more.
+        auto sent = nlohmann::json::array();
+        for (const auto& [id, since] : removedSent) {
+            sent.push_back({{"id", id}, {"since", since}});
+        }
+        std::ofstream file(REMOVED_SENT_FILE, std::ios::binary | std::ios::trunc);
+        if (!file || !(file << nlohmann::json{{"sent", std::move(sent)}}.dump())) {
+            spdlog::warn("extension_removed_file_not_written path={}", REMOVED_SENT_FILE);
+        }
     }
 
     std::optional<ApiResponse> ExtensionSync::sendSyncRequest(std::uint64_t argGeneration, std::stop_token argStop) {

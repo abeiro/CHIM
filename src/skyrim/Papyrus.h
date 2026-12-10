@@ -131,6 +131,9 @@ namespace chim {
         static void captureSkyrimStats();
 
     private:
+        // The C++ interface for other SKSE plugins calls the integration natives below with the same rules.
+        friend class ChimCppApi;
+
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
 

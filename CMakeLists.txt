@@ -330,6 +330,7 @@ target_sources(chim PRIVATE src/features/extensions/ExtensionScan.cpp src/featur
 	src/features/extensions/ExtensionRpc.cpp src/features/extensions/ExtensionRpc.h
 	src/features/extensions/ExtensionTurns.cpp src/features/extensions/ExtensionTurns.h
 	src/features/extensions/NpcOverrides.cpp src/features/extensions/NpcOverrides.h
+	src/features/extensions/ChimCppApi.cpp src/features/extensions/ChimCppApi.h src/features/extensions/CHIM_API.h
 	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
 	src/skyrim/DeprecatedNatives.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)

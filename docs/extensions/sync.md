@@ -130,6 +130,7 @@ Body at most 64 KiB.
 | `status.*.message` | Text for the player, at most 200 characters, or `""` |
 | `settings` | Current setting values of every enabled extension |
 | `extension_api` | chevo's `ExtensionApi::VERSION` |
+| `removed` | API 1.8: `[{id, version, since}]` for every `mod` extension disabled as `absent`, repeated on every sync. The game sends `CHIM_ExtensionRemoved` once per `(id, since)` ([game-api.md](game-api.md#mod-events-built-step-3)). |
 
 Errors: `400` malformed, `413` over 64 KiB, `500` server fault. Body
 `{"type": "error", "error": "<code>", "message": "<text>"}`. On an error the game keeps every

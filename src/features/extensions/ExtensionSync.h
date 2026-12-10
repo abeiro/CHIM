@@ -4,7 +4,7 @@
 // are uploaded in 1 MiB chunks and installed, one extension at a time, on this class's own worker, never
 // on the ordered request queue. The outcome fills a status cache, is logged and shown as one HUD line.
 // A reconnect or a lost link cancels the running upload; the next sync resumes it. The protocol is
-// docs/extensions/sync.md.
+// docs/extensions/sync.md. The answer's removed list becomes CHIM_ExtensionRemoved, sent once per removal.
 
 #pragma once
 
@@ -19,6 +19,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -35,6 +36,9 @@ namespace chim {
         static constexpr std::size_t CHUNK_BYTES = 1024 * 1024;
         // Most extra HUD lines for failed, incompatible or missing_plugin extensions after the summary.
         static constexpr std::size_t MAX_DETAIL_LINES = 5;
+        // Removals already announced, next to chim.ini, so each is sent once across game sessions.
+        static constexpr auto REMOVED_SENT_FILE = "Data/SKSE/Plugins/chim_extensions_removed.json";
+        static constexpr std::size_t MAX_REMOVED = 256;
         // Status codes of the sync.md state table.
         static constexpr int STATUS_PENDING = 1;
         static constexpr int STATUS_INCOMPATIBLE = 4;
@@ -83,6 +87,10 @@ namespace chim {
         // CHIM_ExtensionsReady.
         void onStatusPush(const nlohmann::json& argData);
 
+        // Any thread: while a game is loaded, sends CHIM_ExtensionRemoved (strArg = extension id) for each removal of the
+        // last sync answer not sent before, and remembers it in REMOVED_SENT_FILE. Does nothing without a loaded game.
+        void sendRemovedEvents();
+
     private:
         // Why one extension's upload stopped, or nothing when it finished.
         struct UploadOutcome {
@@ -123,6 +131,16 @@ namespace chim {
         // Replaces the settings of each extension in argSettings ({"<id>": {"<key>": value}}). Locks mutex itself.
         void mergeSettings(const nlohmann::json& argSettings);
 
+        // Worker: keeps the answer's removed list ([{id, version, since}]) and forgets sent removals it no longer lists,
+        // so a later removal of the same extension (a new since) is announced again.
+        void noteRemoved(const nlohmann::json& argRemoved);
+
+        // Under mutex: reads REMOVED_SENT_FILE the first time it is needed.
+        void loadRemovedSent();
+
+        // Under mutex: writes removedSent to REMOVED_SENT_FILE, or logs why it could not.
+        void saveRemovedSent() const;
+
         // Sends CHIM_ExtensionsReady with the number of enabled extensions in the status cache.
         void announceReady();
 
@@ -151,5 +169,9 @@ namespace chim {
         // Under mutex: the last lines shown, so a reconnect with the same outcome stays quiet.
         std::vector<std::string> lastShownLines;
         bool                    hudReady = false;
+        // Under mutex: (id, since) pairs the last sync answer listed as removed, and the pairs already announced.
+        std::vector<std::pair<std::string, std::string>> removedListed;
+        std::set<std::pair<std::string, std::string>>    removedSent;
+        bool                    removedLoaded = false;
     };
 }

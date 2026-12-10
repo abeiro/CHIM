@@ -13,6 +13,7 @@
 #include "features/bgl/BglMapTiles.h"
 #include "features/bgl/BglRoster.h"
 #include "features/extensions/ExtensionActions.h"
+#include "features/extensions/ChimCppApi.h"
 #include "features/extensions/ExtensionApi.h"
 #include "features/extensions/ExtensionSync.h"
 #include "features/extensions/ExtensionTurns.h"
@@ -596,6 +597,8 @@ namespace chim {
             case SKSE::MessagingInterface::kPostPostLoad:
                 // Every plugin has loaded and registered its listeners, so HIGGS can be asked for its API (VR only).
                 PlayerGrab::connect();
+                // The same moment SKSE plugins that extend CHIM listen for CHIM's C++ interface (CHIM_API.h).
+                ChimCppApi::get().announce();
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
@@ -1119,6 +1122,8 @@ namespace chim {
                 if (argEvent.opening) {
                     OpenMic::get().onGameMenuOpened();
                 }
+                // Plugins hear every menu as CHIM_MenuOpened or CHIM_MenuClosed with its name.
+                ExtensionApi::get().onMenuChanged(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
