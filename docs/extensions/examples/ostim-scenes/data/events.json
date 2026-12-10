@@ -1,0 +1,23 @@
+[
+  {
+    "name": "scene_started",
+    "description": "The player and an NPC started a private scene.",
+    "fields": {
+      "scene": { "type": "string", "required": true, "description": "Scene name." },
+      "intensity": { "type": "integer", "description": "1 (mild) to 3." }
+    },
+    "roles": ["partner"],
+    "visible_to_npcs": true,
+    "lifetime_hours": 24
+  },
+  {
+    "name": "scene_ended",
+    "description": "A private scene between the player and an NPC ended.",
+    "fields": {
+      "scene": { "type": "string", "required": true, "description": "Scene name." }
+    },
+    "roles": ["partner"],
+    "visible_to_npcs": true,
+    "lifetime_hours": 24
+  }
+]

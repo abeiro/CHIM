@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "ostim-scenes",
+  "name": "OStim Scenes for CHIM",
+  "description": "NPCs notice private scenes, hold their lines during them, comment afterwards and can offer an embrace.",
+  "authors": [
+    {
+      "name": "Example Author"
+    }
+  ],
+  "license": "MIT",
+  "homepage": "https://example.com/ostim-scenes",
+  "version": "1.2.0",
+  "api": {
+    "game": "^1.1",
+    "data": "^1.1"
+  },
+  "runs_on": [
+    "chevo",
+    "turbo"
+  ],
+  "requires": {
+    "plugins": [
+      "OStim.esp",
+      "OStimScenesChim.esp"
+    ],
+    "skse": [
+      "OStim"
+    ]
+  },
+  "settings": {
+    "include_scene_started": {
+      "type": "boolean",
+      "default": true,
+      "label": "NPCs remember scene starts"
+    },
+    "include_scene_ended": {
+      "type": "boolean",
+      "default": true,
+      "label": "NPCs remember scene ends"
+    },
+    "include_etiquette": {
+      "type": "boolean",
+      "default": true,
+      "label": "Keep NPC references discreet"
+    }
+  }
+}

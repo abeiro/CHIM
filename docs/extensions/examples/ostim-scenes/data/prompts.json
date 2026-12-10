@@ -1,0 +1,14 @@
+[
+  {
+    "id": "etiquette",
+    "text": "Do not describe intimate scenes explicitly; refer to them discreetly.",
+    "applies_to": "speaker",
+    "setting": "include_etiquette"
+  },
+  {
+    "id": "in_scene_focus",
+    "text": "You are busy with the player right now. Keep any line very short.",
+    "applies_to": "speaker",
+    "when_state": "in_scene"
+  }
+]
