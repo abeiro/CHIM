@@ -204,6 +204,8 @@ namespace chim {
             // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
             bool        distroAssistant = false;
             std::string assistantName;
+            // server.capabilities.extension_sync, JSON true on its own: the server takes extensions/sync and uploads.
+            bool        extensionSync = false;
         };
 
         // Whether this connection can apply web-authored narrator edits.
@@ -367,6 +369,10 @@ namespace chim {
         // Any thread: the assistant name the current connection reported, or empty when it reported none or the
         // assistant is not offered.
         std::string assistantName() const;
+
+        // Any thread: the current generation while this compatible connection reports extension_sync as JSON true,
+        // else nothing. ExtensionSync asks before every request of a sync and stops when the answer changes.
+        std::optional<std::uint64_t> extensionSyncGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;

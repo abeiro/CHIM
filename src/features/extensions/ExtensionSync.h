@@ -1,0 +1,136 @@
+// Installs the server halves of CHIM plugins from the mod folders. At kDataLoaded the extension folders
+// are scanned on a background thread (ExtensionScan). Each time a compatible server reports
+// capabilities.extension_sync, the scan is sent (POST extensions/sync); the folders the server asks for
+// are uploaded in 1 MiB chunks and installed, one extension at a time, on this class's own worker, never
+// on the ordered request queue. The outcome fills a status cache, is logged and shown as one HUD line.
+// A reconnect or a lost link cancels the running upload; the next sync resumes it. The protocol is
+// docs/extensions/sync.md.
+
+#pragma once
+
+#include "features/extensions/ExtensionScan.h"
+#include "net/ApiClient.h"
+
+#include <nlohmann/json.hpp>
+
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace chim {
+    // The one extension sync of the plugin. Public methods are safe from any thread unless noted.
+    class ExtensionSync {
+    public:
+        static constexpr int  SYNC_PROTOCOL = 1;
+        static constexpr auto CAPABILITY = "extension_sync";
+        static constexpr auto EXTENSIONS_FOLDER = "Data/SKSE/Plugins/CHIM/Extensions";
+        static constexpr auto HASH_CACHE_FILE = "chim_extension_hashes.json";
+        static constexpr std::size_t CHUNK_BYTES = 1024 * 1024;
+        // Most extra HUD lines for failed, incompatible or missing_plugin extensions after the summary.
+        static constexpr std::size_t MAX_DETAIL_LINES = 5;
+        // Status codes of the sync.md state table.
+        static constexpr int STATUS_PENDING = 1;
+        static constexpr int STATUS_INCOMPATIBLE = 4;
+        static constexpr int STATUS_FAILED = 5;
+
+        // What the current connection's health answer said about extension sync.
+        enum class ServerSupport {
+            // No usable answer: offline, malformed or not compatible. Nothing is sent or shown.
+            Unknown,
+            // A compatible or legacy server without the capability: every scanned extension is server_too_old.
+            Missing,
+            Available,
+        };
+
+        // Returns the shared instance. It lives for the whole process and is never destroyed.
+        static ExtensionSync& get();
+
+        // Plugin load, main thread: keeps the SKSE load interface, which answers whether an SKSE plugin is loaded.
+        void install(const SKSE::LoadInterface* argSkse);
+
+        // Game thread at kDataLoaded: collects the loaded plugin names and starts the worker, which scans the
+        // folders first. A second call does nothing.
+        void startScan();
+
+        // After every kept health answer, without the handshake lock. argGeneration is the handshake generation
+        // the answer belongs to. A new generation with the capability starts one sync; any running sync stops.
+        void onHandshake(std::uint64_t argGeneration, ServerSupport argSupport);
+
+        // The socket dropped or the API went down: stops the running sync at the next request boundary.
+        void onConnectionLost();
+
+        // Game thread: the loading menu closed. HUD lines kept while no game was shown are shown now.
+        void onLoadingFinished();
+
+        // The cached GetExtensionStatus code of argId: 0 when unknown, else the sync.md state code.
+        int statusCode(const std::string& argId) const;
+
+    private:
+        // Why one extension's upload stopped, or nothing when it finished.
+        struct UploadOutcome {
+            bool        cancelled = false;
+            std::string failure;
+            nlohmann::json status;
+        };
+
+        ExtensionSync() = default;
+
+        // Worker: scans once, then runs one sync for each new generation until the process ends.
+        void run(ExtensionScanInput argInput);
+
+        // Worker: one whole sync for argGeneration: request, uploads, installs and the report.
+        void runSync(std::uint64_t argGeneration, std::stop_token argStop);
+
+        // Worker: sends the sync request on the ordered queue and waits for its answer, or nothing when it
+        // was cancelled.
+        std::optional<ApiResponse> sendSyncRequest(std::uint64_t argGeneration, std::stop_token argStop);
+
+        // Worker: the generated list, every file the server asks for, then the install request.
+        UploadOutcome uploadExtension(const ScannedExtension& argExtension, std::uint64_t argGeneration, std::stop_token argStop);
+
+        // Worker: one file in chunks from offset 0, resuming from the server's received count on 409 and
+        // sending the whole file once more after a 422. Empty on success, "cancelled", or a failure detail.
+        std::string uploadFile(const std::string& argBasePath, const ExtensionFile& argFile, std::uint64_t argGeneration, std::stop_token argStop);
+
+        // Worker: sends one request with the retry rule for 5xx and no answer (after 1, 2 and 4 seconds). The
+        // answer of the last attempt is returned; status 0 with error "cancelled" when stopped.
+        ApiResponse sendWithRetry(const std::function<ApiResponse()>& argSend, std::uint64_t argGeneration, std::stop_token argStop);
+
+        // True while argGeneration is still the current handshake generation with the capability.
+        bool isCurrent(std::uint64_t argGeneration, std::stop_token argStop) const;
+
+        // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines.
+        void report(const nlohmann::json& argStatus, bool argSyncFailed);
+
+        // Shows argLines on the HUD now when a game is on screen, else keeps them for onLoadingFinished().
+        void showLines(std::vector<std::string> argLines);
+
+        const SKSE::LoadInterface* skse = nullptr;
+
+        mutable std::mutex      mutex;
+        std::condition_variable wakeUp;
+        std::thread             worker;
+        bool                    started = false;
+        std::vector<ScannedExtension> extensions;
+        // Under mutex: the newest handshake generation and what it said; handledGeneration is the last one acted on.
+        std::uint64_t           requestedGeneration = 0;
+        ServerSupport           requestedSupport = ServerSupport::Unknown;
+        std::uint64_t           handledGeneration = 0;
+        // Under mutex: stops the running sync; replaced for every new sync.
+        std::stop_source        runningStop;
+        // Under mutex: id to the last status object from the server or the game.
+        std::map<std::string, nlohmann::json> statusCache;
+        // Under mutex: HUD lines waiting for a game on screen.
+        std::vector<std::string> pendingLines;
+        // Under mutex: the last lines shown, so a reconnect with the same outcome stays quiet.
+        std::vector<std::string> lastShownLines;
+        bool                    hudReady = false;
+    };
+}

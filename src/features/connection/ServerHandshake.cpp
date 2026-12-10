@@ -8,6 +8,7 @@
 #include "features/actions/CastSpellRequest.h"
 #include "features/dialogue/DialoguePluginAction.h"
 #include "features/dialogue/OpenMic.h"
+#include "features/extensions/ExtensionSync.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
 #include "features/interact/InteractRun.h"
@@ -171,6 +172,8 @@ namespace chim {
                     }
                 }
             }
+            const auto extensionSync = capabilities->find("extension_sync");
+            result.extensionSync = extensionSync != capabilities->end() && extensionSync->is_boolean() && extensionSync->get<bool>();
             const auto openMic = capabilities->find("open_mic");
             result.openMic = openMic != capabilities->end() && openMic->is_boolean() && openMic->get<bool>();
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
@@ -531,6 +534,7 @@ namespace chim {
         }
         // The lock is released first. A dropped connection does not post an Interact receipt.
         InteractCompositions::get().onConnectionLost();
+        ExtensionSync::get().onConnectionLost();
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -579,6 +583,14 @@ namespace chim {
         }
         // Open mic reads its settings from a server that reports them, and stops for any other answer.
         OpenMic::get().refreshSettings("connect");
+        // Extension sync runs once per connection that offers it; a compatible or legacy server without it is too old.
+        auto support = ExtensionSync::ServerSupport::Unknown;
+        if (result.state == State::Compatible) {
+            support = result.extensionSync ? ExtensionSync::ServerSupport::Available : ExtensionSync::ServerSupport::Missing;
+        } else if (result.state == State::Legacy) {
+            support = ExtensionSync::ServerSupport::Missing;
+        }
+        ExtensionSync::get().onHandshake(toldGeneration, support);
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -757,6 +769,15 @@ namespace chim {
         std::lock_guard lock(stateMutex);
         const bool offered = socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant;
         return offered ? current.assistantName : std::string();
+    }
+
+    std::optional<std::uint64_t> ServerHandshake::extensionSyncGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the extension_sync capability.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.extensionSync) {
+            return std::nullopt;
+        }
+        return generation;
     }
 
     bool ServerHandshake::openMic() const {

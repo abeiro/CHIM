@@ -16,7 +16,7 @@ All run inside chevo, in WSL: `php bin/extensions.php <command>`.
 | `events`, `retry-events [<id>]` | built | Shows deferred events waiting or given up; retries them |
 | `settings <id> [name=value …]` | built | Reads or writes settings |
 | `uninstall <id> [--delete-data]` | built | Removes a disabled extension |
-| `pack <folder>` | planned (step 1) | Checks the manifest and writes `checksums.sha256` |
+| `pack <folder>` | planned (step 1) | Checks the manifest and the [layout limits](layout.md#limits), and prints the folder hash |
 | `new <id> [--with section,action,page,event,worker,papyrus]` | planned (step 4) | Writes a working plugin skeleton |
 | `link <folder>`, `unlink <id>` | planned (step 4) | Dev mode: run an extension straight from a local folder |
 | `try <id> <hook> --fixture <file.json>` | later | Runs one hook with a saved payload |
@@ -41,16 +41,20 @@ my-mod/
 Without the command, copy [examples/shrine-blessings](examples/shrine-blessings/README.md) and
 rename.
 
-## Checksums
+## Folder hash
 
-`checksums.sha256` must match the folder before the game will upload it
-([layout.md](layout.md#checksumssha256)). Write it again after every change:
+You ship no checksum file. The game hashes every file in the folder at load and builds the file list
+itself ([layout.md](layout.md#file-list-and-folder-hash)). Any change is uploaded on the next
+connect.
+
+To compare a folder with what the game logged (`extension_scanned ... folder_hash=`) or the server
+holds, print its folder hash:
 
 ```bash
 php bin/extensions.php pack /path/to/my-mod     # planned (step 1)
 ```
 
-Until `pack` exists, or on Windows, this PowerShell writes the same file. Run it in the extension
+Until `pack` exists, or on Windows, this PowerShell prints the same hash. Run it in the extension
 folder:
 
 ```powershell
@@ -62,10 +66,9 @@ $root = (Get-Location).Path
 $lines = foreach ($path in $paths) {
     '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root $path)).Hash.ToLower(), $path
 }
-[IO.File]::WriteAllText((Join-Path $root 'checksums.sha256'), (($lines -join "`n") + "`n"))
+$list = [Text.Encoding]::UTF8.GetBytes(($lines | ForEach-Object { "$_`n" }) -join '')
+[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($list)).Replace('-', '').ToLower()
 ```
-
-Check a folder with `sha256sum -c checksums.sha256` in WSL or Git Bash.
 
 ## Dev mode
 
@@ -80,7 +83,7 @@ While linked:
 - chevo runs the extension straight from that folder. Its source is `linked`.
 - The registry is rebuilt when the manifest's modification time changes. PHP is read fresh on every
   request, so code edits need nothing.
-- Sync never uploads over a linked id, and the checksum check is skipped for it.
+- Sync never uploads over a linked id.
 - Migrations do not rerun on their own. Run `php bin/extensions.php upgrade <id>` after adding one.
 - `unlink <id>` goes back to the synced copy.
 

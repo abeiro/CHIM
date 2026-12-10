@@ -191,4 +191,3 @@ At most 8 pages per extension.
 
 The full sample manifest is
 [examples/shrine-blessings/.../extension.json](examples/shrine-blessings/SKSE/Plugins/CHIM/Extensions/shrine-blessings/extension.json).
-The bundled chevo extension `extensions/time-awareness/extension.json` is a small built example.

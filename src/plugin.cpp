@@ -11,6 +11,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
+#include "features/extensions/ExtensionSync.h"
 #include "features/interact/PluginActions.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
@@ -64,6 +65,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ItemEvents::get().install();
     // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
     chim::MenuVoice::get().install();
+    // Extension sync keeps the load interface to ask SKSE which plugins are loaded.
+    chim::ExtensionSync::get().install(argSkse);
     chim::GameEvents::start();
     // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
     chim::NpcRegistration::startPeriodicCheck();

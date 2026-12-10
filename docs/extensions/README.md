@@ -85,9 +85,7 @@ all four steps.
    }
    ```
 
-5. Write `checksums.sha256` with `php bin/extensions.php pack <folder>` or the PowerShell line in
-   [author-kit.md](author-kit.md#checksums).
-6. Ship the mod. CHIM uploads and enables the extension on the next connect ([sync.md](sync.md)).
+5. Ship the mod. No checksum file is needed: CHIM hashes the folder itself. CHIM uploads and enables the extension on the next connect ([sync.md](sync.md)).
 
 The [cookbook](cookbook/README.md) has five complete recipes. [examples/shrine-blessings](examples/shrine-blessings/README.md)
 is a full two-half plugin.

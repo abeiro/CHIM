@@ -24,11 +24,11 @@ that came from a mod and is missing from the game is disabled.
 ## Overview
 
 ```text
-kDataLoaded        scan Extensions/*/, check checksums, hash (background thread)
+kDataLoaded        scan Extensions/*/, hash every file, build each file list (background thread)
 socket up          GET /api/v1/health shows capabilities.extension_sync
                    POST /api/v1/extensions/sync               list of {id, version, folder_hash}
 answer.need        for each needed id, in order:
-                     PUT .../upload/<id>/<hash>?path=checksums.sha256    answer: files the server lacks
+                     PUT .../upload/<id>/<hash>?path=checksums.sha256    the generated file list; answer: files the server lacks
                      PUT .../upload/<id>/<hash>?path=<file>&offset=<n>   each file, 1 MiB chunks
                      POST .../upload/<id>/<hash>/install                 answer: final status
 done               status cache, HUD line, CHIM_ExtensionsReady (step 3)
@@ -42,12 +42,15 @@ At `kDataLoaded`, on a background thread, `chim.dll`:
    128, in ASCII order.
 2. Reads `extension.json`. It must parse, and `id` must equal the folder name. Otherwise:
    `error` = `bad_manifest` or the folder is ignored (`name_mismatch`).
-3. Reads `checksums.sha256` and checks every file against it. A problem sets `error` to
-   `files_missing`, `files_changed`, `files_extra`, `bad_layout` or `too_large`.
+3. Lists every file in the folder, skipping [ignored files](layout.md#ignored-files), and checks the
+   [limits](layout.md#limits). A problem sets `error` to `bad_layout` or `too_large`.
 4. Takes each file's hash from a cache keyed by (path, size, last-write time) and hashes only on a
    miss. Cache file: `chim_extension_hashes.json` in the SKSE log folder. A bad cache is rebuilt.
 5. Checks `requires.plugins` and `requires.skse`. Misses go in `missing`.
-6. Computes the folder hash: SHA-256 of the `checksums.sha256` bytes.
+6. Builds the [file list](layout.md#file-list-and-folder-hash) and computes the folder hash: SHA-256
+   of the file list bytes.
+
+Authors ship no checksum file. The game hashes whatever is in the folder at load.
 
 The scan runs once per game session.
 
@@ -91,7 +94,7 @@ Content-Type: application/json
 | `extensions` | At most 128 entries, unique `id` |
 | `extensions[].version` | From the manifest. `""` when the manifest could not be read. |
 | `extensions[].folder_hash` | 64 lowercase hex digits. `""` when `error` is set. |
-| `extensions[].files`, `size` | File count and total bytes, without `checksums.sha256` |
+| `extensions[].files`, `size` | File count and total bytes of the listed files |
 | `extensions[].missing` | Plugin and SKSE names from `requires` that are not loaded |
 | `extensions[].error` | `null`, or a reason the game found ([reasons](#reasons)) |
 
@@ -109,10 +112,10 @@ Body at most 64 KiB.
   "status": {
     "shrine-blessings": {"state": "pending", "code": 1, "version": "1.0.0", "source": "mod",
                          "reason": "upload_needed", "message": ""},
-    "time-awareness": {"state": "enabled", "code": 2, "version": "3.0.0", "source": "bundled",
-                       "reason": null, "message": ""}
+    "my-mod": {"state": "enabled", "code": 2, "version": "1.2.0", "source": "mod",
+               "reason": null, "message": ""}
   },
-  "settings": {"time-awareness": {"min_hours": 25, "language": "en"}},
+  "settings": {"my-mod": {"language": "en"}},
   "extension_api": "1.4.0"
 }
 ```
@@ -151,12 +154,15 @@ While an upgrade waits in `need`, the old copy stays enabled. Its state reads `p
 For each id in `need`, in order, one extension at a time, on a background worker (never on the
 ordered request queue, so dialogue never waits behind an upload).
 
-### 5.1 Checksums first
+### 5.1 File list first
 
 ```http
 PUT /api/v1/extensions/upload/<id>/<folder_hash>?path=checksums.sha256&offset=0
 Content-Type: application/octet-stream
 ```
+
+The body is the [file list](layout.md#file-list-and-folder-hash) the game generated during the scan.
+`checksums.sha256` is only the name it is uploaded under; it is never a file in the mod.
 
 The server checks that the body hashes to `folder_hash` and parses it. It copies every listed file
 it already has with the same hash from the active copy of that id. It answers with the files still
@@ -172,13 +178,14 @@ needed:
 ```http
 PUT /api/v1/extensions/upload/<id>/<folder_hash>?path=<url-encoded path>&offset=<N>
 Content-Type: application/octet-stream
-Content-Length: <1 to 1048576>
+Content-Length: <0 to 1048576; 0 only for an empty file>
 ```
 
 - At most **1 MiB** per request. Larger files go in several requests with a growing `offset`.
+- An empty file is one request with an empty body at `offset=0`.
 - `offset` must equal the bytes the server already holds for that file. Otherwise `409` with
   `received`; the game resumes from there.
-- The server accepts only paths listed in that `checksums.sha256`, up to their listed size.
+- The server accepts only paths in that file list, up to their size.
 - When a file is complete the server checks its hash. A mismatch drops the file and answers `422`;
   the game sends it once more from 0, then stops with `upload_failed`.
 - Partial files live in `/var/lib/chevo/extensions/.incoming/<id>-<folder_hash>/`. A partial not
@@ -278,7 +285,6 @@ Mapping from chevo's `ExtensionState`:
 | `cannot_downgrade` | incompatible | server | A downgrade needs a `.down.sql` the newer copy lacks |
 | `bad_manifest` | failed | both | Manifest refused |
 | `name_mismatch` | (ignored) | game | Folder name is not the `id` |
-| `files_missing`, `files_changed`, `files_extra` | failed | game | The folder does not match `checksums.sha256` ([layout.md](layout.md#two-mods-writing-into-one-folder)) |
 | `bad_layout` | failed | game | Bad path, or paths that differ only in case |
 | `too_large` | failed | both | Over a [limit](layout.md#limits) |
 | `upload_failed` | failed | game | The upload stopped |
@@ -336,7 +342,7 @@ Existing columns `last_error`, `last_error_at` and `failures_since` keep their m
 |---|---|
 | Same id bundled in chevo (`extensions/`) and from a mod | The higher version. On a tie the mod copy. A mod copy disabled as `absent` lets the bundled copy run again. |
 | Same id linked in dev mode and from a mod | The linked copy. Sync reports the mod copy as `pending` and never uploads it while the link exists. |
-| Same id in two mods | One merged folder. The checksum check catches a mix ([layout.md](layout.md#two-mods-writing-into-one-folder)). |
+| Same id in two mods | One merged folder. The game does not detect a mix; MO2's conflict view shows it ([layout.md](layout.md#two-mods-writing-into-one-folder)). |
 
 ## Shared and remote servers
 

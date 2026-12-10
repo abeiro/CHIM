@@ -22,7 +22,6 @@ Data/
 ```text
 my-mod/
   extension.json       required: the manifest (manifest.md)
-  checksums.sha256     required for sync: hash of every other file (below)
   src/                 PHP classes, PSR-4, named in "autoload"
   migrations/          NNNN_name.sql, with optional NNNN_name.down.sql
   ui/                  Twig templates for pages (ui-pages.md)
@@ -36,7 +35,6 @@ my-mod/
 | `extension.json` | built (API 1.0) | Same file chevo reads today. |
 | `src/` | built (API 1.0) | Any folder named in `autoload.psr-4` works. `src/` is the convention. |
 | `migrations/` | built (API 1.0) | Rules in [server-api.md](server-api.md#own-tables-and-migrations). |
-| `checksums.sha256` | planned (step 1) | Written by `bin/extensions.php pack`. |
 | `ui/` | planned (step 2) | Read only for templates named in `pages`. |
 | `assets/` | planned (step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. |
 | `README.md` | planned (step 2) | Shown as plain text. |
@@ -51,6 +49,8 @@ The game does not hash or upload:
 - any path with a segment that starts with `.`, such as `.git/` or `.vs/`;
 - Windows links and junctions;
 - files packed in a BSA. Only loose files are seen.
+- a file named `checksums.sha256` at the folder root. That name is reserved for the generated
+  [file list](#file-list-and-folder-hash).
 
 ## Limits
 
@@ -72,9 +72,10 @@ names exactly as the files are named.
   `extension_ignored reason=name_mismatch`.
 - The id never changes. A new id is a new extension, with new data.
 
-## `checksums.sha256`
+## File list and folder hash
 
-The file lists every other file in the folder with its SHA-256 hash:
+Authors ship no checksum file. During the scan the game builds a file list of the folder itself,
+with the SHA-256 of every file:
 
 ```text
 3f0c…64 hex…  README.md
@@ -84,11 +85,13 @@ c4e2…64 hex…  migrations/0001_create_blessings.sql
 
 - One line per file: 64 lowercase hex digits, two spaces, the relative path with `/` separators.
 - Sorted by path, byte order. LF line ends. UTF-8 without a byte-order mark.
-- It does not list itself or [ignored files](#ignored-files).
-- This is the format `sha256sum` writes, so `sha256sum -c checksums.sha256` checks a folder.
+- It does not list [ignored files](#ignored-files).
+- This is the format `sha256sum` writes. The game uploads it under the name `checksums.sha256`
+  ([sync.md](sync.md#51-file-list-first)), so the server can check every file it receives.
 
-The SHA-256 of `checksums.sha256` itself is the **folder hash**. It identifies one exact copy of the
-extension on the wire and in the server's store ([sync.md](sync.md)).
+The SHA-256 of the file list is the **folder hash**. It identifies one exact copy of the extension on
+the wire and in the server's store ([sync.md](sync.md)). Any change to any file gives a new folder
+hash, and the changed files are uploaded on the next connect.
 
 ## Two mods writing into one folder
 
@@ -96,22 +99,10 @@ Loose files from several mods merge into one `Data` folder. Two mods can therefo
 the same `Extensions/<id>/` folder, for example a patch that adds a template, or two versions of the
 same plugin. MO2 shows this as a file conflict, but the game only sees the merged result.
 
-The game checks the merged folder against `checksums.sha256` before it sends anything:
-
-| Found | Reason | What happens |
-|---|---|---|
-| A listed file is missing | `files_missing` | Extension `failed`. Nothing is uploaded. |
-| A file's hash differs from its line | `files_changed` | Extension `failed`. Nothing is uploaded. |
-| A file is not listed | `files_extra` | Extension `failed`. Nothing is uploaded. |
-
-- The HUD line and the Extensions page name up to 3 of the paths and say: "Two mods may be writing
-  into the same CHIM extension folder, or a file was edited. Reinstall the mod or fix the conflict
-  in your mod manager."
-- An older copy already installed on the server stays as it was. It keeps running if it was
-  enabled.
-- A patch that must add files to someone else's extension cannot. It should be its own extension,
+- The game does not detect a mix. It hashes and uploads the merged folder as one extension. MO2's
+  conflict view is where the user sees it.
+- A patch that must add files to someone else's extension should be its own extension instead,
   with `requires` on the first one.
-- Dev mode skips this check ([author-kit.md](author-kit.md#dev-mode)).
 
 ## MO2 and Vortex notes
 
