@@ -9,6 +9,7 @@ kept.
 | `dialogue.reply.completed`, workers, `database()` | built |
 | `llm()->chat()`, `llm_connector` setting picker, `core()` helpers | built (API 1.5, step 2) |
 | `dialogue.unprompted.decide`, `game()->startTurn()`, `game()->notify()` | built (API 1.6, step 3) |
+| Worker `interval_seconds`, `wakeWorker()` | built (API 1.8.0) |
 
 ## Manifest (parts)
 
@@ -95,6 +96,9 @@ final class PromiseChecker implements WorkerInterface
 - Register it with `$registrar->worker(new PromiseChecker($context))` and list it in
   `provides.workers`.
 - The supervisor starts it right after install.
+- Run it every 10 minutes, whatever it found last time (API 1.8.0):
+  `"workers": {"promise-checker": {"interval_seconds": 600}}`, with `api` `^1.8`.
+- When a new promise is stored, run it soon: `$context->wakeWorker('promise-checker')`.
 - `startTurn` throws `GameNotConnectedException` when no game is connected; catch it and try on the
   next run.
 

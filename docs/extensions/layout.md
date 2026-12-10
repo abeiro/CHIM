@@ -1,6 +1,8 @@
 # Layout: the mod and the extension folder
 
-Status: built (step 1). chevo also still reads bundled extensions from its own `extensions/` folder.
+Status: built (step 1). chevo also still reads bundled extensions from its own `extensions/` folder,
+and since API 1.8.2 runs a folder linked in dev mode straight from the author's disk
+([author-kit.md](author-kit.md)).
 
 ## What the user installs
 
@@ -25,7 +27,7 @@ my-mod/
   src/                 PHP classes, PSR-4, named in "autoload"
   migrations/          NNNN_name.sql, with optional NNNN_name.down.sql
   ui/                  Twig templates for pages (ui-pages.md)
-  assets/              images, CSS, JS, prompt files, CSV or JSON content
+  assets/              images, CSS, JS, prompt files, CSV or JSON content (lore.json, bios.json)
   vendor/              optional Composer packages, mapped in "autoload"
   README.md            optional, shown on the Extensions page
 ```
@@ -36,7 +38,7 @@ my-mod/
 | `src/` | built (API 1.0) | Any folder named in `autoload.psr-4` works. `src/` is the convention. |
 | `migrations/` | built (API 1.0) | Rules in [server-api.md](server-api.md#own-tables-and-migrations). |
 | `ui/` | built (API 1.5, step 2) | Read only for templates named in `pages`. |
-| `assets/` | built (API 1.5, step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. |
+| `assets/` | built (API 1.5, step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. Also holds the `content` files: lore articles (API 1.8.0) and NPC biographies (API 1.8.1), each a `.json` file of at most 2 MiB ([manifest.md](manifest.md#content)). |
 | `README.md` | built (API 1.5, step 2) | Shown as plain text. |
 
 Any other file or folder is allowed and is uploaded with the rest. PHP may read it through
@@ -114,4 +116,5 @@ same plugin. MO2 shows this as a file conflict, but the game only sees the merge
 - **Changed files.** The game scans the folder once per game session. A file changed while Skyrim
   runs is seen after a restart.
 - **Removing the mod** disables the extension at the next connect. Data stays until the user
-  presses "Delete data" on the Extensions page.
+  presses "Delete data" on the Extensions page. The game half gets `CHIM_ExtensionRemoved` once
+  ([game-api.md](game-api.md#mod-events-built-step-3)).

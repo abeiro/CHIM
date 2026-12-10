@@ -5,7 +5,7 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.7.2) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.8.2) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
@@ -28,7 +28,9 @@ an extension that uses them raises its `api` range.
 | 1.7.0 | The step 2 items 1.5.0 left out (`core()->player()->summary()`, `tagEvent()` with `events()->tags()`, `withVoiceParams()`, `DialogueRequestPayload::skip()`), and for ports: `core()->relationship()->get()`, `core()->npcs()->list()` and `byName()`, `summary()` `equipped` and `naked` | built |
 | 1.7.1 | The game's actor state facts (`SetActorState`, `POST extensions/actor-state`). Capability: `actor_state` | built |
 | 1.7.2 | `relationship()->adjust()`/`setType()` toward the player, `core.action.completed`. Capabilities: `relationship_player_write`, `core_action_completed` | built |
-| 1.8.0 | Step 4: anything the author kit needs on the server side | planned (step 4) |
+| 1.8.0 | The port gaps: `withoutActions()`, `withEmotions()`, `withEnforcedActions()`, `withListener()`, `game()->say()` and `interrupt()` (`ext.say`, `ext.interrupt`), `tts()`, NPC profile fields, later action results, `cooldown_scope`, `withProviderParams()`, `relationship.changed`, `playthrough.copied`, `playthrough.deleted`, interval workers with `wakeWorker()`, services, `content.lore`, the sync answer's `removed` | built |
+| 1.8.1 | `content.bios`; memories owned by the extension that adds them, recalled only while it is enabled | built |
+| 1.8.2 | The author kit: `new`, dev-mode `link` and `unlink` (source `dev`, capability `dev_links`), `ExtensionTestCase` | built |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
@@ -91,4 +93,4 @@ the data. A version lower than the installed one is a downgrade ([sync.md](sync.
 
 This folder is the source of truth for the plugin format. chevo's `extensions/README.md` and
 `extensions/CREATING_AN_EXTENSION.md` stay the detailed reference for built server parts. When a
-step ships, its PR updates both places and changes the matching "planned" marks here to "built".
+change ships, its PR updates both places and changes the matching "later" marks here to "built".

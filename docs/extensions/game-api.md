@@ -1,7 +1,7 @@
 # Game API: Papyrus, mod events and C++
 
-Status: each item is marked **built** (in `chim.dll` on CHIM_4 `unstable` today) or **planned
-(step N)**.
+Status: each item is marked **built** (in `chim.dll` on CHIM_4 `unstable` today) or **later**
+(not in version 1).
 
 The game half of a plugin talks to `chim.dll`. `chim.dll` talks to chevo. A plugin never opens its
 own HTTP connection to the server.
