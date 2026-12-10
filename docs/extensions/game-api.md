@@ -463,8 +463,8 @@ A `notification` frame on the game socket:
 ```
 
 `data` may also carry `"settings": {"<id>": {...}}`, the same shape as the sync answer. `chim.dll`
-replaces those extensions' settings, merges the status, shows a HUD line for each extension that
-turned `failed` and sends `CHIM_ExtensionsReady`.
+replaces those extensions' settings, merges the status, shows a plain HUD line for each extension
+that turned `failed` ([sync.md](sync.md#hud-lines)) and sends `CHIM_ExtensionsReady`.
 
 ### NPC control
 

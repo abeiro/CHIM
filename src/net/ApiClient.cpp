@@ -321,6 +321,12 @@ namespace chim {
         return postBinary(argPath, {}, "application/json", argStop, {}, std::chrono::seconds(EXTENSION_INSTALL_TIMEOUT_SECONDS), 64 * 1024);
     }
 
+    ApiResponse ApiClient::postExtensionProblem(const std::string& argBody, std::stop_token argStop) const {
+        // The answer is one short status object.
+        return postBinary("/api/v1/extensions/sync/problem", argBody, "application/json", argStop, {},
+            std::chrono::seconds(EXTENSION_PROBLEM_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
         std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that

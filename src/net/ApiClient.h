@@ -160,6 +160,11 @@ namespace chim {
         ApiResponse postExtensionInstall(const std::string& argPath, std::stop_token argStop) const;
         static constexpr int EXTENSION_INSTALL_TIMEOUT_SECONDS = 120;
 
+        // Reports one extension problem the game found after the sync (POST /api/v1/extensions/sync/problem)
+        // outside the ordered queue. Sent once, never retried. Blocks up to EXTENSION_PROBLEM_TIMEOUT_SECONDS.
+        ApiResponse postExtensionProblem(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int EXTENSION_PROBLEM_TIMEOUT_SECONDS = 10;
+
     private:
         // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
