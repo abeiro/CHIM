@@ -1,7 +1,7 @@
 # Core event catalogue
 
 Status: the 14 core context event types chevo accepts today (`ContextEventType`,
-`EventTypeRegistry::CORE`, extension API 1.5). From this spec on, the types and fields below are a
+`EventTypeRegistry::CORE`, extension API 1.8.2; unchanged since 1.5). From this spec on, the types and fields below are a
 **stable API**: a minor chevo release may add types and optional fields, but never removes or
 renames one.
 
@@ -194,7 +194,7 @@ Role: `recipient`.
 ### `quest.objective_displayed`
 
 The game showed the player a quest objective as new, completed or failed. Only the followers with
-the player have it. Not handed to extensions today. Recorded by: game.
+the player have it. Handed to `game.event.recorded` (built, API 1.5). Recorded by: game.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -229,3 +229,19 @@ An extension declares its own types in the manifest `event_types`
 - The user can switch each type off with its `include_<name>` setting.
 - A type of a disabled extension is refused with 400.
 - `visible_to_npcs: false` keeps the event out of NPC prompts; it still reaches the hooks.
+
+## Other changes extensions can follow
+
+Not context events, but deferred hooks with their own payloads (built, API 1.8.0;
+[server-api.md](server-api.md#new-deferred-hooks)):
+
+| Hook | Fires when |
+|---|---|
+| `relationship.changed` | A relationship change settles: toward an NPC at once, toward the player once the game applied it |
+| `playthrough.copied` | A playthrough copy is stored (`created`) or restored (`restored`) |
+| `playthrough.deleted` | A save's playthrough is deleted |
+| `core.action.completed` | Core stores the game's receipt for one of its own actions (API 1.7.2) |
+
+The game half has its own events for spoken lines and menus (`CHIM_LineSpoken`, `CHIM_MenuOpened`,
+`CHIM_MenuClosed`, game API level 1). They are mod events, not context events
+([game-api.md](game-api.md#mod-events-built-step-3)).

@@ -1,6 +1,6 @@
 # Author kit
 
-Tools and habits for building a plugin. Each tool is marked **built** or **planned (step N)**.
+Tools and habits for building a plugin. Each tool is marked **built** or **later** (not in version 1).
 
 ## Commands
 

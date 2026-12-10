@@ -7,6 +7,7 @@ Goal: an NPC may decide to give the player a torch. The game does the giving.
 | `VersionedActionProvider`, `provides.actions` | built (API 1.2) |
 | Manifest `actions` with `game.script`, `cooldown_seconds`, `available_to` | built (API 1.6, step 3) |
 | `OnChimAction`, `CompleteRequest`, `extension.action.completed`, `followUp()` | built (API 1.6, step 3) |
+| `cooldown_scope`, later results with `firstResult` | built (API 1.8.0) |
 
 ## Manifest
 
@@ -89,3 +90,14 @@ EndFunction
 5. chevo fires `extension.action.completed`. `followUp()` makes the NPC say one more line.
 
 Add `"confirmation": "prisma_action"` to ask the player first.
+
+## Variations (API 1.8.0)
+
+- **One torch for the whole party.** Add `"cooldown_scope": "all"` (and raise `api` to `^1.8`). The
+  300 seconds then count across every NPC, not per NPC.
+- **Hide it in some turns.** Return null from `description()` to hide this action. To hide a core
+  action too, return `$payload->withoutActions(['give_item_to'])` from a
+  `dialogue.context.sections` filter.
+- **Results in stages.** A later `POST extensions/action-result` with the same `request_id` (within
+  600 seconds) runs `extension.action.completed` again with `firstResult` false. Check it before
+  calling `followUp()`, so the NPC speaks once.

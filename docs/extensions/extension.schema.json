@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
   "title": "CHIM 4 extension manifest (extension.json)",
-  "description": "chevo's extension manifest with the fields this spec adds. See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
+  "description": "chevo's extension manifest (extension API 1.8.2). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api", "entry", "autoload"],
@@ -12,7 +12,7 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
       "maxLength": 64,
-      "not": {"enum": ["plugins", "skse"]}
+      "not": {"enum": ["plugins", "skse", "sync", "upload", "scan"]}
     },
     "name": {"type": "string", "minLength": 1, "maxLength": 100},
     "version": {"$ref": "#/$defs/version"},
@@ -101,7 +101,10 @@
           "relationship.evaluation.context",
           "dialogue.unprompted.decide",
           "extension.action.completed",
-          "core.action.completed"
+          "core.action.completed",
+          "relationship.changed",
+          "playthrough.copied",
+          "playthrough.deleted"
         ]
       }
     },
@@ -135,7 +138,8 @@
           "uniqueItems": true,
           "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$"}
         },
-        "context_event_types": {"$ref": "#/$defs/eventNameList"}
+        "context_event_types": {"$ref": "#/$defs/eventNameList"},
+        "services": {"$ref": "#/$defs/snakeList"}
       }
     },
     "permissions": {
@@ -164,6 +168,25 @@
       "type": "array",
       "maxItems": 8,
       "items": {"$ref": "#/$defs/page"}
+    },
+    "workers": {
+      "type": "object",
+      "propertyNames": {"maxLength": 64, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "interval_seconds": {"type": "integer", "minimum": 5, "maximum": 86400}
+        }
+      }
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lore": {"$ref": "#/$defs/contentFile"},
+        "bios": {"$ref": "#/$defs/contentFile"}
+      }
     }
   },
   "$defs": {
@@ -174,6 +197,11 @@
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
     },
     "range": {"type": "string", "minLength": 1, "maxLength": 200},
+    "contentFile": {
+      "type": "string",
+      "pattern": "^assets/([A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\\.json$",
+      "not": {"pattern": "\\.\\."}
+    },
     "snakeList": {
       "type": "array",
       "uniqueItems": true,
@@ -252,6 +280,7 @@
       "additionalProperties": false,
       "properties": {
         "cooldown_seconds": {"type": "integer", "minimum": 0, "maximum": 86400},
+        "cooldown_scope": {"enum": ["actor", "all"]},
         "available_to": {
           "type": "array",
           "minItems": 1,
@@ -277,7 +306,7 @@
         "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
         "title": {"type": "string", "minLength": 1, "maxLength": 60},
         "template": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.twig$"},
-        "icon": {"type": "string", "minLength": 1, "maxLength": 16},
+        "icon": {"type": "string", "minLength": 1, "maxLength": 8},
         "in_game": {"type": "boolean"}
       }
     }

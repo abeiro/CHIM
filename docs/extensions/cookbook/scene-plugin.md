@@ -13,6 +13,7 @@ gets its own lines. Afterwards one partner says something about it.
 | `dialogue.unprompted.decide` with `claim()` and `skip()` | built (API 1.6, step 3) |
 | `game()->startTurn()` | built (API 1.6, step 3) |
 | `requires.plugins` | built (step 1) |
+| `game()->say()`, `game()->interrupt()`, `withoutActions()` | built (API 1.8.0) |
 
 ## Manifest (parts)
 
@@ -105,3 +106,27 @@ $context->game()->startTurn(GameService::NARRATOR, 'Describe the room settling i
 
 `startTurn` waits for the current line, runs every dialogue hook with `turnKind` = `extension_turn`
 and stores the line like any reply.
+
+## Fixed lines, a hard stop and fewer actions (API 1.8.0)
+
+```php
+// A short scripted sound, voiced, with no LLM call. Not stored in the history.
+$context->game()->say($partnerId, 'Mmm.');
+
+// The scene was cancelled: stop the partner now and drop their waiting lines.
+$context->game()->interrupt($partnerId);
+
+// While a scene runs, partners are not offered core actions that would break it.
+$registrar->filter('dialogue.context.sections', static function (ContextSectionsPayload $sections) use ($context): ContextSectionsPayload {
+    return $context->saveStore()->get('scene') !== null
+        ? $sections->withoutActions(['give_item_to', 'give_gold_to'])
+        : $sections;
+});
+```
+
+- Add `dialogue.context.sections` to `hooks` for the filter, and raise `api` to `^1.8`.
+- `say()` and `interrupt()` return false when no game is connected or the rate (4 per 10 seconds)
+  is used up.
+- `say()` blocks while the voice is made. Call it from a deferred hook, a worker or a route, not
+  from a filter the game waits on.
+- Use `core()->recordEvent()` when NPCs should remember a fixed line.

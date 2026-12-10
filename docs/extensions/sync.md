@@ -125,7 +125,7 @@ Body at most 64 KiB.
 | `need` | Ids whose folder the server must receive, dependencies first |
 | `status` | One entry per requested id, plus every enabled `bundled` or `manual` extension |
 | `status.*.state`, `code` | A [state](#states) and its `GetExtensionStatus` code |
-| `status.*.source` | `mod`, `bundled`, `manual` or `linked` |
+| `status.*.source` | `mod`, `bundled`, `manual` or `dev` |
 | `status.*.reason` | A [reason](#reasons), or `null` |
 | `status.*.message` | Text for the player, at most 200 characters, or `""` |
 | `settings` | Current setting values of every enabled extension |
@@ -143,7 +143,7 @@ One sync at a time, under a database advisory lock:
 
 1. For each listed id, picks the state with the [transitions](#transitions) table.
 2. **Full sync:** every `mod` extension not in the list is disabled with reason `absent`. Its data
-   stays. `bundled`, `manual` and `linked` extensions are never touched.
+   stays. `bundled`, `manual` and `dev` extensions are never touched.
 3. Puts in `need` every listed id whose `folder_hash` the server does not hold, unless it is blocked
    by `error`, `missing` or a sticky state.
 4. Rebuilds the registry and signals the worker supervisor once, if anything changed.
@@ -292,6 +292,7 @@ Mapping from chevo's `ExtensionState`:
 | `install_failed` | failed | server | `install()` or `upgrade()` threw |
 | `migration_failed` | failed | server | A migration failed and was rolled back |
 | `auto_disabled` | failed | server | 5 failures in 10 minutes |
+| `unlinked` | disabled | server | API 1.8.2: `unlink` ended dev mode and no bundled copy took over |
 
 ## Transitions
 
@@ -317,9 +318,9 @@ registry to the new copy; enable unless sticky; signal the worker supervisor.
 
 | Column | Type | Rule |
 |---|---|---|
-| `source` | text, not null, default `'manual'` | `mod`, `bundled`, `manual` or `linked` |
+| `source` | text, not null, default `'manual'` | `mod`, `bundled`, `manual` or `dev` (a folder linked in dev mode, API 1.8.2) |
 | `folder_hash` | text, null | Active copy (`mod` only) |
-| `store_path` | text, null | Active copy's folder (`mod` and `linked`) |
+| `store_path` | text, null | Active copy's folder (`mod`), or the linked folder (`dev`) |
 | `user_disabled` | boolean, not null, default false | Sticky user choice |
 | `state_reason` | text, null | A [reason](#reasons) |
 | `last_seen_at` | timestamptz, null | Last sync that listed it |
@@ -342,7 +343,7 @@ Existing columns `last_error`, `last_error_at` and `failures_since` keep their m
 | Case | Winner |
 |---|---|
 | Same id bundled in chevo (`extensions/`) and from a mod | The higher version. On a tie the mod copy. A mod copy disabled as `absent` lets the bundled copy run again. |
-| Same id linked in dev mode and from a mod | The linked copy. Sync reports the mod copy as `pending` and never uploads it while the link exists. |
+| Same id linked in dev mode and from a mod | The linked copy (built, API 1.8.2). Sync reports the linked row's status (source `dev`) and never uploads the mod copy while the link exists. After `unlink`, the extension is disabled with reason `unlinked` and the next sync uploads and enables the game's copy ([author-kit.md](author-kit.md)). |
 | Same id in two mods | One merged folder. The game does not detect a mix; MO2's conflict view shows it ([layout.md](layout.md#two-mods-writing-into-one-folder)). |
 
 ## Shared and remote servers

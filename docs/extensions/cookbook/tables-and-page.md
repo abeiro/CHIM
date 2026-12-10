@@ -7,6 +7,7 @@ Goal: keep a journal of every location the player visits and show it on a page.
 | Migrations, `database()`, routes, `game.event.recorded`, `save.loaded` | built |
 | `pages`, `page()`, served `assets/` | built (API 1.5, step 2) |
 | Any SQL in migrations (views, functions) | built (API 1.5, step 2) |
+| `playthrough.deleted`, `playthrough.copied` | built (API 1.8.0) |
 
 ## Files
 
@@ -112,3 +113,8 @@ list.replaceChildren(...visits.map((visit) => Object.assign(document.createEleme
 - Use `$database->table('visits')`, not a hard-coded name, so the prefix is always right.
 - "Delete data" on the Extensions page drops every `ext_travel_journal_*` table after the
   `.down.sql` files run.
+- Remove a deleted save's rows (API 1.8.0): declare `playthrough.deleted` and delete
+  `WHERE playthrough_id = ?` with `$event->playthroughId`.
+- Playthrough copies hold core's NPC data only. To keep your rows with a copy, declare
+  `playthrough.copied` and store a snapshot under `$event->copyId` when `operation` is `created`;
+  put it back when it is `restored`.

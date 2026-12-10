@@ -1,7 +1,7 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.5.0), plus the new fields
-this spec adds. Each field is marked **built** or **planned (step N)**. Machine-readable form:
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.8.2). Each field is marked
+**built** with the API version that added it. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
 ## General rules (built)
@@ -37,14 +37,16 @@ this spec adds. Each field is marked **built** or **planned (step N)**. Machine-
 | `event_types` | object | no | built (API 1.1) | See [event types](#event-types). |
 | `actions` | object | no | built (API 1.6, step 3) | See [actions](#actions). |
 | `pages` | array | no | built (API 1.5, step 2) | See [pages](#pages). |
+| `workers` | object | no | built (API 1.8.0) | See [workers](#workers). |
+| `content` | object | no | built (API 1.8.0 `lore`, 1.8.1 `bios`) | See [content](#content). |
 
 ### `id`
 
 - Lowercase words of letters and digits joined by single hyphens, starting with a letter:
   `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. At most 64 characters.
 - Equals the folder name.
-- `plugins` and `skse` are refused as ids (built, step 1), because they are reserved keys in
-  `requires`.
+- `plugins`, `skse`, `sync`, `upload` and `scan` are refused as ids (built, step 1): the first two
+  are reserved keys in `requires`, the others are route names.
 
 Derived names:
 
@@ -62,7 +64,7 @@ Derived names:
 
 | Key | Type | Status | Rule |
 |---|---|---|---|
-| `requires.<id>` | string | built | Another extension that must be enabled at a version in the range. It loads first. |
+| `requires.<id>` | string | built | Another extension that must be enabled at a version in the range. It loads first. Needed to use its [services](#provides) (API 1.8.0). |
 | `requires.plugins` | array of strings | built (step 1) | Game plugin files that must be active, for example `"OStim.esp"`. Matched without case. Each ends in `.esp`, `.esm` or `.esl`. At most 32. |
 | `requires.skse` | array of strings | built (step 1) | SKSE plugin names as SKSE reports them (not DLL file names). At most 16. |
 | `conflicts.<id>` | string | built | While that extension is enabled at a version in the range, this one cannot be enabled. |
@@ -84,6 +86,7 @@ extension.
 | `workers` | built | Worker names, lowercase words joined by hyphens. |
 | `entities` | built | Doctrine entity classes. Needs `storage.tables`. |
 | `context_event_types` | built (API 1.1) | Must list every name in `event_types`. |
+| `services` | built (API 1.8.0) | Service names offered with `$registrar->service()`, lowercase snake_case `^[a-z][a-z0-9_]{0,63}$`. Others get them with `context()->service(<id>, <name>)` ([server-api.md](server-api.md#services-between-extensions)). |
 | `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` | **refused** (built, API 1.5) | Nothing reads them. TTS and STT drivers from extensions are a later item. |
 
 ### `permissions`
@@ -93,7 +96,8 @@ From `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc
 
 - Permissions are labels shown on the Extensions page. They are not a sandbox.
 - chevo checks `npc.extensions_data` for `npcData()`, `storage.tables` for `database()` and
-  `http.routes` for routes (built). It also checks `llm.call` for `llm()` (built, API 1.5).
+  `http.routes` for routes (built). It also checks `llm.call` for `llm()` (built, API 1.5) and
+  `tts.call` for `tts()` (built, API 1.8.0).
 
 ### `settings`
 
@@ -151,6 +155,7 @@ listed wire name. The action's description and arguments still come from its PHP
 "actions": {
   "GrantBlessing": {
     "cooldown_seconds": 600,
+    "cooldown_scope": "actor",
     "available_to": ["follower", "npc"],
     "confirmation": "prisma_action",
     "game": {"script": "ShrineBlessingsChim"}
@@ -160,7 +165,8 @@ listed wire name. The action's description and arguments still come from its PHP
 
 | Field | Type | Default | Rule |
 |---|---|---|---|
-| `cooldown_seconds` | integer | 0 | 0–86,400. Real seconds per acting NPC. During the cooldown the action is not offered to that NPC. |
+| `cooldown_seconds` | integer | 0 | 0–86,400. Real seconds. During the cooldown the action is not offered. |
+| `cooldown_scope` | string | `actor` | Built (API 1.8.0). `actor`: the cooldown counts per acting NPC. `all`: it counts across every NPC, so one use hides the action from everyone. |
 | `available_to` | array | `["npc", "follower"]` | Who may be offered it: `npc` (not following the player), `follower`, `narrator`. Unique, at least one. |
 | `confirmation` | string | `none` | `none`, or `prisma_action`: the player sees Allow and Cancel in game before it runs. Same flow as core actions. |
 | `game.script` | string | none | A Papyrus script with a global `OnChimAction` function ([game-api.md](game-api.md#actions-run-in-game)). When set, the action runs in game after the server handler. |
@@ -186,6 +192,82 @@ Built (API 1.5, step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
 | `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored. |
 
 At most 8 pages per extension.
+
+### Workers
+
+Built (API 1.8.0). Run settings for workers listed in `provides.workers`. Each key must be a listed
+worker name.
+
+```json
+"provides": {"workers": ["my-mod-tidy"]},
+"workers": {"my-mod-tidy": {"interval_seconds": 3600}}
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `interval_seconds` | integer | 5–86,400. The worker runs on this interval, whatever its last run found. Without it the worker keeps the supervisor's usual wait. No other field is allowed. |
+
+`context()->wakeWorker(name)` runs a worker sooner ([server-api.md](server-api.md#workers)).
+
+### Content
+
+Built. Data files the extension ships in `assets/`, used while it is enabled. No PHP is needed.
+
+```json
+"content": {"lore": "assets/lore.json", "bios": "assets/bios.json"}
+```
+
+| Kind | Status | File |
+|---|---|---|
+| `lore` | built (API 1.8.0) | Oghma articles |
+| `bios` | built (API 1.8.1) | NPC biographies |
+
+Each path is a `.json` file under `assets/` (no `..`), at most 2 MiB. Any other kind is refused.
+
+#### `lore`
+
+```json
+{"articles": [{"topic": "the shrine of mara", "basic_text": "…", "basic_tags": "riften",
+               "advanced_text": "…", "advanced_tags": "priests_of_mara"}]}
+```
+
+- At most 500 articles. Each follows the rules of typed Oghma additions: topic up to 128
+  characters, text up to 20,000, tags.
+- While the extension is enabled its articles are stored as Custom Oghma entries it owns. A topic
+  of an existing stock article becomes an addition to it; any other topic is its own article.
+- Disabling, removing or uninstalling the extension deletes them; enabling adds them back. They
+  follow every registry rebuild, so a new version's file replaces the old text.
+- A topic that already has typed, uploaded or another extension's additions is skipped and logged.
+  The user's entry wins.
+- Edits made to an extension's article in the library are replaced on the next rebuild. Oghma
+  exports leave these rows out.
+- Nothing is stored until the Oghma catalog is imported.
+
+#### `bios`
+
+```json
+{"npcs": [{"plugin": "Skyrim.esm", "formid": "0001A694",
+           "core": "A smith who works the forge outside Dragonsreach.",
+           "occupation": "Blacksmith"}]}
+```
+
+- One entry per base NPC record. `plugin` is its plugin file name (any case). `formid` is its FormID
+  local to that plugin: up to 8 hex digits, optional `0x` (`0001A694` and `1A694` are the same). An
+  NPC spawned while the game runs is matched by the record it was made from.
+- Text fields, each optional, up to 8,000 characters; an entry needs at least one: `core` ("Who they
+  are"), `npc_static_bio` (background), `personality`, `occupation`, `appearance`, `speechstyle`.
+- At most 2,000 entries. Every entry is checked when the manifest is read. A broken or repeated
+  entry makes the manifest invalid, naming it.
+- Nothing is written into the NPC profile. While the extension is enabled, the prompt uses a field
+  only where the NPC's own profile field is empty. Text the user typed or imported always wins.
+  Disabling, removing or uninstalling the extension takes the text away at once.
+- The profile editor, biography templates, profile imports and exports never see this text.
+  `core()->npcs()` and the in-game NPC view do.
+- Two enabled extensions with text for the same field of the same NPC: the first in load order wins.
+- A few raw readers still use only the stored profile: the individual memory bank and dynamic
+  biography workers, and other NPCs' public summaries.
+- The texts are compiled on every registry rebuild, so a new version's file applies once it is
+  installed or enabled.
 
 ## Example
 

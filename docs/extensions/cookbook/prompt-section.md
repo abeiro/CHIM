@@ -8,6 +8,7 @@ Goal: a survival mod tells NPCs how hungry the player is.
 | `game.event.recorded`, `store()`, `dialogue.context.sections` | built |
 | The section on every AI turn, `turnKind` | built (API 1.5, step 2) |
 | `SetActorState` as a lighter alternative | built (step 3; server side API 1.7.1) |
+| Static lore and NPC biographies as files | built (`content.lore` API 1.8.0, `content.bios` API 1.8.1) |
 
 ## Manifest
 
@@ -82,3 +83,13 @@ public function register(ExtensionRegistrar $registrar): void
   `$sections->turnKind()` to leave it out of, for example, `narrator` turns.
 - For per-NPC facts that change fast, `CHIM_API.SetActorState(npc, "hunger-notes.level", "starving", 600)`
   (built, API 1.7.1) needs no PHP at all.
+
+## Text that never changes
+
+Facts that do not depend on game state need no hook at all:
+
+- World facts NPCs look up: Oghma articles in `"content": {"lore": "assets/lore.json"}` (API 1.8.0).
+- Who an NPC is: `"content": {"bios": "assets/bios.json"}` (API 1.8.1). The text fills only empty
+  profile fields.
+
+Both stop when the extension is disabled. Formats are in [manifest.md](../manifest.md#content).
