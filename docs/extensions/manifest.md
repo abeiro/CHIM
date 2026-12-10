@@ -1,176 +1,194 @@
-# Manifest: `extension.json`, schema 1
+# Manifest: `extension.json`
 
-Status: frozen. Machine-readable form: [extension.schema.json](extension.schema.json).
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.4.0), plus the new fields
+this spec adds. Each field is marked **built** or **planned (step N)**. Machine-readable form:
+[extension.schema.json](extension.schema.json).
 
-`extension.json` sits at the root of the `.chimext` archive ([package.md](package.md)). It is the
-only manifest and the only place a version is written.
+## General rules (built)
 
-## General rules
-
-- UTF-8 JSON object, at most 64 KiB, at most 16 levels deep.
-- **Unknown fields are refused** at every level listed below. A typo makes the extension
-  `incompatible` with reason `bad_manifest`.
-- Every problem is collected and reported together, not just the first.
+- One UTF-8 JSON object, at most 64 KiB, in `extension.json` at the folder root.
+- **Unknown fields are refused** at every level that has a fixed field list. Every problem is
+  reported together, so one pass fixes them all.
+- A refused manifest makes the extension `invalid` in chevo, shown as `failed` with reason
+  `bad_manifest` in game ([sync.md](sync.md#states)).
 
 ## Fields
 
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| `schema` | integer | yes | Exactly `1`. |
-| `id` | string | yes | See [id](#id). |
-| `name` | string | yes | 1–100 characters. Display only. |
-| `description` | string | no | At most 500 characters. |
-| `authors` | array of objects | no | At most 16. Each `{ "name": string (1–100), "email"?: string (≤200), "url"?: string (≤500) }`. |
-| `license` | string | no | At most 100 characters, for example an SPDX id. |
-| `homepage` | string | no | At most 500 characters, an `http` or `https` URL. |
-| `version` | string | yes | See [version](#version). |
-| `api` | object | yes | See [api](#api). At least one key. |
-| `runs_on` | array of strings | yes | Non-empty, unique, from `"chevo"`, `"turbo"`. |
-| `requires` | object | no | See [requires](#requires-and-conflicts). |
-| `conflicts` | object | no | `{ "<id>": "<range>" }`. |
-| `settings` | object | no | See [settings](#settings). |
-| `chevo` | object | if `chevo/` exists | See [chevo block](#chevo-block). |
+| Field | Type | Required | Status | Rule |
+|---|---|---|---|---|
+| `$schema` | string | no | planned (step 2) | Any text. Ignored by chevo. Lets editors find [extension.schema.json](extension.schema.json). |
+| `id` | string | yes | built | See [id](#id). |
+| `name` | string | yes | built | 1–100 characters. |
+| `version` | string | yes | built | SemVer, at most 64 characters, for example `1.2.0`. |
+| `description` | string | no | built | At most 500 characters. |
+| `authors` | array | no | built | A list. Each entry `{"name", "email"?, "url"?}` by convention. |
+| `license` | string | no | built | At most 100 characters. |
+| `homepage` | string | no | built | At most 500 characters. |
+| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.4`. |
+| `php` | string | no | built | A range against the server's PHP version. |
+| `requires` | object | no | built; `plugins` and `skse` planned (step 1) | See [requires](#requires-and-conflicts). |
+| `conflicts` | object | no | built | `{"<id>": "<range>"}`. |
+| `entry` | string | yes | built | Fully qualified class implementing `ExtensionInterface`, inside an `autoload` namespace. At most 255 characters. |
+| `autoload` | object | yes | built | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist inside the extension. |
+| `hooks` | array of strings | no | built | Every hook the extension uses ([server-api.md](server-api.md#hooks)). Using an unlisted hook stops the extension. |
+| `provides` | object | no | built | See [provides](#provides). |
+| `permissions` | array of strings | no | built | See [permissions](#permissions). |
+| `settings` | object | no | built | See [settings](#settings). |
+| `event_types` | object | no | built (API 1.1) | See [event types](#event-types). |
+| `actions` | object | no | planned (step 3) | See [actions](#actions). |
+| `pages` | array | no | planned (step 2) | See [pages](#pages). |
 
 ### `id`
 
-- Regex `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`: lowercase words of letters and digits joined by single
-  hyphens, starting with a letter.
-- 1–31 characters.
-- Never changes for the life of the extension. A new id is a new extension.
-- Must equal the archive file name without `.chimext`.
-- Reserved: `chim`, `turbo` and `core` are refused. Ids starting with `chim-` are reserved for
-  extensions Dwemer Dynamics ships. Hosts do not refuse them, but third-party authors must not
-  use them.
+- Lowercase words of letters and digits joined by single hyphens, starting with a letter:
+  `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. At most 64 characters.
+- Equals the folder name.
+- `plugins` and `skse` are refused as ids from step 1, because they are reserved keys in
+  `requires`.
 
 Derived names:
 
-| Name | Rule | `ostim-scenes` gives |
+| Name | Rule | `shrine-blessings` gives |
 |---|---|---|
-| Snake form | Hyphens become underscores | `ostim_scenes` |
-| Event type / comment id | `ext.<id>.<name>` | `ext.ostim-scenes.scene_started` |
-| Declared action id (game) | `<snake>:<name>` | `ostim_scenes:offer_embrace` |
-| Declared action name (chevo model) | `<id>/<name>` | `ostim-scenes/offer_embrace` |
-| Mod event | `CHIM_Ext_<snake>_<name>` | `CHIM_Ext_ostim_scenes_scene_note` |
-| chevo table prefix | `ext_<snake>_` | `ext_ostim_scenes_` |
-
-The 31-character cap keeps the snake form a valid action namespace (1–31 characters) on both
-hosts.
-
-### `version`
-
-- SemVer without build metadata: regex `^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`, at most 64 characters.
-- Compared part by part as numbers. A pre-release is lower than its release. Pre-release suffixes
-  compare as described in [versioning.md](versioning.md#ranges).
-- One version covers the whole archive: data, chevo code and Turbo pack.
-
-### `api`
-
-An object with any of these keys. Each value is a [range](versioning.md#ranges).
-
-| Key | Required when | Checked against | Example |
-|---|---|---|---|
-| `game` | the extension's scripts or DLL call `CHIM_API` | the host's game API, written `1.<level>` | `"^1.0"` |
-| `data` | any file in `data/` | the host's data API, written `1.<level>` | `"^1.0"` |
-| `chevo` | `chevo/` exists | chevo's `ExtensionApi::VERSION` (1.4.0 when this spec froze) | `"^1.4"` |
-| `turbo` | `turbo/pack.json` exists | Turbo's pack format, written `1.0` for format 1 | `"^1.0"` |
-
-- `api.data` must be at least the level of every data file the archive holds
-  ([data-layer.md](data-layer.md#levels)). Otherwise the manifest is refused (`bad_manifest`).
-- A host that implements a lower level than asked reports `incompatible` with a
-  `needs_newer_*` reason, not `bad_manifest`.
-
-### `runs_on`
-
-- `["chevo","turbo"]`: works on both hosts.
-- `["chevo"]`: useless without its PHP. CHIM Turbo reports status 4 (`incompatible`, reason
-  `wrong_host`).
-- `["turbo"]`: CHIM 4 reports status 4, reason `wrong_host`, and never asks for the archive.
+| Snake form | Hyphens become underscores | `shrine_blessings` |
+| Table prefix (recommended) | `ext_<snake>_` | `ext_shrine_blessings_` |
+| Event type | `ext.<id>.<name>` | `ext.shrine-blessings.prayed` |
+| Action id (server) | `<id>/<WireName>` | `shrine-blessings/GrantBlessing` |
+| Route | `/api/v1/ext/<id>/<path>` | `/api/v1/ext/shrine-blessings/blessings` |
+| Page | `/ui/ext/<id>/<page>` | `/ui/ext/shrine-blessings/blessings` |
+| Mod event | `CHIM_Ext_<snake>_<name>` | `CHIM_Ext_shrine_blessings_blessed` |
 
 ### `requires` and `conflicts`
 
-| Field | Type | Rule |
-|---|---|---|
-| `requires.extensions` | object | `{ "<id>": "<range>" }`. Each id must be enabled at a version in the range. At most 16. Not its own id. |
-| `requires.plugins` | array of strings | Game plugin file names that must be in the active load order, for example `"OStim.esp"`. Matched case-insensitively. 1–64 characters each, ending in `.esp`, `.esm` or `.esl`. At most 32. |
-| `requires.skse` | array of strings | SKSE plugin names (as SKSE reports them, not DLL file names). Present when SKSE reports a version above 0 for that name. 1–64 characters each. At most 16. |
-| `conflicts` | object | `{ "<id>": "<range>" }`. While a listed id is enabled at a version in the range, this extension stays `incompatible` (reason `conflict`). At most 16. |
+| Key | Type | Status | Rule |
+|---|---|---|---|
+| `requires.<id>` | string | built | Another extension that must be enabled at a version in the range. It loads first. |
+| `requires.plugins` | array of strings | planned (step 1) | Game plugin files that must be active, for example `"OStim.esp"`. Matched without case. Each ends in `.esp`, `.esm` or `.esl`. At most 32. |
+| `requires.skse` | array of strings | planned (step 1) | SKSE plugin names as SKSE reports them (not DLL file names). At most 16. |
+| `conflicts.<id>` | string | built | While that extension is enabled at a version in the range, this one cannot be enabled. |
 
-The game checks `requires.plugins` and `requires.skse`, because only the game knows them
-([sync.md](sync.md#3-request)). A miss gives status 6 (`missing_plugin`).
+Only the game knows its plugins, so the game checks `requires.plugins` and `requires.skse` during
+the scan. A miss gives state `missing_plugin`, and the extension is not uploaded.
+
+### `provides`
+
+Lists that tell chevo what the extension registers. Registering something not listed stops the
+extension.
+
+| Key | Status | Rule |
+|---|---|---|
+| `context_sections` | built | Section names, lowercase snake_case. |
+| `response_fields` | built | Extra reply fields added by `dialogue.response.schema`. |
+| `actions` | built (API 1.2) | Action wire names, `^[A-Za-z][A-Za-z0-9_]{0,63}$`. At most 64 from step 3. |
+| `routes` | built | `"METHOD path"`, for example `"GET blessings/{id}"`. Needs `http.routes`. |
+| `workers` | built | Worker names, lowercase words joined by hyphens. |
+| `entities` | built | Doctrine entity classes. Needs `storage.tables`. |
+| `context_event_types` | built (API 1.1) | Must list every name in `event_types`. |
+| `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` | accepted but unused today; **refused from step 2** | Nothing reads them. TTS and STT drivers from extensions are a later item. |
+
+### `permissions`
+
+From `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc.extensions_data`,
+`http.routes`, `http.outbound`.
+
+- Permissions are labels shown on the Extensions page. They are not a sandbox.
+- chevo checks `npc.extensions_data` for `npcData()`, `storage.tables` for `database()` and
+  `http.routes` for routes (built). From step 2 it also checks `llm.call` for `llm()`.
 
 ### `settings`
 
-An object mapping a setting key to a declaration. At most 32 keys.
+An object of setting name to declaration (built). Names are `^[a-z][a-z0-9_]{0,63}$`.
 
-- Key regex: `^[a-z][a-z0-9_]{0,63}$`.
+| Field | Status | Rule |
+|---|---|---|
+| `type` | built | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` |
+| `default` | built | Matches the type. Connector types take a connector id, 0 for none. |
+| `label`, `description` | built | Shown in the settings dialog. |
+| `options` | built | For `enum`: the allowed strings. |
+| `per_npc` | accepted today but ignored; **wired in step 2** | The value can be overridden per NPC. Read it with `setting(name, characterId)`. |
+| `per_profile` | accepted today but ignored; **refused from step 2** | Deferred. No add-on needs it. |
 
-| Declaration field | Type | Required | Rule |
-|---|---|---|---|
-| `type` | string | yes | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` |
-| `default` | by type | yes | Must match the type. Connector types take an integer ≥ 0 (0 = none). `enum` must be one of `options`. |
-| `label` | string | no | At most 100 characters. |
-| `description` | string | no | At most 500 characters. |
-| `options` | array of strings | for `enum` | 1–32 unique strings, 1–64 characters each. |
-| `per_profile` | boolean | no | chevo only: the value can differ per NPC profile. |
-| `per_npc` | boolean | no | chevo only: the value can differ per NPC. |
+From step 2 the settings dialog shows connector settings as a picker of the user's connectors
+([ui-pages.md](ui-pages.md#settings-dialog)).
 
-Host support:
+### Event types
 
-- **chevo** supports every type, as its extension settings do today.
-- **CHIM Turbo** shows `boolean`, `enum`, `integer`, `number` and `string`. It uses the
-  default for `text`, `llm_connector` and `tts_connector`, and ignores `per_profile` and
-  `per_npc`.
-
-Required settings:
-
-- Each event type in `data/events.json` needs a boolean setting `include_<name>`. It turns that
-  event type on or off.
-- A `setting` named in `data/prompts.json` must be a declared boolean setting.
-
-### chevo block
-
-Present only when the archive has `chevo/`. It holds chevo's existing code fields. Each field means
-what it means in chevo's flat manifest today, except where noted.
-
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| `entry` | string | yes | Fully qualified PHP class implementing chevo's `ExtensionInterface`. At most 255 characters. Must sit under an `autoload` prefix. |
-| `autoload` | object | yes | Exactly `{ "psr-4": { "<Vendor>\\<Name>\\": "chevo/src/" } }`. Prefixes end with `\` and must not start with `Chevo\`. **Paths are relative to the archive root and must start with `chevo/`.** |
-| `hooks` | array of strings | no | Hook names from chevo's `Hooks::KINDS`. |
-| `provides` | object | no | chevo's `provides` keys: `workers`, `context_sections`, `response_fields`, `actions`, `editable_entities`, `entities`, `routes`, `prompt_templates`, `llm_drivers`, `tts_drivers`, and from chevo API 1.6 `pages`. **`context_event_types` is refused here**: chevo derives it from `data/events.json`. |
-| `permissions` | array of strings | no | From chevo's `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc.extensions_data`, `http.routes`, `http.outbound`. |
-| `php` | string | no | Range against the server's PHP version. |
-
-- Migrations live in `chevo/migrations/` with chevo's existing naming
-  (`NNNN_name.sql`, optional `NNNN_name.down.sql`) and table prefix rule (`ext_<snake>_`).
-- chevo's flat field `event_types` is **not** allowed in schema 1. Use `data/events.json`.
-
-## chevo flat manifests stay valid
-
-A folder in chevo's `extensions/<id>/extension.json` without a `schema` field keeps today's flat
-shape and rules. chevo's manifest reader picks the shape by the presence of `schema`:
-
-| `schema` | Shape |
-|---|---|
-| absent | Flat (today). `api` is a string range against `ExtensionApi::VERSION`. |
-| `1` | This document. The `chevo` block and root identity fields fill the same internal manifest. |
-| other | Refused, `bad_manifest`. |
-
-Only archives use schema 1. A hand-copied folder may also use it.
-
-## Example
-
-The full worked example is [examples/ostim-scenes/extension.json](examples/ostim-scenes/extension.json).
-A manifest with PHP adds:
+Built in API 1.1. Each entry declares a context event type the game may send as
+`ext.<id>.<name>` ([core-events.md](core-events.md#extension-event-types)).
 
 ```json
-{
-  "api": { "game": "^1.0", "data": "^1.0", "chevo": "^1.4" },
-  "chevo": {
-    "entry": "OstimScenes\\OstimScenes",
-    "autoload": { "psr-4": { "OstimScenes\\": "chevo/src/" } },
-    "hooks": ["dialogue.extension_comment"],
-    "permissions": ["npc.extensions_data"]
+"event_types": {
+  "prayed": {
+    "description": "The player prayed at a shrine.",
+    "fields": {
+      "deity": {"type": "string", "description": "The god of the shrine."}
+    },
+    "roles": ["worshipper"],
+    "visible_to_npcs": true,
+    "lifetime_hours": 48
   }
 }
 ```
+
+| Rule | Value |
+|---|---|
+| Name | `^[a-z][a-z0-9_]{0,31}$` |
+| Types per extension | At most 16 |
+| `description` | Required, at most 500 characters |
+| `fields` | At most 16. Types `string`, `integer`, `number`, `boolean`, `enum`. `text` is always there and is not declared. |
+| `roles` | At most 8, `^[a-z][a-z_]{0,31}$` |
+| `lifetime_hours` | Above 0, at most 744 |
+| Switch setting | Each type needs a boolean setting `include_<name>` |
+| Listing | Each name must also be in `provides.context_event_types` |
+
+### Actions
+
+Planned (step 3). Extra behaviour for the actions listed in `provides.actions`. Each key must be a
+listed wire name. The action's description and arguments still come from its PHP provider
+([server-api.md](server-api.md#actions)).
+
+```json
+"actions": {
+  "GrantBlessing": {
+    "cooldown_seconds": 600,
+    "available_to": ["follower", "npc"],
+    "confirmation": "prisma_action",
+    "game": {"script": "ShrineBlessingsChim"}
+  }
+}
+```
+
+| Field | Type | Default | Rule |
+|---|---|---|---|
+| `cooldown_seconds` | integer | 0 | 0–86,400. Real seconds per acting NPC. During the cooldown the action is not offered to that NPC. |
+| `available_to` | array | `["npc", "follower"]` | Who may be offered it: `npc` (not following the player), `follower`, `narrator`. Unique, at least one. |
+| `confirmation` | string | `none` | `none`, or `prisma_action`: the player sees Allow and Cancel in game before it runs. Same flow as core actions. |
+| `game.script` | string | none | A Papyrus script with a global `OnChimAction` function ([game-api.md](game-api.md#actions-run-in-game)). When set, the action runs in game after the server handler. |
+
+An extension may declare at most 64 actions.
+
+### Pages
+
+Planned (step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
+
+```json
+"pages": [
+  {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"}
+]
+```
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `id` | string | yes | `^[a-z][a-z0-9-]{0,31}$`, unique in the extension. The URL is `/ui/ext/<id>/<page id>`. |
+| `title` | string | yes | 1–60 characters. Shown in the Settings menu's Plugins section. |
+| `template` | string | yes | A Twig file path inside `ui/`. |
+| `icon` | string | no | One emoji, as chevo's menus use. Default `🧩`. |
+| `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored in step 2. |
+
+At most 8 pages per extension.
+
+## Example
+
+The full sample manifest is
+[examples/shrine-blessings/.../extension.json](examples/shrine-blessings/SKSE/Plugins/CHIM/Extensions/shrine-blessings/extension.json).
+The bundled chevo extension `extensions/time-awareness/extension.json` is a small built example.

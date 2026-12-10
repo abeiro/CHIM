@@ -1,102 +1,84 @@
 # Versioning and deprecation
 
-Status: frozen.
-
 ## What carries a version
 
-| Thing | Form | Where |
+| Thing | Form | Where | Status |
+|---|---|---|---|
+| An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.4.0) |
+| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | planned (step 3) |
+| C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | planned (step 4) |
+| Sync protocol | integer | `sync` field (1) | planned (step 1) |
+| `CHIMInteractExtensions` | integer | `GetApiVersion()` (1) | built |
+
+The manifest has no format number of its own. New fields arrive with a chevo API minor version, and
+an extension that uses them raises its `api` range.
+
+## chevo API versions
+
+| Version | Adds | Status |
 |---|---|---|
-| An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record |
-| Manifest format | integer | manifest `schema` (1) |
-| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` |
-| Data API | major + level, written `1.<level>` | the host; the sync answer's `data_api` |
-| chevo extension API | SemVer | `ExtensionApi::VERSION` (1.4.0 when this spec froze; 1.5.0 adds push) |
-| Turbo pack format | integer, written `<n>.0` | Turbo's `format` (1) |
-| C++ interface | struct version | `ChimApiV1`, then `ChimApiV2` |
-| Sync protocol | integer | `sync` field (1) |
+| 1.1.0 | `event_types` | built |
+| 1.2.0 | Versioned server actions | built |
+| 1.3.0 | `relationship.evaluation.context` | built |
+| 1.4.0 | `dialogue.extension_comment` | built |
+| 1.4.x | Step 1 adds sync, `requires.plugins`/`skse` and the worker reload. No PHP API change, so the version stays 1.4. | planned (step 1) |
+| 1.5.0 | Step 2: every-turn hooks with `turnKind`, `core()`, `llm()`, `saveStore()`, `pages` and `page()`, `per_npc`, any SQL, `$schema`, `skip()` and `withVoiceParams()`; refuses the unused manifest keys | planned (step 2) |
+| 1.6.0 | Step 3: `game()`, `actions` in the manifest, `extension.action.completed`, `dialogue.unprompted.decide`, overrides | planned (step 3) |
+| 1.7.0 | Step 4: anything the author kit needs on the server side | planned (step 4) |
+
+Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
+1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
+manifest that has them gets a clear error naming the key.
 
 ## Ranges
 
-Every `api.*`, `requires.extensions`, `conflicts` and `chevo.php` value uses chevo's existing range
-syntax:
+Built: chevo's `VersionConstraint`.
 
 | Form | Meaning |
 |---|---|
 | `*` | Any version |
 | `1.2.3` or `=1.2.3` | Exactly |
 | `>=1.2`, `>1.2`, `<=1.2`, `<1.2` | Comparisons |
-| `^1.2` | `>=1.2.0 <2.0.0`. The first non-zero part may not change: `^0.3` is `<0.4.0`, `^0.0.3` is `<0.0.4`. |
-| `~1.2.3` | `>=1.2.3 <1.3.0`. `~1.2` and `~1` allow minor changes: `<2.0.0`. |
-| `A B` or `A, B` | Both must hold |
+| `^1.2` | `>=1.2.0 <2.0.0`. `^0.3` is `<0.4.0`. |
+| `~1.2.3` | `>=1.2.3 <1.3.0` |
+| `A B` or `A, B` | Both |
 | `A \|\| B` | Either |
 
 - Missing parts count as 0, so `1.3` is `1.3.0`.
-- Pre-release suffixes compare as PHP's `version_compare()` compares them, which is what chevo
-  does today. Other hosts must match it. Authors should use only `-alpha.N`, `-beta.N` and `-rc.N`,
-  where that order agrees with SemVer.
+- Pre-release suffixes compare as PHP's `version_compare()` does. Use only `-alpha.N`, `-beta.N`
+  and `-rc.N`.
 - A range is at most 200 characters.
-- Game and data levels compare as `1.<level>.0`. So `"game": "^1.3"` means major 1, level 3 or
-  higher.
 
-## Game API rules
+## Rules
 
-- **Major** is in the script name. A breaking change means a new script, `CHIM_API2`, and a new
-  `ChimApiV2`. The old script keeps working for at least two product release cycles after that.
-- **Level** goes up by 1 in each release that adds functions or mod events. Within a major,
-  nothing is removed and no signature or meaning changes.
-- A host reports only a level it implements fully. A half-built level is not reported.
+**chevo API.** A minor version only adds hooks, fields or services. A break needs a new major. An
+extension whose `api` range excludes the running version is `incompatible` and not loaded.
 
-## Data API rules
+**Game API.**
 
-- Same rule as the game API: levels only add files and fields.
-- Within a supported level, unknown fields are refused. That catches typos.
-- An extension asking for a higher level than the host has gets `incompatible`,
-  `needs_newer_data_api`, shown as "needs a newer CHIM", never "invalid".
+- The major is in the script name. A breaking change means a new script `CHIM_API2` and a new
+  `ChimApiV2`. The old ones keep working for at least two CHIM releases after that.
+- The level goes up by 1 in each release that adds functions or mod events. Within a major, nothing
+  is removed and no signature or meaning changes.
+- `chim.dll` reports only a level it implements fully.
 
-## chevo API
-
-Unchanged: `ExtensionApi::VERSION` with additive minor versions. This spec relies on:
-
-| Version | Adds |
-|---|---|
-| 1.5.0 | `HostContext::game()` push, `extension.action.completed`, `client_rpc` actions, `actorState()` |
-| 1.6.0 | `npc.idle.turn`, `saveStore()`, extension pages (`chevo.provides.pages`) |
-| 1.7.0 | `core()` read-only queries |
-
-Only 1.5.0 is specified here ([push.md](push.md)). 1.6 and 1.7 are named so manifests can ask for
-them; their contents are frozen when they ship.
-
-## Publishing levels
-
-Each host states the levels it implements in its release notes and in the parity table of its
-repository: game API level, data API level, and for chevo `ExtensionApi::VERSION`.
-
-| Host | Game API | Data API |
-|---|---|---|
-| CHIM 4 (chim.dll + chevo) | `1.0` after build phase 1, `1.1` after phase 3 | `1.0` after phase 1, `1.1` after phase 3 |
-| CHIM Turbo | same | same |
+**Extensions.** A new version may change anything, as long as its migrations and `upgrade()` move
+the data. A version lower than the installed one is a downgrade ([sync.md](sync.md#transitions)).
 
 ## Deprecation
 
-- Old calls stay as aliases ([game-api.md](game-api.md#old-calls-kept-as-aliases)). Each logs one
-  warning per load, naming the new call.
+- Old Papyrus calls stay as aliases of `CHIM_API` ([game-api.md](game-api.md#aliases-and-deprecation)).
+  Each logs one warning per load, naming the new call.
 - An alias is removed no sooner than game API 2. The removal release is written in the alias table
   before it happens.
-- chevo's flat manifest shape stays supported for hand-copied and bundled extensions. It is not
-  deprecated.
-- Old CHIM `Data/CHIM/server-plugins/*.dwpkg` packages are not read by CHIM 4.
+- Extensions copied into chevo's `extensions/` by hand (`manual`) and bundled ones keep working.
+  They are not synced.
+- Old CHIM `Data/CHIM/server-plugins/*.dwpkg` packages and old `ext/` folders are not read by
+  CHIM 4. Port them ([porting.md](porting.md)).
 
-## Parity check
+## Where the spec lives
 
-`CHIM_4/docs/extensions/` is the source of truth. chevo and chim-turbo each keep a copy of the
-shared files and run a parity check in their build:
-
-| File | Check |
-|---|---|
-| `CHIM_API.psc` | Byte-identical after turning CRLF into LF |
-| `CHIM_API.h` | Byte-identical after turning CRLF into LF |
-| `extension.schema.json` | Byte-identical after turning CRLF into LF. Each repo validates its sample manifests with it. |
-
-- Each repo records the CHIM_4 commit its copy came from.
-- A difference fails the build. The fix is to copy the spec version, never to edit the copy.
-- A spec change lands in CHIM_4 first, then in the copies.
+This folder is the source of truth for the plugin format. chevo's `extensions/README.md` and
+`extensions/CREATING_AN_EXTENSION.md` stay the detailed reference for built server parts. When a
+step ships, its PR updates both places and changes the matching "planned" marks here to "built".

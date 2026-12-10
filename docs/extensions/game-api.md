@@ -1,101 +1,33 @@
-# Game API: `CHIM_API` Papyrus, game API 1
+# Game API: Papyrus, mod events and C++
 
-Status: level 0 frozen. Level 1 signatures frozen and shipped with build phase 3. Level 2 planned.
+Status: each item is marked **built** (in `chim.dll` on CHIM_4 `unstable` today) or **planned
+(step N)**.
 
-## One script for both hosts
+The game half of a plugin talks to `chim.dll`. `chim.dll` talks to chevo. A plugin never opens its
+own HTTP connection to the server.
 
-- Script name `CHIM_API`. The reference copy is [CHIM_API.psc](CHIM_API.psc).
-- `chim.dll` (SKSE plugin name `CHIM`) and `CHIMTurbo.dll` (SKSE plugin name `CHIMTurbo`) both
-  register its natives. Both products ship the identical `.psc` and `.pex`.
-- The two DLLs never run together. CHIM Turbo turns itself off when `chim.dll` is loaded. In that
-  case it must also skip registering `CHIM_API`.
-- Authors compile against `CHIM_API.psc` and **do not ship** `CHIM_API.pex`.
-- The script at level N holds exactly the functions of levels 0 to N, in level order. A new level
-  only appends functions.
+## Built today
 
-### Checking for a host
+### `CHIM_Functions`: integration natives
 
-```papyrus
-If CHIM_API.GetApiVersion() > 0
-    ; a CHIM host is loaded
-EndIf
-```
+Documented in [../mod-integration.md](../mod-integration.md).
 
-`GetApiVersion()` returns 0 when no host DLL is loaded. Without `CHIM_API.pex` (neither product
-installed) the call logs a Papyrus error and also gives 0. A script that must avoid that log can
-first check `SKSE.GetPluginVersion("CHIM") > 0 || SKSE.GetPluginVersion("CHIMTurbo") > 0`.
-
-## Shared value rules
-
-| Value | Rule |
+| Native | What it does |
 |---|---|
-| Event type, comment id | `ext.<id>.<name>`: id as in [manifest.md](manifest.md#id), name `^[a-z][a-z0-9_]{0,31}$`. Hosts lowercase it first. |
-| Action id | `<namespace>:<name>`, each part 1–31 characters `^[a-z][a-z0-9_]*$`. `chim` and `turbo` are reserved namespaces. A declared action's namespace is the extension id's snake form. |
-| JSON arguments | A JSON object, or `""` for none. Papyrus may change the case of any string it has seen before, so hosts lowercase everything outside string values, then every key, before parsing. String values keep their case. Keys must be snake_case. |
-| Actors | A `None` actor is skipped or refused as stated per function. |
-| Thread | Every function may be called from any Papyrus thread. Hosts copy the arguments and finish the work on their own queues. |
-| While no game is loaded | Functions that act return `False`. Getters still answer. |
+| `bool sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson)` | Records an `ext.<id>.<name>` event. At most 16 actors; payload a JSON object up to 16 KiB with `text`. True means queued. |
+| `bool requestExtensionComment(String eventType, Actor speaker, String detailsJson)` | Asks one NPC for one unprompted line; the extension writes the prompt in `dialogue.extension_comment`. Details up to 2 KiB. |
+| `setMouthBusy(Actor npc, bool busy)`, `bool isMouthBusy(Actor npc)` | Holds an NPC's AI lines while an animation uses its mouth, up to `[Audio] MouthBusyWaitSeconds`. Local only: the server is not told. |
 
-## Level 0
+Read-only helpers any mod may call: `getChimServerVersion()`, `getPluginVersion()`,
+`isServerConnected()`, `isDependencyLoaded(String)`, `getConfigNumber`, `getConfigFlag`,
+`getConfigText`. The `setConfig*` setters are for CHIM's MCM only.
 
-### Host
+### `CHIMInteractExtensions`: actions registered from Papyrus
 
-```papyrus
-Int Function GetApiVersion() Global Native
-Int Function GetApiLevel() Global Native
-String Function GetHost() Global Native
-```
-
-- `GetApiVersion()`: `1`.
-- `GetApiLevel()`: the highest level the host implements fully.
-- `GetHost()`: `"chevo"` (CHIM 4) or `"turbo"` (CHIM Turbo).
-
-### `SendContextEvent`
+Documented in [../design/plugin-actions.md](../design/plugin-actions.md).
 
 ```papyrus
-Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
-```
-
-- `eventType`: `ext.<id>.<name>`, declared in that extension's `data/events.json` (or, on chevo,
-  its flat `event_types`). Core types are refused.
-- `actors` and `roles`: same length, at most 16. Each role is `^[a-z][a-z_]{0,31}$`.
-- `payloadJson`: a JSON object of at most 16 KiB. `text` is required, 1–512 bytes. Other keys must
-  be declared fields.
-- Witnesses: nearby managed NPCs not listed are added with role `present`, as each host does today.
-- Portable rate: at most 8 events in any 10 seconds per game. A host may refuse more.
-- Returns `True` when queued. The server or worker may still refuse it later.
-
-### `RequestComment`
-
-```papyrus
-Bool Function RequestComment(Actor speaker, String commentId, String detailsJson) Global Native
-```
-
-- `commentId`: `ext.<id>.<name>` of an entry in `data/comments.json` (or, on chevo, a comment a
-  PHP extension answers).
-- `detailsJson`: a JSON object of at most 2 KiB, or `""`.
-- The line follows the host's automatic comment rules. It is skipped when the speaker is not a
-  managed NPC near the player, is unconscious, asleep or in a scene, or while the player talks, a
-  fight or another line is going on. Skips are logged, not errors.
-- Returns `True` when the attempt was queued.
-
-### Busy mouth
-
-```papyrus
-Function SetMouthBusy(Actor npc, Bool busy) Global Native
-Bool Function IsMouthBusy(Actor npc) Global Native
-```
-
-While an actor is marked, its next AI line waits before it starts. When the mark stays longer than
-the host's wait limit (CHIM 4 `[Audio] MouthBusyWaitSeconds`, default 20), the line is skipped.
-Marks are forgotten on game load. The narrator never waits.
-
-### Dynamic actions
-
-Unchanged from `CHIMInteractExtensions` (CHIM 4) and `CHIMTurboAPI` (Turbo). Same registry, same
-handler events.
-
-```papyrus
+Int Function GetApiVersion() Global Native   ; 1
 Int Function RegisterAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
 Int Function RegisterDialogueAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
 Bool Function UnregisterAction(Form handler, String actionId) Global Native
@@ -103,150 +35,239 @@ Bool Function IsActionPending(Form handler, String requestId, Int step) Global N
 Bool Function CompleteAction(Form handler, String requestId, Int step, String status, String detail) Global Native
 ```
 
-| Argument | Rule |
+- At most 32 actions, 16 per handler. The `chim` namespace is reserved.
+- Handler events `OnCHIMInteractAction` and `OnCHIMDialogueAction`. 15 seconds of real time to
+  complete.
+- Registrations are dropped on every load; register again on `CHIM_InteractActionsReady`.
+
+These are **game-registered** actions. Actions declared by an extension's server half are a
+separate path ([actions run in game](#actions-run-in-game)).
+
+### Mod events sent today
+
+| Event | When | Arguments | Status |
+|---|---|---|---|
+| `CHIM_InteractActionsReady` | Once per load when action registration is ready | standard; `numArg` = API version | built |
+| `CHIM_SpeechStarted` | An NPC AI line starts playing | `Event OnX(Form npc)` (one Form, pushed with `ModEvent.PushForm`) | built; **stable from this spec** |
+| `CHIM_SpeechStopped` | That line stops | Same as `CHIM_SpeechStarted` | built; **stable from this spec** |
+
+`CHIM_SpeechStarted` and `CHIM_SpeechStopped` are sent for AI lines played through
+`CHIM_Helpers`. Game-authored lines do not send them. No second start and stop pair will be added.
+
+## `CHIM_API` (planned, step 3)
+
+One Papyrus script, `CHIM_API`, shipped by the CHIM 4 mod with `chim.dll` registering its natives.
+The reference copy is [CHIM_API.psc](CHIM_API.psc). Authors compile against it and **never ship
+`CHIM_API.pex`**.
+
+### Value rules
+
+| Value | Rule |
 |---|---|
-| `handler` | A persistent form. `None` or a temporary reference gives -1. |
-| `description` | 1–240 bytes. |
-| `targetFlags` | Sum of 1 living actor, 2 dead actor, 4 non-actor reference. `RegisterDialogueAction` needs 1. |
-| `itemRequirement` | 0 optional, 1 required, 2 forbidden. `RegisterDialogueAction` with 1 gives -5. |
-| `minValue`, `maxValue` | Within ±1,000,000. |
+| Event type | `ext.<id>.<name>`; `chim.dll` lowercases it first. |
+| Extension id | As in [manifest.md](manifest.md#id). |
+| JSON arguments | A JSON object, or `""` for none. Papyrus may change the case of strings, so `chim.dll` lowercases keys. String values keep their case. Use snake_case keys. |
+| Threads | Every function may be called from any Papyrus thread. `chim.dll` copies the arguments and does the work on its own queues. |
+| No game loaded | Functions that act return `False`. Getters still answer. |
 
-Return codes of `RegisterAction` and `RegisterDialogueAction`:
-
-| Code | Meaning |
-|---|---|
-| 1 | Registered |
-| 2 | Updated by the same handler |
-| -1 | Bad handler |
-| -2 | Bad id |
-| -3 | Bad description |
-| -4 | Bad target flags |
-| -5 | Bad item requirement |
-| -6 | Bad bounds |
-| -7 | Id owned by another handler, or by a declared action |
-| -8 | Registry full (32 actions, 16 per handler) |
-
-Handler events, sent to `handler`:
+### Host
 
 ```papyrus
-Event OnCHIMInteractAction(String requestId, Int step, String actionId, ObjectReference target, Form itemBase, Float value)
-Event OnCHIMDialogueAction(String requestId, Int step, String actionId, Actor actor, ObjectReference target, Float value)
+Int Function GetApiVersion() Global Native   ; 1, or 0 when chim.dll is not loaded
+Int Function GetApiLevel() Global Native     ; 0 at step 3; each later release that adds functions adds 1
 ```
 
-`CompleteAction`: `status` is `succeeded`, `failed`, `skipped` or `unknown` (any other word counts
-as `unknown`). `detail` is at most 200 bytes. Exactly one call per request returns `True`. It must
-arrive within 15 seconds of unpaused game time. Registrations are dropped on each load.
+Check for CHIM 4 without a Papyrus error when CHIM is missing:
+`SKSE.GetPluginVersion("CHIM") > 0`.
 
-### Declared actions
+### Events and comments
 
 ```papyrus
-Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+Bool Function RequestComment(Actor speaker, String eventType, String detailsJson) Global Native
 ```
 
-Completes a declared action ([data-layer.md](data-layer.md#actionsjson-10)) that the host
-dispatched to the author's `OnChimAction`. Same status words, detail limit, 15-second deadline and
-"exactly one `True`" rule as `CompleteAction`. A stale or unknown `requestId` returns `False`.
+Same rules as `sendContextEvent` and `requestExtensionComment` today. `RequestComment` follows the
+comment rules: it is skipped while the player talks, another line plays or a fight goes on.
 
-### Extension status
+### Busy mouth and overrides
+
+```papyrus
+Function SetMouthBusy(Actor npc, Bool busy) Global Native
+Bool Function IsMouthBusy(Actor npc) Global Native
+Bool Function BeginOverride(Actor npc, String key, String value, String scopeId) Global Native
+Bool Function EndOverride(String scopeId) Global Native
+```
+
+- From step 3 `SetMouthBusy` also tells the server, so it does not pick a busy NPC to answer.
+- Override keys: `mute`, `busy`, `listen_distance`, `comment_cooldown`
+  ([server-api.md](server-api.md#overrides)). `scopeId` is 1–64 characters you choose. Overrides
+  end on `EndOverride`, a game load or a cell change.
+
+### Release an NPC from CHIM
+
+```papyrus
+Bool Function ReleaseActor(Actor npc, String scopeId) Global Native
+Bool Function ResumeActor(String scopeId) Global Native
+```
+
+`ReleaseActor` stops every CHIM system that moves the NPC: companion orders, Background Life driving
+and schedule tasks. It goes through one owner of NPC control in `chim.dll`, not a new fourth path.
+`ResumeActor` gives control back in the same order. A release also ends on a game load.
+
+### Player confirmation
+
+```papyrus
+Bool Function Confirm(Actor npc, String text, String token) Global Native
+```
+
+Shows CHIM's Allow and Cancel prompt with `text` (1–200 characters). The answer arrives as the mod
+event `CHIM_Confirmed`: `strArg` = `token`, `numArg` = 1 allowed, 0 cancelled, -1 timed out after 30
+seconds, `sender` = `npc`. Returns `False` when the prompt cannot be shown (no Prisma UI, another
+prompt open). Treat `False` as cancelled.
+
+### Extension status and settings
 
 ```papyrus
 Int Function GetExtensionStatus(String id) Global Native
 String Function GetExtensionVersion(String id) Global Native
 Bool Function IsExtensionEnabled(String id, String minVersion) Global Native
+String Function GetExtensionSetting(String id, String key) Global Native
 ```
 
 | Code | State | Meaning |
 |---|---|---|
-| 0 | absent | Not installed in this game, or unknown id. |
-| 1 | pending | Found in the game, sync not finished. |
+| 0 | absent | Not in this game, or unknown id. |
+| 1 | pending | Found, sync not finished. |
 | 2 | enabled | Running. |
-| 3 | user_disabled | The player turned it off in the server UI or Turbo menu. |
-| 4 | incompatible | Needs a newer host, wrong host, missing or conflicting extension, bad manifest, or the server cannot sync. |
-| 5 | failed | Bad archive or data, upload, install or migration failed, or auto-disabled after errors. |
+| 3 | user_disabled | The player turned it off on the Extensions page. |
+| 4 | incompatible | Needs a newer server, a missing or conflicting extension, a bad manifest, or the server cannot sync. |
+| 5 | failed | Files, upload, install or migration failed, or auto-disabled after errors. |
 | 6 | missing_plugin | A plugin in `requires.plugins` or `requires.skse` is not loaded. |
 
-- `GetExtensionVersion`: the version of the copy the host knows, or `""`.
-- `IsExtensionEnabled`: `True` when the status is 2 and the version is at least `minVersion` by
-  the rules in [versioning.md](versioning.md#ranges). `""` means any version.
-- CHIM 4 answers from the status cache filled by sync ([sync.md](sync.md)). CHIM Turbo answers
-  from its catalog.
+- `IsExtensionEnabled`: `True` when the status is 2 and the version is at least `minVersion`. `""`
+  means any version.
+- `GetExtensionSetting`: the setting as text (`"true"`, `"false"`, numbers as JSON, strings as is),
+  or `""`. Values come from the last sync and from status pushes.
 
-### Mod events at level 0
-
-Sent through SKSE's mod callback source. Receive them with `RegisterForModEvent` and the standard
-signature `Event OnX(String eventName, String strArg, Float numArg, Form sender)`.
-
-| Event | When | `strArg` | `numArg` | `sender` |
-|---|---|---|---|---|
-| `CHIM_Ready` | Once after each game load or new game, when `CHIM_API` accepts calls | host (`chevo` or `turbo`) | 1 (game API version) | None |
-| `CHIM_ExtensionsReady` | After each sync answer (CHIM 4) or catalog load (Turbo), and once after each `CHIM_Ready` when a status is known | `""` | number of enabled extensions | None |
-
-Mod event registrations do not survive a game load. Register again in `OnPlayerLoadGame`.
-
-## Level 1 (shipped with build phase 3)
+### Live actor state
 
 ```papyrus
-Bool Function SetActorState(Actor akActor, String key, String valueJson, Int ttlSeconds) Global Native
-Bool Function ClearActorState(Actor akActor, String key) Global Native
-Bool Function SetActionHarmful(Form handler, String actionId, Bool harmful) Global Native
-String Function GetExtensionSetting(String id, String key) Global Native
+Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
+Bool Function ClearActorState(Actor npc, String key) Global Native
 ```
 
-- `SetActorState`: `key` must be declared in the calling extension's `state.json`. The extension is
-  the one whose id the key belongs to: write keys as `<id>.<key>`, for example
-  `ostim-scenes.in_scene`. `valueJson` is `{"text": "..."}` with 1–160 characters. `ttlSeconds`
-  1–3,600, cut to the key's `ttl_max_seconds`. A player key needs the player actor.
-- `ClearActorState`: removes the key at once. `True` when it was set.
-- `SetActionHarmful`: same as Turbo's today, for dynamic actions.
-- `GetExtensionSetting`: the setting's current value as text (`"true"`/`"false"`, numbers in JSON
-  form, strings as is). `""` when unknown. CHIM 4 reads the values cached from the sync answer.
+Puts a short fact about an NPC into nearby NPCs' prompts, the same place as
+`withNearbyActorCustomState`. `key` is `<id>.<name>` of your extension. `text` is 1–160 characters.
+`ttlSeconds` 1–3,600.
 
-Mod events added at level 1:
+### Actions run in game
+
+```papyrus
+Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+```
+
+When an extension action has `game.script` in its manifest ([manifest.md](manifest.md#actions)),
+`chim.dll` calls a global function on that script:
+
+```papyrus
+Function OnChimAction(String requestId, String action, Actor actor, ObjectReference target, Float value, String argsJson) Global
+```
+
+- `action` is the wire name, for example `GrantBlessing`. `argsJson` holds the `ActionOutcome`
+  data from the server handler.
+- Answer with `CompleteRequest(requestId, status, detail)`: `status` is `succeeded`, `failed`,
+  `skipped` or `unknown`; `detail` up to 200 bytes. Exactly one call returns `True`.
+- No answer within 15 seconds of real time gives `expired`.
+- The result goes to the server's `extension.action.completed` hook.
+
+The dynamic action functions of `CHIMInteractExtensions` are also on `CHIM_API` with the same
+names and rules: `RegisterAction`, `RegisterDialogueAction`, `UnregisterAction`,
+`IsActionPending`, `CompleteAction`.
+
+### Logging
+
+```papyrus
+Function Log(String id, String text) Global Native
+```
+
+Later (not in version 1). Writes to the extension's server log tab.
+
+## Mod events (planned, step 3)
+
+Receive with `RegisterForModEvent`. Unless stated, the signature is the standard
+`Event OnX(String eventName, String strArg, Float numArg, Form sender)`. Registrations do not
+survive a load; register again in `OnPlayerLoadGame`.
 
 | Event | When | Arguments |
 |---|---|---|
-| `CHIM_SpeechStarted` | An NPC line starts playing | One Form argument, the NPC: `Event OnX(Form npc)`. Already sent by CHIM 4 with `ModEvent.PushForm`. Turbo adds it with the same shape. |
-| `CHIM_SpeechStopped` | That line stops | Same shape as `CHIM_SpeechStarted`. |
-| `CHIM_LineSpoken` | A line finished playing | Standard signature. `sender` = the actor, `strArg` = the line text (at most 512 bytes, cut at a character boundary), `numArg` = 0. |
-| `CHIM_ServerConnected` | Server socket (CHIM 4) or worker (Turbo) comes up | Standard signature, no data. |
-| `CHIM_ServerLost` | It goes away | Standard signature, no data. |
-| `CHIM_Ext_<snake>_<name>` | A push or rule outcome for that extension ([push.md](push.md)) | Standard signature. `strArg` = JSON object (at most 4 KiB), `numArg` = number, `sender` None. |
+| `CHIM_Ready` | Once after each load or new game, when `CHIM_API` accepts calls | `numArg` = game API version (1) |
+| `CHIM_ExtensionsReady` | After each sync answer, and after status changes pushed by the server | `numArg` = enabled extensions |
+| `CHIM_ServerConnected` | The server socket comes up | none |
+| `CHIM_ServerLost` | The server socket goes away | none |
+| `CHIM_Confirmed` | The player answered `Confirm` | see [Confirm](#player-confirmation) |
+| `CHIM_Ext_<snake>_<name>` | `game()->sendModEvent()` from that extension | `strArg` = JSON object (at most 4 KiB), `numArg` = number |
+| `CHIM_ExtensionRemoved` | First load after the server disabled an extension because its mod was removed | `strArg` = extension id |
 
-## Level 2 (planned, build phase 5)
+`CHIM_ExtensionRemoved` lets a plugin's leftover scripts clean up, for example remove its spells,
+before the user deletes the plugin's ESP.
 
-```papyrus
-Bool Function BeginOverride(Actor akActor, String key, String value, String scopeId) Global Native
-Bool Function EndOverride(String scopeId) Global Native
+Later (not in version 1): `CHIM_LineSpoken` with the line text, `CHIM_MenuOpened`,
+`CHIM_MenuClosed` and `IsInputCaptured()`.
+
+## C++ API (planned, step 4)
+
+For SKSE plugins. It replaces private HTTP clients. Header: [CHIM_API.h](CHIM_API.h).
+
+1. At `SKSE::MessagingInterface::kPostLoad`, register a listener for sender `"CHIM"`.
+2. At `kPostPostLoad`, `chim.dll` sends one message: type `ChimApi::MESSAGE_INTERFACE`
+   (`0x43484941`, "CHIA"), data `const ChimApi::ChimApiV1*`, length `sizeof(ChimApiV1)`.
+3. Keep the pointer. It stays valid until the process exits. No message means no CHIM.
+
+```cpp
+// Keeps the CHIM interface that chim.dll sends once at kPostPostLoad.
+static const ChimApi::ChimApiV1* g_chim = nullptr;
+
+void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
+    if (argMessage->type == ChimApi::MESSAGE_INTERFACE && argMessage->data &&
+        argMessage->dataLen >= sizeof(ChimApi::ChimApiV1)) {
+        g_chim = static_cast<const ChimApi::ChimApiV1*>(argMessage->data);
+    }
+}
 ```
 
-Keys are allowlisted: `mute`, `comment_cooldown`, `listen_distance`. Overrides end on
-`EndOverride`, game load or cell change. Details are frozen when level 2 ships.
+| Field | Same rules as |
+|---|---|
+| `size`, `level` | `sizeof` the struct `chim.dll` built; `CHIM_API.GetApiLevel()` |
+| `sendContextEvent(eventType, actors, roles, count, payloadJson)` | `SendContextEvent` |
+| `requestComment(speaker, eventType, detailsJson)` | `RequestComment` |
+| `setMouthBusy(actor, busy)` | `SetMouthBusy` |
+| `setActorState(actor, key, text, ttlSeconds)` | `SetActorState`; `text` null or `""` clears |
+| `extensionStatus(id)` | `GetExtensionStatus` |
+| `extensionSetting(id, key, buffer, bufferSize)` | `GetExtensionSetting`; returns the full length, writes a NUL-terminated copy |
+| `addPushListener(extensionId, callback, context)` | Receives `CHIM_Ext_*` pushes and action calls for that extension. Returns a handle, or 0. |
+| `removePushListener(handle)` | Unknown handles are ignored. |
 
-## Product-only calls
+Thread rules:
 
-These stay on their product scripts and are not part of the shared API:
+- Every function may be called from any thread. Arguments are copied and queued on bounded queues.
+  A full queue returns `false`.
+- `RE::Actor*` arguments are read later on the game thread. An actor gone by then is skipped.
+- Push callbacks run on the game thread. Keep them short. Strings are valid only during the call.
+- `ChimApiV1` only gains fields at the end. Check `size` before reading a newer field.
 
-- CHIM 4 `CHIM_Functions`: `getChimServerVersion`, `getPluginVersion`, `isServerConnected`,
-  `isDependencyLoaded`, the config getters and setters.
-- CHIM Turbo `CHIMTurboAPI`: `TellFact`, `RetellTo`, `RegisterForRelationshipChanges`,
-  `UnregisterForRelationshipChanges`. They may join `CHIM_API` at a later level when chevo
-  implements them.
+## Aliases and deprecation
 
-## Old calls kept as aliases
+When `CHIM_API` ships (step 3), the old calls stay as aliases. Each does what the new call does and
+logs one warning per load naming the new call. None is removed before game API 2
+([versioning.md](versioning.md#deprecation)).
 
-Each alias does exactly what the new call does. Each logs one warning per load, naming the new call.
-None is removed before game API 2 ([versioning.md](versioning.md#deprecation)).
+| Old call | New call |
+|---|---|
+| `CHIM_Functions.sendContextEvent(eventType, actors, roles, payloadJson)` | `CHIM_API.SendContextEvent` |
+| `CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson)` | `CHIM_API.RequestComment(speaker, eventType, detailsJson)` |
+| `CHIM_Functions.setMouthBusy`, `isMouthBusy` | `CHIM_API.SetMouthBusy`, `IsMouthBusy` |
+| `CHIMInteractExtensions.*` | Same names on `CHIM_API` |
 
-| Product | Old call | New call |
-|---|---|---|
-| CHIM 4 | `CHIM_Functions.sendContextEvent(eventType, actors, roles, payloadJson)` | `CHIM_API.SendContextEvent` |
-| CHIM 4 | `CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson)` | `CHIM_API.RequestComment(speaker, eventType, detailsJson)` |
-| CHIM 4 | `CHIM_Functions.setMouthBusy(npc, busy)` / `isMouthBusy(npc)` | `CHIM_API.SetMouthBusy` / `IsMouthBusy` |
-| CHIM 4 | `CHIMInteractExtensions.GetApiVersion()` | `CHIM_API.GetApiVersion` |
-| CHIM 4 | `CHIMInteractExtensions.RegisterAction`, `RegisterDialogueAction`, `UnregisterAction`, `IsActionPending`, `CompleteAction` | Same names on `CHIM_API` |
-| CHIM Turbo | `CHIMTurboAPI.GetApiVersion()` | `CHIM_API.GetApiVersion` |
-| CHIM Turbo | `CHIMTurboAPI.SendContextEvent(...)` | `CHIM_API.SendContextEvent` |
-| CHIM Turbo | `CHIMTurboAPI.RequestExtensionComment(akSpeaker, asName)` | `CHIM_API.RequestComment`. The alias keeps its meaning: `asName` names a legacy pack's `extension_comments` entry. |
-| CHIM Turbo | `CHIMTurboAPI.RegisterAction`, `RegisterDialogueAction`, `UnregisterAction`, `IsActionPending`, `CompleteAction`, `SetActionHarmful` | Same names on `CHIM_API` |
-
-Old mod events keep being sent: `CHIM_InteractActionsReady` (CHIM 4) and `CHIMTurbo_Ready` (Turbo).
+`CHIM_InteractActionsReady` keeps being sent. The read-only `CHIM_Functions` getters stay where they
+are and are not aliased.
