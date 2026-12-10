@@ -1,0 +1,77 @@
+{
+  "$schema": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
+  "id": "shrine-blessings",
+  "name": "Shrine Blessings for CHIM",
+  "version": "1.0.0",
+  "description": "NPCs notice when the player prays at a shrine, remember recent blessings and may grant one themselves.",
+  "authors": [{"name": "Example Author"}],
+  "license": "MIT",
+
+  "api": "^1.6",
+
+  "requires": {
+    "plugins": ["ShrineBlessings.esp"]
+  },
+
+  "entry": "ShrineBlessings\\ShrineBlessingsExtension",
+  "autoload": {"psr-4": {"ShrineBlessings\\": "src/"}},
+
+  "hooks": [
+    "dialogue.context.sections",
+    "dialogue.reply.parsed",
+    "game.event.recorded",
+    "dialogue.extension_comment",
+    "extension.action.completed",
+    "save.loaded"
+  ],
+  "provides": {
+    "context_sections": ["recent_blessings"],
+    "context_event_types": ["prayed"],
+    "actions": ["GrantBlessing"],
+    "routes": ["GET blessings"]
+  },
+  "permissions": ["storage.tables", "http.routes"],
+
+  "settings": {
+    "include_prayed": {
+      "type": "boolean",
+      "default": true,
+      "label": "NPCs remember prayers"
+    },
+    "comment_on_prayer": {
+      "type": "boolean",
+      "default": true,
+      "label": "A nearby NPC comments on a prayer"
+    },
+    "remember_hours": {
+      "type": "integer",
+      "default": 72,
+      "label": "Remember blessings for (game hours)"
+    }
+  },
+
+  "event_types": {
+    "prayed": {
+      "description": "The player prayed at a shrine and received its blessing.",
+      "fields": {
+        "deity": {"type": "string", "description": "The god or Daedra of the shrine."}
+      },
+      "roles": ["worshipper"],
+      "visible_to_npcs": true,
+      "lifetime_hours": 72
+    }
+  },
+
+  "actions": {
+    "GrantBlessing": {
+      "cooldown_seconds": 1800,
+      "available_to": ["npc", "follower"],
+      "confirmation": "prisma_action",
+      "game": {"script": "ShrineBlessingsChim"}
+    }
+  },
+
+  "pages": [
+    {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"}
+  ]
+}

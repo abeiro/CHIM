@@ -1,71 +1,98 @@
 Scriptname CHIM_API Hidden
-{Shared game API for CHIM extensions, game API 1, level 0. Provided by chim.dll (CHIM 4) and
-CHIMTurbo.dll (CHIM Turbo). This file is the source of truth in CHIM_4 docs/extensions/; both
-products ship an identical copy. Spec: docs/extensions/game-api.md}
+{Game API for CHIM 4 plugins, game API 1, level 0. PLANNED (build step 3): chim.dll does not register
+these natives yet. Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
+Spec: docs/extensions/game-api.md}
 
 ; ----- Host -----
 
-; Returns the game API major version (1), or 0 when no CHIM host DLL is loaded.
+; Returns 1, or 0 when chim.dll is not loaded.
 Int Function GetApiVersion() Global Native
 
-; Returns the additive feature level within the major version. Starts at 0.
+; Returns the additive level within version 1. Level 0 is the first release.
 Int Function GetApiLevel() Global Native
 
-; Returns "chevo" under CHIM 4 or "turbo" under CHIM Turbo. Empty when no host is loaded.
-String Function GetHost() Global Native
+; ----- Events and comments -----
 
-; ----- Context events and comments -----
-
-; Records one context event of an extension type "ext.<id>.<name>". actors and roles have the same
-; length, at most 16. payloadJson is a JSON object of at most 16 KiB with a "text" of 1 to 512 bytes.
-; Returns True when the event was queued.
+; Records one context event "ext.<id>.<name>" declared by an enabled extension. actors and roles have
+; the same length, at most 16. payloadJson is a JSON object of at most 16 KiB with a "text".
+; Returns True when queued.
 Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
 
-; Asks speaker for one unprompted line. commentId is "ext.<id>.<name>" from data/comments.json.
-; detailsJson is a JSON object of at most 2 KiB, or "". Returns True when the attempt was queued.
-Bool Function RequestComment(Actor speaker, String commentId, String detailsJson) Global Native
+; Asks speaker for one unprompted line about an extension event. The extension writes the prompt on
+; the server. detailsJson is a JSON object of at most 2 KiB, or "". Returns True when queued.
+Bool Function RequestComment(Actor speaker, String eventType, String detailsJson) Global Native
 
-; ----- Busy mouth -----
+; ----- Busy mouth and overrides -----
 
-; Marks or clears an actor whose mouth an animation uses. Marks are forgotten on game load.
+; Marks or clears an NPC whose mouth an animation uses. The server is told. Marks end on load.
 Function SetMouthBusy(Actor npc, Bool busy) Global Native
 
 ; Returns True while npc is marked busy.
 Bool Function IsMouthBusy(Actor npc) Global Native
 
-; ----- Dynamic actions (registered at run time) -----
+; Starts a scoped override: key "mute", "busy", "listen_distance" or "comment_cooldown". Ends on
+; EndOverride, a game load or a cell change. Returns True when applied.
+Bool Function BeginOverride(Actor npc, String key, String value, String scopeId) Global Native
 
-; Registers an Interact action "namespace:action" handled by handler. Returns 1 registered,
-; 2 updated, or a negative error code (see game-api.md).
-Int Function RegisterAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+; Ends every override started with scopeId. Returns True when one was active.
+Bool Function EndOverride(String scopeId) Global Native
 
-; Registers an action NPCs may choose in dialogue. Same arguments and codes as RegisterAction.
-Int Function RegisterDialogueAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+; ----- NPC control -----
 
-; Removes an action registered by handler. Returns True when it was removed.
-Bool Function UnregisterAction(Form handler, String actionId) Global Native
+; Stops CHIM's companion orders, Background Life driving and schedule tasks for npc until ResumeActor
+; or a game load. Returns True when released.
+Bool Function ReleaseActor(Actor npc, String scopeId) Global Native
 
-; Returns True while the request is open for handler.
-Bool Function IsActionPending(Form handler, String requestId, Int step) Global Native
+; Gives control back to CHIM for the NPC released with scopeId. Returns True when one was released.
+Bool Function ResumeActor(String scopeId) Global Native
 
-; Reports the outcome of a dynamic action. status is succeeded, failed, skipped or unknown.
-; detail is at most 200 bytes. Exactly one call per request returns True.
-Bool Function CompleteAction(Form handler, String requestId, Int step, String status, String detail) Global Native
+; ----- Player confirmation -----
 
-; ----- Declared actions (data/actions.json) -----
+; Shows Allow and Cancel with text. The answer arrives as mod event CHIM_Confirmed (strArg = token,
+; numArg 1 allowed, 0 cancelled, -1 timed out). Returns False when the prompt cannot be shown.
+Bool Function Confirm(Actor npc, String text, String token) Global Native
 
-; Reports the outcome of a declared action dispatched to OnChimAction. Same status words, detail
-; limit and 15-second deadline as CompleteAction. Exactly one call per request returns True.
-Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+; ----- Extension status and settings -----
 
-; ----- Extension status -----
-
-; Returns 0 absent, 1 pending sync, 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed,
+; Returns 0 absent, 1 pending, 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed,
 ; 6 missing a required plugin.
 Int Function GetExtensionStatus(String id) Global Native
 
-; Returns the version the host knows for id, or "" when absent.
+; Returns the version the game knows for id, or "".
 String Function GetExtensionVersion(String id) Global Native
 
-; Returns True when id is enabled (status 2) and its version is at least minVersion ("" = any).
+; Returns True when id is enabled and at least minVersion ("" = any version).
 Bool Function IsExtensionEnabled(String id, String minVersion) Global Native
+
+; Returns the current value of an extension setting as text, or "" when unknown.
+String Function GetExtensionSetting(String id, String key) Global Native
+
+; ----- Live actor state -----
+
+; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600).
+; key is "<extension id>.<name>". Returns True when set.
+Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
+
+; Removes a fact set by SetActorState. Returns True when it was set.
+Bool Function ClearActorState(Actor npc, String key) Global Native
+
+; ----- Actions -----
+
+; Reports the outcome of an extension action chim.dll passed to <script>.OnChimAction. status is
+; succeeded, failed, skipped or unknown; detail at most 200 bytes. Exactly one call returns True.
+Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+
+; Same as CHIMInteractExtensions: registers a Papyrus-handled action for the current load.
+Int Function RegisterAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+
+; Same as CHIMInteractExtensions: registers an action NPCs may choose in dialogue.
+Int Function RegisterDialogueAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+
+; Same as CHIMInteractExtensions: removes an action registered by handler.
+Bool Function UnregisterAction(Form handler, String actionId) Global Native
+
+; Same as CHIMInteractExtensions: True while the request step is open for handler.
+Bool Function IsActionPending(Form handler, String requestId, Int step) Global Native
+
+; Same as CHIMInteractExtensions: reports the outcome of a registered action.
+Bool Function CompleteAction(Form handler, String requestId, Int step, String status, String detail) Global Native

@@ -1,181 +1,284 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
-  "title": "CHIM extension manifest, schema 1",
-  "description": "extension.json at the root of a .chimext archive. Spec: docs/extensions/manifest.md. Host-side checks that need the archive (folder and api agreement, data levels, autoload paths) are not expressed here.",
+  "title": "CHIM 4 extension manifest (extension.json)",
+  "description": "chevo's extension manifest with the fields this spec adds. See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "id", "name", "version", "api", "runs_on"],
+  "required": ["id", "name", "version", "api", "entry", "autoload"],
   "properties": {
-    "schema": { "const": 1 },
+    "$schema": {"type": "string"},
     "id": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 31,
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      "not": { "enum": ["chim", "turbo", "core"] }
+      "maxLength": 64,
+      "not": {"enum": ["plugins", "skse"]}
     },
-    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-    "description": { "type": "string", "maxLength": 500 },
+    "name": {"type": "string", "minLength": 1, "maxLength": 100},
+    "version": {"$ref": "#/$defs/version"},
+    "description": {"type": "string", "maxLength": 500},
     "authors": {
       "type": "array",
-      "maxItems": 16,
       "items": {
         "type": "object",
-        "additionalProperties": false,
-        "required": ["name"],
         "properties": {
-          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-          "email": { "type": "string", "maxLength": 200 },
-          "url": { "type": "string", "maxLength": 500 }
-        }
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "email": {"type": "string", "maxLength": 200},
+          "url": {"type": "string", "maxLength": 500}
+        },
+        "required": ["name"]
       }
     },
-    "license": { "type": "string", "maxLength": 100 },
-    "homepage": { "type": "string", "maxLength": 500, "pattern": "^https?://" },
-    "version": { "$ref": "#/$defs/version" },
-    "api": {
-      "type": "object",
-      "additionalProperties": false,
-      "minProperties": 1,
-      "properties": {
-        "game": { "$ref": "#/$defs/range" },
-        "data": { "$ref": "#/$defs/range" },
-        "chevo": { "$ref": "#/$defs/range" },
-        "turbo": { "$ref": "#/$defs/range" }
-      }
-    },
-    "runs_on": {
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "enum": ["chevo", "turbo"] }
-    },
+    "license": {"type": "string", "maxLength": 100},
+    "homepage": {"type": "string", "maxLength": 500},
+    "api": {"$ref": "#/$defs/range"},
+    "php": {"$ref": "#/$defs/range"},
     "requires": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
-        "extensions": { "$ref": "#/$defs/idRanges" },
         "plugins": {
           "type": "array",
           "maxItems": 32,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[^/\\\\:*?\"<>|]+\\.([Ee][Ss][MmPpLl])$" }
+          "items": {"type": "string", "minLength": 5, "maxLength": 64, "pattern": "\\.[eE][sS][pPmMlL]$"}
         },
         "skse": {
           "type": "array",
           "maxItems": 16,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          "items": {"type": "string", "minLength": 1, "maxLength": 64}
+        }
+      },
+      "propertyNames": {"pattern": "^(plugins|skse|[a-z][a-z0-9]*(-[a-z0-9]+)*)$"},
+      "additionalProperties": {"$ref": "#/$defs/range"}
+    },
+    "conflicts": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/range"}
+    },
+    "entry": {
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$"
+    },
+    "autoload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["psr-4"],
+      "properties": {
+        "psr-4": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^(?!Chevo\\\\)[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)*\\\\$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
         }
       }
     },
-    "conflicts": { "$ref": "#/$defs/idRanges" },
-    "settings": {
-      "type": "object",
-      "maxProperties": 32,
-      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
-      "additionalProperties": { "$ref": "#/$defs/setting" }
+    "hooks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "app.boot",
+          "api.request",
+          "api.response",
+          "game.event.received",
+          "game.event.recorded",
+          "dialogue.request.received",
+          "dialogue.listener.resolved",
+          "dialogue.context.sections",
+          "dialogue.prompt.messages",
+          "dialogue.response.schema",
+          "dialogue.reply.parsed",
+          "dialogue.reply.completed",
+          "dialogue.extension_comment",
+          "tts.text",
+          "npc.registered",
+          "save.created",
+          "save.loaded",
+          "playthrough.started",
+          "relationship.evaluation.context",
+          "dialogue.unprompted.decide",
+          "extension.action.completed"
+        ]
+      }
     },
-    "chevo": {
+    "provides": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entry", "autoload"],
       "properties": {
-        "entry": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$" },
-        "autoload": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["psr-4"],
-          "properties": {
-            "psr-4": {
-              "type": "object",
-              "minProperties": 1,
-              "propertyNames": { "pattern": "^(?!Chevo\\\\)[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)*\\\\$" },
-              "additionalProperties": { "type": "string", "pattern": "^chevo/" }
-            }
-          }
+        "context_sections": {"$ref": "#/$defs/snakeList"},
+        "response_fields": {"$ref": "#/$defs/snakeList"},
+        "actions": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"}
         },
-        "hooks": {
+        "routes": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$" }
-        },
-        "provides": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workers": { "$ref": "#/$defs/stringList" },
-            "context_sections": { "$ref": "#/$defs/stringList" },
-            "response_fields": { "$ref": "#/$defs/stringList" },
-            "actions": { "$ref": "#/$defs/stringList" },
-            "editable_entities": { "$ref": "#/$defs/stringList" },
-            "entities": { "$ref": "#/$defs/stringList" },
-            "routes": { "$ref": "#/$defs/stringList" },
-            "prompt_templates": { "$ref": "#/$defs/stringList" },
-            "llm_drivers": { "$ref": "#/$defs/stringList" },
-            "tts_drivers": { "$ref": "#/$defs/stringList" },
-            "pages": { "$ref": "#/$defs/stringList" }
+          "items": {
+            "type": "string",
+            "pattern": "^(GET|POST|PUT|PATCH|DELETE) (?:[a-z0-9_-]+|\\{[a-zA-Z][a-zA-Z0-9_]*\\})(?:/(?:[a-z0-9_-]+|\\{[a-zA-Z][a-zA-Z0-9_]*\\}))*$"
           }
         },
-        "permissions": {
+        "workers": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+$" }
+          "items": {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}
         },
-        "php": { "$ref": "#/$defs/range" }
+        "entities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$"}
+        },
+        "context_event_types": {"$ref": "#/$defs/eventNameList"}
       }
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["llm.call", "tts.call", "storage.tables", "npc.extensions_data", "http.routes", "http.outbound"]}
+    },
+    "settings": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
+      "additionalProperties": {"$ref": "#/$defs/setting"}
+    },
+    "event_types": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$"},
+      "additionalProperties": {"$ref": "#/$defs/eventType"}
+    },
+    "actions": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"},
+      "additionalProperties": {"$ref": "#/$defs/action"}
+    },
+    "pages": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"$ref": "#/$defs/page"}
     }
   },
   "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 64},
     "version": {
       "type": "string",
       "maxLength": 64,
-      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
     },
-    "range": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200,
-      "pattern": "^[0-9A-Za-z.^~*<>=|, -]+$"
-    },
-    "idRanges": {
-      "type": "object",
-      "maxProperties": 16,
-      "propertyNames": { "maxLength": 31, "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
-      "additionalProperties": { "$ref": "#/$defs/range" }
-    },
-    "stringList": {
+    "range": {"type": "string", "minLength": 1, "maxLength": 200},
+    "snakeList": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1 }
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}
+    },
+    "eventNameList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}
     },
     "setting": {
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "default"],
       "properties": {
-        "type": { "enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector"] },
-        "default": {},
-        "label": { "type": "string", "maxLength": 100 },
-        "description": { "type": "string", "maxLength": 500 },
+        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector"]},
+        "default": {"type": ["string", "integer", "number", "boolean"]},
+        "label": {"type": "string", "maxLength": 100},
+        "description": {"type": "string", "maxLength": 500},
         "options": {
           "type": "array",
           "minItems": 1,
           "maxItems": 32,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          "items": {"type": "string", "minLength": 1, "maxLength": 64}
         },
-        "per_profile": { "type": "boolean" },
-        "per_npc": { "type": "boolean" }
+        "per_npc": {"type": "boolean"}
       },
       "allOf": [
-        { "if": { "properties": { "type": { "enum": ["string", "text"] } } }, "then": { "properties": { "default": { "type": "string" } } } },
-        { "if": { "properties": { "type": { "const": "integer" } } }, "then": { "properties": { "default": { "type": "integer" } } } },
-        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "properties": { "default": { "type": "number" } } } },
-        { "if": { "properties": { "type": { "const": "boolean" } } }, "then": { "properties": { "default": { "type": "boolean" } } } },
-        { "if": { "properties": { "type": { "enum": ["llm_connector", "tts_connector"] } } }, "then": { "properties": { "default": { "type": "integer", "minimum": 0 } } } },
-        { "if": { "properties": { "type": { "const": "enum" } } }, "then": { "required": ["options"], "properties": { "default": { "type": "string" }, "options": true } } }
+        {"if": {"properties": {"type": {"const": "enum"}}}, "then": {"required": ["options"], "properties": {"default": {"type": "string"}}}},
+        {"if": {"properties": {"type": {"const": "boolean"}}}, "then": {"properties": {"default": {"type": "boolean"}}}},
+        {"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"default": {"type": "integer"}}}},
+        {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"default": {"type": "number"}}}},
+        {"if": {"properties": {"type": {"enum": ["string", "text"]}}}, "then": {"properties": {"default": {"type": "string"}}}},
+        {"if": {"properties": {"type": {"enum": ["llm_connector", "tts_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}}
       ]
+    },
+    "eventType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description"],
+      "properties": {
+        "description": {"type": "string", "minLength": 1, "maxLength": 500},
+        "fields": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$", "not": {"const": "text"}},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type"],
+            "properties": {
+              "type": {"enum": ["string", "integer", "number", "boolean", "enum"]},
+              "required": {"type": "boolean"},
+              "description": {"type": "string", "maxLength": 300},
+              "options": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {"type": "string"}
+              }
+            }
+          }
+        },
+        "roles": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {"type": "string", "pattern": "^[a-z][a-z_]{0,31}$"}
+        },
+        "visible_to_npcs": {"type": "boolean"},
+        "lifetime_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 744}
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cooldown_seconds": {"type": "integer", "minimum": 0, "maximum": 86400},
+        "available_to": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["npc", "follower", "narrator"]}
+        },
+        "confirmation": {"enum": ["none", "prisma_action"]},
+        "game": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["script"],
+          "properties": {
+            "script": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"}
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "template"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 60},
+        "template": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.twig$"},
+        "icon": {"type": "string", "minLength": 1, "maxLength": 16},
+        "in_game": {"type": "boolean"}
+      }
     }
   }
 }

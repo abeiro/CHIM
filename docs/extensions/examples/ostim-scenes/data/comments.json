@@ -1,9 +1,0 @@
-[
-  {
-    "name": "after_scene",
-    "instruction": "React briefly and in character to what just happened with the player.",
-    "situation": "A private moment with the player has just ended.",
-    "max_words": 25,
-    "details": ["scene", "mood"]
-  }
-]
