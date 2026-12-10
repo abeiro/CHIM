@@ -24,6 +24,17 @@ namespace chim {
         spdlog::info("mouth_busy_set actor={:08X}", argActorId);
     }
 
+    std::vector<std::uint32_t> MouthBusy::marked() {
+        std::vector<std::uint32_t> actors;
+        std::lock_guard lock(mutex);
+        for (const auto& [actorId, epoch] : marks) {
+            if (LoadEpoch::isReady(epoch)) {
+                actors.push_back(actorId);
+            }
+        }
+        return actors;
+    }
+
     bool MouthBusy::isBusy(std::uint32_t argActorId) {
         std::lock_guard lock(mutex);
         const auto found = marks.find(argActorId);

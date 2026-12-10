@@ -329,7 +329,7 @@ namespace chim {
         static void recordGroupPart(const std::shared_ptr<GroupState>& argGroup, std::size_t argPart, SpeechOutcome argOutcome,
             SpeechOutputProof argProof);
 
-        // Speaker thread. Waits while another mod marks argLine's speaker mouth-busy (MouthBusy), up to
+        // Speaker thread. Waits while another mod marks argLine's speaker mouth-busy (MouthBusy or a busy override), up to
         // [Audio] MouthBusyWaitSeconds. False when the mouth is still busy then, or argStopped, a microphone
         // hold or a new load ends the wait first. The narrator never waits.
         bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);

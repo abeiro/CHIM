@@ -7,6 +7,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "net/ServerSocket.h"
 #include "features/orders/FollowActor.h"
+#include "features/npcs/NpcControl.h"
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "features/bgl/BglDrive.h"
@@ -960,14 +961,22 @@ namespace chim {
         takeUnprovenSleepCancellation();
         if (resetQueued.load()) {
             std::optional<ResetRequest> request;
+            std::vector<ResetRequest> releases;
             {
                 std::lock_guard lock(mutex);
                 request = std::move(resetRequest);
                 resetRequest.reset();
+                releases.swap(releaseRequests);
                 resetQueued = false;
             }
             if (request) {
                 reset(request->actor, request->formId, request->otherReleased);
+            }
+            // A release a load or ResumeActor already ended changes nothing.
+            for (const auto& release : releases) {
+                if (NpcControl::get().isReleased(release.formId)) {
+                    reset(release.actor, release.formId, false, true);
+                }
             }
         }
         if (haltQueued.exchange(false)) {
@@ -1013,7 +1022,22 @@ namespace chim {
         return true;
     }
 
-    void CompanionOrders::reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased) {
+    bool CompanionOrders::requestRelease(RE::Actor& argActor) {
+        // Unlike the reset key, other NPCs' offers stay: apply() refuses only this NPC while it is released.
+        if (!available.load()) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        if (releaseRequests.size() >= NpcControl::MAX_RELEASED) {
+            spdlog::warn("companion_orders_release_dropped actor={:08X} reason=full", argActor.GetFormID());
+            return false;
+        }
+        releaseRequests.push_back(ResetRequest{RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor)), argActor.GetFormID(), false});
+        resetQueued = true;
+        return true;
+    }
+
+    void CompanionOrders::reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased, bool argQuiet) {
         // A slot counts when its order or pending change names the NPC, or its alias or package is
         // still on it (an order quarantined or released but not cleaned up yet). Each one is ended
         // through the usual release; what cannot finish now is left to that slot's cleanup.
@@ -1028,12 +1052,15 @@ namespace chim {
                 continue;
             }
             ++touched;
-            endSlotForPlayer(slot, "player_reset", argFormId);
+            endSlotForPlayer(slot, argQuiet ? "extension_release" : "player_reset", argFormId);
         }
         if (actor && actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
             actor->EvaluatePackage(true, false);
         }
-        spdlog::info("companion_orders_reset actor={:08X} slots={} other_released={}", argFormId, touched, argOtherReleased);
+        spdlog::info("companion_orders_reset actor={:08X} slots={} other_released={} quiet={}", argFormId, touched, argOtherReleased, argQuiet);
+        if (argQuiet) {
+            return;
+        }
         const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
         const auto notice = touched > 0 || argOtherReleased ? "CHIM: " + name + " is back to its own behaviour."
                                                             : "CHIM: " + name + " had no CHIM packages.";
@@ -1155,6 +1182,9 @@ namespace chim {
             refusal = "stale";
         } else if (revokedScene()) {
             return;
+        } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && NpcControl::get().isReleased(argCommand.formId)) {
+            // A plugin holds this NPC for a scene (CHIM_API.ReleaseActor) until it resumes it.
+            refusal = "extension_released";
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
         } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {

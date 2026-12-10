@@ -18,16 +18,16 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 
 | Area | What it gives | Status |
 |---|---|---|
-| Install from the mod | Loose folder in `Data/SKSE/Plugins/CHIM/Extensions/<id>/`, uploaded, migrated and enabled on connect | planned (step 1) |
-| Hooks | 19 hooks: prompt sections, prompt messages, reply data, game events, TTS text, saves | built (API 1.4), player turn only. Every AI turn with `turnKind`: planned (step 2) |
-| Own data | Own tables, key/value store, per-NPC data that follows saves | built (API 1.4). Any SQL and the save-aware store: planned (step 2) |
-| UI pages | Pages in chevo's page shell, served assets, settings dialog | planned (step 2) |
+| Install from the mod | Loose folder in `Data/SKSE/Plugins/CHIM/Extensions/<id>/`, uploaded, migrated and enabled on connect | built (step 1) |
+| Hooks | 19 hooks: prompt sections, prompt messages, reply data, game events, TTS text, saves | built (API 1.5): every AI turn with `turnKind` |
+| Own data | Own tables, key/value store, per-NPC data that follows saves | built (API 1.5), with any SQL and the save-aware store |
+| UI pages | Pages in chevo's page shell, served assets, settings dialog | built (API 1.5, step 2) |
 | Routes and workers | HTTP routes under `/api/v1/ext/<id>/` and background workers | built (API 1.0) |
 | AI actions | Actions NPCs pick in dialogue, run on the server | built (API 1.2) |
-| Actions in game | Papyrus callback, confirmation, cooldowns, availability, a follow-up line | planned (step 3) |
-| Read and write core data | Party, playthrough, events, location, NPCs; record events, thoughts, memories, relationships | planned (step 2) |
-| LLM calls | `llm()->chat()` with the user's connectors | planned (step 2) |
-| Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions | planned (step 3) |
+| Actions in game | Papyrus callback, confirmation, cooldowns, availability, a follow-up line | planned (step 3); game side (`OnChimAction`, `CompleteRequest`, `Confirm`) built |
+| Read and write core data | Party, playthrough, events, location, NPCs; record events, thoughts, memories, relationships | built (API 1.5), except `player()->summary()`, `tagEvent()` and the party `order` |
+| LLM calls | `llm()->chat()` with the user's connectors | built (API 1.5, step 2) |
+| Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions | planned (step 3); game side of the pushes built |
 | Unprompted speech | Claim or skip idle lines, Rechat, narration and core comments | planned (step 3) |
 | Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | partly built today as `CHIM_Functions` and `CHIMInteractExtensions` |
 

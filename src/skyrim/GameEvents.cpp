@@ -12,7 +12,11 @@
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglMapTiles.h"
 #include "features/bgl/BglRoster.h"
+#include "features/extensions/ExtensionActions.h"
+#include "features/extensions/ExtensionApi.h"
 #include "features/extensions/ExtensionSync.h"
+#include "features/extensions/ExtensionTurns.h"
+#include "features/extensions/NpcOverrides.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
@@ -213,6 +217,10 @@ namespace chim {
             CombatActions::get().onPlayerUpdate();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
+            // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
+            ExtensionApi::get().onPlayerUpdate();
+            // A waiting extension turn is asked for here once the floor is free. Returns at once when none waits.
+            ExtensionTurns::get().poll();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -491,6 +499,7 @@ namespace chim {
         // resent in the same task, after the manifest, so the server knows the load order first. The
         // on-screen notice learns first that the link is back.
         ConnectionNotice::get().onSocketConnected();
+        ExtensionApi::get().onServerConnected();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             spdlog::error("plugin_manifest_skipped reason=no_task_interface");
@@ -532,6 +541,9 @@ namespace chim {
             }
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+        if (argWasOpen) {
+            ExtensionApi::get().onServerLost();
+        }
     }
 
     void GameEvents::onApiResult(bool argReachable) {
@@ -566,6 +578,9 @@ namespace chim {
         const auto type = data->value("type", nlohmann::json());
         if (type == "npc.add.result") {
             NpcRegistration::onResult(*data);
+        } else if (type == "extensions.status") {
+            // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
+            ExtensionSync::get().onStatusPush(*data);
         }
     }
 
@@ -668,6 +683,9 @@ namespace chim {
                     // this thread. The view cleanup stays deferred and is unchanged.
                     PluginActions::get().onGameEnding();
                     InteractCompositions::get().onGameEnding();
+                    // Extension actions still open are reported expired; a Confirm question of the old game is dropped.
+                    ExtensionActions::get().onGameEnding();
+                    ExtensionApi::get().onGameEnding();
                     // An assistant turn of the ended game is cancelled on the server and never plays.
                     AssistantDialogue::onGameEnding();
                     RoomRental::get().onGameEnding();
@@ -716,6 +734,10 @@ namespace chim {
                     Reanimations::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
                     PluginActions::get().onLoadReady();
+                    // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.
+                    ExtensionApi::get().onLoadReady();
+                    // The server's overrides of this load start empty, and the player's place is known for cell changes.
+                    NpcOverrides::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
                     InteractPower::get().onLoadReady();
                 });
@@ -955,6 +977,8 @@ namespace chim {
                             DialogueResults::onPlayerCellChanged();
                             // An assistant answer belongs to the place it was asked in, like a narrator reply.
                             AssistantDialogue::onPlayerCellChanged();
+                            // A plugin's scene overrides end when the player leaves their place.
+                            NpcOverrides::get().onPlayerCellChanged();
                         });
                     }
                 }));

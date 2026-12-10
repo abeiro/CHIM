@@ -69,9 +69,9 @@ $registrar->filter('extension.action.completed', static function (ActionComplete
 ```papyrus
 Scriptname TorchBearerChim Hidden
 
-Function OnChimAction(String requestId, String action, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
+Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
     Light torch = Game.GetFormFromFile(0x0001D4EC, "Skyrim.esm") as Light
-    If action != "GiveTorch" || !torch
+    If asAction != "GiveTorch" || !torch
         CHIM_API.CompleteRequest(requestId, "skipped", "")
         Return
     EndIf

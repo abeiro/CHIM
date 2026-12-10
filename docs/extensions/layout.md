@@ -1,6 +1,6 @@
 # Layout: the mod and the extension folder
 
-Status: planned (step 1). Today chevo reads extensions only from its own `extensions/` folder.
+Status: built (step 1). chevo also still reads bundled extensions from its own `extensions/` folder.
 
 ## What the user installs
 
@@ -35,9 +35,9 @@ my-mod/
 | `extension.json` | built (API 1.0) | Same file chevo reads today. |
 | `src/` | built (API 1.0) | Any folder named in `autoload.psr-4` works. `src/` is the convention. |
 | `migrations/` | built (API 1.0) | Rules in [server-api.md](server-api.md#own-tables-and-migrations). |
-| `ui/` | planned (step 2) | Read only for templates named in `pages`. |
-| `assets/` | planned (step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. |
-| `README.md` | planned (step 2) | Shown as plain text. |
+| `ui/` | built (API 1.5, step 2) | Read only for templates named in `pages`. |
+| `assets/` | built (API 1.5, step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. |
+| `README.md` | built (API 1.5, step 2) | Shown as plain text. |
 
 Any other file or folder is allowed and is uploaded with the rest. PHP may read it through
 `__DIR__`.

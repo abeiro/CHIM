@@ -29,6 +29,7 @@
 #include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
+#include "features/extensions/ExtensionRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
@@ -90,6 +91,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();
+    // Pushes from plugin server halves (ext.notify, ext.comment, ext.mod_event, ext.override, ext.action).
+    chim::ExtensionRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
     chim::RpcDispatcher::get().add("dialogue.journal.get", chim::RpcDispatcher::Thread::BoundGame,

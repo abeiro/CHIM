@@ -67,6 +67,7 @@ namespace chim {
                 case ConfirmationView::Kind::CONSOLE: return "run";
                 case ConfirmationView::Kind::ACTION: return "confirm";
                 case ConfirmationView::Kind::NARRATOR: return "allow";
+                case ConfirmationView::Kind::EXTENSION: return "allow";
                 default: return "buy";
             }
         }
@@ -75,6 +76,7 @@ namespace chim {
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
+                case ConfirmationView::Kind::EXTENSION: return "extension";
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
@@ -194,6 +196,15 @@ namespace chim {
     bool ConfirmationView::openNarrator(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
         // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
         if (!show(Kind::NARRATOR, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+            return false;
+        }
+        onAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openExtension(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (!show(Kind::EXTENSION, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
             return false;
         }
         onAnswered = argOnAnswer;
@@ -400,6 +411,7 @@ namespace chim {
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
+            case Kind::EXTENSION: known = choice == "allow" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
         if (!known) {

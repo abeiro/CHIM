@@ -81,6 +81,13 @@ namespace chim {
         static bool requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
             nlohmann::json argDetails);
 
+        // Game thread: asks argSpeaker for the waiting extension turn argTurnId (dialogue.extension_turn, ext.turn's
+        // request id) under the same rules and in the same place as requestExtensionComment. The speaker must still
+        // be argCharacterId. argAnswer hears the server's answer to the request on the API worker (status 0 when it
+        // was never answered). Returns true only when the request was queued; the caller may ask again later.
+        static bool requestExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
+            const std::string& argTurnId, std::function<void(const ApiResponse&)> argAnswer);
+
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
         // the player is out of combat and no speech, capture, narrator reply or other comment has priority. Then one
@@ -376,6 +383,11 @@ namespace chim {
     private:
         // The shared scene builder reads the same location and actor scan a direct line sends.
         friend class SceneObservation;
+
+        // Game thread: the one path of an extension comment (argTurnId empty) and an extension turn. argCharacterId
+        // 0 accepts the speaker's registered character. Logs and returns false when the line cannot be asked for now.
+        static bool requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+            nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer);
 
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the

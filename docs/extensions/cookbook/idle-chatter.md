@@ -7,7 +7,7 @@ kept.
 | Part | Status |
 |---|---|
 | `dialogue.reply.completed`, workers, `database()` | built |
-| `llm()->chat()`, `llm_connector` setting picker, `core()` helpers | planned (step 2) |
+| `llm()->chat()`, `llm_connector` setting picker, `core()` helpers | built (API 1.5, step 2) |
 | `dialogue.unprompted.decide`, `game()->startTurn()`, `game()->notify()` | planned (step 3) |
 
 ## Manifest (parts)
@@ -94,7 +94,7 @@ final class PromiseChecker implements WorkerInterface
 
 - Register it with `$registrar->worker(new PromiseChecker($context))` and list it in
   `provides.workers`.
-- From step 1 the supervisor starts it right after install.
+- The supervisor starts it right after install.
 - `startTurn` throws `GameNotConnectedException` when no game is connected; catch it and try on the
   next run.
 
@@ -102,5 +102,5 @@ final class PromiseChecker implements WorkerInterface
 
 Replace "promise" with a task the plugin invents: a worker writes a task with `llm()`, stores it in
 its table, tells the player with `game()->notify()`, and checks progress against
-`core()->events()->recent()`. Use `saveStore()` (step 2) for the task stage, so loading a save
+`core()->events()->recent()`. Use `saveStore()` for the task stage, so loading a save
 rewinds it.

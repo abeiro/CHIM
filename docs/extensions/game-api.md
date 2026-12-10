@@ -10,13 +10,14 @@ own HTTP connection to the server.
 
 ### `CHIM_Functions`: integration natives
 
-Documented in [../mod-integration.md](../mod-integration.md).
+Documented in [../mod-integration.md](../mod-integration.md). From step 3 the four integration natives below
+are deprecated aliases of `CHIM_API` ([aliases](#aliases-and-deprecation)).
 
 | Native | What it does |
 |---|---|
 | `bool sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson)` | Records an `ext.<id>.<name>` event. At most 16 actors; payload a JSON object up to 16 KiB with `text`. True means queued. |
 | `bool requestExtensionComment(String eventType, Actor speaker, String detailsJson)` | Asks one NPC for one unprompted line; the extension writes the prompt in `dialogue.extension_comment`. Details up to 2 KiB. |
-| `setMouthBusy(Actor npc, bool busy)`, `bool isMouthBusy(Actor npc)` | Holds an NPC's AI lines while an animation uses its mouth, up to `[Audio] MouthBusyWaitSeconds`. Local only: the server is not told. |
+| `setMouthBusy(Actor npc, bool busy)`, `bool isMouthBusy(Actor npc)` | Holds an NPC's AI lines while an animation uses its mouth, up to `[Audio] MouthBusyWaitSeconds`. From step 3 the server is told too. |
 
 Read-only helpers any mod may call: `getChimServerVersion()`, `getPluginVersion()`,
 `isServerConnected()`, `isDependencyLoaded(String)`, `getConfigNumber`, `getConfigFlag`,
@@ -43,7 +44,7 @@ Bool Function CompleteAction(Form handler, String requestId, Int step, String st
 These are **game-registered** actions. Actions declared by an extension's server half are a
 separate path ([actions run in game](#actions-run-in-game)).
 
-### Mod events sent today
+### Mod events sent before step 3
 
 | Event | When | Arguments | Status |
 |---|---|---|---|
@@ -54,9 +55,10 @@ separate path ([actions run in game](#actions-run-in-game)).
 `CHIM_SpeechStarted` and `CHIM_SpeechStopped` are sent for AI lines played through
 `CHIM_Helpers`. Game-authored lines do not send them. No second start and stop pair will be added.
 
-## `CHIM_API` (planned, step 3)
+## `CHIM_API` (built, step 3)
 
-One Papyrus script, `CHIM_API`, shipped by the CHIM 4 mod with `chim.dll` registering its natives.
+One Papyrus script, `CHIM_API`, shipped by the CHIM 4 mod (`papyrus/Source/CHIM_API.psc`, a byte copy of the
+reference) with `chim.dll` registering its natives.
 The reference copy is [CHIM_API.psc](CHIM_API.psc). Authors compile against it and **never ship
 `CHIM_API.pex`**.
 
@@ -99,10 +101,12 @@ Bool Function BeginOverride(Actor npc, String key, String value, String scopeId)
 Bool Function EndOverride(String scopeId) Global Native
 ```
 
-- From step 3 `SetMouthBusy` also tells the server, so it does not pick a busy NPC to answer.
+- `SetMouthBusy` also tells the server (scope `mouth:<rid>`, key `busy`), so it does not pick a busy
+  NPC for an unprompted line ([wire](#game-to-server)).
 - Override keys: `mute`, `busy`, `listen_distance`, `comment_cooldown`
-  ([server-api.md](server-api.md#overrides)). `scopeId` is 1–64 characters you choose. Overrides
-  end on `EndOverride`, a game load or a cell change.
+  ([server-api.md](server-api.md#overrides)). `scopeId` is 1–64 characters of `[A-Za-z0-9_.:-]` you
+  choose, not starting with `mouth:`. Overrides end on `EndOverride`, a game load or a change of place
+  (another interior cell or worldspace). Each begin and end is reported to the server.
 
 ### Release an NPC from CHIM
 
@@ -161,6 +165,11 @@ Puts a short fact about an NPC into nearby NPCs' prompts, the same place as
 `withNearbyActorCustomState`. `key` is `<id>.<name>` of your extension. `text` is 1–160 characters.
 `ttlSeconds` 1–3,600.
 
+The server keeps the fact for the load until it expires (chevo API 1.7.1, capability `actor_state`).
+It is shown on the player's ordinary line to an NPC that has the actor nearby, under the same bounds
+and exclusions as an extension's fact. Several keys on one actor are joined while they fit; the
+`dialogue.context.sections` hook sees them and may replace them.
+
 ### Actions run in game
 
 ```papyrus
@@ -171,14 +180,19 @@ When an extension action has `game.script` in its manifest ([manifest.md](manife
 `chim.dll` calls a global function on that script:
 
 ```papyrus
-Function OnChimAction(String requestId, String action, Actor actor, ObjectReference target, Float value, String argsJson) Global
+Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
 ```
 
-- `action` is the wire name, for example `GrantBlessing`. `argsJson` holds the `ActionOutcome`
-  data from the server handler.
+- Name the parameters as you like, but not `action` or `actor`: Papyrus is case-insensitive, so they
+  clash with the types `Action` and `Actor` and a function body that uses them may not compile.
+- `asAction` is the wire name, for example `GrantBlessing`. `akTarget` is `None` for an action the NPC
+  chose in dialogue. `argsJson` holds the checked arguments and the `ActionOutcome` data from the
+  server handler.
+- With `"confirmation": "prisma_action"` the player sees Allow and Cancel before the call. Cancel or
+  no answer ends the request as `skipped` and the function is not called.
 - Answer with `CompleteRequest(requestId, status, detail)`: `status` is `succeeded`, `failed`,
   `skipped` or `unknown`; `detail` up to 200 bytes. Exactly one call returns `True`.
-- No answer within 15 seconds of real time gives `expired`.
+- No answer within the action's timeout (15 seconds of real time today) gives `expired`.
 - The result goes to the server's `extension.action.completed` hook.
 
 The dynamic action functions of `CHIMInteractExtensions` are also on `CHIM_API` with the same
@@ -193,7 +207,7 @@ Function Log(String id, String text) Global Native
 
 Later (not in version 1). Writes to the extension's server log tab.
 
-## Mod events (planned, step 3)
+## Mod events (built, step 3)
 
 Receive with `RegisterForModEvent`. Unless stated, the signature is the standard
 `Event OnX(String eventName, String strArg, Float numArg, Form sender)`. Registrations do not
@@ -207,7 +221,7 @@ survive a load; register again in `OnPlayerLoadGame`.
 | `CHIM_ServerLost` | The server socket goes away | none |
 | `CHIM_Confirmed` | The player answered `Confirm` | see [Confirm](#player-confirmation) |
 | `CHIM_Ext_<snake>_<name>` | `game()->sendModEvent()` from that extension | `strArg` = JSON object (at most 4 KiB), `numArg` = number |
-| `CHIM_ExtensionRemoved` | First load after the server disabled an extension because its mod was removed | `strArg` = extension id |
+| `CHIM_ExtensionRemoved` | First load after the server disabled an extension because its mod was removed | `strArg` = extension id. **Planned**: not sent yet; the sync answer does not list removed ids. |
 
 `CHIM_ExtensionRemoved` lets a plugin's leftover scripts clean up, for example remove its spells,
 before the user deletes the plugin's ESP.
@@ -258,7 +272,7 @@ Thread rules:
 
 ## Aliases and deprecation
 
-When `CHIM_API` ships (step 3), the old calls stay as aliases. Each does what the new call does and
+Since `CHIM_API` shipped (step 3), the old calls are aliases. Each does what the new call does and
 logs one warning per load naming the new call. None is removed before game API 2
 ([versioning.md](versioning.md#deprecation)).
 
@@ -271,3 +285,103 @@ logs one warning per load naming the new call. None is removed before game API 2
 
 `CHIM_InteractActionsReady` keeps being sent. The read-only `CHIM_Functions` getters stay where they
 are and are not aliased.
+
+## Wire messages (step 3)
+
+What `chim.dll` sends and accepts for `CHIM_API` and the server's `game()` pushes. chevo's side is the
+contract (extension API 1.6, `GameBridge` and `api/v1/extensions-game.php`); `chim.dll` matches it.
+Actors in calls are `{"plugin": "Skyrim.esm", "refid": "000A2C94"}`, as in the BGL calls: the
+plugin's local refid, or plugin `""` with the full rid for a runtime actor. `character_id` is sent
+next to them.
+
+### Server to game
+
+RPC calls (`rpc.request`) on the game socket. Each runs on the game thread. Every `params` has:
+
+```json
+{"playthrough_id": "<uuid>", "session_id": "<uuid>", "extension_id": "<id>", "request_id": "<uuid>"}
+```
+
+- A call for a load the game no longer plays answers `ok: false`, error `not_in_game`.
+- Any other well-formed call answers `{"accepted": true}` at once. The work runs on the owner's own
+  path; a comment or turn that cannot be asked for now is logged, not an error.
+- Malformed calls answer `bad_params`; an actor that is not loaded answers `actor_not_found` or
+  `target_not_found`. Too many open actions or turns answer `busy`; a repeated `request_id` answers
+  `duplicate_request`.
+
+| Method | Extra `params` | Game does |
+|---|---|---|
+| `ext.notify` | `text` (1–160 characters), `chat` (bool) | HUD line; with `chat`, also a system line in CHIM's chat |
+| `ext.comment` | `speaker: {actor, character_id}`, `event` (`ext.<id>.<name>` of the caller), `details` (object up to 2 KiB) | Same path as `RequestComment`: posts `dialogue.extension_comment` |
+| `ext.turn` | `speaker: {actor, character_id}` or `speaker: {"narrator": true}`, `as_player` (string or null) | Waits for the floor, then asks for the turn ([below](#asking-for-a-waiting-turn)) |
+| `ext.action` | `action`, `script`, `actor`, `actor_character_id`, `target` (actor or null), `value`, `args_json` (string), `confirmation` (`none` or `prisma_action`), `timeout_seconds` | [Actions run in game](#actions-run-in-game) |
+| `ext.mod_event` | `event` (`CHIM_Ext_<snake id>_<name>` of the caller), `str_arg` (JSON text up to 4 KiB), `num_arg` | Sends the mod event |
+| `ext.override` | `op: "begin"` with `scope_id`, `actor`, `character_id`, `key`, `value`; or `op: "end"` with `scope_id` | Begins or ends the scoped override in game. Not reported back: the server already has it. |
+
+Actions chosen in dialogue send `target: null`. With `confirmation: "prisma_action"` the player sees
+Allow and Cancel first, for up to `timeout_seconds`. Cancel or no answer ends the request as `skipped`
+(`detail` `cancelled` or `no_answer`); a prompt that cannot be shown gives `skipped`
+(`confirmation_unavailable`). After Allow, or without confirmation, the script is called and has
+`timeout_seconds` to answer.
+
+#### Asking for a waiting turn
+
+`chim.dll` keeps the turn for up to 115 seconds (the server keeps it 120) and asks every 3 seconds
+until the floor is free: no push-to-talk, comment, speech or narrator reply holds it, and for an NPC
+the speaker still passes the idle speaker rules as the same `character_id`.
+
+- **NPC**: `POST /api/v1/dialogue/request`, the same body and checks as an extension comment, with
+  `turn_id` in place of `event` and `details`:
+
+  ```json
+  {"type": "dialogue.extension_turn", "turn_id": "<request_id of ext.turn>", "chain_id": "<new uuid>",
+   "playthrough_id": "…", "session_id": "…", "gamets": 0, "gametm": 0,
+   "speaker_rid": "<rid>", "speaker_character_id": 12}
+  ```
+
+  202 ends the wait; the line arrives as a `dialogue.result` with `kind: companion_comment`. A 200
+  `skipped` with reason `busy`, or no answer, asks again later. Any other answer ends the turn. A
+  non-empty `as_player` is shown in CHIM's chat as the player's line once, when the first request
+  is queued.
+- **Narrator**: the narrator checkpoint `generate` with a new `operation_id`, the current `scene`, and
+  `"trigger": {"kind": "extension", "occurrence_id": "<request_id of ext.turn>"}`. It is sent only
+  while the selected narrator is quiet. A `busy` skip asks again; `unknown_turn` or any other answer
+  ends the turn. `as_player` is ignored.
+
+### Game to server
+
+All are `POST` on the ordered queue with the ready load's `playthrough_id` and `session_id`. `override`
+and `actor-state` are tied to the load: a load withdraws one not yet sent. `action-result` is always
+sent; after a load the server answers `stale_session`.
+
+| Path | Body besides the load ids | Sent when |
+|---|---|---|
+| `/api/v1/extensions/override` | `{"op": "begin", "scope_id", "character_id", "key", "value"}` | `BeginOverride` from Papyrus, for an NPC the server registered. |
+| | `{"op": "end", "scope_id"}` | `EndOverride` that ended at least one override. |
+| | `{"op": "begin", "scope_id": "mouth:<rid>", "character_id", "key": "busy", "value": "true"}` and `{"op": "end", "scope_id": "mouth:<rid>"}` | Each `SetMouthBusy(npc, true)` and `SetMouthBusy(npc, false)`. |
+| | `{"op": "clear"}` | Each load, and each change of place (interior cell or worldspace). After a clear, NPCs still marked busy-mouthed are reported again. |
+| `/api/v1/extensions/actor-state` | `{"rid", "key", "text", "ttl_seconds"}` | `SetActorState`; `ClearActorState` sends `text` `""` and `ttl_seconds` 0. |
+| `/api/v1/extensions/action-result` | `{"request_id", "status", "detail"}` | `CompleteRequest`, a cancelled or unshown confirmation (`skipped`), a script that could not be called (`failed`), or `expired` after `timeout_seconds` or on a load (`detail` `"load"`). Exactly once per request. |
+
+`scope_id` is 1–64 characters of `[A-Za-z0-9_.:-]`, the server's rule; Papyrus scopes may not start
+with `mouth:`.
+
+### Status push
+
+A `notification` frame on the game socket:
+
+```json
+{"type": "notification", "data": {"type": "extensions.status", "status": {"<id>": {"state": "user_disabled", "code": 3, "version": "1.0.0", "source": "mod", "reason": "user", "message": ""}}}}
+```
+
+`data` may also carry `"settings": {"<id>": {...}}`, the same shape as the sync answer. `chim.dll`
+replaces those extensions' settings, merges the status, shows a HUD line for each extension that
+turned `failed` and sends `CHIM_ExtensionsReady`.
+
+### NPC control
+
+`ReleaseActor` goes through one owner in `chim.dll` (`NpcControl`). It ends the NPC's companion order
+(on the next player update, without a notice), its Background Life slot and its schedule task, in that
+order. While released, companion orders, `bgl.drive` and `schedule.task.apply` refuse the NPC with
+`extension_released`. `ResumeActor` lifts the refusal; nothing is re-applied, so each system takes the
+NPC again through its normal path.

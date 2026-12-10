@@ -5,6 +5,7 @@
 
 #include "features/schedule/ScheduleTask.h"
 
+#include "features/npcs/NpcControl.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/saves/SaveState.h"
@@ -748,6 +749,9 @@ namespace chim {
         }
         if (actor->IsCommandedActor()) {
             return RpcOutcome::failure("commanded", "The actor is a summon or a commanded actor.");
+        }
+        if (NpcControl::get().isReleased(actor->GetFormID())) {
+            return RpcOutcome::failure("extension_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
         }
         if (PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");

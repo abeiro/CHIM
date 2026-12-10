@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace chim {
     // Thread-safe set of busy actors. A mark belongs to the load it was made in, so a save loaded
@@ -18,6 +19,9 @@ namespace chim {
 
         // True when argActorId is marked in the current load (any thread).
         static bool isBusy(std::uint32_t argActorId);
+
+        // The actors marked in the current load (any thread).
+        static std::vector<std::uint32_t> marked();
 
     private:
         // Actor form ID => LoadEpoch the mark was made in.

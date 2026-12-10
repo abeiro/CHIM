@@ -324,7 +324,14 @@ target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/featu
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
 target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
 target_sources(chim PRIVATE src/features/extensions/ExtensionScan.cpp src/features/extensions/ExtensionScan.h
-	src/features/extensions/ExtensionSync.cpp src/features/extensions/ExtensionSync.h)
+	src/features/extensions/ExtensionSync.cpp src/features/extensions/ExtensionSync.h
+	src/features/extensions/ExtensionApi.cpp src/features/extensions/ExtensionApi.h
+	src/features/extensions/ExtensionActions.cpp src/features/extensions/ExtensionActions.h
+	src/features/extensions/ExtensionRpc.cpp src/features/extensions/ExtensionRpc.h
+	src/features/extensions/ExtensionTurns.cpp src/features/extensions/ExtensionTurns.h
+	src/features/extensions/NpcOverrides.cpp src/features/extensions/NpcOverrides.h
+	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
+	src/skyrim/DeprecatedNatives.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)

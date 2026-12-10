@@ -1,0 +1,69 @@
+// Extension turns the server started (game()->startTurn, a claim() or a followUp()). The server never starts speech
+// itself, so it sends RPC ext.turn and the game asks for the turn once nobody else holds the floor: an NPC turn as
+// dialogue.extension_turn, a narrator turn as a narrator generate with trigger kind "extension". The server hands a
+// turn out once, for the same load and speaker, within 120 seconds; a "busy" skip leaves it alive, so the game asks
+// again. With as_player, the player's line is shown in CHIM's chat just before the first request.
+
+#pragma once
+
+#include "features/extensions/ExtensionRpc.h"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace chim {
+    struct RpcOutcome;
+
+    // The waiting extension turns of the plugin. Public methods are safe from any thread unless noted.
+    class ExtensionTurns {
+    public:
+        // The server keeps a turn for 120 seconds from its push; the game stops asking a little earlier.
+        static constexpr auto LIFETIME = std::chrono::seconds(115);
+        // How long the game waits before it asks again after a refusal (its own or the server's "busy").
+        static constexpr auto RETRY_DELAY = std::chrono::seconds(3);
+        static constexpr std::size_t MAX_WAITING = 16;
+        static constexpr std::size_t MAX_AS_PLAYER_BYTES = 1024;
+
+        // Returns the shared instance. It lives for the whole process.
+        static ExtensionTurns& get();
+
+        // Game thread, from RPC ext.turn: checks argParams and keeps the turn.
+        RpcOutcome accept(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush);
+
+        // Game thread, after each player update: asks for every due turn whose floor is free. Returns at once when no
+        // turn waits.
+        void poll();
+
+    private:
+        // One turn waiting for the floor or for the server's answer.
+        struct Turn {
+            std::string                           turnId;
+            std::string                           extensionId;
+            LoadSession                           session;
+            bool                                  narrator = false;
+            std::uint32_t                         actorId = 0;
+            std::int64_t                          characterId = 0;
+            std::string                           asPlayer;
+            bool                                  shown = false;
+            // True from the request until the server answered it.
+            bool                                  asked = false;
+            std::chrono::steady_clock::time_point nextTry;
+            std::chrono::steady_clock::time_point deadline;
+        };
+
+        ExtensionTurns() = default;
+
+        // API worker: the server answered the request for argTurnId. argStatus 202 is final; 200 with argReason
+        // "busy" (or no answer) asks again later; anything else ends the turn.
+        void onAnswer(const std::string& argTurnId, int argStatus, const std::string& argReason);
+
+        std::mutex        mutex;
+        std::vector<Turn> waiting;
+    };
+}

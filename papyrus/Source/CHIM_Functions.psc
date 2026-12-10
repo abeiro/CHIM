@@ -153,7 +153,9 @@ function letterCourierArrived(Actor courier, String token) Global Native
 ; The courier could not appear or could not reach the player. The server sends the letters without the fee.
 function letterCourierFailed(String token, String reason) Global Native
 
-; Integration for other mods (docs/mod-integration.md).
+; Integration for other mods (docs/mod-integration.md). The four natives below are deprecated aliases of
+; CHIM_API.SendContextEvent, RequestComment, SetMouthBusy and IsMouthBusy (docs/extensions/game-api.md): each
+; does what the new call does and logs one warning per game load. New mods call CHIM_API.
 ; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
 ; "ext.<extension id>.<name>" and the extension must declare it and be enabled on the server.
 ; actors[i] takes roles[i] (both arrays the same length, at most 16; None entries are skipped).

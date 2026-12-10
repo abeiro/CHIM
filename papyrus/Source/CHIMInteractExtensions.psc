@@ -1,5 +1,6 @@
 Scriptname CHIMInteractExtensions Hidden
-{Public API for plugin-owned actions. See docs/design/plugin-actions.md. This is not the Interact window, and chim.dll does not start these actions.}
+{Public API for plugin-owned actions. See docs/design/plugin-actions.md. This is not the Interact window, and chim.dll does not start these actions.
+Deprecated: every function here is also on CHIM_API with the same name and rules (docs/extensions/game-api.md). These names stay as aliases that log one warning per game load.}
 
 ; Registrations are not saved. They belong to the current game load only and are discarded when a
 ; save is loaded or a new game starts. A new game's OnInit can run before that load begins, so CHIM
