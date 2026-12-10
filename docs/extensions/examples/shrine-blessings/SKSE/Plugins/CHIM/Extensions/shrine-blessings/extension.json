@@ -18,7 +18,6 @@
 
   "hooks": [
     "dialogue.context.sections",
-    "dialogue.reply.parsed",
     "game.event.recorded",
     "dialogue.extension_comment",
     "extension.action.completed",

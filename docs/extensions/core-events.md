@@ -223,7 +223,7 @@ An extension declares its own types in the manifest `event_types`
 ([manifest.md](manifest.md#event-types)). The full type is `ext.<id>.<name>`.
 
 - The game sends them with `CHIM_Functions.sendContextEvent` (built) or `CHIM_API.SendContextEvent`
-  (planned, step 3). PHP records them with `core()->recordEvent()` (built, API 1.5).
+  (built, step 3). PHP records them with `core()->recordEvent()` (built, API 1.5).
 - `payload.text` is required. Other fields must be declared.
 - NPCs within `[Context] ListenDistance` are added as witnesses with role `present`.
 - The user can switch each type off with its `include_<name>` setting.

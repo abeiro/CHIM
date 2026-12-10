@@ -35,7 +35,7 @@ this spec adds. Each field is marked **built** or **planned (step N)**. Machine-
 | `permissions` | array of strings | no | built | See [permissions](#permissions). |
 | `settings` | object | no | built | See [settings](#settings). |
 | `event_types` | object | no | built (API 1.1) | See [event types](#event-types). |
-| `actions` | object | no | planned (step 3) | See [actions](#actions). |
+| `actions` | object | no | built (API 1.6, step 3) | See [actions](#actions). |
 | `pages` | array | no | built (API 1.5, step 2) | See [pages](#pages). |
 
 ### `id`
@@ -79,7 +79,7 @@ extension.
 |---|---|---|
 | `context_sections` | built | Section names, lowercase snake_case. |
 | `response_fields` | built | Extra reply fields added by `dialogue.response.schema`. |
-| `actions` | built (API 1.2) | Action wire names, `^[A-Za-z][A-Za-z0-9_]{0,63}$`. At most 64 from step 3. |
+| `actions` | built (API 1.2) | Action wire names, `^[A-Za-z][A-Za-z0-9_]{0,63}$`. At most 64 (API 1.6). |
 | `routes` | built | `"METHOD path"`, for example `"GET blessings/{id}"`. Needs `http.routes`. |
 | `workers` | built | Worker names, lowercase words joined by hyphens. |
 | `entities` | built | Doctrine entity classes. Needs `storage.tables`. |
@@ -143,7 +143,7 @@ Built in API 1.1. Each entry declares a context event type the game may send as
 
 ### Actions
 
-Planned (step 3). Extra behaviour for the actions listed in `provides.actions`. Each key must be a
+Built (API 1.6, step 3). Extra behaviour for the actions listed in `provides.actions`. Each key must be a
 listed wire name. The action's description and arguments still come from its PHP provider
 ([server-api.md](server-api.md#actions)).
 

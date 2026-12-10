@@ -1,7 +1,7 @@
 # Server API: hooks and services
 
 Status: each item is marked **built (API x.y)** or **planned (step N)**. "API" is chevo's
-`ExtensionApi::VERSION` (1.5.0 on chevo `unstable`). The PHP namespace of everything below is
+`ExtensionApi::VERSION` (1.7.2 on chevo `unstable`). The PHP namespace of everything below is
 `Chevo\Managers\ExtensionManager\Api` unless stated.
 
 chevo's own guides stay the deeper reference for built parts: `extensions/README.md` and
@@ -30,7 +30,7 @@ chevo's own guides stay the deeper reference for built parts: `extensions/README
 | `on(string $hook, callable $handler, int $priority = 100)` | built (1.0) | Attach an event or deferred-event handler. Its return value is ignored. |
 | `contextSection(ContextSectionProvider $provider, int $priority = 100)` | built (1.0) | Add a prompt section. Name listed in `provides.context_sections`. |
 | `route(string $method, string $pattern, callable $handler)` | built (1.0) | Answer `/api/v1/ext/<id>/<pattern>`. Listed in `provides.routes`, needs `http.routes`. |
-| `action(ActionProvider $provider, int $priority = 100)` | built (1.0, versioned 1.2) | Offer an action to NPCs ([actions](#actions)). |
+| `action(ActionProvider $provider, int $priority = 100)` | built (1.0, versioned 1.2; without `dialogue.reply.parsed` 1.6) | Offer an action to NPCs ([actions](#actions)). |
 | `worker(WorkerInterface $worker)` | built (1.0) | Add a background worker ([workers](#workers)). |
 | `page(string $pageId, callable $handler)` | built (API 1.5, step 2) | Give a page its Twig variables ([ui-pages.md](ui-pages.md#server-data)). Optional. |
 
@@ -77,8 +77,8 @@ most 50 lines of at most 2,000 characters.
 ### Every AI turn and `turnKind`
 
 **Built (API 1.5, step 2):** `dialogue.context.sections`, `dialogue.prompt.messages` and
-`dialogue.reply.completed` fire on every AI turn. `extension_turn` is reserved until step 3 builds
-`startTurn()` and `claim()`. Each of their payloads gains `turnKind()`:
+`dialogue.reply.completed` fire on every AI turn. `extension_turn`, `bark` and `greeting` were added
+in API 1.6 (step 3). Each of their payloads gains `turnKind()`:
 
 | `turnKind` | Turn |
 |---|---|
@@ -89,9 +89,11 @@ most 50 lines of at most 2,000 characters.
 | `event_comment` | A comment on a core game event |
 | `quest_comment` | A comment on a quest event |
 | `extension_comment` | A `dialogue.extension_comment` line |
-| `extension_turn` | A turn started by `game()->startTurn()` or `claim()` |
+| `extension_turn` | A turn started by `game()->startTurn()`, `claim()` or `followUp()` |
 | `narrator` | A narrator line |
 | `director` | A director or trigger moment |
+| `bark` | A combat bark: one short shout during a fight |
+| `greeting` | An NPC greeting the player as they pass |
 
 New kinds may be added in a minor version. Treat an unknown kind like the closest known one, or
 skip it.
@@ -106,17 +108,18 @@ Built behaviour: while any enabled extension uses `dialogue.reply.parsed` or
 for the whole answer, for every extension and every NPC.
 
 - Use `dialogue.reply.completed` (deferred) when you only read the reply.
-- `action()` requires `dialogue.reply.parsed` in the manifest `hooks`, so today **any extension
-  with actions also turns off streaming**. Planned (step 3): `action()` no longer needs that hook,
-  because core calls action handlers itself.
+- Built (API 1.6): `action()` no longer needs `dialogue.reply.parsed`, because core calls action
+  handlers itself. An extension with actions keeps streaming unless it declares that hook for
+  another reason.
 - The Extensions page shows a warning on extensions that declare either hook (built, API 1.5).
 
-### Planned hooks
+### Step 3 and later hooks
 
 | Hook | Kind | Payload | Mutators | Status |
 |---|---|---|---|---|
-| `dialogue.unprompted.decide` | filter | `UnpromptedDecisionPayload`: `kind`, `playthroughId`, `gamets`, `candidates` (list of `{characterId, name}`), `speakerCharacterId` (core's pick or null) | `claim(int\|string $speaker, string $instruction, int $maxWords = 40)`, `skip(string $reason)`, `withCandidates(array $characterIds)` | planned (step 3) |
-| `extension.action.completed` | filter | `ActionCompletedPayload`: `extensionId`, `requestId`, `action`, `actorCharacterId`, `status`, `detail` | `followUp(string $instruction, int $maxWords = 40)` | planned (step 3) |
+| `dialogue.unprompted.decide` | filter | `UnpromptedDecisionPayload`: `kind`, `playthroughId`, `gamets`, `candidates` (list of `{characterId, name}`), `speakerCharacterId` (core's pick or null) | `claim(int\|string $speaker, string $instruction, int $maxWords = 40)`, `skip(string $reason)`, `withCandidates(array $characterIds)` | built (1.6) |
+| `extension.action.completed` | filter | `ActionCompletedPayload`: `extensionId`, `requestId`, `action`, `actorCharacterId`, `status`, `detail` | `followUp(string $instruction, int $maxWords = 40)` | built (1.6) |
+| `core.action.completed` | deferred | `CoreActionCompletedEvent`: `actionMessageId`, `playthroughId`, `characterId`, `action`, `outcome`, `reason`, `result`, `recordedAt` | none | built (1.7.2) |
 
 **`dialogue.unprompted.decide`** runs before core speaks without the player asking. `kind` is one
 of `idle`, `rechat`, `narration`, `core_comment`, `director`, `bgl`, `combat_bark`, `greeting`.
@@ -132,12 +135,58 @@ actions that ran in game ([actions](#actions)). It runs in the result request, n
 `followUp()` makes the acting NPC say one line about the result, written from your instruction.
 `status` is `succeeded`, `failed`, `skipped`, `unknown` or `expired`.
 
+**`core.action.completed`** (built, API 1.7.2) fires once when core first stores the game's
+receipt for one of its own actions. A duplicate report sends nothing. Every extension that declares
+the hook receives it.
+
+- It covers every core action with a receipt (`consume`, `give_item_to`, `give_gold_to`, ...).
+  Actions the game isn't asked to report, such as Rechat lines, send nothing.
+- It is named apart from `extension.action.completed`, which runs only for the extension that owns
+  the action.
+- Fields of `CoreActionCompletedEvent`:
+  - `actionMessageId`, `playthroughId`;
+  - `characterId`: the NPC that acted, null for a narrator action;
+  - `action`: the wire name, e.g. `consume`;
+  - `outcome`: `applied`, `refused`, `cancelled`, `expired`, `failed` or `unknown`;
+  - `reason`: a short code, e.g. `item_consumed`, or null;
+  - `result`: the action's own published result field, e.g.
+    `{"consume": {"base_rid": "0003EB15", "base_plugin": "Skyrim.esm"}}`, or `[]`;
+  - `recordedAt`: when core stored the receipt, UTC ISO 8601.
+
 ### Small hook additions (built, API 1.7.0)
 
 | Addition | What it does |
 |---|---|
-| `DialogueRequestPayload::skip(string $reason)` | Drops a player line before it is stored or answered. The game gets 202 `{"status": "ignored", "reason"}`. |
+| `DialogueRequestPayload::skip(string $reason)` | Drops a player line before it is stored or answered. The game gets 202 `{"status": "ignored", "reason"}` and clears the chat's waiting status at once. |
 | `TtsTextPayload::withVoiceParams(array $params)` | `tempo` (0.5–2.0), `pitch` (-12 to 12 semitones) and `filter` (a voice filter id) change this line's voice with ffmpeg after it is made, for every driver. A failure keeps the unchanged voice. |
+
+### Actor state from the game (built, API 1.7.1)
+
+`POST /api/v1/extensions/actor-state` is the server side of `CHIM_API.SetActorState` and
+`ClearActorState` ([game-api.md](game-api.md)). Capability `actor_state`. No PHP is needed.
+
+```json
+{"playthrough_id": "…", "session_id": "…", "rid": "000A2C94", "key": "<extension id>.<name>", "text": "Lydia looks tired.", "ttl_seconds": 60}
+```
+
+- The actor is `rid` (what `chim.dll` sends), or `actor: {"plugin": "Skyrim.esm", "refid": "000A2C94"}`
+  as GameRpc calls name actors. `plugin` `""` means `refid` is the full runtime id. The player is
+  refused.
+- `key` is `<extension id>.<name>` (`[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}`).
+- `text` follows the existing `NearbyActorCustomState` rules (one line, up to 160 characters).
+  `ttl_seconds` is 1–3600.
+- Blank `text` removes the fact (`ClearActorState` sends `""` and `ttl_seconds` 0).
+- Answers: 200 `{"type": "extensions.actor_state", "status": "recorded"}`, 400 `bad_request` or
+  `bad_actor_state`, 409 `stale_session`.
+
+How prompts see it:
+
+- Facts live for one load session, actor and key, until they expire.
+- Nearby NPCs' prompts show them as nearby actor custom state. Several keys on one actor are joined
+  while the line still fits, otherwise the newest is kept. The 640-character section bound is kept.
+- They are the starting `nearbyActorFacts` of `ContextSectionsPayload`, before
+  `dialogue.context.sections` runs, so `withNearbyActorCustomState()` and
+  `nearbyActorCustomStates()` see and may replace or remove them.
 
 Later (not in version 1): hiding core actions for a turn, `playthrough.copied` and
 `playthrough.deleted`, `relationship.changed`, custom hooks between extensions.
@@ -239,19 +288,46 @@ Built (API 1.5; the helpers marked 1.7.0 since then); `party()` returns `order` 
 
 ### Core data: write
 
-Built (API 1.5; `tagEvent()` and `events()->tags()` in 1.7.0).
+Built (API 1.5; `tagEvent()` and `events()->tags()` in 1.7.0; the player as `$otherId` and
+`setType()` in 1.7.2).
 
 | Helper | What it does |
 |---|---|
 | `core()->recordEvent(string $name, array $actors, array $roles, array $payload): int` | Records `ext.<id>.<name>` from PHP, with the same rules as the game's `SendContextEvent`. Actors are character ids. Returns the event id. |
 | `core()->addPrivateThought(int $characterId, string $text)` | Adds a private thought the NPC sees in its own prompt. |
 | `core()->memories()->add(int $characterId, string $text, ?int $gamets = null)` | Adds a long-term memory for the NPC. |
-| `core()->relationship()->adjust(int $characterId, int $otherCharacterId, int $delta, string $reason)` | Moves the relationship value through core's relationship manager. `$delta` −20 to 20. |
+| `core()->relationship()->adjust(int $characterId, int\|string $otherId, int $delta, string $reason): ?int` | Built (1.7.2 toward the player). `$otherId` may be `CoreService::PLAYER`. `$delta` −20 to 20; the value stays within −100 to 100. See [below](#relationship-writes). |
+| `core()->relationship()->setType(int $characterId, int\|string $otherId, string $type, string $reason): ?string` | Built (1.7.2). Sets the relationship type. See [below](#relationship-writes). |
 | `core()->tagEvent(int $eventId, string $tag)` | Stores a tag (1–100 characters, 32 per event) for a core event in an extension-owned record. Core's own event rows never change. Read tags with `core()->events()->tags($eventId)`. False when the event is missing or full. |
+
+#### Relationship writes
+
+`$reason` is 1–200 characters and is written to the extension's log.
+
+`adjust()`:
+
+- Toward an NPC it moves the authored baseline at once.
+- Toward the player it offers the change through the save's relationship checkpoints. The game
+  applies it after the next fully spoken reply, and `get()` shows it from then on. The return value
+  is the value once applied.
+- It returns null and changes nothing when there is no qualified relationship load, another change
+  still waits for the game, or the NPC is locked against automatic changes. It also returns null
+  when a character or the playthrough is missing.
+- Toward the player it keeps a learned type, and drops it when affinity crosses zero (`grateful` at
+  0 or below, `suspicious` at 0 or above), as dialogue evaluation does.
+
+`setType()`:
+
+- Toward an NPC: any `RelationshipConfig::TYPES` value, at once.
+- Toward the player: `neutral`, `grateful` or `suspicious`, offered and applied like `adjust()`.
+- Returns the type, or null in the same cases as `adjust()`. Any other type throws
+  `\InvalidArgumentException`.
+
+Relationship Logs show changes toward the player with source `extension`.
 
 ### Talk to the game
 
-Planned (step 3). `game()` returns a `GameService`. Character ids are chevo ids; chevo maps them to
+Built (API 1.6, step 3). `game()` returns a `GameService`. Character ids are chevo ids; chevo maps them to
 the game's actor ids.
 
 ```php
@@ -275,7 +351,7 @@ interface GameService
                               float $value = 0.0, array $arguments = []): string;
 
     // Sends CHIM_Ext_<snake>_<name> to Papyrus and to C++ listeners. False when dropped.
-    public function sendModEvent(string $name, array $json = [], float $num = 0.0): bool;
+    public function sendModEvent(string $name, array $json = [], float $num = 0.0, array $options = []): bool;
 
     // Starts or ends a scoped override in game, as CHIM_API.BeginOverride and EndOverride.
     public function beginOverride(int $characterId, string $key, string $value, string $scopeId): bool;
@@ -290,7 +366,7 @@ interface GameService
 | Delay | `notify` and `sendModEvent` accept `['delay_seconds' => 1..3600]`. chevo holds the push and drops it on a load or disconnect. |
 | Rates | `notify` 4, `comment` 4, `sendModEvent` 8 per 10 seconds per extension. More return false. |
 | Lengths | `notify` 1–160 characters. `comment` details 2 KiB. `sendModEvent` JSON 4 KiB. `startTurn` instruction 1–4,000 characters, `asPlayer` 1–1,000. |
-| Wire | New RPC methods `ext.notify`, `ext.comment`, `ext.turn`, `ext.action`, `ext.mod_event`, `ext.override` on the notify server allowlist and in `chim.dll`'s RPC dispatcher. `chim.dll` handles all but `ext.turn` (step 3); shapes in [game-api.md](game-api.md#wire-messages-step-3). |
+| Wire | New RPC methods `ext.notify`, `ext.comment`, `ext.turn`, `ext.action`, `ext.mod_event`, `ext.override` on the notify server allowlist and in `chim.dll`'s RPC dispatcher. `chim.dll` handles all six (step 3); shapes in [game-api.md](game-api.md#wire-messages-step-3). |
 
 `startTurn` runs the normal dialogue pipeline, so the speaker uses its own profile, memories and
 voice, and the line is stored like any reply. It follows the unprompted-speech gap rules: it waits
@@ -308,12 +384,12 @@ while the player or another NPC is speaking.
   editable by the user.
 - `ActionOutcome::accepted(?string $message, array $data)` may replace the spoken line. It cannot
   reach the game.
-- The extension must declare `dialogue.context.sections` and `dialogue.reply.parsed` (the second
-  one until step 3) and list the wire name in `provides.actions`. The server id is
+- The extension must declare `dialogue.context.sections` and list the wire name in
+  `provides.actions`. Before API 1.6 it also needed `dialogue.reply.parsed`. The server id is
   `<id>/<WireName>`.
 
-**Planned (step 3): actions that run in game.** Add the manifest [`actions`](manifest.md#actions)
-entry:
+**Built (API 1.6, step 3): actions that run in game.** Add the manifest
+[`actions`](manifest.md#actions) entry:
 
 1. The NPC picks the action. Core checks `available_to` and `cooldown_seconds` before offering it.
 2. With `confirmation: "prisma_action"`, the player sees Allow and Cancel. Cancel ends it with
@@ -329,7 +405,7 @@ entry:
 
 ### Overrides
 
-Planned (step 3). Scoped changes to how core treats one NPC, for scenes:
+Built (API 1.6, step 3). Scoped changes to how core treats one NPC, for scenes:
 
 | Key | Value | Effect |
 |---|---|---|
@@ -364,7 +440,7 @@ runs it as `php bin/worker.php <id>:<name>`. Its exceptions count as extension f
 |---|---|
 | `\InvalidArgumentException` | Bad argument: undeclared setting, too-long text, unknown section anchor. |
 | `\LogicException` | Missing permission. |
-| `GameNotConnectedException` (planned, step 3) | `startTurn` or `runAction` with no game connected. |
+| `GameNotConnectedException` (built, API 1.6) | `startTurn` or `runAction` with no game connected. |
 | `LlmCallFailedException` (built, API 1.5) | Every connector route failed. |
 
 A throw inside a handler counts as one failure of the extension ([lifecycle](#lifecycle)).

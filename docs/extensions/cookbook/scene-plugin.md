@@ -9,9 +9,9 @@ gets its own lines. Afterwards one partner says something about it.
 | `event_types`, `sendContextEvent`, `requestExtensionComment` | built |
 | Busy mouth (local only) | built |
 | `CHIM_SpeechStarted` / `CHIM_SpeechStopped` | built |
-| `ReleaseActor`, `BeginOverride`, busy mouth told to the server | planned (step 3) |
-| `dialogue.unprompted.decide` with `claim()` and `skip()` | planned (step 3) |
-| `game()->startTurn()` | planned (step 3) |
+| `ReleaseActor`, `BeginOverride`, busy mouth told to the server | built (API 1.6, step 3) |
+| `dialogue.unprompted.decide` with `claim()` and `skip()` | built (API 1.6, step 3) |
+| `game()->startTurn()` | built (API 1.6, step 3) |
 | `requires.plugins` | built (step 1) |
 
 ## Manifest (parts)

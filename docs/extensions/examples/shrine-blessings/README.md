@@ -1,7 +1,7 @@
 # Sample: Shrine Blessings (two halves)
 
-Status: **docs only, not built.** It uses planned APIs (chevo extension API 1.6, `CHIM_API`
-level 0). It shows how every part of a plugin fits together.
+Status: **docs only, not built or tested as a mod.** The APIs it uses are built (chevo extension
+API 1.6, `CHIM_API` level 0). It shows how every part of a plugin fits together.
 
 ## What it does
 
