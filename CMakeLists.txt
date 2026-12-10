@@ -328,6 +328,7 @@ target_sources(chim PRIVATE src/features/extensions/ExtensionScan.cpp src/featur
 	src/features/extensions/ExtensionApi.cpp src/features/extensions/ExtensionApi.h
 	src/features/extensions/ExtensionActions.cpp src/features/extensions/ExtensionActions.h
 	src/features/extensions/ExtensionRpc.cpp src/features/extensions/ExtensionRpc.h
+	src/features/extensions/ExtensionTurns.cpp src/features/extensions/ExtensionTurns.h
 	src/features/extensions/NpcOverrides.cpp src/features/extensions/NpcOverrides.h
 	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
 	src/skyrim/DeprecatedNatives.h)

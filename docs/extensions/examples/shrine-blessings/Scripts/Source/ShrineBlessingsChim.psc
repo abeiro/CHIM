@@ -49,8 +49,8 @@ Event OnMagicEffectApply(ObjectReference akCaster, MagicEffect akEffect)
 EndEvent
 
 ; Called by chim.dll for the extension's actions (manifest actions.GrantBlessing.game.script).
-Function OnChimAction(String requestId, String action, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
-    If action != "GrantBlessing"
+Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectReference akTarget, Float value, String argsJson) Global
+    If asAction != "GrantBlessing"
         CHIM_API.CompleteRequest(requestId, "skipped", "unknown action")
         Return
     EndIf

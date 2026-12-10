@@ -23,9 +23,11 @@ an extension that uses them raises its `api` range.
 | 1.3.0 | `relationship.evaluation.context` | built |
 | 1.4.0 | `dialogue.extension_comment` | built |
 | 1.4.x | Step 1 adds sync, `requires.plugins`/`skse` and the worker reload. It shipped together with 1.5.0. | built |
-| 1.5.0 | Step 2: every-turn hooks with `turnKind`, `core()`, `llm()`, `saveStore()`, `pages` and `page()`, `per_npc`, any SQL, `$schema`, `skip()` and `withVoiceParams()`; refuses the unused manifest keys | built, except `skip()`, `withVoiceParams()`, `core()->player()->summary()` and `tagEvent()` |
-| 1.6.0 | Step 3: `game()`, `actions` in the manifest, `extension.action.completed`, `dialogue.unprompted.decide`, overrides | planned (step 3) |
-| 1.7.0 | Step 4: anything the author kit needs on the server side | planned (step 4) |
+| 1.5.0 | Step 2: every-turn hooks with `turnKind`, `core()`, `llm()`, `saveStore()`, `pages` and `page()`, `per_npc`, any SQL, `$schema`; refuses the unused manifest keys | built |
+| 1.6.0 | Step 3: `game()`, `actions` in the manifest, `extension.action.completed`, `dialogue.unprompted.decide`, overrides | built |
+| 1.7.0 | The step 2 items 1.5.0 left out (`core()->player()->summary()`, `tagEvent()` with `events()->tags()`, `withVoiceParams()`, `DialogueRequestPayload::skip()`), and for ports: `core()->relationship()->get()`, `core()->npcs()->list()` and `byName()`, `summary()` `equipped` and `naked` | built |
+| 1.7.1 | The game's actor state facts (`SetActorState`, `POST extensions/actor-state`), capability `actor_state` | built |
+| 1.8.0 | Step 4: anything the author kit needs on the server side | planned (step 4) |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A

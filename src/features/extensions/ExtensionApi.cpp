@@ -156,7 +156,12 @@ namespace chim {
         }
     }
 
-    bool ExtensionApi::openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken) {
+    bool ExtensionApi::askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone) {
+        return openQuestion(argNpc, argText, "action", argTimeout, std::move(argDone));
+    }
+
+    bool ExtensionApi::openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken, std::chrono::seconds argTimeout,
+        std::function<void(int)> argDone) {
         // One question at a time; ConfirmationView refuses while any other dialog or menu owns the screen.
         const auto epoch = LoadEpoch::ready();
         if (!LoadEpoch::isReady(epoch)) {
@@ -176,7 +181,7 @@ namespace chim {
             return false;
         }
         std::lock_guard lock(mutex);
-        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + CONFIRM_TIMEOUT};
+        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + argTimeout, std::move(argDone)};
         spdlog::info("chim_api_confirm_shown token={} npc={:08X}", argToken, argNpc);
         return true;
     }
@@ -193,6 +198,10 @@ namespace chim {
             question.reset();
         }
         spdlog::info("chim_api_confirm_answered token={} answer={} reason={}", ended.token, argAnswer, argReason);
+        if (ended.done) {
+            ended.done(argAnswer);
+            return;
+        }
         sendModEvent(CONFIRMED_EVENT, ended.token, static_cast<float>(argAnswer), ended.npc);
     }
 
@@ -207,7 +216,7 @@ namespace chim {
         if (!session) {
             return false;
         }
-        nlohmann::json body = {{"type", "extensions.actor_state"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
+        nlohmann::json body = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"rid", ReferenceResolver::toRid(argActorId)}, {"key", argKey}, {"text", argText}, {"ttl_seconds", argTtlSeconds}};
         return ApiClient::get().post(ACTOR_STATE_PATH, std::move(body), [argKey](const ApiResponse& argResponse) {
             if (!argResponse.withdrawn && argResponse.status != 200) {
@@ -230,11 +239,11 @@ namespace chim {
             spdlog::warn("npc_override_refused source=papyrus reason=actor");
             return false;
         }
-        return NpcOverrides::get().begin(argNpc->GetFormID(), Text::folded(argKey), Text::folded(argValue), argScopeId, "papyrus");
+        return NpcOverrides::get().begin(argNpc->GetFormID(), Text::folded(argKey), Text::folded(argValue), argScopeId, NpcOverrides::Source::Papyrus);
     }
 
     bool ExtensionApi::endOverride(RE::StaticFunctionTag*, std::string argScopeId) {
-        return NpcOverrides::get().end(argScopeId, "papyrus");
+        return NpcOverrides::get().end(argScopeId, NpcOverrides::Source::Papyrus);
     }
 
     bool ExtensionApi::releaseActor(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argScopeId) {

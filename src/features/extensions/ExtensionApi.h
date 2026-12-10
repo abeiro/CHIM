@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -64,6 +65,11 @@ namespace chim {
         // Any thread, when a load begins: a waiting Confirm question is answered as cancelled.
         void onGameEnding();
 
+        // Game thread: asks Allow or Cancel for an extension action with confirmation "prisma_action". argDone hears
+        // the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
+        // a load drops the question without an answer. False when the prompt cannot be shown now.
+        bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);
+
     private:
         // The one Confirm question shown at a time.
         struct Question {
@@ -72,14 +78,19 @@ namespace chim {
             std::string                           token;
             std::uint32_t                         npc = 0;
             std::chrono::steady_clock::time_point deadline;
+            // Set for an action's question: hears the answer instead of the CHIM_Confirmed mod event.
+            std::function<void(int)>              done;
         };
 
         ExtensionApi() = default;
 
-        // Game thread: shows the Allow and Cancel question for CHIM_API.Confirm. False when it cannot be shown.
-        bool openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken);
+        // Game thread: shows the Allow and Cancel question for CHIM_API.Confirm, or with argDone for an action. False
+        // when it cannot be shown.
+        bool openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken, std::chrono::seconds argTimeout = CONFIRM_TIMEOUT,
+            std::function<void(int)> argDone = {});
 
-        // Ends the open question with argAnswer (1 allowed, 0 cancelled, -1 timed out) and sends CHIM_Confirmed.
+        // Ends the open question with argAnswer (1 allowed, 0 cancelled, -1 timed out): sends CHIM_Confirmed, or tells
+        // an action's question its answer.
         void finishQuestion(std::uint64_t argDialogToken, int argAnswer, const char* argReason);
 
         // ConfirmationView's answer handler, on the game thread.

@@ -116,6 +116,8 @@ namespace chim {
             std::string trigger;
             // For a trigger line, the manualWork count its decision saw; any manual work since retires it.
             std::uint64_t manualSeen = 0;
+            // Extension turn only: hears the server's status and skip reason.
+            std::function<void(int, const std::string&)> answer;
             // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
             std::shared_ptr<QuestRelease> questRelease;
         };
@@ -829,7 +831,7 @@ namespace chim {
         // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
         // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
         bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
-            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0) {
+            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
@@ -840,7 +842,9 @@ namespace chim {
             }
             const auto kind = field(argTrigger, "kind");
             const bool welcome = kind == "welcome";
-            const bool automatic = kind == "random" || kind == "bored";
+            // An extension turn is automatic like random and bored, but its occurrence is the turn, not the operation.
+            const bool extension = kind == "extension";
+            const bool automatic = kind == "random" || kind == "bored" || extension;
             if (!argTrigger.is_null() && ((!welcome && !automatic) || (automatic && !Uuid::isValid(field(argTrigger, "occurrence_id"))))) {
                 return false;
             }
@@ -849,7 +853,7 @@ namespace chim {
             if (smartWait && !Uuid::isValid(argBook->rid)) {
                 return false;
             }
-            const auto id = automatic ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
+            const auto id = automatic && !extension ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (!argTurn.addressee.object.is_null()) {
@@ -889,6 +893,7 @@ namespace chim {
                 reply.trigger = kind;
                 reply.manualSeen = argManualSeen;
             }
+            reply.answer = std::move(argAnswer);
             {
                 std::lock_guard lock(pendingMutex);
                 if (!NarratorCheckpoint::current(operation) || !triggerCurrent(reply) ||
@@ -896,7 +901,7 @@ namespace chim {
                     return false;
                 }
                 pending = reply;
-                if (automatic) {
+                if (automatic && !extension) {
                     triggerReceipt = TriggerReceipt{id};
                 }
             }
@@ -908,6 +913,10 @@ namespace chim {
                     return false;
                 }
                 return ApiClient::get().post(PATH, std::move(body), [reply](const ApiResponse& argResponse) {
+                    if (reply.answer) {
+                        const bool skip = argResponse.status == 200 && field(argResponse.body, "status") == "skipped";
+                        reply.answer(argResponse.status, skip ? skipReason(argResponse.body) : std::string());
+                    }
                     if (argResponse.status != 202) {
                         // A skip answer is honoured whatever the capabilities say. The receipt is marked skipped
                         // before the lane is freed, so the game thread never settles the line without it.
@@ -3667,6 +3676,51 @@ namespace chim {
             return false;
         }
         return startTrigger(*witness, manualSeen, *decision.occurrence, "random", Uuid::random());
+    }
+
+    bool NarratorDialogue::requestExtensionTurn(const LoadSession& argSession, const std::string& argTurnId,
+        std::function<void(int, const std::string&)> argAnswer) {
+        // The same quiet narrator and checkpoint steps as a trigger line, without a trigger decision or receipt.
+        const auto waiting = [&argTurnId](const char* argReason) {
+            spdlog::info("extension_turn_waiting turn_id={} speaker=narrator reason={}", argTurnId, argReason);
+            return false;
+        };
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || !Uuid::isValid(argTurnId)) {
+            return waiting("session_changed");
+        }
+        if (!narratorQuiet()) {
+            return waiting("busy");
+        }
+        auto scene = currentScene();
+        if (scene.is_null()) {
+            return waiting("no_scene");
+        }
+        const auto manualSeen = manualWork.load();
+        const auto witness = NarratorCheckpoint::witness(argSession);
+        const auto admission = ChatView::narratorVoiceAdmission();
+        if (!witness || !witness->applied || admission == 0) {
+            return waiting("no_narrator");
+        }
+        std::optional<Operation> operation;
+        ChatView::withNarratorAdmission(admission, true, [&]() {
+            operation = NarratorCheckpoint::beginIfIdle(*witness, witness->applied->narratorId, witness->applied->definitionId);
+            return operation.has_value();
+        });
+        const auto addressee = operation && operation->applied ? addresseeOf(*operation->applied, {}) : std::nullopt;
+        if (!addressee) {
+            if (operation) {
+                NarratorCheckpoint::abandon(*operation);
+            }
+            return waiting("not_idle");
+        }
+        Json trigger{{"kind", "extension"}, {"occurrence_id", argTurnId}};
+        if (!generate(NarratorDialogue::Turn{*operation, admission, *addressee}, std::move(scene), false, false, std::move(trigger), std::nullopt,
+                manualSeen, std::move(argAnswer))) {
+            NarratorCheckpoint::abandon(*operation);
+            return waiting("not_queued");
+        }
+        spdlog::info("extension_turn_requested turn_id={} speaker=narrator", argTurnId);
+        return true;
     }
 
     bool NarratorDialogue::randomArmed(const LoadSession& argSession) {

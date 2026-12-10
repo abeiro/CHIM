@@ -1,17 +1,18 @@
-// NpcOverrides implementation. Entries carry the load epoch they began in, so a load ends them without a hook; the
-// player's place is read on the game thread, at once when begin() runs there, else in a queued game task.
+// NpcOverrides implementation. Entries carry the load epoch they began in, so a load ends them without a hook. Reports
+// carry the ready load's ids and are posted on the ordered queue; the server keeps them per load session.
 
 #include "features/extensions/NpcOverrides.h"
 
+#include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/MouthBusy.h"
 #include "net/ApiClient.h"
-#include "skyrim/ActorCondition.h"
-#include "skyrim/GameTask.h"
 
 #include <algorithm>
 #include <charconv>
+#include <regex>
+#include <utility>
 
 namespace chim {
     namespace {
@@ -39,6 +40,10 @@ namespace chim {
             }
             return false;
         }
+
+        const char* sourceName(NpcOverrides::Source argSource) {
+            return argSource == NpcOverrides::Source::Papyrus ? "papyrus" : "server";
+        }
     }
 
     NpcOverrides& NpcOverrides::get() {
@@ -47,17 +52,18 @@ namespace chim {
     }
 
     bool NpcOverrides::begin(std::uint32_t argActorId, const std::string& argKey, const std::string& argValue, const std::string& argScopeId,
-        const char* argSource) {
-        // Everything is checked before anything changes; the place is filled on the game thread.
+        Source argSource) {
+        // Everything is checked before anything changes. The scope rule is the server's, so every report is accepted.
+        static const std::regex SCOPE_ID(R"(^[A-Za-z0-9_.:-]{1,64}$)");
         const auto refuse = [&](const char* argReason) {
-            spdlog::warn("npc_override_refused source={} actor={:08X} key={} scope_id={} reason={}", argSource, argActorId, argKey.substr(0, 32),
-                argScopeId.substr(0, MAX_SCOPE_ID_BYTES), argReason);
+            spdlog::warn("npc_override_refused source={} actor={:08X} key={} scope_id={} reason={}", sourceName(argSource), argActorId,
+                argKey.substr(0, 32), argScopeId.substr(0, MAX_SCOPE_ID_BYTES), argReason);
             return false;
         };
         if (argActorId == 0) {
             return refuse("actor");
         }
-        if (argScopeId.empty() || argScopeId.size() > MAX_SCOPE_ID_BYTES) {
+        if (!std::regex_match(argScopeId, SCOPE_ID) || (argSource == Source::Papyrus && argScopeId.starts_with(MOUTH_SCOPE_PREFIX))) {
             return refuse("scope_id");
         }
         if (!validValue(argKey, argValue)) {
@@ -67,8 +73,6 @@ namespace chim {
         if (!LoadEpoch::isReady(epoch)) {
             return refuse("load_not_ready");
         }
-        const auto place = ActorCondition::onMainThread() ? playerPlace() : 0;
-        std::uint64_t order = 0;
         {
             std::lock_guard lock(mutex);
             pruneStale();
@@ -78,53 +82,34 @@ namespace chim {
             if (same == entries.end() && entries.size() >= MAX_OVERRIDES) {
                 return refuse("full");
             }
-            order = nextOrder++;
-            Entry entry{argActorId, argKey, argValue, argScopeId, epoch, place, order};
+            Entry entry{argActorId, argKey, argValue, argScopeId, epoch, nextOrder++};
             if (same != entries.end()) {
                 *same = std::move(entry);
             } else {
                 entries.push_back(std::move(entry));
             }
         }
-        spdlog::info("npc_override_begun source={} actor={:08X} key={} value={} scope_id={}", argSource, argActorId, argKey, argValue, argScopeId);
-        if (place == 0) {
-            GameTask::add(SKSE::GetTaskInterface(), [this, order]() {
-                const auto now = playerPlace();
-                std::lock_guard lock(mutex);
-                for (auto& entry : entries) {
-                    if (entry.order == order && entry.place == 0) {
-                        entry.place = now;
-                    }
-                }
-            });
+        spdlog::info("npc_override_begun source={} actor={:08X} key={} value={} scope_id={}", sourceName(argSource), argActorId, argKey, argValue,
+            argScopeId);
+        if (argSource == Source::Papyrus) {
+            reportBegin(argActorId, argScopeId, argKey, argValue);
         }
-        reportActor(argActorId);
         return true;
     }
 
-    bool NpcOverrides::end(const std::string& argScopeId, const char* argReason) {
-        // Every actor that lost an override is reported once afterwards.
-        std::vector<std::uint32_t> actors;
+    bool NpcOverrides::end(const std::string& argScopeId, Source argSource) {
+        std::size_t ended = 0;
         {
             std::lock_guard lock(mutex);
             pruneStale();
-            for (auto entry = entries.begin(); entry != entries.end();) {
-                if (entry->scopeId == argScopeId) {
-                    actors.push_back(entry->actorId);
-                    entry = entries.erase(entry);
-                } else {
-                    ++entry;
-                }
-            }
+            ended = std::erase_if(entries, [&argScopeId](const Entry& argEntry) { return argEntry.scopeId == argScopeId; });
         }
-        if (actors.empty()) {
+        if (ended == 0) {
             return false;
         }
-        spdlog::info("npc_override_ended scope_id={} reason={} overrides={}", argScopeId, argReason, actors.size());
-        std::sort(actors.begin(), actors.end());
-        actors.erase(std::unique(actors.begin(), actors.end()), actors.end());
-        for (const auto actorId : actors) {
-            reportActor(actorId);
+        spdlog::info("npc_override_ended scope_id={} source={} overrides={}", argScopeId, sourceName(argSource), ended);
+        if (argSource == Source::Papyrus) {
+            report({{"op", "end"}, {"scope_id", argScopeId}});
         }
         return true;
     }
@@ -150,73 +135,75 @@ namespace chim {
         return parsed ? static_cast<float>(*parsed) : argDefault;
     }
 
+    void NpcOverrides::onLoadReady() {
+        // The server keeps overrides per load session already; the clear makes the new session start empty too.
+        lastPlace = playerPlace();
+        report({{"op", "clear"}});
+    }
+
     void NpcOverrides::onPlayerCellChanged() {
-        // An entry whose place was not read yet takes the current place instead of ending.
+        // Walking between exterior cells of one worldspace keeps the place, so only a new place ends the scenes.
         const auto place = playerPlace();
-        if (place == 0) {
+        if (place == 0 || place == lastPlace) {
             return;
         }
-        std::vector<std::string> scopes;
+        const auto previous = std::exchange(lastPlace, place);
+        if (previous == 0) {
+            return;
+        }
+        std::size_t ended = 0;
         {
             std::lock_guard lock(mutex);
-            pruneStale();
-            for (auto& entry : entries) {
-                if (entry.place == 0) {
-                    entry.place = place;
-                } else if (entry.place != place && std::find(scopes.begin(), scopes.end(), entry.scopeId) == scopes.end()) {
-                    scopes.push_back(entry.scopeId);
-                }
-            }
+            ended = entries.size();
+            entries.clear();
         }
-        for (const auto& scope : scopes) {
-            end(scope, "cell_change");
+        spdlog::info("npc_override_cleared reason=cell_change overrides={}", ended);
+        report({{"op", "clear"}});
+        // The clear also ended the busy-mouth scopes on the server; a mark that is still set is reported again.
+        for (const auto actorId : MouthBusy::marked()) {
+            reportMouth(actorId, true);
         }
     }
 
-    void NpcOverrides::reportActor(std::uint32_t argActorId) {
-        // The post carries the whole state, so the server only keeps the newest one. It is tied to the ready load
-        // and its session: a load withdraws it, and the server drops flags of an older session.
-        const auto epoch = LoadEpoch::ready();
-        const auto session = LoadEpoch::sessionOf(epoch);
-        if (argActorId == 0 || !session) {
+    void NpcOverrides::reportMouth(std::uint32_t argActorId, bool argBusy) {
+        if (argActorId == 0) {
             return;
         }
-        const bool busy = MouthBusy::isBusy(argActorId);
-        nlohmann::json body = {{"type", "extensions.actor_flags"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
-            {"rid", ReferenceResolver::toRid(argActorId)}};
-        bool anySet = busy;
-        {
-            std::lock_guard lock(mutex);
-            pruneStale();
-            if (flaggedEpoch != epoch) {
-                flagged.clear();
-                flaggedEpoch = epoch;
-            }
-            const auto mute = valueOf(argActorId, KEY_MUTE);
-            const auto busyOverride = valueOf(argActorId, KEY_BUSY);
-            const auto distance = valueOf(argActorId, KEY_LISTEN_DISTANCE);
-            const auto cooldown = valueOf(argActorId, KEY_COMMENT_COOLDOWN);
-            body["busy"] = busy || busyOverride.has_value();
-            body["mute"] = mute.has_value();
-            body["listen_distance"] = distance ? nlohmann::json(wholeNumber(*distance, MIN_LISTEN_DISTANCE, MAX_LISTEN_DISTANCE).value_or(0)) : nullptr;
-            body["comment_cooldown"] = cooldown ? nlohmann::json(wholeNumber(*cooldown, 0, MAX_COMMENT_COOLDOWN_SECONDS).value_or(0)) : nullptr;
-            anySet = anySet || mute || busyOverride || distance || cooldown;
-            // A cleared actor the server never heard of is not posted.
-            if (!anySet && flagged.erase(argActorId) == 0) {
-                return;
-            }
-            if (anySet) {
-                flagged.insert(argActorId);
-            }
+        const auto scopeId = MOUTH_SCOPE_PREFIX + ReferenceResolver::toRid(argActorId);
+        if (argBusy) {
+            reportBegin(argActorId, scopeId, KEY_BUSY, "true");
+        } else {
+            report({{"op", "end"}, {"scope_id", scopeId}});
         }
-        const bool queued = ApiClient::get().post(FLAGS_PATH, body, [](const ApiResponse& argResponse) {
+    }
+
+    void NpcOverrides::report(nlohmann::json argBody) {
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        if (!session) {
+            return;
+        }
+        argBody["playthrough_id"] = session->playthroughId;
+        argBody["session_id"] = session->sessionId;
+        const auto op = argBody.value("op", std::string());
+        const bool queued = ApiClient::get().post(REPORT_PATH, std::move(argBody), [op](const ApiResponse& argResponse) {
             if (!argResponse.withdrawn && argResponse.status != 200) {
-                spdlog::warn("npc_flags_failed status={} error={}", argResponse.status, argResponse.error);
+                spdlog::warn("npc_override_report_failed op={} status={} error={}", op, argResponse.status, argResponse.error);
             }
         }, epoch);
         if (!queued) {
-            spdlog::warn("npc_flags_not_queued actor={:08X}", argActorId);
+            spdlog::warn("npc_override_report_not_queued op={}", op);
         }
+    }
+
+    void NpcOverrides::reportBegin(std::uint32_t argActorId, const std::string& argScopeId, const std::string& argKey, const std::string& argValue) {
+        // The server keeps overrides by character; an NPC it has not registered cannot be picked by it anyway.
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argActorId));
+        if (!agent || agent->state != Agent::State::MANAGED || agent->characterId <= 0) {
+            spdlog::info("npc_override_report_skipped actor={:08X} scope_id={} reason=no_character", argActorId, argScopeId);
+            return;
+        }
+        report({{"op", "begin"}, {"scope_id", argScopeId}, {"character_id", agent->characterId}, {"key", argKey}, {"value", argValue}});
     }
 
     void NpcOverrides::pruneStale() {

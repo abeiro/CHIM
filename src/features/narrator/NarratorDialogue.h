@@ -122,6 +122,12 @@ namespace chim {
         // trigger {"kind":"random","occurrence_id"} equal to its operation_id. False leaves the ordinary rechat
         // to continue.
         static bool tryRandom(const LoadSession& argSession, std::uint64_t argSequence, bool argRechat);
+        // Game thread: asks the selected narrator for the waiting extension turn argTurnId (ext.turn's request id):
+        // a generate with trigger {"kind":"extension","occurrence_id":argTurnId}, a new operation_id and the current
+        // scene, only while the narrator is quiet. argAnswer hears the server's answer on the API worker: its status,
+        // and the skip reason of a 200 skip. Returns true only when the generate was posted.
+        static bool requestExtensionTurn(const LoadSession& argSession, const std::string& argTurnId,
+            std::function<void(int, const std::string&)> argAnswer);
         // What became of the random line tryRandom took for turn argSequence of argSession. Pending while it is
         // generated or played; Resume once it was delivered, refused, failed or timed out, so the paused rechat
         // may continue if its turn is still current; Drop when manual narrator work, a cancel or a new load

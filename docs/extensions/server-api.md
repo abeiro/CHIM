@@ -132,12 +132,12 @@ actions that ran in game ([actions](#actions)). It runs in the result request, n
 `followUp()` makes the acting NPC say one line about the result, written from your instruction.
 `status` is `succeeded`, `failed`, `skipped`, `unknown` or `expired`.
 
-### Small hook additions (planned, step 2; not in API 1.5.0)
+### Small hook additions (built, API 1.7.0)
 
 | Addition | What it does |
 |---|---|
-| `DialogueRequestPayload::skip(string $reason)` | Drops a player line before it is stored or answered. The game gets an "ignored" answer. |
-| `TtsTextPayload::withVoiceParams(array $params)` | Asks for `tempo` (0.5–2.0) and `pitch` (-12 to 12 semitones). Drivers that cannot do it ignore it. |
+| `DialogueRequestPayload::skip(string $reason)` | Drops a player line before it is stored or answered. The game gets 202 `{"status": "ignored", "reason"}`. |
+| `TtsTextPayload::withVoiceParams(array $params)` | `tempo` (0.5–2.0), `pitch` (-12 to 12 semitones) and `filter` (a voice filter id) change this line's voice with ffmpeg after it is made, for every driver. A failure keeps the unchanged voice. |
 
 Later (not in version 1): hiding core actions for a turn, `playthrough.copied` and
 `playthrough.deleted`, `relationship.changed`, custom hooks between extensions.
@@ -221,7 +221,7 @@ TTS calls from extensions are a later item.
 
 ### Core data: read
 
-Built (API 1.5), except `player()->summary()`; `party()` returns `order` as null so far. Read-only helpers on `core()`. They are the stable way to read chevo's data.
+Built (API 1.5; the helpers marked 1.7.0 since then); `party()` returns `order` as null so far. Read-only helpers on `core()`. They are the stable way to read chevo's data.
 
 | Helper | Returns |
 |---|---|
@@ -229,14 +229,17 @@ Built (API 1.5), except `player()->summary()`; `party()` returns `order` as null
 | `core()->party()` | The player's current party: list of `{characterId, name, rid, order}` (`order` is `follow`, `wait` or `sit`) |
 | `core()->npcs()->get(int $characterId)` | `{characterId, name, rid, race, gender, isFollower, isDead, profileId, bio}`, or null |
 | `core()->npcs()->byRid(string $rid)` | The same, by the game's 8-hex id |
+| `core()->npcs()->byName(string $name)` | Built (1.7.0). The same, for the NPC with this name, ignoring case; the lowest character id when names repeat; or null |
+| `core()->npcs()->list(string $nameContains = '', int $limit = 100, int $offset = 0)` | Built (1.7.0). Registered NPCs as `{characterId, name}`, by name. `$nameContains` ignores case; `$limit` 1–500 |
 | `core()->events()->recent(array $types = [], int $limit = 20, ?int $characterId = null)` | Newest context events first, in the shape of [core-events.md](core-events.md) |
 | `core()->world()->location()` | `{locationId, name, hold, interior, weather}` of the player |
 | `core()->narrator()->name()` | The narrator's configured name |
-| `core()->player()->summary()` | `{name, race, gender, level}` |
+| `core()->player()->summary()` | Built (1.7.0). `{characterId, name, race, gender, level, equipped, naked}`. `characterId` is always the constant `'player'` (`CoreService::PLAYER`): the player is not an NPC. `equipped` is the player's visible worn and held gear for this request as `{name, slot}`; `naked` is true when the game read the gear and nothing is worn in the `body` slot. `gender`, `equipped` and `naked` come from the request and are null outside a dialogue request. |
+| `core()->relationship()->get(int $characterId, int\|string $otherId)` | Built (1.7.0). How the NPC sees another NPC, or the player with `'player'`: `{affinity, type, learned, loaded, detail, customInfo}`, or null. Private notes are never read. |
 
 ### Core data: write
 
-Built (API 1.5), except `tagEvent()` and `events()->tags()`, which are planned.
+Built (API 1.5; `tagEvent()` and `events()->tags()` in 1.7.0).
 
 | Helper | What it does |
 |---|---|
@@ -244,7 +247,7 @@ Built (API 1.5), except `tagEvent()` and `events()->tags()`, which are planned.
 | `core()->addPrivateThought(int $characterId, string $text)` | Adds a private thought the NPC sees in its own prompt. |
 | `core()->memories()->add(int $characterId, string $text, ?int $gamets = null)` | Adds a long-term memory for the NPC. |
 | `core()->relationship()->adjust(int $characterId, int $otherCharacterId, int $delta, string $reason)` | Moves the relationship value through core's relationship manager. `$delta` −20 to 20. |
-| `core()->tagEvent(int $eventId, string $tag)` | Stores a tag for a core event in an extension-owned record. Core's own event rows never change. Read tags with `core()->events()->tags($eventId)`. |
+| `core()->tagEvent(int $eventId, string $tag)` | Stores a tag (1–100 characters, 32 per event) for a core event in an extension-owned record. Core's own event rows never change. Read tags with `core()->events()->tags($eventId)`. False when the event is missing or full. |
 
 ### Talk to the game
 

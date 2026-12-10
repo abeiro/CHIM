@@ -15,6 +15,7 @@
 #include "features/extensions/ExtensionActions.h"
 #include "features/extensions/ExtensionApi.h"
 #include "features/extensions/ExtensionSync.h"
+#include "features/extensions/ExtensionTurns.h"
 #include "features/extensions/NpcOverrides.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
@@ -218,6 +219,8 @@ namespace chim {
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
             ExtensionApi::get().onPlayerUpdate();
+            // A waiting extension turn is asked for here once the floor is free. Returns at once when none waits.
+            ExtensionTurns::get().poll();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -733,6 +736,8 @@ namespace chim {
                     PluginActions::get().onLoadReady();
                     // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.
                     ExtensionApi::get().onLoadReady();
+                    // The server's overrides of this load start empty, and the player's place is known for cell changes.
+                    NpcOverrides::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
                     InteractPower::get().onLoadReady();
                 });

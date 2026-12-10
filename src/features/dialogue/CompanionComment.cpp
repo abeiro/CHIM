@@ -100,6 +100,9 @@ namespace chim {
             // Event comment only: the game event the line is about, sent as event, and its details.
             std::string event;
             nlohmann::json details;
+            // Extension turn only: ext.turn's request id, sent as turn_id, and who hears the server's answer.
+            std::string turn;
+            std::function<void(const ApiResponse&)> answer;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::uint64_t input = 0;
@@ -299,6 +302,9 @@ namespace chim {
             if (!comment->event.empty()) {
                 body["event"] = comment->event;
             }
+            if (!comment->turn.empty()) {
+                body["turn_id"] = comment->turn;
+            }
             // What the speaker can see from its own eyes, for the comment it is about to make.
             if (const auto speaker = comment->speaker.get()) {
                 if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
@@ -329,6 +335,9 @@ namespace chim {
             if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
                     if (response.status != 202) {
                         retire(comment, !response.withdrawn && response.status == 0);
+                    }
+                    if (comment->answer) {
+                        comment->answer(response);
                     }
                 }, comment->session.localEpoch, [comment]() { return current(comment); })) {
                 retire(comment, false);
@@ -970,8 +979,23 @@ namespace chim {
 
     bool DialogueRequests::requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
         nlohmann::json argDetails) {
-        const auto skip = [&argEvent](const char* reason) {
-            spdlog::info("extension_comment_skipped event={} reason={}", argEvent, reason);
+        return requestExtensionLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {});
+    }
+
+    bool DialogueRequests::requestExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
+        const std::string& argTurnId, std::function<void(const ApiResponse&)> argAnswer) {
+        return requestExtensionLine(argSession, argSpeaker, {}, nlohmann::json::object(), argTurnId, argCharacterId, std::move(argAnswer));
+    }
+
+    bool DialogueRequests::requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+        nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer) {
+        const bool turn = !argTurnId.empty();
+        const auto skip = [&](const char* reason) {
+            if (turn) {
+                spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurnId, reason);
+            } else {
+                spdlog::info("extension_comment_skipped event={} reason={}", argEvent, reason);
+            }
             return false;
         };
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1004,6 +1028,9 @@ namespace chim {
         if (!speaker) {
             return skip("no_speaker");
         }
+        if (argCharacterId != 0 && speaker->characterId != argCharacterId) {
+            return skip("character_mismatch");
+        }
 
         const auto comment = std::make_shared<Comment>();
         // An idle comment: the speaker must still pass the idle speaker rules, as the same character, when it plays.
@@ -1016,16 +1043,18 @@ namespace chim {
         comment->chain = Uuid::random();
         comment->event = argEvent;
         comment->details = std::move(argDetails);
+        comment->turn = argTurnId;
+        comment->answer = std::move(argAnswer);
         comment->gamets = SaveState::currentGamets();
         comment->gametm = ContextEvents::currentGametm();
         comment->input = inputGeneration.load();
         comment->connection = ServerSocket::get().connectionEpoch();
         comment->expires = Clock::now() + START_TIMEOUT;
-        if (!dispatch(comment, "dialogue.extension_comment")) {
+        if (!dispatch(comment, turn ? "dialogue.extension_turn" : "dialogue.extension_comment")) {
             return skip("not_queued");
         }
-        spdlog::info("extension_comment_requested event={} chain_id={} rid={} character_id={}", argEvent, comment->chain, comment->rid,
-            comment->character);
+        spdlog::info("extension_line_requested event={} turn_id={} chain_id={} rid={} character_id={}", argEvent, argTurnId, comment->chain,
+            comment->rid, comment->character);
         return true;
     }
 

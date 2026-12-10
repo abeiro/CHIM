@@ -1577,7 +1577,7 @@ namespace chim {
             return;
         }
         MouthBusy::set(argNpc->GetFormID(), argBusy);
-        NpcOverrides::get().reportActor(argNpc->GetFormID());
+        NpcOverrides::get().reportMouth(argNpc->GetFormID(), argBusy);
     }
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
