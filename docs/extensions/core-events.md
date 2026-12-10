@@ -1,12 +1,12 @@
 # Core event catalogue
 
 Status: the 14 core context event types chevo accepts today (`ContextEventType`,
-`EventTypeRegistry::CORE`, extension API 1.4). From this spec on, the types and fields below are a
+`EventTypeRegistry::CORE`, extension API 1.5). From this spec on, the types and fields below are a
 **stable API**: a minor chevo release may add types and optional fields, but never removes or
 renames one.
 
 Extensions see events through `game.event.received` (filter) and `game.event.recorded` (deferred),
-and from step 2 through `core()->events()->recent()`.
+and through `core()->events()->recent()` (built, API 1.5).
 
 ## Event shape
 
@@ -30,17 +30,17 @@ and from step 2 through `core()->events()->recent()`.
 | Type | `game.event.received` | `game.event.recorded` |
 |---|---|---|
 | Game-recorded types posted to `/api/v1/context/event`: `ambient_dialogue`, `menu_dialogue`, `location`, `npc.action`, `player.action`, and every `ext.*` type | yes | yes |
-| `time.skip` | **no**: the wait path answers before the filter runs | yes |
+| `time.skip` | yes (built, step 2): after the wait path has classified it | yes |
 | Server-recorded types: `dialogue`, `book.read`, `memory.recall`, `bgl.thought`, `bgl.conversation`, `editor.event` | no | yes |
-| `quest.objective_displayed` | no | planned (step 2) |
+| `quest.objective_displayed` | no | yes (built, step 2) |
 | `quest.journal` | no | no: a prompt section, not an event line |
 
-Plan items (step 2), not built:
+Built in step 2 (API 1.5):
 
 - `time.skip` reaches `game.event.received` too, after the wait path has classified it.
 - `quest.objective_displayed` reaches `game.event.recorded`. Owner decision (2026-12-09): quest
-  events are exposed to extensions. Step 2 also changes chevo's `ContextEventType` comment, which
-  says today that quest events never reach the extension event hooks.
+  events are exposed to extensions. chevo's `ContextEventType` comment says so; the docblock of
+  `QuestObjectiveIngress.php` still says no hook gets them, which is out of date.
 
 ## Core types
 
@@ -223,7 +223,7 @@ An extension declares its own types in the manifest `event_types`
 ([manifest.md](manifest.md#event-types)). The full type is `ext.<id>.<name>`.
 
 - The game sends them with `CHIM_Functions.sendContextEvent` (built) or `CHIM_API.SendContextEvent`
-  (planned, step 3). PHP records them with `core()->recordEvent()` (planned, step 2).
+  (planned, step 3). PHP records them with `core()->recordEvent()` (built, API 1.5).
 - `payload.text` is required. Other fields must be declared.
 - NPCs within `[Context] ListenDistance` are added as witnesses with role `present`.
 - The user can switch each type off with its `include_<name>` setting.

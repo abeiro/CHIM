@@ -1,6 +1,6 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.4.0), plus the new fields
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.5.0), plus the new fields
 this spec adds. Each field is marked **built** or **planned (step N)**. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
@@ -16,7 +16,7 @@ this spec adds. Each field is marked **built** or **planned (step N)**. Machine-
 
 | Field | Type | Required | Status | Rule |
 |---|---|---|---|---|
-| `$schema` | string | no | planned (step 2) | Any text. Ignored by chevo. Lets editors find [extension.schema.json](extension.schema.json). |
+| `$schema` | string | no | built (API 1.5, step 2) | Any text. Ignored by chevo. Lets editors find [extension.schema.json](extension.schema.json). |
 | `id` | string | yes | built | See [id](#id). |
 | `name` | string | yes | built | 1–100 characters. |
 | `version` | string | yes | built | SemVer, at most 64 characters, for example `1.2.0`. |
@@ -26,7 +26,7 @@ this spec adds. Each field is marked **built** or **planned (step N)**. Machine-
 | `homepage` | string | no | built | At most 500 characters. |
 | `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.4`. |
 | `php` | string | no | built | A range against the server's PHP version. |
-| `requires` | object | no | built; `plugins` and `skse` planned (step 1) | See [requires](#requires-and-conflicts). |
+| `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-and-conflicts). |
 | `conflicts` | object | no | built | `{"<id>": "<range>"}`. |
 | `entry` | string | yes | built | Fully qualified class implementing `ExtensionInterface`, inside an `autoload` namespace. At most 255 characters. |
 | `autoload` | object | yes | built | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist inside the extension. |
@@ -36,14 +36,14 @@ this spec adds. Each field is marked **built** or **planned (step N)**. Machine-
 | `settings` | object | no | built | See [settings](#settings). |
 | `event_types` | object | no | built (API 1.1) | See [event types](#event-types). |
 | `actions` | object | no | planned (step 3) | See [actions](#actions). |
-| `pages` | array | no | planned (step 2) | See [pages](#pages). |
+| `pages` | array | no | built (API 1.5, step 2) | See [pages](#pages). |
 
 ### `id`
 
 - Lowercase words of letters and digits joined by single hyphens, starting with a letter:
   `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. At most 64 characters.
 - Equals the folder name.
-- `plugins` and `skse` are refused as ids from step 1, because they are reserved keys in
+- `plugins` and `skse` are refused as ids (built, step 1), because they are reserved keys in
   `requires`.
 
 Derived names:
@@ -63,8 +63,8 @@ Derived names:
 | Key | Type | Status | Rule |
 |---|---|---|---|
 | `requires.<id>` | string | built | Another extension that must be enabled at a version in the range. It loads first. |
-| `requires.plugins` | array of strings | planned (step 1) | Game plugin files that must be active, for example `"OStim.esp"`. Matched without case. Each ends in `.esp`, `.esm` or `.esl`. At most 32. |
-| `requires.skse` | array of strings | planned (step 1) | SKSE plugin names as SKSE reports them (not DLL file names). At most 16. |
+| `requires.plugins` | array of strings | built (step 1) | Game plugin files that must be active, for example `"OStim.esp"`. Matched without case. Each ends in `.esp`, `.esm` or `.esl`. At most 32. |
+| `requires.skse` | array of strings | built (step 1) | SKSE plugin names as SKSE reports them (not DLL file names). At most 16. |
 | `conflicts.<id>` | string | built | While that extension is enabled at a version in the range, this one cannot be enabled. |
 
 Only the game knows its plugins, so the game checks `requires.plugins` and `requires.skse` during
@@ -84,7 +84,7 @@ extension.
 | `workers` | built | Worker names, lowercase words joined by hyphens. |
 | `entities` | built | Doctrine entity classes. Needs `storage.tables`. |
 | `context_event_types` | built (API 1.1) | Must list every name in `event_types`. |
-| `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` | accepted but unused today; **refused from step 2** | Nothing reads them. TTS and STT drivers from extensions are a later item. |
+| `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` | **refused** (built, API 1.5) | Nothing reads them. TTS and STT drivers from extensions are a later item. |
 
 ### `permissions`
 
@@ -93,7 +93,7 @@ From `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc
 
 - Permissions are labels shown on the Extensions page. They are not a sandbox.
 - chevo checks `npc.extensions_data` for `npcData()`, `storage.tables` for `database()` and
-  `http.routes` for routes (built). From step 2 it also checks `llm.call` for `llm()`.
+  `http.routes` for routes (built). It also checks `llm.call` for `llm()` (built, API 1.5).
 
 ### `settings`
 
@@ -105,10 +105,10 @@ An object of setting name to declaration (built). Names are `^[a-z][a-z0-9_]{0,6
 | `default` | built | Matches the type. Connector types take a connector id, 0 for none. |
 | `label`, `description` | built | Shown in the settings dialog. |
 | `options` | built | For `enum`: the allowed strings. |
-| `per_npc` | accepted today but ignored; **wired in step 2** | The value can be overridden per NPC. Read it with `setting(name, characterId)`. |
-| `per_profile` | accepted today but ignored; **refused from step 2** | Deferred. No add-on needs it. |
+| `per_npc` | built (API 1.5, step 2) | The value can be overridden per NPC. Read it with `setting(name, characterId)`. |
+| `per_profile` | **refused** (built, API 1.5) | Deferred. No add-on needs it. |
 
-From step 2 the settings dialog shows connector settings as a picker of the user's connectors
+The settings dialog (built, API 1.5) shows connector settings as a picker of the user's connectors
 ([ui-pages.md](ui-pages.md#settings-dialog)).
 
 ### Event types
@@ -169,7 +169,7 @@ An extension may declare at most 64 actions.
 
 ### Pages
 
-Planned (step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
+Built (API 1.5, step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
 
 ```json
 "pages": [
@@ -183,7 +183,7 @@ Planned (step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
 | `title` | string | yes | 1–60 characters. Shown in the Settings menu's Plugins section. |
 | `template` | string | yes | A Twig file path inside `ui/`. |
 | `icon` | string | no | One emoji, as chevo's menus use. Default `🧩`. |
-| `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored in step 2. |
+| `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored. |
 
 At most 8 pages per extension.
 

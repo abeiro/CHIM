@@ -344,8 +344,12 @@ namespace chim {
         // ready. The attempt can still be skipped there or by the server.
         static bool requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson);
 
-        // CHIM_Functions.setMouthBusy(npc, busy): another mod says npc's mouth is in use (or free again), so
-        // its AI lines wait for it (MouthBusy). Marks end with the load. Safe from any thread.
+        // CHIM_API.RequestComment(speaker, eventType, detailsJson): requestExtensionComment with the spec's argument order.
+        static bool requestComment(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson);
+
+        // CHIM_API.SetMouthBusy(npc, busy), alias CHIM_Functions.setMouthBusy: another mod says npc's mouth is in use
+        // (or free again), so its AI lines wait for it (MouthBusy), and the server is told (NpcOverrides::reportActor),
+        // so it does not pick the NPC to answer. Marks end with the load. Safe from any thread.
         static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
 
         // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.

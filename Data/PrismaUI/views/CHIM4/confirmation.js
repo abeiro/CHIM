@@ -1,10 +1,10 @@
 /* The CHIM confirmation dialog: Buy/Cancel for a confirmed purchase, Give Gold/Cancel for a payment,
    Submit/Resist/Cancel for an arrest, Keep/Delete/Later for an archived save rollback, Run/Cancel for a
-   Cheat Mode console command, Confirm/Cancel for an NPC action or Allow/Cancel for a typed narrator action. Native code pushes the question and its kind in; the page sends back one answer per
+   Cheat Mode console command, Confirm/Cancel for an NPC action, Allow/Cancel for a typed narrator action or for a plugin's CHIM_API.Confirm question. Native code pushes the question and its kind in; the page sends back one answer per
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 8;
+    window.chim4ConfirmationVersion = 9;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -90,6 +90,14 @@
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
+        },
+        extension: {
+            title: 'Allow?',
+            closeLabel: 'Do not allow',
+            dismiss: 'cancel',
+            shown: [allowButton],
+            controls: [cancelButton, allowButton, closeButton],
+            effectful: {allow: true}
         }
     };
     var ANSWER_BUTTONS = [acceptButton, giveButton, submitButton, resistButton, deleteButton, keepButton, runButton, confirmButton, allowButton];
@@ -133,7 +141,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "extension", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;

@@ -37,6 +37,9 @@
 #include "features/speech/BFA_API.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
+#include "features/extensions/ExtensionApi.h"
+#include "features/extensions/NpcOverrides.h"
+#include "skyrim/DeprecatedNatives.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -523,6 +526,18 @@ namespace {
 }
 
 namespace chim {
+    namespace {
+        // Old and new names of the CHIM_Functions integration natives, for their deprecation warnings.
+        constexpr char OLD_SEND_CONTEXT_EVENT[] = "CHIM_Functions.sendContextEvent";
+        constexpr char NEW_SEND_CONTEXT_EVENT[] = "CHIM_API.SendContextEvent";
+        constexpr char OLD_REQUEST_COMMENT[] = "CHIM_Functions.requestExtensionComment";
+        constexpr char NEW_REQUEST_COMMENT[] = "CHIM_API.RequestComment";
+        constexpr char OLD_SET_MOUTH_BUSY[] = "CHIM_Functions.setMouthBusy";
+        constexpr char NEW_SET_MOUTH_BUSY[] = "CHIM_API.SetMouthBusy";
+        constexpr char OLD_IS_MOUTH_BUSY[] = "CHIM_Functions.isMouthBusy";
+        constexpr char NEW_IS_MOUTH_BUSY[] = "CHIM_API.IsMouthBusy";
+    }
+
     // Hands registerFunctions to SKSE, which calls it once the Papyrus virtual machine exists.
     bool Papyrus::install() {
         const auto* papyrus = SKSE::GetPapyrusInterface();
@@ -605,13 +620,23 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
-        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
-        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
-        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME, requestExtensionComment, false);
-        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
-        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
+        // The integration natives are CHIM_API's now; the CHIM_Functions names stay as aliases that warn once per load.
+        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy and
+        // queue a post.
+        argVm->RegisterFunction("SendContextEvent", ExtensionApi::SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("RequestComment", ExtensionApi::SCRIPT_NAME, requestComment, false);
+        argVm->RegisterFunction("SetMouthBusy", ExtensionApi::SCRIPT_NAME, setMouthBusy, true);
+        argVm->RegisterFunction("IsMouthBusy", ExtensionApi::SCRIPT_NAME, isMouthBusy, true);
+        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME,
+            DeprecatedAlias<&Papyrus::sendContextEvent, OLD_SEND_CONTEXT_EVENT, NEW_SEND_CONTEXT_EVENT>::call, false);
+        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME,
+            DeprecatedAlias<&Papyrus::requestExtensionComment, OLD_REQUEST_COMMENT, NEW_REQUEST_COMMENT>::call, false);
+        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::setMouthBusy, OLD_SET_MOUTH_BUSY, NEW_SET_MOUTH_BUSY>::call, true);
+        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::isMouthBusy, OLD_IS_MOUTH_BUSY, NEW_IS_MOUTH_BUSY>::call, true);
         argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
-        // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
+        // The rest of CHIM_API (overrides, release, confirmation, extension status, actor state, action results).
+        ExtensionApi::bind(argVm);
+        // Plugin actions are a separate script, also bound under CHIM_API. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
         // The free-text Interact executors' engine helpers are their own script.
         InteractExecutors::bind(argVm);
@@ -1435,6 +1460,11 @@ namespace chim {
         std::vector<std::string> argRoles, std::string argPayloadJson) {
         static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         static const std::regex ROLE(R"(^[a-z][a-z0-9_]{0,31}$)");
+        // Papyrus may hand back a string in another case, so names are lowered first (game-api.md, "Value rules").
+        argEventType = Text::folded(argEventType);
+        for (auto& role : argRoles) {
+            role = Text::folded(role);
+        }
         if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
             spdlog::warn("papyrus_context_event_refused event_type={} reason=event_type", argEventType.substr(0, 128));
             return false;
@@ -1494,8 +1524,13 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::requestComment(RE::StaticFunctionTag* argTag, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
+        return requestExtensionComment(argTag, std::move(argEventType), argSpeaker, std::move(argDetailsJson));
+    }
+
     bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
         static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        argEventType = Text::folded(argEventType);
         if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
             spdlog::warn("papyrus_extension_comment_refused event_type={} reason=event_type", argEventType.substr(0, 128));
             return false;
@@ -1542,6 +1577,7 @@ namespace chim {
             return;
         }
         MouthBusy::set(argNpc->GetFormID(), argBusy);
+        NpcOverrides::get().reportActor(argNpc->GetFormID());
     }
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {

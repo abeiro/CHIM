@@ -3,8 +3,8 @@
 Old CHIM add-ons had a Papyrus half calling `AIAgentFunctions` and a HerikaServer `ext/<name>/`
 folder of magic PHP files that changed core globals. CHIM 4 replaces both:
 
-- Papyrus calls `CHIM_API` ([game-api.md](game-api.md)). Today that means `CHIM_Functions` and
-  `CHIMInteractExtensions`.
+- Papyrus calls `CHIM_API` ([game-api.md](game-api.md)). The older `CHIM_Functions` and
+  `CHIMInteractExtensions` names still work as aliases.
 - PHP becomes a chevo extension: one entry class that registers hooks and uses `ExtensionContext`
   ([server-api.md](server-api.md)).
 - The server half ships in the mod and installs itself ([sync.md](sync.md)). Self-updaters,
@@ -17,18 +17,18 @@ moves across unchanged.
 
 | Old call | CHIM 4 | Status |
 |---|---|---|
-| `AIAgentFunctions.logMessage(text, type)`, `logMessageForActor(...)` | `CHIM_API.SendContextEvent("ext.<id>.<name>", actors, roles, json)` with a declared event type. Typed fields replace `@`, `^` and `/` strings. | built as `CHIM_Functions.sendContextEvent` |
-| `logMessageForActor("command@X@…", "funcret")` (action result) | `CHIM_API.CompleteRequest(requestId, status, detail)` | planned (step 3) |
+| `AIAgentFunctions.logMessage(text, type)`, `logMessageForActor(...)` | `CHIM_API.SendContextEvent("ext.<id>.<name>", actors, roles, json)` with a declared event type. Typed fields replace `@`, `^` and `/` strings. | built |
+| `logMessageForActor("command@X@…", "funcret")` (action result) | `CHIM_API.CompleteRequest(requestId, status, detail)` | game side built (step 3); server side planned (step 3) |
 | `requestMessage`, `requestMessageForActor(prompt, type, npc)` | Short line: `RequestComment`. Full turn with your prompt: the server calls `game()->startTurn()`. | comment built; turn planned (step 3) |
 | `sendMessage` | `SendContextEvent`, then react on the server | built |
-| `setAnimationBusy(npc)` | `SetMouthBusy`, or override `busy` | built (local); server told from step 3 |
-| `setLocked(npc)` | `BeginOverride(npc, "mute", "true", scope)` | planned (step 3) |
-| `setConf` / `get_conf_i` for a scene | `BeginOverride` with `listen_distance` or `comment_cooldown`. Ends on its own. | planned (step 3) |
+| `setAnimationBusy(npc)` | `SetMouthBusy`, or override `busy` | game side built (step 3): local wait and server told; server side planned (step 3) |
+| `setLocked(npc)` | `BeginOverride(npc, "mute", "true", scope)` | game side built (step 3); server side planned (step 3) |
+| `setConf` / `get_conf_i` for a scene | `BeginOverride` with `listen_distance` or `comment_cooldown`. Ends on its own. | game side built (step 3); server side planned (step 3) |
 | `getAgentByName(name)` | Not needed: the server sends actors, not names | — |
 | `findAllNearbyActors`, `isActorTalking` | Vanilla Papyrus; `CHIM_SpeechStarted` / `CHIM_SpeechStopped` | built |
-| `AIAgentAIMind.ResetPackages(npc)`, `setDrivenByAIA` | `ReleaseActor` / `ResumeActor` | planned (step 3) |
-| Mod event `CHIM_CommandReceived`, `SPG_CommandReceived` | `OnChimAction` on the script named in the manifest | planned (step 3) |
-| Prisma consent prompt | `CHIM_API.Confirm`, or `confirmation: "prisma_action"` on the action | planned (step 3) |
+| `AIAgentAIMind.ResetPackages(npc)`, `setDrivenByAIA` | `ReleaseActor` / `ResumeActor` | built (step 3) |
+| Mod event `CHIM_CommandReceived`, `SPG_CommandReceived` | `OnChimAction` on the script named in the manifest | game side built (step 3); server side planned (step 3) |
+| Prisma consent prompt | `CHIM_API.Confirm`, or `confirmation: "prisma_action"` on the action | `Confirm` built (step 3); `prisma_action` planned (step 3) |
 | Own HTTP client in a DLL (WinHTTP, INI address, polling) | C++ API `ChimApiV1` | planned (step 4) |
 
 ## `ext/` hook files
@@ -36,7 +36,7 @@ moves across unchanged.
 | Old file | What it did | CHIM 4 |
 |---|---|---|
 | `globals.php` | Set globals once | `register()` and settings |
-| `preprocessing.php` | Rewrite or cancel the incoming request | `game.event.received` (`withEvent`, `drop`), `dialogue.request.received` (`withText`, `skip` from step 2) |
+| `preprocessing.php` | Rewrite or cancel the incoming request | `game.event.received` (`withEvent`, `drop`), `dialogue.request.received` (`withText`; `skip` planned, not in API 1.5) |
 | `prerequest.php`, `prepostrequest.php` | Change things before the model call | `dialogue.context.sections`, `dialogue.prompt.messages` |
 | `context.php`, `context_pre.php`, `context_building.php` | Add or rewrite prompt context | `dialogue.context.sections` (`withExtensionSection`, `withSection`, `withNearbyActorCustomState`); `dialogue.prompt.messages` for full control |
 | `prompts.php` (`$PROMPTS[type]`) | Prompts for own request types | `dialogue.extension_comment` `withPrompt()`, or `startTurn()` with an instruction |
@@ -58,30 +58,30 @@ moves across unchanged.
 | `COOLDOWNMAP` | `cooldown_seconds` |
 | `structuredOutputTemplate`, `HOOKS["JSON_TEMPLATE"]` | `dialogue.response.schema` |
 | `FORCE_MOOD`, `EMOTEMOODS` | `dialogue.reply.parsed` `withData()` (turns off streaming), or a prompt section asking for the mood |
-| `TTS_FFMPEG_FILTERS` | `tts.text` `withVoiceParams()` (step 2) |
+| `TTS_FFMPEG_FILTERS` | `tts.text` `withVoiceParams()` (planned, not in API 1.5) |
 | `RANDOM_NARATION = false`, request-type rewrites | `dialogue.unprompted.decide` `skip()` (step 3) |
 | `$gameRequest` rewrite to take the bored turn | `dialogue.unprompted.decide` `claim()` (step 3) |
 | `talkedSoFar`, `HERIKA_NAME` | `DialogueReplyCompletedEvent` fields; `core()->npcs()->get()` |
-| `CHIM_CORE_CURRENT_CONNECTOR_DATA`, `new LLMConnector()`, raw API calls with a stored key | `llm()->chat()` with an `llm_connector` setting (step 2) |
+| `CHIM_CORE_CURRENT_CONNECTOR_DATA`, `new LLMConnector()`, raw API calls with a stored key | `llm()->chat()` with an `llm_connector` setting (built, API 1.5) |
 | `PATCH_PROMPT_ENFORCE_ACTIONS` and other core switches | No equivalent. Ask for a hook if you need one. |
 
 ## Tables
 
 | Old table | CHIM 4 |
 |---|---|
-| `eventlog` (read) | `core()->events()->recent()` (step 2) or `game.event.recorded` |
-| `eventlog` (insert or update) | `core()->recordEvent()`, `core()->tagEvent()` (step 2) |
+| `eventlog` (read) | `core()->events()->recent()` (built, API 1.5) or `game.event.recorded` |
+| `eventlog` (insert or update) | `core()->recordEvent()` (built, API 1.5); `core()->tagEvent()` (planned, not in API 1.5) |
 | `responselog` (push to the game) | `game()->notify()`, `comment()`, `startTurn()`, `runAction()`, `sendModEvent()` (step 3) |
 | `conf_opts` | Manifest settings, `store()` |
 | `core_npc_master` (plugin data, extended data) | `npcData()` / `setNpcData()` |
-| `core_npc_master` (relationships) | `core()->relationship()->adjust()` (step 2) |
-| `CurrentParty`, `chim_meta.playthrough_profiles` | `core()->party()`, `core()->playthrough()` (step 2) |
-| `memory_summary` | `core()->memories()` (step 2) |
+| `core_npc_master` (relationships) | `core()->relationship()->adjust()` (built, API 1.5) |
+| `CurrentParty`, `chim_meta.playthrough_profiles` | `core()->party()`, `core()->playthrough()` (built, API 1.5; party `order` is null so far) |
+| `memory_summary` | `core()->memories()` (built, API 1.5) |
 | `actions_issued` | `extension.action.completed`, `DialogueReplyCompletedEvent::$data` |
 | `core_action`, `core_action_custom` seeding | Not needed: actions come from the manifest and `action()` |
 | `core_llm_connector`, `core_api_badge` | `llm_connector` settings and `llm()` |
-| `plugins.<name>_*` own tables | Own tables via migrations, `ext_<snake>_` prefix recommended. Any SQL from step 2. |
-| Temp files for state | `store()`, `saveStore()` (step 2), own tables |
+| `plugins.<name>_*` own tables | Own tables via migrations, `ext_<snake>_` prefix recommended. Any SQL (built, API 1.5). |
+| Temp files for state | `store()`, `saveStore()` (built, API 1.5), own tables |
 
 chevo's schema differs from HerikaServer's. Reading core tables directly works ("any SQL") but can
 break on any chevo release. Prefer the `core()` helpers.

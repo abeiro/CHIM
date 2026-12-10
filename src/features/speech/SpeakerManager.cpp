@@ -6,6 +6,7 @@
 
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
+#include "features/extensions/NpcOverrides.h"
 #include "features/speech/NamedGesture.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -898,8 +899,15 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        // Another mod may be using the speaker's mouth (CHIM_Functions.setMouthBusy). The line waits,
-        // before Rechat checks its exchange, and is skipped when the mouth is still busy after
+        // A plugin muted the speaker for a scene (CHIM_API.BeginOverride "mute"): the line is skipped at once.
+        if (argLine.speakerId != SpeechLine::NARRATOR_ID && NpcOverrides::get().isMuted(argLine.speakerId)) {
+            spdlog::info("speech_line_skipped reason=muted utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
+                playbackIds(argLine));
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        // Another mod may be using the speaker's mouth (CHIM_API.SetMouthBusy or a "busy" override). The line
+        // waits, before Rechat checks its exchange, and is skipped when the mouth is still busy after
         // [Audio] MouthBusyWaitSeconds or a stop arrives meanwhile.
         if (!waitForFreeMouth(argLine, stoppedByInput)) {
             spdlog::info("speech_line_skipped reason=mouth_busy utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
@@ -1256,14 +1264,16 @@ namespace chim {
     }
 
     bool SpeakerManager::waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
-        if (argLine.speakerId == SpeechLine::NARRATOR_ID || !MouthBusy::isBusy(argLine.speakerId)) {
+        // A busy-mouth mark and a plugin's "busy" override hold the line the same way.
+        const auto busy = [&argLine]() { return MouthBusy::isBusy(argLine.speakerId) || NpcOverrides::get().isBusy(argLine.speakerId); };
+        if (argLine.speakerId == SpeechLine::NARRATOR_ID || !busy()) {
             return true;
         }
         const auto seconds = std::max(0.0f, Config::get().audio.mouthBusyWaitSeconds);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(seconds * 1000.0f));
         spdlog::info("speech_line_waiting reason=mouth_busy utterance_id={} speaker={:08X} wait_seconds={}", argLine.utteranceId,
             argLine.speakerId, seconds);
-        while (MouthBusy::isBusy(argLine.speakerId)) {
+        while (busy()) {
             bool stopped = false;
             {
                 std::lock_guard lock(mutex);

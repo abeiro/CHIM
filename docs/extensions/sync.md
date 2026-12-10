@@ -1,7 +1,7 @@
 # Sync and install
 
-Status: planned (step 1). Sync protocol 1. Nothing here is built yet. Today an extension is
-installed by copying its folder into chevo's `extensions/` and running `scan` and `enable`.
+Status: built (step 1, chevo and CHIM_4 `unstable`). Sync protocol 1. Copying a folder into chevo's
+`extensions/` and running `scan` and `enable` still works for bundled and manual extensions.
 
 `chim.dll` tells chevo which extension folders the game has. chevo asks for the files it lacks,
 installs each extension, runs its migrations and enables it. **Sync is always full:** an extension
@@ -31,7 +31,7 @@ answer.need        for each needed id, in order:
                      PUT .../upload/<id>/<hash>?path=checksums.sha256    the generated file list; answer: files the server lacks
                      PUT .../upload/<id>/<hash>?path=<file>&offset=<n>   each file, 1 MiB chunks
                      POST .../upload/<id>/<hash>/install                 answer: final status
-done               status cache, HUD line, CHIM_ExtensionsReady (step 3)
+done               status cache, HUD line, CHIM_ExtensionsReady
 ```
 
 ## 1. Scan (game)
@@ -116,7 +116,7 @@ Body at most 64 KiB.
                "reason": null, "message": ""}
   },
   "settings": {"my-mod": {"language": "en"}},
-  "extension_api": "1.4.0"
+  "extension_api": "1.5.0"
 }
 ```
 
@@ -232,7 +232,7 @@ When the answer has no `need`, or every upload has finished or stopped:
 2. It shows **one** HUD line, for example `CHIM: 2 extensions installed, 1 failed.` Then one line
    per `failed`, `incompatible` or `missing_plugin` extension, at most 5, with its `message`.
 3. It logs `extension_sync_done enabled=<n> failed=<n> incompatible=<n>`.
-4. From step 3 it sends `CHIM_ExtensionsReady`.
+4. It sends `CHIM_ExtensionsReady` (built, step 3).
 
 Status changes outside a sync (the user disables an extension, chevo auto-disables one) are pushed
 on the game socket:
@@ -351,7 +351,7 @@ Everything is plain HTTP on the existing `ApiUrl`.
 
 ## Health
 
-`GET /api/v1/health` gains (step 1):
+`GET /api/v1/health` has (built, step 1):
 
 - `server.capabilities.extension_sync: true`;
 - `extensions`: `{"<id>": {"version": "1.0.0", "state": "enabled", "source": "mod"}}` for every

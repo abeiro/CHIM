@@ -12,7 +12,7 @@ gets its own lines. Afterwards one partner says something about it.
 | `ReleaseActor`, `BeginOverride`, busy mouth told to the server | planned (step 3) |
 | `dialogue.unprompted.decide` with `claim()` and `skip()` | planned (step 3) |
 | `game()->startTurn()` | planned (step 3) |
-| `requires.plugins` | planned (step 1) |
+| `requires.plugins` | built (step 1) |
 
 ## Manifest (parts)
 
@@ -59,7 +59,7 @@ wait for a line to finish.
 ## PHP: keep the scene quiet and speak for it
 
 ```php
-// The server keeps the active scene in the save-aware store (step 2), so a reload clears it.
+// The server keeps the active scene in the save-aware store, so a reload clears it.
 $registrar->on('game.event.recorded', static function (GameEventRecordedEvent $event) use ($context): void {
     if ($event->eventType === 'ext.my-scenes.scene_started') {
         $context->saveStore()->set('scene', ['name' => $event->payload['scene'], 'partners' => array_values(array_filter(array_column($event->charactersPresent, 'character_id')))]);

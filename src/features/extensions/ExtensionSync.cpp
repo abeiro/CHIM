@@ -5,6 +5,7 @@
 #include "features/extensions/ExtensionSync.h"
 
 #include "features/connection/ServerHandshake.h"
+#include "features/extensions/ExtensionApi.h"
 #include "skyrim/GameTask.h"
 
 #include <spdlog/spdlog.h>
@@ -175,6 +176,80 @@ namespace chim {
         return found->second["code"].get<int>();
     }
 
+    std::string ExtensionSync::version(const std::string& argId) const {
+        std::lock_guard lock(mutex);
+        const auto found = statusCache.find(argId);
+        if (found == statusCache.end() || !found->second.contains("version") || !found->second["version"].is_string()) {
+            return {};
+        }
+        return found->second["version"].get<std::string>();
+    }
+
+    std::optional<nlohmann::json> ExtensionSync::setting(const std::string& argId, const std::string& argKey) const {
+        std::lock_guard lock(mutex);
+        const auto found = settingsCache.find(argId);
+        if (found == settingsCache.end() || !found->second.contains(argKey)) {
+            return std::nullopt;
+        }
+        return found->second[argKey];
+    }
+
+    void ExtensionSync::onStatusPush(const nlohmann::json& argData) {
+        // Only failed entries are worth a HUD line: the player did the rest on the Extensions page.
+        const auto status = argData.value("status", nlohmann::json());
+        if (!status.is_object()) {
+            spdlog::warn("extension_status_push_ignored reason=no_status");
+            return;
+        }
+        std::vector<std::string> lines;
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& [id, entry] : status.items()) {
+                if (!entry.is_object()) {
+                    continue;
+                }
+                const auto state = entry.value("state", std::string("unknown"));
+                const auto previous = statusCache.find(id);
+                const bool wasFailed = previous != statusCache.end() && previous->second.value("state", std::string()) == "failed";
+                if (state == "failed" && !wasFailed) {
+                    const auto message = entry.value("message", std::string());
+                    lines.push_back(std::format("CHIM: {} failed{}{}", id, message.empty() ? "" : ": ", message));
+                }
+                statusCache[id] = entry;
+                spdlog::info("extension_status_pushed id={} state={}", id, state);
+            }
+        }
+        if (argData.contains("settings") && argData["settings"].is_object()) {
+            mergeSettings(argData["settings"]);
+        }
+        if (!lines.empty()) {
+            showLines(std::move(lines));
+        }
+        announceReady();
+    }
+
+    void ExtensionSync::mergeSettings(const nlohmann::json& argSettings) {
+        // Each listed extension's settings are replaced whole; others keep theirs.
+        std::lock_guard lock(mutex);
+        for (const auto& [id, values] : argSettings.items()) {
+            if (values.is_object()) {
+                settingsCache[id] = values;
+            }
+        }
+    }
+
+    void ExtensionSync::announceReady() {
+        // Every source counts, so a plugin waiting for a bundled or manual extension hears about it too.
+        std::size_t enabled = 0;
+        {
+            std::lock_guard lock(mutex);
+            enabled = static_cast<std::size_t>(std::count_if(statusCache.begin(), statusCache.end(), [](const auto& argEntry) {
+                return argEntry.second.value("state", std::string()) == "enabled";
+            }));
+        }
+        ExtensionApi::sendModEvent(ExtensionApi::EXTENSIONS_READY_EVENT, "", static_cast<float>(enabled));
+    }
+
     void ExtensionSync::run(ExtensionScanInput argInput) {
         // 1. The scan, once per game session. A sync asked for meanwhile waits for it.
         auto scanned = ExtensionScan::run(argInput);
@@ -235,6 +310,9 @@ namespace chim {
         }
 
         auto status = body["status"];
+        if (body.contains("settings") && body["settings"].is_object()) {
+            mergeSettings(body["settings"]);
+        }
         const auto need = body.contains("need") && body["need"].is_array() ? body["need"] : nlohmann::json::array();
         spdlog::info("extension_sync_answered need={} status={} extension_api={}", need.size(), status.size(),
             body.contains("extension_api") && body["extension_api"].is_string() ? body["extension_api"].get<std::string>() : "unknown");
@@ -494,6 +572,9 @@ namespace chim {
         }
         spdlog::info("extension_sync_done enabled={} failed={} incompatible={} pending={} sync_failed={}", enabled, failed, incompatible, waiting,
             argSyncFailed);
+        if (!argSyncFailed) {
+            announceReady();
+        }
         if (extensions.empty()) {
             return;
         }

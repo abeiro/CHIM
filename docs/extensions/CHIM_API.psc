@@ -1,6 +1,6 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 1, level 0. PLANNED (build step 3): chim.dll does not register
-these natives yet. Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
+{Game API for CHIM 4 plugins, game API 1, level 0. chim.dll registers these natives from build step 3.
+Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/extensions/game-api.md}
 
 ; ----- Host -----

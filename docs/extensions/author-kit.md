@@ -16,7 +16,7 @@ All run inside chevo, in WSL: `php bin/extensions.php <command>`.
 | `events`, `retry-events [<id>]` | built | Shows deferred events waiting or given up; retries them |
 | `settings <id> [name=value …]` | built | Reads or writes settings |
 | `uninstall <id> [--delete-data]` | built | Removes a disabled extension |
-| `pack <folder>` | planned (step 1) | Checks the manifest and the [layout limits](layout.md#limits), and prints the folder hash |
+| `pack <folder>` | built (step 1) | Checks the manifest and the [layout limits](layout.md#limits), and prints the folder hash |
 | `new <id> [--with section,action,page,event,worker,papyrus]` | planned (step 4) | Writes a working plugin skeleton |
 | `link <folder>`, `unlink <id>` | planned (step 4) | Dev mode: run an extension straight from a local folder |
 | `try <id> <hook> --fixture <file.json>` | later | Runs one hook with a saved payload |
@@ -51,7 +51,7 @@ To compare a folder with what the game logged (`extension_scanned ... folder_has
 holds, print its folder hash:
 
 ```bash
-php bin/extensions.php pack /path/to/my-mod     # planned (step 1)
+php bin/extensions.php pack /path/to/my-mod
 ```
 
 Until `pack` exists, or on Windows, this PowerShell prints the same hash. Run it in the extension
@@ -94,10 +94,10 @@ For Papyrus, recompile and reload the save as usual.
 | Where | What | Status |
 |---|---|---|
 | `$context->log(Logger::INFO, '…')` | Writes under `Extension:<id>` in chevo's log | built |
-| Extensions page, Log tab | That extension's lines, hook errors, the auto-disable reason, handlers over 50 ms | planned (step 2) |
+| Extensions page, Log tab | That extension's lines, hook errors, the auto-disable reason, handlers over 50 ms | built (API 1.5, step 2) |
 | `php bin/extensions.php list` | State and last error | built |
-| `chim.dll` log | Sync lines: `extension_sync_done`, `extension_ignored`, `extension_sync_failed` | planned (step 1) |
-| Papyrus log | `CHIM_API` warnings, alias warnings | planned (step 3) |
+| `chim.dll` log | Sync lines: `extension_sync_done`, `extension_ignored`, `extension_sync_failed` | built (step 1) |
+| Papyrus log | `CHIM_API` warnings, alias warnings (`papyrus_deprecated_call` in the `chim.dll` log) | built (step 3) |
 | Hook trace (dev mode) | Per turn: extension, hook, time, changed yes or no | later |
 
 ## Testing
@@ -118,10 +118,10 @@ Later: `Chevo\Testing\ExtensionTestCase` with payload builders and an in-memory 
 
 | Language | What to use | Status |
 |---|---|---|
-| JSON | `"$schema"` in `extension.json` pointing at [extension.schema.json](extension.schema.json) | planned (step 2): chevo accepts the key |
+| JSON | `"$schema"` in `extension.json` pointing at [extension.schema.json](extension.schema.json) | built (API 1.5): chevo accepts the key |
 | PHP | Add a chevo checkout to your editor's include path for autocomplete of `Chevo\Managers\ExtensionManager\Api\*` | built (works today) |
 | PHP stubs | A stub package of the `Api` namespace | later |
-| Papyrus | Compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`. | planned (step 3) |
+| Papyrus | Compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`. | built (step 3) |
 | C++ | Include [CHIM_API.h](CHIM_API.h) | planned (step 4) |
 
 ## Release checklist

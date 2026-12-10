@@ -6,8 +6,8 @@ Goal: a survival mod tells NPCs how hungry the player is.
 |---|---|
 | `sendContextEvent` from Papyrus, `event_types` | built |
 | `game.event.recorded`, `store()`, `dialogue.context.sections` | built |
-| The section on every AI turn, `turnKind` | planned (step 2) |
-| `SetActorState` as a lighter alternative | planned (step 3) |
+| The section on every AI turn, `turnKind` | built (API 1.5, step 2) |
+| `SetActorState` as a lighter alternative | game side built (step 3); server side planned (step 3) |
 
 ## Manifest
 
@@ -76,9 +76,9 @@ public function register(ExtensionRegistrar $registrar): void
 ## Notes
 
 - `game.event.recorded` is deferred, so the section updates a moment after the event.
-- `store()` does not follow saves. Use `saveStore()` (step 2) if a loaded save must bring back the
+- `store()` does not follow saves. Use `saveStore()` if a loaded save must bring back the
   old level.
-- Until step 2 the section shows only on player turns. From step 2 it shows on every AI turn; check
+- The section shows on every AI turn; check
   `$sections->turnKind()` to leave it out of, for example, `narrator` turns.
 - For per-NPC facts that change fast, `CHIM_API.SetActorState(npc, "hunger-notes.level", "starving", 600)`
   (step 3) needs no PHP at all.

@@ -7,6 +7,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
 #include "features/bgl/BglAssignmentScope.h"
+#include "features/npcs/NpcControl.h"
 #include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
@@ -573,6 +574,9 @@ namespace chim {
         }
         if (std::find(self.playerReleased.begin(), self.playerReleased.end(), actor->GetFormID()) != self.playerReleased.end()) {
             return RpcOutcome::failure("player_released", "The player reset this actor; bgl.release acknowledges it first.");
+        }
+        if (NpcControl::get().isReleased(actor->GetFormID())) {
+            return RpcOutcome::failure("extension_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
         }
         std::string targetError;
         auto* target = targetOf(argParams.value("target", nlohmann::json()), targetError);

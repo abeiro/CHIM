@@ -5,6 +5,7 @@
 #include "skyrim/Crosshair.h"
 
 #include "core/Config.h"
+#include "features/extensions/NpcOverrides.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
@@ -687,7 +688,9 @@ namespace chim {
         if (argActor->IsPlayerRef()) {
             return true;
         }
-        return NpcRegistration::isAllowedKind(argActor) && player->GetPosition().GetDistance(argActor->GetPosition()) <= Config::get().listenDistance;
+        // A plugin's listen_distance override replaces [Context] ListenDistance around that NPC.
+        const auto reach = NpcOverrides::get().listenDistance(argActor->GetFormID(), Config::get().listenDistance);
+        return NpcRegistration::isAllowedKind(argActor) && player->GetPosition().GetDistance(argActor->GetPosition()) <= reach;
     }
 
     bool ActionEvents::isRepeat(RE::Actor* argActor, const std::string& argAction, std::chrono::seconds argWindow) {

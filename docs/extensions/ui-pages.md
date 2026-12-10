@@ -1,6 +1,6 @@
 # UI pages, assets and settings
 
-Status: planned (step 2), except where marked built. Today an extension has no pages. The
+Status: built (API 1.5, step 2). The
 Extensions page (built, labelled **Server Plugins** in the Settings menu,
 `/ui/configuration?tab=serverplugins`) lists extensions and edits their settings.
 
@@ -91,7 +91,7 @@ Files in the extension's `assets/` folder are served read-only at `/ui/ext/<id>/
 Built: the Extensions page has a settings dialog that renders the manifest `settings` and saves
 with `PATCH /api/v1/extensions/<id>/settings`.
 
-Planned (step 2), fixing that dialog rather than building a new page:
+Built (API 1.5), fixing that dialog rather than building a new page:
 
 - `llm_connector` and `tts_connector` settings show a picker of the user's connectors, not a number
   box.
@@ -101,9 +101,7 @@ Planned (step 2), fixing that dialog rather than building a new page:
 
 ## Extensions page
 
-Built: list, details, typed settings, enable and disable.
-
-Planned (step 2):
+Built: list, details, typed settings, enable and disable, and (API 1.5):
 
 | Part | Shows |
 |---|---|

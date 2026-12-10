@@ -4,6 +4,8 @@
 #include "skyrim/GameTask.h"
 
 #include "features/interact/InteractCompositions.h"
+#include "features/extensions/ExtensionApi.h"
+#include "skyrim/DeprecatedNatives.h"
 
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
@@ -146,6 +148,20 @@ namespace chim {
         std::int32_t getApiVersion(RE::StaticFunctionTag*) {
             return PluginActions::API_VERSION;
         }
+
+        // Old and new names of the action natives, for the CHIMInteractExtensions deprecation warnings.
+        constexpr char OLD_GET_API_VERSION[] = "CHIMInteractExtensions.GetApiVersion";
+        constexpr char NEW_GET_API_VERSION[] = "CHIM_API.GetApiVersion";
+        constexpr char OLD_REGISTER_ACTION[] = "CHIMInteractExtensions.RegisterAction";
+        constexpr char NEW_REGISTER_ACTION[] = "CHIM_API.RegisterAction";
+        constexpr char OLD_REGISTER_DIALOGUE[] = "CHIMInteractExtensions.RegisterDialogueAction";
+        constexpr char NEW_REGISTER_DIALOGUE[] = "CHIM_API.RegisterDialogueAction";
+        constexpr char OLD_UNREGISTER_ACTION[] = "CHIMInteractExtensions.UnregisterAction";
+        constexpr char NEW_UNREGISTER_ACTION[] = "CHIM_API.UnregisterAction";
+        constexpr char OLD_ACTION_PENDING[] = "CHIMInteractExtensions.IsActionPending";
+        constexpr char NEW_ACTION_PENDING[] = "CHIM_API.IsActionPending";
+        constexpr char OLD_COMPLETE_ACTION[] = "CHIMInteractExtensions.CompleteAction";
+        constexpr char NEW_COMPLETE_ACTION[] = "CHIM_API.CompleteAction";
     }
 
     PluginActions& PluginActions::get() {
@@ -183,13 +199,25 @@ namespace chim {
             spdlog::error("plugin_actions_not_registered reason=no_virtual_machine");
             return;
         }
-        argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, getApiVersion, false);
-        argVm->RegisterFunction("RegisterAction", SCRIPT_NAME, registerActionNative, false);
-        argVm->RegisterFunction("RegisterDialogueAction", SCRIPT_NAME, registerDialogueNative, false);
-        argVm->RegisterFunction("UnregisterAction", SCRIPT_NAME, unregisterActionNative, false);
-        argVm->RegisterFunction("IsActionPending", SCRIPT_NAME, actionPendingNative, false);
-        argVm->RegisterFunction("CompleteAction", SCRIPT_NAME, completeActionNative, false);
-        spdlog::info("plugin_actions_registered script={}", SCRIPT_NAME);
+        // The same natives are CHIM_API's (game-api.md); the CHIMInteractExtensions names stay as aliases that
+        // warn once per load. CHIM_API.GetApiVersion is ExtensionApi's game API version.
+        argVm->RegisterFunction("RegisterAction", ExtensionApi::SCRIPT_NAME, registerActionNative, false);
+        argVm->RegisterFunction("RegisterDialogueAction", ExtensionApi::SCRIPT_NAME, registerDialogueNative, false);
+        argVm->RegisterFunction("UnregisterAction", ExtensionApi::SCRIPT_NAME, unregisterActionNative, false);
+        argVm->RegisterFunction("IsActionPending", ExtensionApi::SCRIPT_NAME, actionPendingNative, false);
+        argVm->RegisterFunction("CompleteAction", ExtensionApi::SCRIPT_NAME, completeActionNative, false);
+        argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, DeprecatedAlias<&getApiVersion, OLD_GET_API_VERSION, NEW_GET_API_VERSION>::call, false);
+        argVm->RegisterFunction("RegisterAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::registerActionNative, OLD_REGISTER_ACTION, NEW_REGISTER_ACTION>::call, false);
+        argVm->RegisterFunction("RegisterDialogueAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::registerDialogueNative, OLD_REGISTER_DIALOGUE, NEW_REGISTER_DIALOGUE>::call, false);
+        argVm->RegisterFunction("UnregisterAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::unregisterActionNative, OLD_UNREGISTER_ACTION, NEW_UNREGISTER_ACTION>::call, false);
+        argVm->RegisterFunction("IsActionPending", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::actionPendingNative, OLD_ACTION_PENDING, NEW_ACTION_PENDING>::call, false);
+        argVm->RegisterFunction("CompleteAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::completeActionNative, OLD_COMPLETE_ACTION, NEW_COMPLETE_ACTION>::call, false);
+        spdlog::info("plugin_actions_registered script={} alias={}", ExtensionApi::SCRIPT_NAME, SCRIPT_NAME);
     }
 
     void PluginActions::runTimer(std::stop_token argStop) {

@@ -5,8 +5,8 @@ Goal: keep a journal of every location the player visits and show it on a page.
 | Part | Status |
 |---|---|
 | Migrations, `database()`, routes, `game.event.recorded`, `save.loaded` | built |
-| `pages`, `page()`, served `assets/` | planned (step 2) |
-| Any SQL in migrations (views, functions) | planned (step 2) |
+| `pages`, `page()`, served `assets/` | built (API 1.5, step 2) |
+| Any SQL in migrations (views, functions) | built (API 1.5, step 2) |
 
 ## Files
 

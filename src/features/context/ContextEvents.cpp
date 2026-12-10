@@ -3,6 +3,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/extensions/NpcOverrides.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -543,7 +544,9 @@ namespace chim {
                 break;
             }
             const auto actor = handle.get();
-            if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() || origin.GetDistance(actor->GetPosition()) > radius ||
+            // A plugin's listen_distance override replaces the radius around that NPC.
+            if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->Is3DLoaded() ||
+                origin.GetDistance(actor->GetPosition()) > NpcOverrides::get().listenDistance(actor->GetFormID(), radius) ||
                 !NpcRegistration::isAllowedKind(actor.get())) {
                 continue;
             }

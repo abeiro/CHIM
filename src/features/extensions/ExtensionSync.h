@@ -72,6 +72,17 @@ namespace chim {
         // The cached GetExtensionStatus code of argId: 0 when unknown, else the sync.md state code.
         int statusCode(const std::string& argId) const;
 
+        // The version the status cache holds for argId, or "".
+        std::string version(const std::string& argId) const;
+
+        // The value of setting argKey of argId from the last sync answer or status push, or nothing.
+        std::optional<nlohmann::json> setting(const std::string& argId, const std::string& argKey) const;
+
+        // Socket thread: a status push ({"type": "extensions.status", "status": {...}, "settings": {...}}) from the
+        // server. Merges it into the caches, shows a HUD line for each extension that turned failed and sends
+        // CHIM_ExtensionsReady.
+        void onStatusPush(const nlohmann::json& argData);
+
     private:
         // Why one extension's upload stopped, or nothing when it finished.
         struct UploadOutcome {
@@ -109,6 +120,12 @@ namespace chim {
         // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines.
         void report(const nlohmann::json& argStatus, bool argSyncFailed);
 
+        // Replaces the settings of each extension in argSettings ({"<id>": {"<key>": value}}). Locks mutex itself.
+        void mergeSettings(const nlohmann::json& argSettings);
+
+        // Sends CHIM_ExtensionsReady with the number of enabled extensions in the status cache.
+        void announceReady();
+
         // Shows argLines on the HUD now when a game is on screen, else keeps them for onLoadingFinished().
         void showLines(std::vector<std::string> argLines);
 
@@ -127,6 +144,8 @@ namespace chim {
         std::stop_source        runningStop;
         // Under mutex: id to the last status object from the server or the game.
         std::map<std::string, nlohmann::json> statusCache;
+        // Under mutex: id to its settings object from the last sync answer or status push.
+        std::map<std::string, nlohmann::json> settingsCache;
         // Under mutex: HUD lines waiting for a game on screen.
         std::vector<std::string> pendingLines;
         // Under mutex: the last lines shown, so a reconnect with the same outcome stays quiet.

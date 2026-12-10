@@ -242,6 +242,11 @@ namespace chim {
         // no order held it. False when orders are not available in this game.
         bool requestReset(RE::Actor& argActor, bool argOtherReleased);
 
+        // Game thread, from NpcControl when a plugin releases argActor: the next player update ends every order CHIM
+        // holds on it, like the reset key but without a notice and without dropping other NPCs' offers. apply() also
+        // refuses new orders for it while NpcControl says it is released. False when orders are not available.
+        bool requestRelease(RE::Actor& argActor);
+
         // Game thread, from a CHIM window button: queues Wait or Follow (argVerb) for argActor as the
         // player's own order, as the original's buttons gave it, without asking the server. The actor
         // must pass the same checks as a Director scene order (managed in argSession, near, eligible,
@@ -491,8 +496,8 @@ namespace chim {
 
         // Ends every order, pending change and alias CHIM holds on the NPC argActor (argFormId) names,
         // and lets its AI choose its own package again; the reset key's work on the player update.
-        // argOtherReleased counts for the notice (see requestReset).
-        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased);
+        // argOtherReleased counts for the notice (see requestReset). argQuiet (a plugin's release) shows none.
+        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased, bool argQuiet = false);
         // Halt AI Actions' work on the player update: ends the order or pending change of every slot and
         // shows one notice with how many NPCs were released.
         void halt();
@@ -556,6 +561,9 @@ namespace chim {
             bool otherReleased = false;
         };
         std::optional<ResetRequest> resetRequest;
+        // NPCs a plugin released (requestRelease), until the player update ends their orders without a notice.
+        // Bounded by NpcControl::MAX_RELEASED.
+        std::vector<ResetRequest> releaseRequests;
         std::atomic_bool resetQueued{false};
         // Halt AI Actions asked to end every order; the player update does it with halt().
         std::atomic_bool haltQueued{false};

@@ -1,7 +1,7 @@
 # Server API: hooks and services
 
 Status: each item is marked **built (API x.y)** or **planned (step N)**. "API" is chevo's
-`ExtensionApi::VERSION` (1.4.0 today). The PHP namespace of everything below is
+`ExtensionApi::VERSION` (1.5.0 on chevo `unstable`). The PHP namespace of everything below is
 `Chevo\Managers\ExtensionManager\Api` unless stated.
 
 chevo's own guides stay the deeper reference for built parts: `extensions/README.md` and
@@ -16,8 +16,8 @@ chevo's own guides stay the deeper reference for built parts: `extensions/README
 | Lazy loading | built (1.0) | The autoloader and entry class load only when a declared hook fires. |
 | Order | built (1.0) | By priority (lower first), then load order (required extensions first), then registration order. |
 | Failures | built (1.0) | Each handler runs in its own `try`/`catch`. 5 failures within 600 seconds switch the extension to `auto_disabled`. Handlers slower than 50 ms are logged. |
-| Sticky auto-disable | planned (step 1) | A sync never re-enables an auto-disabled extension ([sync.md](sync.md#transitions)). |
-| Worker reload | planned (step 1) | After an install, upgrade, enable or disable, the worker supervisor reloads its worker list. Today it reads the list once at start. |
+| Sticky auto-disable | built (step 1) | A sync never re-enables an auto-disabled extension ([sync.md](sync.md#transitions)). |
+| Worker reload | built (step 1) | After an install, upgrade, enable or disable, the worker supervisor reloads its worker list. |
 
 ## Registrar
 
@@ -32,7 +32,7 @@ chevo's own guides stay the deeper reference for built parts: `extensions/README
 | `route(string $method, string $pattern, callable $handler)` | built (1.0) | Answer `/api/v1/ext/<id>/<pattern>`. Listed in `provides.routes`, needs `http.routes`. |
 | `action(ActionProvider $provider, int $priority = 100)` | built (1.0, versioned 1.2) | Offer an action to NPCs ([actions](#actions)). |
 | `worker(WorkerInterface $worker)` | built (1.0) | Add a background worker ([workers](#workers)). |
-| `page(string $pageId, callable $handler)` | planned (step 2) | Give a page its Twig variables ([ui-pages.md](ui-pages.md#server-data)). Optional. |
+| `page(string $pageId, callable $handler)` | built (API 1.5, step 2) | Give a page its Twig variables ([ui-pages.md](ui-pages.md#server-data)). Optional. |
 
 ## Hooks
 
@@ -76,13 +76,9 @@ most 50 lines of at most 2,000 characters.
 
 ### Every AI turn and `turnKind`
 
-**Built today:** the dialogue hooks fire only on the ordinary player turn. Rechat follow-ups skip
-`dialogue.context.sections`, `dialogue.reply.parsed` and `dialogue.reply.completed`. Companion,
-bored, event and quest comments, the narrator and the director fire none of them. A prompt
-section added by an extension is missing from those turns.
-
-**Planned (step 2):** `dialogue.context.sections`, `dialogue.prompt.messages` and
-`dialogue.reply.completed` fire on every AI turn. Each of their payloads gains `turnKind()`:
+**Built (API 1.5, step 2):** `dialogue.context.sections`, `dialogue.prompt.messages` and
+`dialogue.reply.completed` fire on every AI turn. `extension_turn` is reserved until step 3 builds
+`startTurn()` and `claim()`. Each of their payloads gains `turnKind()`:
 
 | `turnKind` | Turn |
 |---|---|
@@ -113,7 +109,7 @@ for the whole answer, for every extension and every NPC.
 - `action()` requires `dialogue.reply.parsed` in the manifest `hooks`, so today **any extension
   with actions also turns off streaming**. Planned (step 3): `action()` no longer needs that hook,
   because core calls action handlers itself.
-- From step 2 the Extensions page shows a warning on extensions that declare either hook.
+- The Extensions page shows a warning on extensions that declare either hook (built, API 1.5).
 
 ### Planned hooks
 
@@ -136,7 +132,7 @@ actions that ran in game ([actions](#actions)). It runs in the result request, n
 `followUp()` makes the acting NPC say one line about the result, written from your instruction.
 `status` is `succeeded`, `failed`, `skipped`, `unknown` or `expired`.
 
-### Small hook additions (planned, step 2)
+### Small hook additions (planned, step 2; not in API 1.5.0)
 
 | Addition | What it does |
 |---|---|
@@ -157,8 +153,8 @@ so call them in handlers, never in `register()`.
 |---|---|---|
 | `id(): string`, `version(): string` | built (1.0) | From the manifest. |
 | `setting(string $name): mixed` | built (1.0) | Saved value or the declared default. Throws for an undeclared name. |
-| `setting(string $name, ?int $characterId)` | planned (step 2) | For `per_npc` settings: the NPC's override, else the global value. |
-| `log(int $level, string $message): void` | built (1.0) | `Chevo\Lib\Logger::ERROR`, `INFO` or `DEBUG`. Written under `Extension:<id>` in chevo's log. From step 2 shown in the extension's Log tab ([ui-pages.md](ui-pages.md#extensions-page)). |
+| `setting(string $name, ?int $characterId)` | built (API 1.5, step 2) | For `per_npc` settings: the NPC's override, else the global value. |
+| `log(int $level, string $message): void` | built (1.0) | `Chevo\Lib\Logger::ERROR`, `INFO` or `DEBUG`. Written under `Extension:<id>` in chevo's log. Shown in the extension's Log tab (built, API 1.5) ([ui-pages.md](ui-pages.md#extensions-page)). |
 
 ### Storage
 
@@ -166,10 +162,10 @@ so call them in handlers, never in `register()`.
 |---|---|---|---|
 | Per-NPC data | `npcData(int $characterId): array`, `setNpcData(int $characterId, array $data): bool` | Yes: part of the NPC row, copied by save points | built (1.0). Needs `npc.extensions_data`. 64 KB per NPC. `setNpcData` returns false on a stale read. |
 | Key/value store | `store(): ExtensionStore` with `get`, `set`, `delete`, `keys(prefix)` | No | built (1.0). Keys 1–200 characters, values up to 1 MB as JSON. |
-| Save-aware store | `saveStore(): ExtensionStore` | Yes | planned (step 2) |
+| Save-aware store | `saveStore(): ExtensionStore` | Yes | built (API 1.5, step 2) |
 | Own tables | `database(): ExtensionDatabase` | No (see below) | built (1.0). Needs `storage.tables`. |
 
-**Save-aware store (planned, step 2).** Same methods as `store()`. Each write is stamped with the
+**Save-aware store (built, API 1.5).** Same methods as `store()`. Each write is stamped with the
 playthrough and `gamets`. Loading an older save rewinds it to the newest values at or before the
 loaded `gamets`. A different playthrough sees its own values. Use it for state that must match the
 save, such as a quest stage or a timer.
@@ -191,7 +187,7 @@ Migrations:
   `core_extension_migrations` (built).
 - **Built today:** only table, index and sequence statements and row changes are allowed; every name
   must start with `ext_<snake>_`; functions are refused.
-- **Planned (step 2): any SQL.** The statement allowlist and the prefix rule are removed. Functions,
+- **Built (API 1.5): any SQL.** The statement allowlist and the prefix rule are removed. Functions,
   triggers, views and other schemas are allowed. The `ext_<snake>_` prefix stays the
   recommendation, so "Delete data" can find the tables. Objects without the prefix must be dropped
   by the extension's `.down.sql` files or `uninstall()`.
@@ -206,7 +202,7 @@ Reading core tables with SQL works, but core's schema may change in any chevo re
 
 ### LLM calls
 
-Planned (step 2). Needs `llm.call`.
+Built (API 1.5). Needs `llm.call`.
 
 ```php
 $text = $context->llm()->chat(
@@ -225,7 +221,7 @@ TTS calls from extensions are a later item.
 
 ### Core data: read
 
-Planned (step 2). Read-only helpers on `core()`. They are the stable way to read chevo's data.
+Built (API 1.5), except `player()->summary()`; `party()` returns `order` as null so far. Read-only helpers on `core()`. They are the stable way to read chevo's data.
 
 | Helper | Returns |
 |---|---|
@@ -240,7 +236,7 @@ Planned (step 2). Read-only helpers on `core()`. They are the stable way to read
 
 ### Core data: write
 
-Planned (step 2).
+Built (API 1.5), except `tagEvent()` and `events()->tags()`, which are planned.
 
 | Helper | What it does |
 |---|---|
@@ -291,7 +287,7 @@ interface GameService
 | Delay | `notify` and `sendModEvent` accept `['delay_seconds' => 1..3600]`. chevo holds the push and drops it on a load or disconnect. |
 | Rates | `notify` 4, `comment` 4, `sendModEvent` 8 per 10 seconds per extension. More return false. |
 | Lengths | `notify` 1–160 characters. `comment` details 2 KiB. `sendModEvent` JSON 4 KiB. `startTurn` instruction 1–4,000 characters, `asPlayer` 1–1,000. |
-| Wire | New RPC methods `ext.notify`, `ext.comment`, `ext.turn`, `ext.action`, `ext.mod_event`, `ext.override` on the notify server allowlist and in `chim.dll`'s RPC dispatcher. |
+| Wire | New RPC methods `ext.notify`, `ext.comment`, `ext.turn`, `ext.action`, `ext.mod_event`, `ext.override` on the notify server allowlist and in `chim.dll`'s RPC dispatcher. `chim.dll` handles all but `ext.turn` (step 3); shapes in [game-api.md](game-api.md#wire-messages-step-3). |
 
 `startTurn` runs the normal dialogue pipeline, so the speaker uses its own profile, memories and
 voice, and the line is stored like any reply. It follows the unprompted-speech gap rules: it waits
@@ -356,7 +352,7 @@ Built (1.0). A class implementing `Chevo\Workers\WorkerInterface` (`name()`, `de
 `pendingUnits()`, `run(WorkerLimits): WorkerReport`), listed in `provides.workers`. The supervisor
 runs it as `php bin/worker.php <id>:<name>`. Its exceptions count as extension failures.
 
-- Planned (step 1): the supervisor picks up new and removed workers without a restart.
+- Built (step 1): the supervisor picks up new and removed workers without a restart.
 - Later: interval workers and `wakeWorker(name)`.
 
 ## Errors and exceptions
@@ -366,6 +362,6 @@ runs it as `php bin/worker.php <id>:<name>`. Its exceptions count as extension f
 | `\InvalidArgumentException` | Bad argument: undeclared setting, too-long text, unknown section anchor. |
 | `\LogicException` | Missing permission. |
 | `GameNotConnectedException` (planned, step 3) | `startTurn` or `runAction` with no game connected. |
-| `LlmCallFailedException` (planned, step 2) | Every connector route failed. |
+| `LlmCallFailedException` (built, API 1.5) | Every connector route failed. |
 
 A throw inside a handler counts as one failure of the extension ([lifecycle](#lifecycle)).
