@@ -6,12 +6,15 @@
 
 #include "core/Uuid.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/extensions/ChimCppApi.h"
 #include "features/extensions/ExtensionActions.h"
 #include "features/extensions/ExtensionApi.h"
 #include "features/extensions/ExtensionTurns.h"
 #include "features/extensions/NpcOverrides.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
+#include "features/speech/SpeakerManager.h"
 #include "ui/ChatView.h"
 
 #include <algorithm>
@@ -23,6 +26,7 @@ namespace chim {
         constexpr std::size_t MAX_NOTIFY_CHARACTERS = 160;
         constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
         constexpr std::size_t MAX_MOD_EVENT_JSON_BYTES = 4096;
+        constexpr std::size_t MAX_SAY_CHARACTERS = 500;
 
         using PushHandler = RpcOutcome (*)(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush);
 
@@ -121,6 +125,9 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "event CHIM_Ext_<snake id>_<name>, str_arg up to 4 KiB and a finite num_arg are required.");
             }
             ExtensionApi::sendModEvent(event.get<std::string>(), text.get<std::string>(), static_cast<float>(number.get<double>()));
+            // SKSE plugins of the extension hear it through ChimApiV1 too, by the name without the prefix.
+            ChimCppApi::get().deliver(argPush.extensionId, ChimApi::PushKind::MOD_EVENT, event.get_ref<const std::string&>().substr(prefix.size()),
+                nlohmann::json{{"str_arg", text}, {"num_arg", number}}.dump());
             spdlog::info("extension_mod_event extension={} request_id={} event={} bytes={}", argPush.extensionId, argPush.requestId,
                 event.get_ref<const std::string&>(), text.get_ref<const std::string&>().size());
             return accepted();
@@ -152,6 +159,65 @@ namespace chim {
             }
             spdlog::info("extension_override_pushed extension={} request_id={} scope_id={}", argPush.extensionId, argPush.requestId,
                 scope.get_ref<const std::string&>());
+            return accepted();
+        }
+
+        // ext.say {speaker: {actor, character_id} or {narrator: true}, text, audio_file}: queues one fixed line on the speech
+        // queue, as a dialogue result's line. audio_file is a file name under the server's audio cache; "" shows text only.
+        RpcOutcome say(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
+            static const std::regex AUDIO_FILE(R"(^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$)");
+            const auto text = argParams.value("text", nlohmann::json());
+            const auto audio = argParams.value("audio_file", nlohmann::json(""));
+            if (!text.is_string() || text.get_ref<const std::string&>().empty() || characterCount(text.get_ref<const std::string&>()) > MAX_SAY_CHARACTERS ||
+                !audio.is_string() || (!audio.get_ref<const std::string&>().empty() &&
+                    (!std::regex_match(audio.get_ref<const std::string&>(), AUDIO_FILE) || audio.get_ref<const std::string&>().find("..") != std::string::npos))) {
+                return RpcOutcome::failure("bad_params", "text (1-500 characters) and audio_file (a cache file name or \"\") are required.");
+            }
+            const auto speakerField = argParams.value("speaker", nlohmann::json());
+            SpeechLine line;
+            if (speakerField.is_object() && speakerField.value("narrator", nlohmann::json(false)) == true) {
+                line.speakerId = SpeechLine::NARRATOR_ID;
+            } else {
+                auto* speaker = ExtensionRpc::actorOf(speakerField.is_object() ? speakerField.value("actor", nlohmann::json()) : nlohmann::json());
+                if (!speaker || speaker->IsPlayerRef()) {
+                    return RpcOutcome::failure("actor_not_found", "speaker.actor must name a loaded NPC, or speaker.narrator be true.");
+                }
+                line.speakerId = speaker->GetFormID();
+            }
+            line.text = text.get<std::string>();
+            line.audioPath = audio.get<std::string>();
+            line.utteranceId = "ext-" + argPush.requestId;
+            line.originEpoch = argPush.session.localEpoch;
+            // The speaker reports a full queue and logs a refusal; a skipped line (muted, busy mouth, gone) is logged there.
+            if (!SpeakerManager::get().say(std::move(line))) {
+                return RpcOutcome::failure("busy", "The speech queue did not take the line.");
+            }
+            spdlog::info("extension_say extension={} request_id={} speaker={} audio={}", argPush.extensionId, argPush.requestId,
+                speakerField.dump().substr(0, 120), !audio.get_ref<const std::string&>().empty());
+            return accepted();
+        }
+
+        // ext.interrupt {target: {all: true}, {narrator: true} or {actor, character_id}}: stops the target's speech and
+        // drops its waiting lines.
+        RpcOutcome interrupt(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
+            const auto target = argParams.value("target", nlohmann::json());
+            if (!target.is_object()) {
+                return RpcOutcome::failure("bad_params", "target is required.");
+            }
+            if (target.value("all", nlohmann::json(false)) == true) {
+                SpeakerManager::get().stopAll();
+            } else if (target.value("narrator", nlohmann::json(false)) == true) {
+                // A narrator reply still being prepared counts as waiting narration, so it is cancelled with the lines.
+                NarratorDialogue::cancel(argPush.session, "extension_interrupt");
+                SpeakerManager::get().stopSpeaker(SpeechLine::NARRATOR_ID);
+            } else {
+                auto* actor = ExtensionRpc::actorOf(target.value("actor", nlohmann::json()));
+                if (!actor || actor->IsPlayerRef()) {
+                    return RpcOutcome::failure("actor_not_found", "target.actor must name a loaded NPC.");
+                }
+                SpeakerManager::get().stopSpeaker(actor->GetFormID());
+            }
+            spdlog::info("extension_interrupt extension={} request_id={} target={}", argPush.extensionId, argPush.requestId, target.dump().substr(0, 120));
             return accepted();
         }
 
@@ -197,5 +263,7 @@ namespace chim {
         add<modEvent>(MOD_EVENT_METHOD);
         add<scopedOverride>(OVERRIDE_METHOD);
         add<action>(ACTION_METHOD);
+        add<say>(SAY_METHOD);
+        add<interrupt>(INTERRUPT_METHOD);
     }
 }

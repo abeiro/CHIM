@@ -5,6 +5,7 @@
 #include "features/extensions/ExtensionActions.h"
 
 #include "core/Text.h"
+#include "features/extensions/ChimCppApi.h"
 #include "features/extensions/ExtensionApi.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "net/ApiClient.h"
@@ -141,6 +142,15 @@ namespace chim {
             failure = "load";
         } else if (!actor || (request.targetId && !target)) {
             failure = "actor_gone";
+        } else if (ChimCppApi::get().hasListener(request.extension)) {
+            // An SKSE plugin of the extension listens: it gets the action instead of the script, and answers with
+            // ChimApiV1::completeRequest under the same deadline.
+            const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", request.targetId},
+                {"value", request.value}, {"args_json", request.argsJson}};
+            ChimCppApi::get().deliver(request.extension, ChimApi::PushKind::ACTION, request.action, call.dump());
+            spdlog::info("extension_action_dispatched request_id={} extension={} action={} listener=cpp actor={:08X}", request.requestId,
+                request.extension, request.action, request.actorId);
+            return;
         } else if (!vm) {
             failure = "no_virtual_machine";
         } else {

@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 1, level 0. chim.dll registers these natives from build step 3.
+{Game API for CHIM 4 plugins, game API 1, level 1. chim.dll registers these natives from build step 3.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/extensions/game-api.md}
 
@@ -96,3 +96,12 @@ Bool Function IsActionPending(Form handler, String requestId, Int step) Global N
 
 ; Same as CHIMInteractExtensions: reports the outcome of a registered action.
 Bool Function CompleteAction(Form handler, String requestId, Int step, String status, String detail) Global Native
+
+; ----- Player surroundings and input (level 1) -----
+
+; Returns how many living actors within radius game units of the player are hostile to the player or in
+; combat. radius is 1 to 8192. Returns -1 for a radius out of range or while no game is loaded.
+Int Function GetHostilesNearPlayer(Float radius) Global Native
+
+; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
+Bool Function IsInputCaptured() Global Native

@@ -6,6 +6,7 @@
 
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
+#include "features/extensions/ExtensionApi.h"
 #include "features/extensions/NpcOverrides.h"
 #include "features/speech/NamedGesture.h"
 #include "features/speech/HeadTracking.h"
@@ -188,24 +189,36 @@ namespace chim {
         // Cleared when speak() returns. This is the same line the speaking window already owns.
         class PreparedSpeaker {
         public:
-            // Records the actor for the whole of speak(), before sound starts.
-            PreparedSpeaker(std::mutex& argMutex, RE::FormID& argSlot, RE::FormID argActor) : mutex(argMutex), slot(argSlot) {
+            // Records the actor for the whole of speak(), before sound starts, together with a new line serial, so
+            // stopSpeaker() can name this one line (the narrator's actor is 0, so the serial says a line is there).
+            PreparedSpeaker(std::mutex& argMutex, RE::FormID& argSlot, std::uint64_t& argLineSlot, std::uint64_t& argNextLine, RE::FormID argActor)
+                : mutex(argMutex), slot(argSlot), lineSlot(argLineSlot) {
                 std::lock_guard lock(mutex);
                 slot = argActor;
+                lineSlot = ++argNextLine;
+                line = lineSlot;
             }
 
             // Clears that record when speak() leaves, on every path.
             ~PreparedSpeaker() {
                 std::lock_guard lock(mutex);
                 slot = 0;
+                lineSlot = 0;
+            }
+
+            // The serial of the line this scope records.
+            std::uint64_t serial() const {
+                return line;
             }
 
             PreparedSpeaker(const PreparedSpeaker&) = delete;
             PreparedSpeaker& operator=(const PreparedSpeaker&) = delete;
 
         private:
-            std::mutex& mutex;
-            RE::FormID& slot;
+            std::mutex&    mutex;
+            RE::FormID&    slot;
+            std::uint64_t& lineSlot;
+            std::uint64_t  line = 0;
         };
     }
 
@@ -429,6 +442,31 @@ namespace chim {
             spdlog::info("speech_line_skipped reason=rechat_ended utterance_id={} {}", entry.line.utteranceId, playbackIds(entry.line));
             report(entry.line, SpeechOutcome::SKIPPED);
         }
+    }
+
+    void SpeakerManager::stopSpeaker(RE::FormID argSpeakerId) {
+        // Waiting lines of the speaker, and the parts of a reply an NPC speaker owns, are dropped and reported skipped
+        // outside the lock, so a group still ends once. Its line in speak() stops at the next check; other speakers
+        // keep theirs, so no stop generation changes.
+        std::deque<QueuedLine> dropped;
+        {
+            std::lock_guard lock(mutex);
+            std::deque<QueuedLine> kept;
+            for (auto& entry : queue) {
+                const bool owned = entry.line.speakerId == argSpeakerId ||
+                    (entry.group && argSpeakerId != SpeechLine::NARRATOR_ID && entry.line.groupActorId == argSpeakerId);
+                (owned ? dropped : kept).push_back(std::move(entry));
+            }
+            queue.swap(kept);
+            if (preparedLine != 0 && preparedSpeaker == argSpeakerId) {
+                interruptedLine = preparedLine;
+            }
+        }
+        prefetchWakeUp.notify_one();
+        for (const auto& entry : dropped) {
+            report(entry.line, SpeechOutcome::SKIPPED);
+        }
+        spdlog::info("speech_speaker_stopped speaker={:08X} dropped={}", argSpeakerId, dropped.size());
     }
 
     void SpeakerManager::stopObsoleteNarrator() {
@@ -840,7 +878,8 @@ namespace chim {
         // 4. End: close the mouth and stop the audio.
         // A stop or microphone hold is checked before the begin task, before BFA and play, and on every
         // tick, so a line downloaded across a stop never makes a sound.
-        PreparedSpeaker prepared(mutex, preparedSpeaker, argLine.speakerId);
+        PreparedSpeaker prepared(mutex, preparedSpeaker, preparedLine, lineSerials, argLine.speakerId);
+        const auto      lineSerial = prepared.serial();
         std::uint64_t readingOrigin = 0;
         if (argLine.readingPassage) {
             bool current = false;
@@ -864,7 +903,8 @@ namespace chim {
         bool       heard = false;
         const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
-            if (stopGeneration.load() != argGeneration || (argLine.commentCurrent && !argLine.commentCurrent()) ||
+            // stopSpeaker() names this line when an extension interrupts its speaker.
+            if (stopGeneration.load() != argGeneration || interruptedLine.load() == lineSerial || (argLine.commentCurrent && !argLine.commentCurrent()) ||
                 (argLine.journalCurrent && !argLine.journalCurrent())) {
                 return true;
             }
@@ -1488,6 +1528,11 @@ namespace chim {
                 author = Text::from(actor->GetDisplayFullName());
             }
             ChatView::addLine(author, argLine.subtitle.empty() ? argLine.text : argLine.subtitle, "npc");
+        }
+        // Plugins hear every AI line as it starts (CHIM_LineSpoken); a game line is the game's own. The narrator has no sender.
+        if (!argLine.gameLine) {
+            ExtensionApi::sendModEvent(ExtensionApi::LINE_SPOKEN_EVENT, argLine.subtitle.empty() ? argLine.text : argLine.subtitle, 0.0f,
+                argLine.speakerId == SpeechLine::NARRATOR_ID ? 0 : actor->GetFormID());
         }
 
         // The vanilla voice stays silent until the line's cleanup task gives it back.

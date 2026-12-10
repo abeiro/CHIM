@@ -204,6 +204,10 @@ namespace chim {
         // being prepared is reported skipped. Companion comment and combat bark lines are left alone.
         void dropWaitingLines();
 
+        // An extension interrupted argSpeakerId (an NPC, or NARRATOR_ID for narration lines; any thread): its waiting lines
+        // are dropped and reported skipped, and its line being prepared or spoken stops. Other speakers are left alone.
+        void stopSpeaker(RE::FormID argSpeakerId);
+
         // Stops a narrator line after its feature witness was invalidated.
         void stopObsoleteNarrator();
 
@@ -391,6 +395,11 @@ namespace chim {
         RE::FormID              speakingActor = 0;
         // Under mutex. Set for the whole of speak(), including the download before sound starts.
         RE::FormID              preparedSpeaker = 0;
+        // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.
+        std::uint64_t           preparedLine = 0;
+        std::uint64_t           lineSerials = 0;
+        // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
+        std::atomic<std::uint64_t> interruptedLine{0};
         std::condition_variable quiet;
         // Under mutex: the take that holds the microphone, 0 when none.
         std::uint64_t           microphoneHolder = 0;

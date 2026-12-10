@@ -122,7 +122,7 @@ Later: `Chevo\Testing\ExtensionTestCase` with payload builders and an in-memory 
 | PHP | Add a chevo checkout to your editor's include path for autocomplete of `Chevo\Managers\ExtensionManager\Api\*` | built (works today) |
 | PHP stubs | A stub package of the `Api` namespace | later |
 | Papyrus | Compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`. | built (step 3) |
-| C++ | Include [CHIM_API.h](CHIM_API.h) | planned (step 4) |
+| C++ | Include [CHIM_API.h](CHIM_API.h) | built (game API level 1) |
 
 ## Release checklist
 

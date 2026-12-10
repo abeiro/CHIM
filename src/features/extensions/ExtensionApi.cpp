@@ -14,10 +14,20 @@
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
+#include "ui/BackgroundLifeView.h"
+#include "ui/BrowserView.h"
+#include "ui/ChatView.h"
+#include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
+#include "ui/HistoryView.h"
+#include "ui/InteractView.h"
+#include "ui/MasterMenuView.h"
+#include "ui/SettingsView.h"
+#include "ui/UtilitiesView.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <regex>
 #include <vector>
 
@@ -81,6 +91,8 @@ namespace chim {
         argVm->RegisterFunction("SetActorState", SCRIPT_NAME, setActorState, true);
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
         argVm->RegisterFunction("CompleteRequest", SCRIPT_NAME, completeRequest, true);
+        argVm->RegisterFunction("GetHostilesNearPlayer", SCRIPT_NAME, getHostilesNearPlayer, false);
+        argVm->RegisterFunction("IsInputCaptured", SCRIPT_NAME, isInputCaptured, false);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
 
@@ -111,6 +123,50 @@ namespace chim {
         }
         spdlog::info("chim_api_ready epoch={}", LoadEpoch::ready());
         sendModEvent(READY_EVENT, "", static_cast<float>(API_VERSION));
+        // Removals the last sync listed and this game has not heard yet, after CHIM_Ready.
+        ExtensionSync::get().sendRemovedEvents();
+    }
+
+    void ExtensionApi::onMenuChanged(const std::string& argMenuName, bool argOpening) {
+        // The main menu and loading screens before a game come with no script listening, so they are not sent.
+        if (!LoadEpoch::isReady(LoadEpoch::ready())) {
+            return;
+        }
+        sendModEvent(argOpening ? MENU_OPENED_EVENT : MENU_CLOSED_EVENT, argMenuName, 0.0f);
+    }
+
+    std::int32_t ExtensionApi::hostilesNearPlayer(float argRadius) {
+        // Loaded actors live in the high process list; walking the cell grid with TES::ForEachReference crashes in
+        // interiors on 1.6.1170, so it is not used.
+        if (!ActorCondition::onMainThread() || !std::isfinite(argRadius) || argRadius < 1.0f || argRadius > MAX_HOSTILE_RADIUS ||
+            !LoadEpoch::isReady(LoadEpoch::ready())) {
+            return -1;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!player || !processLists) {
+            return -1;
+        }
+        const auto   origin = player->GetPosition();
+        std::int32_t count = 0;
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead() || !actor->Is3DLoaded()) {
+                continue;
+            }
+            const auto distance = origin.GetDistance(actor->GetPosition());
+            if (std::isfinite(distance) && distance <= argRadius && (actor->IsHostileToActor(player) || actor->IsInCombat())) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    bool ExtensionApi::inputCaptured() {
+        // Each of these windows takes the keyboard while it is open.
+        return ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || MasterMenuView::isVisible() ||
+            SettingsView::isVisible() || ConfigManagerView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() ||
+            BackgroundLifeView::isVisible() || UtilitiesView::isVisible();
     }
 
     void ExtensionApi::onServerConnected() {
@@ -255,8 +311,12 @@ namespace chim {
     }
 
     bool ExtensionApi::confirm(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argText, std::string argToken) {
+        return get().confirmQuestion(argNpc, std::move(argText), std::move(argToken), {});
+    }
+
+    bool ExtensionApi::confirmQuestion(RE::Actor* argNpc, std::string argText, std::string argToken, std::function<void(int)> argDone) {
         // Off the game thread the question is opened by a game task: True then means "asked", and a refusal arrives
-        // as CHIM_Confirmed with 0, which plugins already treat as cancelled.
+        // as CHIM_Confirmed (or argDone) with 0, which plugins already treat as cancelled.
         const auto characters = characterCount(argText);
         if (!argNpc || characters == 0 || characters > MAX_CONFIRM_TEXT_CHARACTERS || argToken.size() > MAX_CONFIRM_TOKEN_BYTES) {
             spdlog::warn("chim_api_confirm_refused reason=arguments characters={} token_bytes={}", characters, argToken.size());
@@ -264,10 +324,17 @@ namespace chim {
         }
         const auto npc = argNpc->GetFormID();
         if (ActorCondition::onMainThread()) {
-            return get().openQuestion(npc, argText, argToken);
+            return openQuestion(npc, argText, argToken, CONFIRM_TIMEOUT, std::move(argDone));
         }
-        GameTask::add(SKSE::GetTaskInterface(), [npc, text = std::move(argText), token = std::move(argToken)]() {
-            if (!get().openQuestion(npc, text, token)) {
+        GameTask::add(SKSE::GetTaskInterface(), [this, npc, text = std::move(argText), token = std::move(argToken), done = std::move(argDone)]() mutable {
+            const bool answered = static_cast<bool>(done);
+            auto       refused = done;
+            if (openQuestion(npc, text, token, CONFIRM_TIMEOUT, std::move(done))) {
+                return;
+            }
+            if (answered) {
+                refused(0);
+            } else {
                 sendModEvent(CONFIRMED_EVENT, token, 0.0f, npc);
             }
         });
@@ -356,5 +423,15 @@ namespace chim {
 
     bool ExtensionApi::completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail) {
         return ExtensionActions::get().complete(argRequestId, Text::folded(argStatus), argDetail);
+    }
+
+    std::int32_t ExtensionApi::getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius) {
+        // Registered for the game thread, where the process list may be read.
+        return hostilesNearPlayer(argRadius);
+    }
+
+    bool ExtensionApi::isInputCaptured(RE::StaticFunctionTag*) {
+        // Registered for the game thread, where the views change their state.
+        return inputCaptured();
     }
 }

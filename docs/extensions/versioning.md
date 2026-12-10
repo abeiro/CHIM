@@ -6,8 +6,8 @@
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
 | chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.7.2) |
-| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.0, step 3) |
-| C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | planned (step 4) |
+| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
+| C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
 | `CHIMInteractExtensions` | integer | `GetApiVersion()` (1) | built |
 
@@ -33,6 +33,13 @@ an extension that uses them raises its `api` range.
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
 manifest that has them gets a clear error naming the key.
+
+## Game API levels
+
+| Level | Adds | Status |
+|---|---|---|
+| 1.0 | Step 3: `CHIM_API`, its mod events and the step 3 pushes | built |
+| 1.1 | `GetHostilesNearPlayer`, `IsInputCaptured`, `CHIM_LineSpoken`, `CHIM_MenuOpened`, `CHIM_MenuClosed`, `CHIM_ExtensionRemoved`, the C++ API `ChimApiV1`, and handling of the chevo API 1.8 pushes `ext.say` and `ext.interrupt` | built |
 
 ## Ranges
 

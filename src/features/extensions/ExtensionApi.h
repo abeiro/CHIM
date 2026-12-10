@@ -3,8 +3,10 @@
 // docs/extensions/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
 // (SendContextEvent, RequestComment, SetMouthBusy, IsMouthBusy) and PluginActions (the action registry).
 //
-// Mod events sent here: CHIM_Ready, CHIM_ExtensionsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed and
-// CHIM_Ext_<snake>_<name>. CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
+// Mod events sent here: CHIM_Ready, CHIM_ExtensionsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
+// CHIM_Ext_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken and ExtensionSync
+// CHIM_ExtensionRemoved through sendModEvent. CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
+// The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
 #pragma once
 
@@ -26,13 +28,19 @@ namespace chim {
         static constexpr auto SCRIPT_NAME = "CHIM_API";
         // Game API version and the additive level within it (versioning.md).
         static constexpr std::int32_t API_VERSION = 1;
-        static constexpr std::int32_t API_LEVEL = 0;
+        static constexpr std::int32_t API_LEVEL = 1;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto EXTENSIONS_READY_EVENT = "CHIM_ExtensionsReady";
         static constexpr auto SERVER_CONNECTED_EVENT = "CHIM_ServerConnected";
         static constexpr auto SERVER_LOST_EVENT = "CHIM_ServerLost";
         static constexpr auto CONFIRMED_EVENT = "CHIM_Confirmed";
+        static constexpr auto LINE_SPOKEN_EVENT = "CHIM_LineSpoken";
+        static constexpr auto MENU_OPENED_EVENT = "CHIM_MenuOpened";
+        static constexpr auto MENU_CLOSED_EVENT = "CHIM_MenuClosed";
+        static constexpr auto EXTENSION_REMOVED_EVENT = "CHIM_ExtensionRemoved";
+        // Largest radius GetHostilesNearPlayer accepts, in game units.
+        static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
 
         static constexpr auto ACTOR_STATE_PATH = "/api/v1/extensions/actor-state";
         static constexpr std::size_t MAX_CONFIRM_TEXT_CHARACTERS = 200;
@@ -59,6 +67,22 @@ namespace chim {
         void onServerConnected();
         void onServerLost();
 
+        // Any thread, from the menu event sink: sends CHIM_MenuOpened or CHIM_MenuClosed with the menu name while a game is loaded.
+        void onMenuChanged(const std::string& argMenuName, bool argOpening);
+
+        // Any thread: the checks and the question of CHIM_API.Confirm. Without argDone the answer is the CHIM_Confirmed
+        // mod event; with it, argDone hears it on the game thread instead. Off the game thread the question opens in a
+        // game task, so True means asked and a refusal then answers 0.
+        bool confirmQuestion(RE::Actor* argNpc, std::string argText, std::string argToken, std::function<void(int)> argDone);
+
+        // Game thread: living actors within argRadius of the player that are hostile to the player or in combat, or -1
+        // for a radius out of range, no game loaded or another thread. Reads the high process list, never the cell grid
+        // walk TES::ForEachReference does.
+        static std::int32_t hostilesNearPlayer(float argRadius);
+
+        // True while a CHIM window has the keyboard: the chat, a prompt or one of CHIM's menus. Read on the game thread.
+        static bool inputCaptured();
+
         // Game thread, after each player update: ends a Confirm question that timed out or lost the screen.
         void onPlayerUpdate();
 
@@ -71,6 +95,8 @@ namespace chim {
         bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);
 
     private:
+        friend class ChimCppApi;
+
         // The one Confirm question shown at a time.
         struct Question {
             std::uint64_t                         dialogToken = 0;
@@ -114,6 +140,8 @@ namespace chim {
         static bool setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds);
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
         static bool completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail);
+        static std::int32_t getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius);
+        static bool isInputCaptured(RE::StaticFunctionTag*);
 
         std::mutex              mutex;
         std::optional<Question> question;

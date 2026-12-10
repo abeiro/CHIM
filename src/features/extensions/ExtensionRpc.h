@@ -6,6 +6,8 @@
 //   ext.mod_event  the mod event CHIM_Ext_<snake>_<name> to Papyrus
 //   ext.override   BeginOverride or EndOverride for a scene (NpcOverrides)
 //   ext.action     an extension action run in game (ExtensionActions)
+//   ext.say        one fixed line for an NPC or the narrator, on the speech queue (SpeakerManager)
+//   ext.interrupt  stops the speech of everyone, the narrator or one NPC and drops their waiting lines
 // Every call names its load (playthrough_id, session_id), its extension_id and its request_id. A call for a load the
 // game no longer plays is answered not_in_game; any other well-formed call is answered {"accepted": true} at once and
 // its work runs on the owner's own path.
@@ -29,6 +31,8 @@ namespace chim {
         static constexpr auto MOD_EVENT_METHOD = "ext.mod_event";
         static constexpr auto OVERRIDE_METHOD = "ext.override";
         static constexpr auto ACTION_METHOD = "ext.action";
+        static constexpr auto SAY_METHOD = "ext.say";
+        static constexpr auto INTERRUPT_METHOD = "ext.interrupt";
 
         // The fields every push carries, checked against the ready load.
         struct Push {

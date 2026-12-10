@@ -28,7 +28,7 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | LLM calls | `llm()->chat()` with the user's connectors | built (API 1.5, step 2) |
 | Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions | built (API 1.6, step 3) |
 | Unprompted speech | Claim or skip idle lines, Rechat, narration and core comments | built (API 1.6, step 3) |
-| Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API planned (step 4) |
+| Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API, `ext.say`/`ext.interrupt` and the level 1 events built (game API level 1) |
 
 ## Build steps
 
@@ -99,7 +99,7 @@ is a full two-half plugin.
 | [server-api.md](server-api.md) | Hooks, payloads and every `ExtensionContext` service | authors, chevo |
 | [core-events.md](core-events.md) | Core event types and payloads | authors, chevo |
 | [game-api.md](game-api.md) | `CHIM_API` Papyrus, mod events, C++ API, aliases | authors, CHIM_4 |
-| [CHIM_API.psc](CHIM_API.psc), [CHIM_API.h](CHIM_API.h) | Reference script (built, step 3) and header (planned, step 4) | authors, CHIM_4 |
+| [CHIM_API.psc](CHIM_API.psc), [CHIM_API.h](CHIM_API.h) | Reference script (built, step 3) and header (built, game API level 1) | authors, CHIM_4 |
 | [ui-pages.md](ui-pages.md) | Plugin pages, assets, settings UI, the Extensions page | authors, chevo |
 | [sync.md](sync.md) | Install lifecycle and wire protocol | CHIM_4, chevo |
 | [versioning.md](versioning.md) | Versions, ranges, deprecation | everyone |
