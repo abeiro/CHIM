@@ -33,6 +33,7 @@
     },
     "license": {"type": "string", "maxLength": 100},
     "homepage": {"type": "string", "maxLength": 500},
+    "image": {"description": "API 1.9.1: a picture shown on Server Plugins; a .png, .jpg, .jpeg, .webp or .gif file under assets/, at most 1 MiB.", "type": "string", "pattern": "^assets/([A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP]|[gG][iI][fF])$"},
     "api": {"$ref": "#/$defs/range"},
     "php": {"$ref": "#/$defs/range"},
     "requires": {

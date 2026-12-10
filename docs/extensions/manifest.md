@@ -23,7 +23,8 @@ Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.0). 
 | `description` | string | no | built | At most 500 characters. |
 | `authors` | array | no | built | A list. Each entry `{"name", "email"?, "url"?}` by convention. |
 | `license` | string | no | built | At most 100 characters. |
-| `homepage` | string | no | built | At most 500 characters. |
+| `homepage` | string | no | built | At most 500 characters. A GitHub repo URL gives the plugin a **Download** button (its releases page) on Server Plugins. |
+| `image` | string | no | built (1.9.1) | A picture shown on Server Plugins: a `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` file under `assets/`, at most 1 MiB, inside the extension folder. Served at `/api/v1/extensions/<id>/image`. Needs `"api": "^1.9.1"`. |
 | `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.4`. |
 | `php` | string | no | built | A range against the server's PHP version. |
 | `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-and-conflicts). |
