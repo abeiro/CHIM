@@ -1,0 +1,12 @@
+[
+  {
+    "name": "offer_embrace",
+    "kind": "dialogue",
+    "description": "Offer the player an embrace.",
+    "targets": ["living_actor"],
+    "item": "forbidden",
+    "value": { "min": 0, "max": 0, "whole": true },
+    "harmful": false,
+    "dispatch": { "script": "OStimScenesChim", "function": "OnChimAction" }
+  }
+]

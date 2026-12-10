@@ -1,0 +1,3 @@
+[
+  { "key": "in_scene", "label": "Busy in a scene with", "applies_to": "actor", "ttl_max_seconds": 600 }
+]

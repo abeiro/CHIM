@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
+  "title": "CHIM extension manifest, schema 1",
+  "description": "extension.json at the root of a .chimext archive. Spec: docs/extensions/manifest.md. Host-side checks that need the archive (folder and api agreement, data levels, autoload paths) are not expressed here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "name", "version", "api", "runs_on"],
+  "properties": {
+    "schema": { "const": 1 },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 31,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "not": { "enum": ["chim", "turbo", "core"] }
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "maxLength": 500 },
+    "authors": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "email": { "type": "string", "maxLength": 200 },
+          "url": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+    "license": { "type": "string", "maxLength": 100 },
+    "homepage": { "type": "string", "maxLength": 500, "pattern": "^https?://" },
+    "version": { "$ref": "#/$defs/version" },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "game": { "$ref": "#/$defs/range" },
+        "data": { "$ref": "#/$defs/range" },
+        "chevo": { "$ref": "#/$defs/range" },
+        "turbo": { "$ref": "#/$defs/range" }
+      }
+    },
+    "runs_on": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["chevo", "turbo"] }
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extensions": { "$ref": "#/$defs/idRanges" },
+        "plugins": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[^/\\\\:*?\"<>|]+\\.([Ee][Ss][MmPpLl])$" }
+        },
+        "skse": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      }
+    },
+    "conflicts": { "$ref": "#/$defs/idRanges" },
+    "settings": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "additionalProperties": { "$ref": "#/$defs/setting" }
+    },
+    "chevo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entry", "autoload"],
+      "properties": {
+        "entry": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$" },
+        "autoload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["psr-4"],
+          "properties": {
+            "psr-4": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": { "pattern": "^(?!Chevo\\\\)[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)*\\\\$" },
+              "additionalProperties": { "type": "string", "pattern": "^chevo/" }
+            }
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$" }
+        },
+        "provides": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workers": { "$ref": "#/$defs/stringList" },
+            "context_sections": { "$ref": "#/$defs/stringList" },
+            "response_fields": { "$ref": "#/$defs/stringList" },
+            "actions": { "$ref": "#/$defs/stringList" },
+            "editable_entities": { "$ref": "#/$defs/stringList" },
+            "entities": { "$ref": "#/$defs/stringList" },
+            "routes": { "$ref": "#/$defs/stringList" },
+            "prompt_templates": { "$ref": "#/$defs/stringList" },
+            "llm_drivers": { "$ref": "#/$defs/stringList" },
+            "tts_drivers": { "$ref": "#/$defs/stringList" },
+            "pages": { "$ref": "#/$defs/stringList" }
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+$" }
+        },
+        "php": { "$ref": "#/$defs/range" }
+      }
+    }
+  },
+  "$defs": {
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "range": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[0-9A-Za-z.^~*<>=|, -]+$"
+    },
+    "idRanges": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "maxLength": 31, "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+      "additionalProperties": { "$ref": "#/$defs/range" }
+    },
+    "stringList": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "setting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "default"],
+      "properties": {
+        "type": { "enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector"] },
+        "default": {},
+        "label": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
+        "per_profile": { "type": "boolean" },
+        "per_npc": { "type": "boolean" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "enum": ["string", "text"] } } }, "then": { "properties": { "default": { "type": "string" } } } },
+        { "if": { "properties": { "type": { "const": "integer" } } }, "then": { "properties": { "default": { "type": "integer" } } } },
+        { "if": { "properties": { "type": { "const": "number" } } }, "then": { "properties": { "default": { "type": "number" } } } },
+        { "if": { "properties": { "type": { "const": "boolean" } } }, "then": { "properties": { "default": { "type": "boolean" } } } },
+        { "if": { "properties": { "type": { "enum": ["llm_connector", "tts_connector"] } } }, "then": { "properties": { "default": { "type": "integer", "minimum": 0 } } } },
+        { "if": { "properties": { "type": { "const": "enum" } } }, "then": { "required": ["options"], "properties": { "default": { "type": "string" }, "options": true } } }
+      ]
+    }
+  }
+}

@@ -4,6 +4,8 @@ Papyrus functions in `CHIM_Functions` that other mods (such as `chim-ostim`) cal
 happens in the game. They are declared at the end of `papyrus/Source/CHIM_Functions.psc` and
 implemented in `src/skyrim/Papyrus.cpp`.
 
+The frozen [extension spec](extensions/README.md) supersedes the API in this file once it is implemented.
+
 ## Context events: `sendContextEvent`
 
 ```papyrus
