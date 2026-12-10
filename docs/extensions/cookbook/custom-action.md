@@ -5,8 +5,8 @@ Goal: an NPC may decide to give the player a torch. The game does the giving.
 | Part | Status |
 |---|---|
 | `VersionedActionProvider`, `provides.actions` | built (API 1.2) |
-| Manifest `actions` with `game.script`, `cooldown_seconds`, `available_to` | planned (step 3) |
-| `OnChimAction`, `CompleteRequest`, `extension.action.completed`, `followUp()` | planned (step 3) |
+| Manifest `actions` with `game.script`, `cooldown_seconds`, `available_to` | built (API 1.6, step 3) |
+| `OnChimAction`, `CompleteRequest`, `extension.action.completed`, `followUp()` | built (API 1.6, step 3) |
 
 ## Manifest
 
@@ -18,7 +18,7 @@ Goal: an NPC may decide to give the player a torch. The game does the giving.
   "api": "^1.6",
   "entry": "TorchBearer\\TorchBearerExtension",
   "autoload": {"psr-4": {"TorchBearer\\": "src/"}},
-  "hooks": ["dialogue.context.sections", "dialogue.reply.parsed", "extension.action.completed"],
+  "hooks": ["dialogue.context.sections", "extension.action.completed"],
   "provides": {"actions": ["GiveTorch"]},
   "actions": {
     "GiveTorch": {
@@ -30,7 +30,7 @@ Goal: an NPC may decide to give the player a torch. The game does the giving.
 }
 ```
 
-`dialogue.reply.parsed` is required for actions until step 3 removes that rule. It turns off line
+Since API 1.6 actions no longer need `dialogue.reply.parsed`, so this extension keeps line
 streaming ([server-api.md](../server-api.md#streaming-warning)).
 
 ## PHP

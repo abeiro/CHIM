@@ -8,7 +8,7 @@ kept.
 |---|---|
 | `dialogue.reply.completed`, workers, `database()` | built |
 | `llm()->chat()`, `llm_connector` setting picker, `core()` helpers | built (API 1.5, step 2) |
-| `dialogue.unprompted.decide`, `game()->startTurn()`, `game()->notify()` | planned (step 3) |
+| `dialogue.unprompted.decide`, `game()->startTurn()`, `game()->notify()` | built (API 1.6, step 3) |
 
 ## Manifest (parts)
 

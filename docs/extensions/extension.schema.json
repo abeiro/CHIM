@@ -100,7 +100,8 @@
           "playthrough.started",
           "relationship.evaluation.context",
           "dialogue.unprompted.decide",
-          "extension.action.completed"
+          "extension.action.completed",
+          "core.action.completed"
         ]
       }
     },

@@ -5,7 +5,7 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.5.0) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.7.2) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.0, step 3) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | planned (step 4) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
@@ -26,7 +26,8 @@ an extension that uses them raises its `api` range.
 | 1.5.0 | Step 2: every-turn hooks with `turnKind`, `core()`, `llm()`, `saveStore()`, `pages` and `page()`, `per_npc`, any SQL, `$schema`; refuses the unused manifest keys | built |
 | 1.6.0 | Step 3: `game()`, `actions` in the manifest, `extension.action.completed`, `dialogue.unprompted.decide`, overrides | built |
 | 1.7.0 | The step 2 items 1.5.0 left out (`core()->player()->summary()`, `tagEvent()` with `events()->tags()`, `withVoiceParams()`, `DialogueRequestPayload::skip()`), and for ports: `core()->relationship()->get()`, `core()->npcs()->list()` and `byName()`, `summary()` `equipped` and `naked` | built |
-| 1.7.1 | The game's actor state facts (`SetActorState`, `POST extensions/actor-state`), capability `actor_state` | built |
+| 1.7.1 | The game's actor state facts (`SetActorState`, `POST extensions/actor-state`). Capability: `actor_state` | built |
+| 1.7.2 | `relationship()->adjust()`/`setType()` toward the player, `core.action.completed`. Capabilities: `relationship_player_write`, `core_action_completed` | built |
 | 1.8.0 | Step 4: anything the author kit needs on the server side | planned (step 4) |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in

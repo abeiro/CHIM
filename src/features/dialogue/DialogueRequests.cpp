@@ -1770,6 +1770,18 @@ namespace chim {
                 DialogueResults::releaseOlderReplies(repliesTicket);
                 spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
                     Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
+                // An extension skipped the line (status "ignored"): no reply follows, so the waiting status goes now.
+                const auto status = argResponse.body.is_object() ? argResponse.body.find("status") : argResponse.body.end();
+                if (status != argResponse.body.end() && status->is_string() && status->get_ref<const std::string&>() == "ignored") {
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, [session]() {
+                            if (LoadEpoch::matches(session)) {
+                                ChatView::setStatus({});
+                            }
+                        });
+                    }
+                    return;
+                }
                 // The server names the NPC that will answer (after its extensions): it turns to the
                 // player now, before the reply is generated. Older servers send no responder_rid.
                 if (argResponse.body.is_object()) {
