@@ -32,15 +32,15 @@ and from step 2 through `core()->events()->recent()`.
 | Game-recorded types posted to `/api/v1/context/event`: `ambient_dialogue`, `menu_dialogue`, `location`, `npc.action`, `player.action`, and every `ext.*` type | yes | yes |
 | `time.skip` | **no**: the wait path answers before the filter runs | yes |
 | Server-recorded types: `dialogue`, `book.read`, `memory.recall`, `bgl.thought`, `bgl.conversation`, `editor.event` | no | yes |
-| `quest.objective_displayed`, `quest.journal` | no | **no**, by design today |
+| `quest.objective_displayed` | no | planned (step 2) |
+| `quest.journal` | no | no: a prompt section, not an event line |
 
 Plan items (step 2), not built:
 
 - `time.skip` reaches `game.event.received` too, after the wait path has classified it.
-- `quest.objective_displayed` reaches `game.event.recorded`.
-
-chevo's `ContextEventType` comment says quest events "never reach the extension event hooks" on
-purpose, so the quest item needs a maintainer decision before it is built.
+- `quest.objective_displayed` reaches `game.event.recorded`. Owner decision (2026-12-09): quest
+  events are exposed to extensions. Step 2 also changes chevo's `ContextEventType` comment, which
+  says today that quest events never reach the extension event hooks.
 
 ## Core types
 

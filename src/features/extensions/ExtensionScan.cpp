@@ -1,0 +1,446 @@
+// ExtensionScan implementation. Hashing uses Windows CNG (bcrypt). File hashes are kept in a cache keyed
+// by full path, size and last-write time, so a folder that did not change is not read again.
+
+#include "features/extensions/ExtensionScan.h"
+
+#include <spdlog/spdlog.h>
+
+#include <Windows.h>
+#include <bcrypt.h>
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <unordered_map>
+#include <utility>
+
+namespace chim {
+    namespace {
+        namespace fs = std::filesystem;
+
+        // Cache file layout version; a file with another version is rebuilt.
+        constexpr int           CACHE_VERSION = 1;
+        constexpr std::size_t   READ_CHUNK_BYTES = 1024 * 1024;
+        constexpr std::uint32_t MAX_REQUIRES_PLUGINS = 32;
+        constexpr std::uint32_t MAX_REQUIRES_SKSE = 16;
+
+        // SHA-256 through Windows CNG; the handles are released when it goes out of scope.
+        class Sha256 {
+        public:
+            Sha256() {
+                // One provider and one hash object per digest keeps the class simple; the cost is small next to file reads.
+                ready = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0)) &&
+                        BCRYPT_SUCCESS(BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0));
+            }
+
+            ~Sha256() {
+                // Release in reverse order of creation.
+                if (hash) {
+                    BCryptDestroyHash(hash);
+                }
+                if (algorithm) {
+                    BCryptCloseAlgorithmProvider(algorithm, 0);
+                }
+            }
+
+            Sha256(const Sha256&) = delete;
+            Sha256& operator=(const Sha256&) = delete;
+
+            // Adds argSize bytes; false when hashing failed.
+            bool append(const char* argData, std::size_t argSize) {
+                return ready && BCRYPT_SUCCESS(BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(argData)), static_cast<ULONG>(argSize), 0));
+            }
+
+            // Ends the digest and returns it as lowercase hex, or nothing when hashing failed.
+            std::optional<std::string> finish() {
+                std::array<unsigned char, 32> bytes{};
+                if (!ready || !BCRYPT_SUCCESS(BCryptFinishHash(hash, bytes.data(), static_cast<ULONG>(bytes.size()), 0))) {
+                    return std::nullopt;
+                }
+                constexpr std::string_view HEX = "0123456789abcdef";
+                std::string text;
+                text.reserve(bytes.size() * 2);
+                for (const auto byte : bytes) {
+                    text.push_back(HEX[byte >> 4]);
+                    text.push_back(HEX[byte & 0xF]);
+                }
+                return text;
+            }
+
+        private:
+            BCRYPT_ALG_HANDLE  algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            bool               ready = false;
+        };
+
+        // One remembered file hash.
+        struct CachedHash {
+            std::uint64_t size = 0;
+            std::int64_t  writeTime = 0;
+            std::string   sha256;
+        };
+        using HashCache = std::unordered_map<std::string, CachedHash>;
+
+        // A path as UTF-8 with / separators.
+        std::string toUtf8(const fs::path& argPath) {
+            const auto text = argPath.generic_u8string();
+            return std::string(text.begin(), text.end());
+        }
+
+        // ASCII lowercase copy, for plugin names and case collisions.
+        std::string lower(std::string argText) {
+            std::transform(argText.begin(), argText.end(), argText.begin(), [](unsigned char argChar) {
+                return static_cast<char>(argChar >= 'A' && argChar <= 'Z' ? argChar - 'A' + 'a' : argChar);
+            });
+            return argText;
+        }
+
+        // Windows links and junctions are never followed or uploaded.
+        bool isReparsePoint(const fs::path& argPath) {
+            const auto attributes = GetFileAttributesW(argPath.c_str());
+            return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        }
+
+        // A relative path the server accepts: at most MAX_PATH_BYTES, no control characters, no empty or dot-dot segment.
+        bool isValidPath(const std::string& argPath) {
+            if (argPath.empty() || argPath.size() > ExtensionScan::MAX_PATH_BYTES || argPath.front() == '/' || argPath.back() == '/' ||
+                argPath.find("//") != std::string::npos) {
+                return false;
+            }
+            for (const auto character : argPath) {
+                const auto code = static_cast<unsigned char>(character);
+                if (code < 0x20 || code == 0x7F || character == '\\') {
+                    return false;
+                }
+            }
+            return argPath != ".." && !argPath.starts_with("../") && argPath.find("/../") == std::string::npos && !argPath.ends_with("/..");
+        }
+
+        // True when any segment of argRelative starts with a dot, such as .git/ or .vs/.
+        bool isHiddenPath(const fs::path& argRelative) {
+            for (const auto& segment : argRelative) {
+                const auto text = segment.native();
+                if (!text.empty() && text.front() == L'.') {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Reads the cache; a missing, unreadable or foreign file gives an empty cache, which is then rebuilt.
+        HashCache loadCache(const fs::path& argFile) {
+            HashCache cache;
+            if (argFile.empty()) {
+                return cache;
+            }
+            std::ifstream stream(argFile, std::ios::binary);
+            if (!stream) {
+                return cache;
+            }
+            const auto document = nlohmann::json::parse(stream, nullptr, false);
+            if (!document.is_object() || document.value("version", 0) != CACHE_VERSION || !document.contains("files") || !document["files"].is_object()) {
+                spdlog::warn("extension_hash_cache_rebuilt reason=unreadable");
+                return cache;
+            }
+            for (const auto& [path, entry] : document["files"].items()) {
+                if (entry.is_object() && entry.contains("size") && entry["size"].is_number_unsigned() && entry.contains("time") &&
+                    entry["time"].is_number_integer() && entry.contains("sha256") && entry["sha256"].is_string() &&
+                    entry["sha256"].get_ref<const std::string&>().size() == 64) {
+                    cache[path] = {entry["size"].get<std::uint64_t>(), entry["time"].get<std::int64_t>(), entry["sha256"].get<std::string>()};
+                }
+            }
+            return cache;
+        }
+
+        // Writes the cache through a temporary file, so a crash never leaves half a file behind.
+        void saveCache(const fs::path& argFile, const HashCache& argCache) {
+            if (argFile.empty()) {
+                return;
+            }
+            auto files = nlohmann::json::object();
+            for (const auto& [path, entry] : argCache) {
+                files[path] = {{"size", entry.size}, {"time", entry.writeTime}, {"sha256", entry.sha256}};
+            }
+            const nlohmann::json document = {{"version", CACHE_VERSION}, {"files", std::move(files)}};
+            auto temporary = argFile;
+            temporary += L".tmp";
+            {
+                std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+                stream << document.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                if (!stream) {
+                    spdlog::warn("extension_hash_cache_not_saved reason=write_failed");
+                    return;
+                }
+            }
+            std::error_code error;
+            fs::rename(temporary, argFile, error);
+            if (error) {
+                spdlog::warn("extension_hash_cache_not_saved reason=rename_failed error={}", error.message());
+            }
+        }
+
+        // Hashes one file in chunks, or nothing when it cannot be read.
+        std::optional<std::string> hashFile(const fs::path& argFile) {
+            std::ifstream stream(argFile, std::ios::binary);
+            if (!stream) {
+                return std::nullopt;
+            }
+            Sha256 digest;
+            std::string buffer(READ_CHUNK_BYTES, '\0');
+            while (stream) {
+                stream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto count = static_cast<std::size_t>(stream.gcount());
+                if (count > 0 && !digest.append(buffer.data(), count)) {
+                    return std::nullopt;
+                }
+            }
+            if (!stream.eof()) {
+                return std::nullopt;
+            }
+            return digest.finish();
+        }
+
+        // Reads the manifest. Sets argExtension.error to bad_manifest when it cannot be used. Returns false when
+        // the folder must be ignored because the manifest names another id.
+        bool readManifest(ScannedExtension& argExtension, const ExtensionScanInput& argInput) {
+            const auto file = argExtension.folder / ExtensionScan::MANIFEST_NAME;
+            std::error_code error;
+            const auto size = fs::file_size(file, error);
+            if (error || size > ExtensionScan::MAX_MANIFEST_BYTES) {
+                spdlog::warn("extension_manifest_refused id={} reason={}", argExtension.id, error ? "missing" : "too_large");
+                argExtension.error = "bad_manifest";
+                return true;
+            }
+            std::ifstream stream(file, std::ios::binary);
+            const auto manifest = nlohmann::json::parse(stream, nullptr, false);
+            if (!manifest.is_object() || !manifest.contains("id") || !manifest["id"].is_string()) {
+                spdlog::warn("extension_manifest_refused id={} reason=not_parsed", argExtension.id);
+                argExtension.error = "bad_manifest";
+                return true;
+            }
+            if (manifest["id"].get_ref<const std::string&>() != argExtension.id) {
+                spdlog::warn("extension_ignored folder={} reason=name_mismatch", argExtension.id);
+                return false;
+            }
+            const auto version = manifest.find("version");
+            if (version != manifest.end() && version->is_string() && version->get_ref<const std::string&>().size() <= 64) {
+                argExtension.version = version->get<std::string>();
+            }
+
+            // requires.plugins and requires.skse are checked here because only the game knows what is loaded.
+            const auto requirements = manifest.find("requires");
+            if (requirements == manifest.end() || !requirements->is_object()) {
+                return true;
+            }
+            const auto plugins = requirements->find("plugins");
+            if (plugins != requirements->end() && plugins->is_array()) {
+                std::uint32_t count = 0;
+                for (const auto& plugin : *plugins) {
+                    if (!plugin.is_string() || ++count > MAX_REQUIRES_PLUGINS) {
+                        continue;
+                    }
+                    const auto& name = plugin.get_ref<const std::string&>();
+                    if (std::find(argInput.loadedPlugins.begin(), argInput.loadedPlugins.end(), lower(name)) == argInput.loadedPlugins.end()) {
+                        argExtension.missing.push_back(name);
+                    }
+                }
+            }
+            const auto skse = requirements->find("skse");
+            if (skse != requirements->end() && skse->is_array()) {
+                std::uint32_t count = 0;
+                for (const auto& plugin : *skse) {
+                    if (!plugin.is_string() || ++count > MAX_REQUIRES_SKSE) {
+                        continue;
+                    }
+                    const auto& name = plugin.get_ref<const std::string&>();
+                    if (!argInput.isSksePluginLoaded || !argInput.isSksePluginLoaded(name)) {
+                        argExtension.missing.push_back(name);
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Lists the folder's files and checks the layout limits. Sets argExtension.error on the first problem.
+        void listFiles(ScannedExtension& argExtension) {
+            std::error_code error;
+            fs::recursive_directory_iterator entry(argExtension.folder, fs::directory_options::skip_permission_denied, error);
+            std::set<std::string> lowerPaths;
+            for (; !error && entry != fs::recursive_directory_iterator(); entry.increment(error)) {
+                const auto relative = entry->path().lexically_relative(argExtension.folder);
+                std::error_code entryError;
+                // Hidden folders and links are not entered, and their files are not listed.
+                if (isHiddenPath(relative) || isReparsePoint(entry->path())) {
+                    if (entry->is_directory(entryError)) {
+                        entry.disable_recursion_pending();
+                    }
+                    continue;
+                }
+                if (!entry->is_regular_file(entryError)) {
+                    continue;
+                }
+                const auto path = toUtf8(relative);
+                if (path == ExtensionScan::LISTING_NAME) {
+                    spdlog::info("extension_file_ignored id={} path={} reason=reserved_name", argExtension.id, path);
+                    continue;
+                }
+                if (!isValidPath(path) || !lowerPaths.insert(lower(path)).second) {
+                    spdlog::warn("extension_refused id={} reason=bad_layout path={}", argExtension.id, path);
+                    argExtension.error = "bad_layout";
+                    return;
+                }
+                const auto size = entry->file_size(entryError);
+                if (entryError) {
+                    error = entryError;
+                    break;
+                }
+                argExtension.size += size;
+                if (argExtension.files.size() >= ExtensionScan::MAX_FILES || size > ExtensionScan::MAX_FILE_BYTES ||
+                    argExtension.size > ExtensionScan::MAX_FOLDER_BYTES) {
+                    spdlog::warn("extension_refused id={} reason=too_large path={} files={} size={}", argExtension.id, path, argExtension.files.size() + 1,
+                        argExtension.size);
+                    argExtension.error = "too_large";
+                    return;
+                }
+                argExtension.files.push_back({path, entry->path(), size, {}});
+            }
+            if (error) {
+                spdlog::warn("extension_refused id={} reason=bad_layout error=\"{}\"", argExtension.id, error.message());
+                argExtension.error = "bad_layout";
+            }
+        }
+
+        // Hashes every listed file, reusing cached hashes, then builds the list and the folder hash.
+        void hashFiles(ScannedExtension& argExtension, const HashCache& argOldCache, HashCache& argNewCache) {
+            // Byte order of the UTF-8 paths, as sha256sum lists them.
+            std::sort(argExtension.files.begin(), argExtension.files.end(), [](const ExtensionFile& argLeft, const ExtensionFile& argRight) {
+                return argLeft.path < argRight.path;
+            });
+            std::size_t hashed = 0;
+            for (auto& file : argExtension.files) {
+                std::error_code error;
+                const auto writeTime = fs::last_write_time(file.fullPath, error).time_since_epoch().count();
+                const auto key = toUtf8(file.fullPath);
+                const auto cached = argOldCache.find(key);
+                if (!error && cached != argOldCache.end() && cached->second.size == file.size && cached->second.writeTime == writeTime) {
+                    file.sha256 = cached->second.sha256;
+                } else {
+                    const auto digest = hashFile(file.fullPath);
+                    if (!digest) {
+                        spdlog::warn("extension_refused id={} reason=bad_layout path={} detail=unreadable", argExtension.id, file.path);
+                        argExtension.error = "bad_layout";
+                        return;
+                    }
+                    file.sha256 = *digest;
+                    ++hashed;
+                }
+                if (!error) {
+                    argNewCache[key] = {file.size, writeTime, file.sha256};
+                }
+                argExtension.listing += file.sha256 + "  " + file.path + "\n";
+            }
+            const auto folderHash = ExtensionScan::sha256(argExtension.listing);
+            if (!folderHash) {
+                spdlog::error("extension_refused id={} reason=bad_layout detail=hash_failed", argExtension.id);
+                argExtension.error = "bad_layout";
+                return;
+            }
+            argExtension.folderHash = *folderHash;
+            spdlog::info("extension_hashed id={} files={} hashed={} cached={}", argExtension.id, argExtension.files.size(), hashed,
+                argExtension.files.size() - hashed);
+        }
+    }
+
+    std::vector<ScannedExtension> ExtensionScan::run(const ExtensionScanInput& argInput) {
+        // 1. Folder names in ASCII order, valid ids only, at most MAX_EXTENSIONS.
+        std::vector<ScannedExtension> extensions;
+        std::error_code error;
+        if (!fs::is_directory(argInput.root, error)) {
+            spdlog::info("extension_scan_done count=0 reason=no_folder");
+            return extensions;
+        }
+        static const std::regex ID_PATTERN("^[a-z][a-z0-9]*(-[a-z0-9]+)*$");
+        std::vector<std::string> names;
+        for (fs::directory_iterator entry(argInput.root, fs::directory_options::skip_permission_denied, error); !error && entry != fs::directory_iterator();
+             entry.increment(error)) {
+            const auto name = toUtf8(entry->path().filename());
+            if (name.starts_with('.') || isReparsePoint(entry->path())) {
+                continue;
+            }
+            std::error_code entryError;
+            if (!entry->is_directory(entryError)) {
+                spdlog::info("extension_ignored path={} reason=not_a_folder", name);
+                continue;
+            }
+            if (name.size() > 64 || !std::regex_match(name, ID_PATTERN)) {
+                spdlog::warn("extension_ignored folder={} reason=bad_id", name);
+                continue;
+            }
+            names.push_back(name);
+        }
+        if (error) {
+            spdlog::warn("extension_scan_incomplete error=\"{}\"", error.message());
+        }
+        std::sort(names.begin(), names.end());
+        if (names.size() > MAX_EXTENSIONS) {
+            for (std::size_t index = MAX_EXTENSIONS; index < names.size(); ++index) {
+                spdlog::warn("extension_ignored folder={} reason=too_many", names[index]);
+            }
+            names.resize(MAX_EXTENSIONS);
+        }
+
+        // 2. Each folder: manifest, requires, file list and limits, then hashes.
+        const auto oldCache = loadCache(argInput.cacheFile);
+        HashCache  newCache;
+        for (const auto& name : names) {
+            ScannedExtension extension;
+            extension.id = name;
+            extension.folder = argInput.root / fs::path(std::u8string(name.begin(), name.end()));
+            if (!readManifest(extension, argInput)) {
+                continue;
+            }
+            if (!extension.error) {
+                listFiles(extension);
+            }
+            if (!extension.error) {
+                hashFiles(extension, oldCache, newCache);
+            }
+            if (extension.error) {
+                extension.folderHash.clear();
+                extension.listing.clear();
+            }
+            spdlog::info("extension_scanned id={} version={} files={} size={} folder_hash={} missing={} error={}", extension.id, extension.version,
+                extension.files.size(), extension.size, extension.folderHash, extension.missing.size(), extension.error.value_or("none"));
+            extensions.push_back(std::move(extension));
+        }
+        saveCache(argInput.cacheFile, newCache);
+        spdlog::info("extension_scan_done count={}", extensions.size());
+        return extensions;
+    }
+
+    nlohmann::json ExtensionScan::syncEntry(const ScannedExtension& argExtension) {
+        // files and size cover the listed files only; the generated list itself is not counted.
+        return {
+            {"id", argExtension.id},
+            {"version", argExtension.version},
+            {"folder_hash", argExtension.folderHash},
+            {"files", argExtension.files.size()},
+            {"size", argExtension.size},
+            {"missing", argExtension.missing},
+            {"error", argExtension.error ? nlohmann::json(*argExtension.error) : nlohmann::json(nullptr)},
+        };
+    }
+
+    std::optional<std::string> ExtensionScan::sha256(const std::string& argBytes) {
+        // One digest over the whole string.
+        Sha256 digest;
+        if (!digest.append(argBytes.data(), argBytes.size())) {
+            return std::nullopt;
+        }
+        return digest.finish();
+    }
+}

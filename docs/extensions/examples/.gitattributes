@@ -1,2 +1,2 @@
-# Keep sample files byte-identical on every checkout, so checksums.sha256 stays valid.
+# Keep sample files byte-identical on every checkout, so the sample's folder hash is the same everywhere.
 * text eol=lf

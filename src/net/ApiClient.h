@@ -149,11 +149,23 @@ namespace chim {
         ApiResponse postInteractPlan(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int INTERACT_PLAN_TIMEOUT_SECONDS = 60;
 
+        // Sends one chunk of an extension file (PUT, application/octet-stream) outside the ordered queue, so
+        // dialogue never waits behind an upload. Blocks up to EXTENSION_CHUNK_TIMEOUT_SECONDS; call it from a
+        // worker thread. argStop cancels it as for postWav().
+        ApiResponse putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const;
+        static constexpr int EXTENSION_CHUNK_TIMEOUT_SECONDS = 60;
+
+        // Asks the server to install an uploaded extension (POST without a body) outside the ordered queue. The
+        // server runs migrations inside this request, so it blocks up to EXTENSION_INSTALL_TIMEOUT_SECONDS.
+        ApiResponse postExtensionInstall(const std::string& argPath, std::stop_token argStop) const;
+        static constexpr int EXTENSION_INSTALL_TIMEOUT_SECONDS = 120;
+
     private:
+        // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,
             std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
-            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES) const;
+            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES, bool argPut = false) const;
         enum class Method { GET, POST, PATCH, PUT, DELETE_ };
 
         struct Request {

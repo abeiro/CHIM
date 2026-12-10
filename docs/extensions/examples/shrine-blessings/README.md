@@ -27,7 +27,6 @@ The folder mirrors the mod's `Data` folder:
 | [migrations/0001_create_log.sql](SKSE/Plugins/CHIM/Extensions/shrine-blessings/migrations/0001_create_log.sql) and [.down.sql](SKSE/Plugins/CHIM/Extensions/shrine-blessings/migrations/0001_create_log.down.sql) | server | Own table, with a down migration so downgrades work |
 | [ui/blessings.twig](SKSE/Plugins/CHIM/Extensions/shrine-blessings/ui/blessings.twig) | server | A page in chevo's shell |
 | [assets/blessings.css](SKSE/Plugins/CHIM/Extensions/shrine-blessings/assets/blessings.css) | server | A served asset |
-| [checksums.sha256](SKSE/Plugins/CHIM/Extensions/shrine-blessings/checksums.sha256) | server | Written by the PowerShell in [author-kit.md](../../author-kit.md#checksums) |
 
 ## The ESP
 
@@ -49,8 +48,7 @@ Make `ShrineBlessings.esp` in the Creation Kit:
    `CHIM_API.pex`.
 2. Put `ShrineBlessings.esp`, `Scripts/ShrineBlessingsChim.pex` and the
    `SKSE/Plugins/CHIM/Extensions/shrine-blessings/` folder in one mod.
-3. Write `checksums.sha256` again after any change to the extension folder.
-4. Start the game. CHIM uploads and enables the extension on connect.
+3. Start the game. CHIM uploads and enables the extension on connect.
 
 ## Try it
 

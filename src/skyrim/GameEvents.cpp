@@ -12,6 +12,7 @@
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglMapTiles.h"
 #include "features/bgl/BglRoster.h"
+#include "features/extensions/ExtensionSync.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
@@ -583,6 +584,8 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                // Extension folders are scanned and hashed on a background thread; the sync waits for that scan.
+                ExtensionSync::get().startScan();
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();
@@ -1137,6 +1140,7 @@ namespace chim {
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
+                    ExtensionSync::get().onLoadingFinished();
                 }
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();

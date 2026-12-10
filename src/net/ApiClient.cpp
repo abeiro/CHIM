@@ -310,8 +310,19 @@ namespace chim {
             64 * 1024);
     }
 
+    ApiResponse ApiClient::putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const {
+        // A chunk is at most 1 MiB; the answer is a short JSON object.
+        return postBinary(argPath, argBytes, "application/octet-stream", argStop, {}, std::chrono::seconds(EXTENSION_CHUNK_TIMEOUT_SECONDS),
+            64 * 1024, true);
+    }
+
+    ApiResponse ApiClient::postExtensionInstall(const std::string& argPath, std::stop_token argStop) const {
+        // The install answer is one status object.
+        return postBinary(argPath, {}, "application/json", argStop, {}, std::chrono::seconds(EXTENSION_INSTALL_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
-        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer) const {
+        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
         // comes before the whole body is written only sets a flag, and the upload progress callback
         // abandons the request; once the body is written the lock is free and stop() closes the
@@ -351,7 +362,8 @@ namespace chim {
         };
         const httplib::Headers headers(argHeaders.begin(), argHeaders.end());
         const auto startedAt = std::chrono::steady_clock::now();
-        const auto result = client.Post(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress);
+        const auto result = argPut ? client.Put(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress)
+                                   : client.Post(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress);
 
         bool cancelled = false;
         {

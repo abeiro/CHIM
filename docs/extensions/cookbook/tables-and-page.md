@@ -13,7 +13,6 @@ Goal: keep a journal of every location the player visits and show it on a page.
 ```text
 travel-journal/
   extension.json
-  checksums.sha256
   src/TravelJournalExtension.php
   migrations/0001_create_visits.sql
   migrations/0001_create_visits.down.sql
