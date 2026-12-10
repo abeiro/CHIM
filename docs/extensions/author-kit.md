@@ -17,13 +17,13 @@ All run inside chevo, in WSL: `php bin/extensions.php <command>`.
 | `settings <id> [name=value …]` | built | Reads or writes settings |
 | `uninstall <id> [--delete-data]` | built | Removes a disabled extension |
 | `pack <folder>` | built (step 1) | Checks the manifest and the [layout limits](layout.md#limits), and prints the folder hash |
-| `new <id> [--with section,action,page,event,worker,papyrus] [<target>]` | built (API 1.8.2) | Writes a working plugin skeleton |
+| `new <id> [--with section,action,page,web,event,worker,papyrus] [<target>]` | built (API 1.8.2; `web` 1.9.0) | Writes a working plugin skeleton |
 | `link <folder>`, `unlink <id>` | built (API 1.8.2) | Dev mode: run an extension straight from a local folder |
 | `try <id> <hook> --fixture <file.json>` | later | Runs one hook with a saved payload |
 
 ## Scaffold
 
-Built (API 1.8.2). `php bin/extensions.php new my-mod --with section,action,page,event,worker,papyrus
+Built (API 1.8.2). `php bin/extensions.php new my-mod --with section,action,page,web,event,worker,papyrus
 /mnt/c/Mods` writes `/mnt/c/Mods/my-mod/` (the current folder when no target is given). It needs no
 database, and it refuses chevo's own `extensions/` folder, the extension store and an existing
 `my-mod` folder. The skeleton loads and runs as it is:
@@ -37,6 +37,7 @@ my-mod/
     src/MyModWorker.php       when --with worker
     migrations/0001_init.sql  the ext_my_mod_notes table, and 0001_init.down.sql
     ui/main.twig              when --with page
+    web/index.php             when --with web, with web/about.html and web/style.css
     assets/main.js
     README.md
   Scripts/Source/MyModChim.psc   when --with papyrus: OnChimAction and a SendContextEvent call
@@ -49,6 +50,7 @@ my-mod/
 | `section` | A prompt section named after the id: the `prompt_line` setting and the newest notes |
 | `action` | `MyModAction`, a versioned server action with a 60-second cooldown |
 | `page` | Page `main` and route `GET notes`, with `http.routes` |
+| `web` | API 1.9 (`api` becomes `^1.9`). The `web` folder and page `dashboard` (`url` `web/index.php`, frame `none`): a whole custom page with `$web->navBar()`, a form POST kept in `store()`, a `?format=json` answer, and a static `about.html` ([ui-pages.md](ui-pages.md#custom-web-pages)) |
 | `event` | Context event type `noticed`, stored as a note by `game.event.recorded` |
 | `worker` | Worker `my-mod-tidy`, every hour, deleting old notes |
 | `papyrus` | The script; brings `event` along. With `action`, the action gets `game.script` and a follow-up line |
@@ -88,7 +90,7 @@ $list = [Text.Encoding]::UTF8.GetBytes(($lines | ForEach-Object { "$_`n" }) -joi
 
 ## Dev mode
 
-Built (API 1.8.2). Edit PHP, Twig, the manifest or the migrations and see the change on the next
+Built (API 1.8.2). Edit PHP, Twig, web files, the manifest or the migrations and see the change on the next
 request, without packing or restarting Skyrim.
 
 ```bash

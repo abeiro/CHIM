@@ -1,7 +1,7 @@
 # Server API: hooks and services
 
 Status: each item is marked **built (API x.y)** or **later**. "API" is chevo's
-`ExtensionApi::VERSION` (1.8.2 on chevo `unstable`). The PHP namespace of everything below is
+`ExtensionApi::VERSION` (1.9.0 on chevo `unstable`). The PHP namespace of everything below is
 `Chevo\Managers\ExtensionManager\Api` unless stated.
 
 chevo's own guides stay the deeper reference for built parts: `extensions/README.md` and
@@ -32,7 +32,7 @@ chevo's own guides stay the deeper reference for built parts: `extensions/README
 | `route(string $method, string $pattern, callable $handler)` | built (1.0) | Answer `/api/v1/ext/<id>/<pattern>`. Listed in `provides.routes`, needs `http.routes`. |
 | `action(ActionProvider $provider, int $priority = 100)` | built (1.0, versioned 1.2; without `dialogue.reply.parsed` 1.6) | Offer an action to NPCs ([actions](#actions)). |
 | `worker(WorkerInterface $worker)` | built (1.0) | Add a background worker ([workers](#workers)). |
-| `page(string $pageId, callable $handler)` | built (API 1.5, step 2) | Give a page its Twig variables ([ui-pages.md](ui-pages.md#server-data)). Optional. |
+| `page(string $pageId, callable $handler)` | built (API 1.5, step 2) | Give a Twig page its variables ([ui-pages.md](ui-pages.md#server-data)). Optional. Not used by `url` pages: their PHP files get `$context` and `$web` (`ExtensionWebRequest`, API 1.9.0, [ui-pages.md](ui-pages.md#php-files)). |
 | `service(string $name, object $service)` | built (API 1.8.0) | Offer an object to extensions that list this one in `requires`. Name listed in `provides.services` ([services](#services-between-extensions)). |
 
 ## Hooks

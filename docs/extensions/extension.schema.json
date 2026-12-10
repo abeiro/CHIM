@@ -2,10 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
   "title": "CHIM 4 extension manifest (extension.json)",
-  "description": "chevo's extension manifest (extension API 1.8.2). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
+  "description": "chevo's extension manifest (extension API 1.9.0). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api", "entry", "autoload"],
+  "if": {"required": ["pages"], "properties": {"pages": {"contains": {"required": ["url"]}}}},
+  "then": {"required": ["web"]},
   "properties": {
     "$schema": {"type": "string"},
     "id": {
@@ -187,6 +189,11 @@
         "lore": {"$ref": "#/$defs/contentFile"},
         "bios": {"$ref": "#/$defs/contentFile"}
       }
+    },
+    "web": {
+      "description": "API 1.9: a folder inside the extension, served at /ui/ext/<id>/web/. It must exist.",
+      "type": "string",
+      "pattern": "^/*[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/*$"
     }
   },
   "$defs": {
@@ -301,14 +308,26 @@
     "page": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "template"],
+      "required": ["id", "title"],
+      "oneOf": [
+        {"required": ["template"], "not": {"required": ["url"]}},
+        {"required": ["url"], "not": {"required": ["template"]}}
+      ],
       "properties": {
-        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "not": {"enum": ["web", "assets"]}},
         "title": {"type": "string", "minLength": 1, "maxLength": 60},
         "template": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.twig$"},
+        "url": {
+          "description": "API 1.9: a file or folder inside the web folder, written from the extension's root, such as web/index.php.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?$"
+        },
+        "frame": {"description": "API 1.9. A template page may only give shell.", "enum": ["none", "nav", "shell"]},
         "icon": {"type": "string", "minLength": 1, "maxLength": 8},
         "in_game": {"type": "boolean"}
-      }
+      },
+      "if": {"required": ["template"]},
+      "then": {"properties": {"frame": {"const": "shell"}}}
     }
   }
 }

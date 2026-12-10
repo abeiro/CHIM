@@ -1,6 +1,6 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.8.2). Each field is marked
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.0). Each field is marked
 **built** with the API version that added it. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
@@ -39,6 +39,7 @@ Status: the manifest chevo reads today (`ManifestReader`, extension API 1.8.2). 
 | `pages` | array | no | built (API 1.5, step 2) | See [pages](#pages). |
 | `workers` | object | no | built (API 1.8.0) | See [workers](#workers). |
 | `content` | object | no | built (API 1.8.0 `lore`, 1.8.1 `bios`) | See [content](#content). |
+| `web` | string | no | built (API 1.9.0) | See [web](#web). |
 
 ### `id`
 
@@ -58,6 +59,7 @@ Derived names:
 | Action id (server) | `<id>/<WireName>` | `shrine-blessings/GrantBlessing` |
 | Route | `/api/v1/ext/<id>/<path>` | `/api/v1/ext/shrine-blessings/blessings` |
 | Page | `/ui/ext/<id>/<page>` | `/ui/ext/shrine-blessings/blessings` |
+| Web folder (API 1.9) | `/ui/ext/<id>/web/<path>` | `/ui/ext/shrine-blessings/web/index.php` |
 | Mod event | `CHIM_Ext_<snake>_<name>` | `CHIM_Ext_shrine_blessings_blessed` |
 
 ### `requires` and `conflicts`
@@ -175,23 +177,46 @@ An extension may declare at most 64 actions.
 
 ### Pages
 
-Built (API 1.5, step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)).
+Built (API 1.5, step 2). Pages in chevo's web UI ([ui-pages.md](ui-pages.md)). Since API 1.9 a page
+can instead open a file in the extension's [web](#web) folder.
 
 ```json
 "pages": [
-  {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"}
+  {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"},
+  {"id": "dashboard", "title": "Shrine Map", "url": "web/index.php", "frame": "nav", "icon": "🗺️"}
 ]
 ```
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `id` | string | yes | `^[a-z][a-z0-9-]{0,31}$`, unique in the extension. The URL is `/ui/ext/<id>/<page id>`. |
+| `id` | string | yes | `^[a-z][a-z0-9-]{0,31}$`, unique in the extension. `web` and `assets` are reserved (API 1.9). The URL is `/ui/ext/<id>/<page id>`. |
 | `title` | string | yes | 1–60 characters. Shown in the Settings menu's Plugins section. |
-| `template` | string | yes | A Twig file path inside `ui/`. |
+| `template` | string | one of `template` or `url` | A Twig file path inside `ui/`. |
+| `url` | string | one of `template` or `url` | Built (API 1.9). A file or folder inside the web folder, written from the extension's root: `"web/index.php"`, `"web/about.html"` or `"web"` (the folder's index file). Needs `web`. |
+| `frame` | string | no | Built (API 1.9). What chevo draws around a `url` page: `none` (default), `nav` or `shell` ([ui-pages.md](ui-pages.md#frames)). A `template` page is always `shell`; any other value is refused. |
 | `icon` | string | no | One emoji, as chevo's menus use. Default `🧩`. |
 | `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored. |
 
+- A page gives either `template` or `url`, never both.
+- A `url` page's `/ui/ext/<id>/<page id>` redirects to its URL in the web folder. The Plugins menu
+  links straight to that URL.
+- `$registrar->page()` handlers apply to `template` pages only.
+
 At most 8 pages per extension.
+
+### Web
+
+Built (API 1.9.0). A folder inside the extension whose files chevo serves at `/ui/ext/<id>/web/`:
+static files, and PHP files that answer any request ([ui-pages.md](ui-pages.md#custom-web-pages)).
+
+```json
+"web": "web"
+```
+
+- A plain relative path such as `"web"`: letters, digits, `_`, `-` and `.`, no `..`, no hidden
+  names. Leading and trailing `/` are ignored.
+- The folder must exist inside the extension. A link that leads outside it is refused.
+- Without `web`, no `url` page is allowed and `/ui/ext/<id>/web/` answers 404.
 
 ### Workers
 

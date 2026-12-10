@@ -1,6 +1,6 @@
 # CHIM 4 plugins (extensions)
 
-Status: **all four steps are built** (chevo extension API 1.8.2, game API level 1). It follows the
+Status: **all four steps are built** (chevo extension API 1.9.0, game API level 1). It follows the
 owner's CHIM 4 plugin plan of 2026-12-09. Each feature is marked **built** (with the chevo
 extension API version that has it) or **later** (not in version 1).
 
@@ -21,7 +21,7 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | Hooks | 25 hooks: prompt sections, prompt messages, reply data, game events, TTS text, saves, action results, relationship changes, playthrough copies and deletes | built (API 1.5): every AI turn with `turnKind`; step 3 hooks (API 1.6); `core.action.completed` (API 1.7.2); `relationship.changed`, `playthrough.copied`, `playthrough.deleted` (API 1.8.0) |
 | Prompt switches | Hide core or extension actions for one turn, add emotion words, ask for an action; send the player's line to another NPC | built (API 1.8.0) |
 | Own data | Own tables, key/value store, per-NPC data that follows saves | built (API 1.5), with any SQL and the save-aware store |
-| UI pages | Pages in chevo's page shell, served assets, settings dialog | built (API 1.5, step 2) |
+| UI pages | Pages in chevo's page shell, served assets, settings dialog; fully custom pages (own HTML, CSS, JS and PHP) from a `web` folder | built (API 1.5, step 2); custom web pages (API 1.9.0) |
 | Routes and workers | HTTP routes under `/api/v1/ext/<id>/` and background workers | built (API 1.0); interval workers and `wakeWorker()` (API 1.8.0) |
 | Services | One extension offers an object; another that `requires` it uses it | built (API 1.8.0) |
 | Content files | Oghma lore articles and NPC biographies shipped as JSON | built (API 1.8.0 lore, 1.8.1 biographies) |
@@ -32,7 +32,7 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions, fixed voiced lines, interrupts | built (API 1.6, step 3); `say()` and `interrupt()` (API 1.8.0) |
 | Unprompted speech | Claim or skip idle lines, Rechat, narration and core comments | built (API 1.6, step 3) |
 | Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API, `ext.say`/`ext.interrupt` and the level 1 events built (game API level 1) |
-| Author kit | Scaffold, dev mode, PHPUnit base class, a full sample | built (API 1.8.2) |
+| Author kit | Scaffold, dev mode, PHPUnit base class, a full sample | built (API 1.8.2); scaffold `--with web` (API 1.9.0) |
 
 ## Build steps
 
@@ -111,7 +111,7 @@ is a full two-half plugin.
 | [core-events.md](core-events.md) | Core event types and payloads | authors, chevo |
 | [game-api.md](game-api.md) | `CHIM_API` Papyrus, mod events, C++ API, aliases | authors, CHIM_4 |
 | [CHIM_API.psc](CHIM_API.psc), [CHIM_API.h](CHIM_API.h) | Reference script (built, step 3) and header (built, game API level 1) | authors, CHIM_4 |
-| [ui-pages.md](ui-pages.md) | Plugin pages, assets, settings UI, the Extensions page | authors, chevo |
+| [ui-pages.md](ui-pages.md) | Plugin pages, custom web pages, assets, settings UI, the Extensions page | authors, chevo |
 | [sync.md](sync.md) | Install lifecycle and wire protocol | CHIM_4, chevo |
 | [versioning.md](versioning.md) | Versions, ranges, deprecation | everyone |
 | [author-kit.md](author-kit.md) | Scaffold, dev mode, logs, testing, IDE stubs | authors |
