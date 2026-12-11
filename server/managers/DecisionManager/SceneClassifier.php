@@ -1,0 +1,250 @@
+<?php
+
+/**
+ * Gives NPC dialogue a short scene tone cue from one typed choice over the current conversation.
+ *
+ * The lane runs only when both decisions.enabled and scene.classifier.enabled are on and a Jev
+ * decision connector is available: scene.classifier.connector_id when that row names one, otherwise
+ * llm.decisions_connector_id. A saved chat connector is left as stored and is not asked. Off, with
+ * no Jev connector, failing or unsure adds no cue. Older scene.classifier.legacy_* values are not read.
+ *
+ * The model reads only the player's current line and a few delivered lines of the same conversation,
+ * taken from the context the prompt already loaded (dialogueLines()), so no extra query is made. It
+ * picks one of a fixed list of genres or none; a genre becomes a fixed, server-written cue, never
+ * provider text. Nothing of the request or reply is written to the LLM request log or the driver's
+ * payload log; only TypedChoice's usual INFO line is logged.
+ */
+declare(strict_types=1);
+
+namespace Chim\Managers\DecisionManager;
+
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\ContextManager\DialogueStatus;
+use Closure;
+
+final class SceneClassifier
+{
+    public const LANE_SCENE = 'scene';
+
+    /** The most delivered lines the model reads, newest kept, and the longest each may be. */
+    public const MAX_LINES = 8;
+    public const MAX_LINE_CHARS = 300;
+    /** The most bytes of dialogue text, the player's line included, the model reads. */
+    public const MAX_DIALOGUE_BYTES = 3072;
+    /** The longest the classification may delay the reply. Shorter than the built-in choice limit. */
+    public const MAX_TIMEOUT_MS = 1000;
+
+    private const CHOICE_RULES = ' '
+        . 'Choose none when no listed genre clearly describes it.';
+
+    /**
+     * The genres the model may choose, each with the option text it reads and the cue the NPC's prompt gets.
+     * The donor is HerikaServer's scene classifier; its neutral "default" genre is the "none" answer here.
+     */
+    private const GENRES = [
+        'horror' => ['The dialogue is primarily frightening, supernatural or disturbing.',
+            'The mood is ominous and unsettling: let unease and caution show.'],
+        'action' => ['The dialogue centers on immediate physical conflict, danger or fast-paced events.',
+            'The mood is urgent and physical: keep the reply brief, alert and decisive.'],
+        'thriller' => ['The dialogue centers on suspense, imminent danger or tense uncertainty.',
+            'The mood is tense and suspenseful: stay guarded and watchful.'],
+        'mystery' => ['The dialogue centers on an unresolved question, an investigation or a hidden truth.',
+            'The mood is mysterious: be observant, curious and careful.'],
+        'romance' => ['The dialogue centers on romantic attraction, intimacy or a relationship.',
+            'The mood is warm and romantic: show attentive, sincere affection without overstatement.'],
+        'comedy' => ['The dialogue is primarily humorous, playful or meant to amuse.',
+            'The mood is light and playful: humor fits where it suits the character.'],
+        'drama' => ['The dialogue centers on serious emotional conflict or consequential personal events.',
+            'The mood is serious and emotional: speak with weight and sincerity.'],
+        'nsfw' => ['The dialogue is primarily sexually explicit or adult in nature.',
+            'The mood is mature and intimate: keep it consensual, natural and restrained.'],
+    ];
+
+    /**
+     * Returns the one lane the stored settings let run, with its connector, or null when none may.
+     *
+     * Both Decisions and the scene switch must be on. The scene connector wins when it is a Jev
+     * connector; otherwise the Decisions connector is used when that is a Jev connector.
+     *
+     * @return array{lane: string, connector_id: int}|null
+     */
+    public static function laneFor(ConfigManager $config): ?array
+    {
+        if ($config->get(ConfigManager::DECISIONS_ENABLED) !== true
+            || $config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED) !== true) {
+            return null;
+        }
+        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID))
+            ?? ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+
+        return $connectorId === null ? null : ['lane' => self::LANE_SCENE, 'connector_id' => $connectorId];
+    }
+
+    /**
+     * Picks, from the context the prompt already loaded, the delivered lines of this conversation the model may read.
+     *
+     * A line counts only when it is in the selected history (so the NPC's history exclusions apply), was
+     * delivered (a spoken dialogue event, never a pending one), belongs to $conversationId, is not an
+     * automatic companion comment, has a known speaker and is not part of the current request. At most
+     * MAX_LINES of the newest such lines are kept, oldest first, each cut to MAX_LINE_CHARS, and they stop
+     * before MAX_DIALOGUE_BYTES is passed. No line is read from the database here.
+     *
+     * @return list<string> Lines written as "Speaker: text".
+     */
+    public static function dialogueLines(DialogueContext $context, ?string $conversationId, string $requestId): array
+    {
+        if ($conversationId === null) {
+            return [];
+        }
+        $delivered = [];
+        foreach ($context->recentEvents as $event) {
+            if ($event->getEventType() === ContextEventType::Dialogue->value
+                && $event->getDialogueStatus() === DialogueStatus::Spoken->value
+                && ($event->getContextMetadata()[ContextManager::CONVERSATION_ID] ?? null) === $conversationId
+                && ($event->getPayload()['source'] ?? null) !== 'companion_comment'
+                && $event->getRequestId() !== $requestId) {
+                $delivered[(int) $event->getId()] = true;
+            }
+        }
+        $lines = [];
+        $budgetBytes = self::MAX_DIALOGUE_BYTES;
+        $history = is_array($context->sections['history'] ?? null) ? $context->sections['history'] : [];
+        // Newest first, so the budget keeps the most recent lines.
+        foreach (array_reverse($history) as $line) {
+            if (count($lines) >= self::MAX_LINES) {
+                break;
+            }
+            if (!is_array($line) || !isset($delivered[(int) ($line['event_id'] ?? 0)])
+                || !is_string($line['speaker'] ?? null) || !is_string($line['text'] ?? null)) {
+                continue;
+            }
+            $text = self::boundedLine($line['speaker'] . ': ' . $line['text']);
+            if ($text === null) {
+                continue;
+            }
+            if (strlen($text) > $budgetBytes) {
+                break;
+            }
+            $budgetBytes -= strlen($text);
+            $lines[] = $text;
+        }
+
+        return array_reverse($lines);
+    }
+
+    /**
+     * Asks the lane's connector to classify the dialogue and returns the cue, or null when there is none.
+     *
+     * $playerLine is the player's current line, null for a Rechat follow-up; with neither it nor any line
+     * nothing is asked. The cue is used only for a model answer that names an allowlisted genre.
+     *
+     * @param array{lane: string, connector_id: int} $lane What laneFor() returned.
+     * @param list<string> $lines What dialogueLines() returned.
+     * @param (Closure(): bool)|null $cancelWhen True abandons the call, such as once a newer line superseded this one.
+     * @param TypedChoice|null $service Replaces the lane's service; only tests pass one.
+     */
+    public static function cue(
+        array $lane,
+        ?string $playerLine,
+        array $lines,
+        string $requestId,
+        ?Closure $cancelWhen = null,
+        ?TypedChoice $service = null
+    ): ?string {
+        $question = self::question($playerLine, $lines, $requestId, $cancelWhen);
+        $service ??= $question === null ? null : self::serviceFor($lane);
+        if ($question === null || $service === null) {
+            return null;
+        }
+        $result = $service->choose($question);
+
+        return $result->isFromModel() ? (self::GENRES[$result->chosen][1] ?? null) : null;
+    }
+
+    /**
+     * Writes the cue as the prompt message the NPC's dialogue gets.
+     */
+    public static function promptMessage(string $cue): array
+    {
+        return ['role' => 'user', 'content' => 'Scene tone for this reply, a hint and not story data: ' . $cue];
+    }
+
+    /**
+     * Returns the genre IDs the model may choose, in the order it reads them.
+     *
+     * @return list<string>
+     */
+    public static function genres(): array
+    {
+        return array_keys(self::GENRES);
+    }
+
+    /**
+     * Builds the typed question over the bounded dialogue, or null when there is nothing to classify.
+     */
+    private static function question(?string $playerLine, array $lines, string $requestId, ?Closure $cancelWhen): ?ChoiceQuestion
+    {
+        $context = [];
+        $player = $playerLine === null ? null : self::boundedLine($playerLine);
+        if ($player !== null) {
+            $context['player_line'] = $player;
+        }
+        // The player's line and the delivered lines share one budget; the oldest lines give way first.
+        $budgetBytes = self::MAX_DIALOGUE_BYTES - strlen($player ?? '');
+        while ($lines !== [] && array_sum(array_map('strlen', $lines)) > $budgetBytes) {
+            array_shift($lines);
+        }
+        if ($lines !== []) {
+            $context['recent_dialogue'] = array_values($lines);
+        }
+        if ($context === []) {
+            return null;
+        }
+        $options = [];
+        foreach (self::GENRES as $id => [$description]) {
+            $options[] = ['id' => $id, 'description' => $description];
+        }
+        return new ChoiceQuestion(
+            purpose: 'scene.classifier',
+            instruction: PromptWording::resolve('scene_classifier', PromptWording::SCENE_CLASSIFIER) . self::CHOICE_RULES,
+            context: $context,
+            options: $options,
+            fallback: ChoiceQuestion::NONE,
+            allowNone: true,
+            timeoutMs: self::MAX_TIMEOUT_MS,
+            cancelWhen: $cancelWhen,
+            // The chat driver then writes no request body or reply to its debug log.
+            meta: ['request_id' => $requestId, 'omit_payload_logs' => true],
+        );
+    }
+
+    /**
+     * Returns the service of the lane's connector, or null when that connector cannot serve the lane.
+     *
+     * The scene lane asks forJevConnector(). A connector that is missing or not Jev fails closed inside that call.
+     */
+    private static function serviceFor(array $lane): ?TypedChoice
+    {
+        if ($lane['lane'] !== self::LANE_SCENE) {
+            return null;
+        }
+
+        return TypedChoice::forJevConnector($lane['connector_id']);
+    }
+
+    /**
+     * Returns one line on a single line of text, cut to MAX_LINE_CHARS, or null when nothing is left.
+     */
+    private static function boundedLine(string $text): ?string
+    {
+        // Invalid UTF-8 is replaced and control characters become spaces, so the cut never splits a character.
+        $text = (string) mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+        $text = trim((string) preg_replace('/[\p{Cc}\s]+/u', ' ', $text));
+
+        return $text === '' ? null : mb_substr($text, 0, self::MAX_LINE_CHARS);
+    }
+}

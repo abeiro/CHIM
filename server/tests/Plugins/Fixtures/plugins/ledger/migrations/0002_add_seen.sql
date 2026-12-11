@@ -1,0 +1,1 @@
+ALTER TABLE plugin_ledger_entries ADD COLUMN seen BOOLEAN NOT NULL DEFAULT FALSE;

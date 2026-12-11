@@ -1,0 +1,77 @@
+{#
+  Locations has no HerikaServer Configuration page. Its donor is the read-only "Travel To Locations" stat card and
+  "Available Locations" modal of HerikaServer 47eaae92 ui/home.php (Name / FormID table, close-btn), here as the page's
+  list, with the Oghma page's tab strip and the library pages' Source filter choosing what the one list shows.
+  locations.js reads and writes /api/v1/edit/locations. Game locations come from the game's Send locations export and
+  only get overrides here; custom locations are created, edited and deleted here or in the game.
+#}
+{% extends 'herika-shell.twig' %}
+{% block title %}Locations · CHIM{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/locations.css">{% endblock %}
+{% block content %}
+<div class="herika-embed-main locations-page" tabindex="-1" data-api-base="{{ api_base_path|e }}/locations" data-ui-base="{{ ui_base_path|e }}">
+    <div class="page-header chim-page-head">
+        <h1 id="page-title" class="chim-page-head-title"><span id="title-text">Locations</span></h1>
+        <p class="page-subtitle chim-page-head-note">Game locations synced from Skyrim and your custom locations, kept in one list</p>
+    </div>
+    <div class="tab-navigation" role="group" aria-label="Location list">
+        <button type="button" class="tab-button" data-location-tab="all" aria-pressed="false">&#x1F5FA;&#xFE0F; All Locations</button>
+        <button type="button" class="tab-button" data-location-tab="custom" aria-pressed="false">&#x1F4CD; Custom Locations</button>
+    </div>
+    <section class="locations-sync" aria-label="Game location sync" data-location-sync>
+        <p data-location-sync-summary>Reading the sync state…</p>
+        <p class="locations-sync-warning" data-location-sync-warning hidden></p>
+    </section>
+    <section class="locations-panel" aria-labelledby="locations-list-heading">
+        <div class="locations-panel-head">
+            <h3 id="locations-list-heading">All Locations</h3>
+            <div class="locations-panel-actions">
+                <button type="button" class="action-button add-new" data-location-add>Add Custom Location</button>
+                <button type="button" data-location-refresh>Refresh</button>
+            </div>
+        </div>
+        <p class="locations-sub" data-location-scope></p>
+        <div class="locations-filters">
+            <div class="locations-source">
+                <strong id="locations-source-label">Source:</strong>
+                <div class="filter-buttons" role="group" aria-labelledby="locations-source-label">
+                    <button type="button" class="alphabet-button" data-location-source="all" aria-pressed="false">All</button>
+                    <button type="button" class="alphabet-button" data-location-source="game" aria-pressed="false" title="Exported from the game with Send locations">Game</button>
+                    <button type="button" class="alphabet-button" data-location-source="shared" aria-pressed="false" title="Custom locations every playthrough sees">Custom (shared)</button>
+                    <button type="button" class="alphabet-button" data-location-source="playthrough" aria-pressed="false" title="Custom locations of the current playthrough only">Custom (this playthrough)</button>
+                </div>
+            </div>
+            <form class="locations-filter-form" role="search" data-location-filters>
+                <label class="locations-filter-field locations-filter-search"><span>Search</span><input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name or editor ID"></label>
+                <label class="locations-filter-field"><span>Hold</span><select name="hold"><option value="">Any hold</option></select></label>
+                <label class="locations-filter-field"><span>Type</span><select name="tag"><option value="">Any type</option></select></label>
+                <label class="locations-filter-field"><span>Cleared</span><select name="cleared"><option value="">Any</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
+                <div class="locations-filter-buttons"><button type="submit" class="action-button edit">Search</button><button type="button" data-location-clear-filters>Clear</button></div>
+            </form>
+        </div>
+        <p class="locations-status" data-location-list-status role="status" tabindex="-1">Loading locations…</p>
+        <button type="button" data-location-retry hidden>Retry loading list</button>
+        <div class="locations-table" tabindex="0" role="region" aria-label="Locations">
+            <table class="modal-table">
+                <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Hold</th><th scope="col">Type</th><th scope="col">Cleared</th></tr></thead>
+                <tbody data-location-list></tbody>
+            </table>
+        </div>
+        <nav class="catalog-pagination" aria-label="Location pages">
+            <button type="button" data-location-prev disabled>&laquo; Previous</button>
+            <span data-location-range></span>
+            <button type="button" data-location-next disabled>Next &raquo;</button>
+        </nav>
+    </section>
+    <dialog class="locations-modal" data-location-dialog aria-labelledby="locations-editor-heading">
+        <div class="modal-content">
+            <button type="button" class="close-btn" data-location-close aria-label="Close">&times;</button>
+            <div data-location-editor>
+                <h3 id="locations-editor-heading" tabindex="-1">No location selected</h3>
+                <p data-location-editor-status role="status" tabindex="-1"></p>
+            </div>
+        </div>
+    </dialog>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/locations.js"></script>{% endblock %}

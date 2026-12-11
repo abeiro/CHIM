@@ -1,0 +1,394 @@
+<?php
+
+/**
+ * Tests SceneClassifier: which lane the settings let run, the bounded dialogue it reads from a loaded
+ * context, the typed question it asks and the fixed cue an answer becomes. No provider is called.
+ */
+declare(strict_types=1);
+
+namespace Chim\Tests\DecisionManager;
+
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractContextEvent;
+use Chim\Core\Entities\Base\AbstractLlmConnector;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\SceneClassifier;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\QuestEngine\QuestProgression;
+use DateTimeImmutable;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Tools\SchemaTool;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
+use RuntimeException;
+
+final class SceneClassifierTest extends TestCase
+{
+    private const PLAYTHROUGH = '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77';
+    private const CONVERSATION = '7c1e2a3b-4d5f-4a6b-8c7d-9e0f1a2b3c4d';
+    private const OTHER_CONVERSATION = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+
+    private EntityManager $entityManager;
+
+    /**
+     * Stores settings and connectors in an in-memory SQLite database, empty for every test.
+     */
+    protected function setUp(): void
+    {
+        Database::registerTypes();
+        $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/../../core/entities/base'], true);
+        $configuration->enableNativeLazyObjects(true);
+        $this->entityManager = new EntityManager(
+            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
+            $configuration
+        );
+        (new SchemaTool($this->entityManager))->createSchema([
+            $this->entityManager->getClassMetadata(AbstractConfigSetting::class),
+            $this->entityManager->getClassMetadata(AbstractLlmConnector::class),
+        ]);
+        Database::bootWith($this->entityManager);
+    }
+
+    /**
+     * The scene switch and connector are global, off and unset by default, and the connector is a connector reference.
+     */
+    public function testSettingsAreGlobalOffAndUnsetByDefault(): void
+    {
+        $config = new ConfigManager();
+        $definitions = array_column($config->definitions(), null, 'key');
+        $this->assertFalse($config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
+        $this->assertNull($config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
+        $this->assertSame('llm', ConfigManager::connectorSettings()[ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID]);
+        foreach ([ConfigManager::SCENE_CLASSIFIER_ENABLED, ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID] as $key) {
+            $this->assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[$key]['scopes'], $key);
+            $this->assertSame('scene', $definitions[$key]['group'], $key);
+        }
+        foreach (ConfigManager::RETIRED_SETTING_KEYS as $key) {
+            $this->assertArrayNotHasKey($key, $definitions, $key);
+            try {
+                $config->set($key, true);
+                $this->fail($key . ' is no longer a setting.');
+            } catch (InvalidArgumentException) {
+                $this->assertArrayNotHasKey($key, $definitions);
+            }
+        }
+        $this->assertNull(SceneClassifier::laneFor($config));
+    }
+
+    /**
+     * A cue needs both Decisions and the scene switch, plus a connector. Decisions off does not open another lane.
+     */
+    public function testSceneLaneRequiresBothGatesAndDoesNotReadRetiredKeys(): void
+    {
+        $config = new ConfigManager();
+        $this->storeConnectors([7, 8]);
+        $now = new DateTimeImmutable('2026-11-25 00:00:00');
+        $this->entityManager->persist(new AbstractConfigSetting('scene.classifier.legacy_enabled', true, $now));
+        $this->entityManager->persist(new AbstractConfigSetting('scene.classifier.legacy_connector_id', 8, $now));
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+
+        // Decisions on (the default) with the scene switch off: the stored legacy values are not a lane.
+        $this->assertNull(SceneClassifier::laneFor(new ConfigManager()));
+        $config->set(ConfigManager::SCENE_CLASSIFIER_ENABLED, true);
+        // On but no connector chosen: still nothing.
+        $this->assertNull(SceneClassifier::laneFor($config));
+        $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 7);
+        $this->assertSame(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 7], SceneClassifier::laneFor($config));
+        // Empty override uses the Decisions connector. A saved chat ID is not that override and is not rewritten.
+        $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, null, null, false);
+        $config->set(ConfigManager::LLM_DECISIONS, 7);
+        $this->assertSame(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 7], SceneClassifier::laneFor($config));
+        $this->entityManager->getConnection()->update('core_llm_connector', [
+            'model' => 'google/gemma-4-26b-a4b-it',
+        ], ['id' => 8]);
+        $now = new DateTimeImmutable('2026-11-25 00:00:01');
+        $this->entityManager->persist(new AbstractConfigSetting(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 8, $now));
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+        $kept = new ConfigManager();
+        $this->assertSame(8, $kept->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
+        $this->assertSame(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 7], SceneClassifier::laneFor($kept));
+
+        // Decisions off: the saved chat ID is kept and not used.
+        $kept->set(ConfigManager::DECISIONS_ENABLED, false);
+        $this->assertNull(SceneClassifier::laneFor($kept));
+        $this->assertSame(8, $kept->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
+        $this->assertTrue($kept->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
+    }
+
+    /**
+     * A missing quest connector inherits Decisions. Stored 0 is off. A saved chat ID is inert and is not rewritten.
+     */
+    public function testQuestConnectorAbsenceInheritsAndStoredZeroIsOff(): void
+    {
+        $config = new ConfigManager();
+        $this->storeConnectors([7, 8]);
+        $this->entityManager->getConnection()->update('core_llm_connector', [
+            'model' => 'google/gemma-4-26b-a4b-it',
+        ], ['id' => 8]);
+        $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::LLM_DECISIONS, 7);
+        $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $this->entityManager->persist(new AbstractConfigSetting(
+            ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new DateTimeImmutable('2026-11-25 00:00:01')
+        ));
+        $this->entityManager->flush();
+        $this->assertSame(7, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 0);
+        $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 7);
+        $this->assertSame(7, QuestProgression::settingsFrom($config)['connector_id']);
+        try {
+            $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, 8);
+            $this->fail('A chat connector was stored for the Quest Engine.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString('Jev', $exception->getMessage());
+        }
+        $this->assertSame(7, $config->get(ConfigManager::QUEST_ENGINE_CONNECTOR_ID));
+        $config->set(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, null, null, false);
+        $this->entityManager->persist(new AbstractConfigSetting(
+            ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
+            8,
+            new DateTimeImmutable('2026-11-25 00:00:02')
+        ));
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+        $stored = new ConfigManager();
+        $this->assertSame(8, $stored->get(ConfigManager::QUEST_ENGINE_CONNECTOR_ID));
+        $this->assertSame(0, QuestProgression::settingsFrom($stored)['connector_id']);
+    }
+
+    /**
+     * Only delivered dialogue lines of the same conversation that the loaded history shows are read, the newest eight.
+     */
+    public function testDialogueLinesComeFromTheLoadedDeliveredConversationOnly(): void
+    {
+        $events = [];
+        $history = [];
+        $id = 0;
+        $add = function (string $speaker, string $text, array $overrides = []) use (&$events, &$history, &$id): void {
+            $id++;
+            $event = new ContextEvent(
+                self::PLAYTHROUGH,
+                $overrides['type'] ?? 'dialogue',
+                100 + $id,
+                0,
+                array_key_exists('status', $overrides) ? $overrides['status'] : 'spoken',
+                [],
+                null,
+                [],
+                ['text' => $text] + ($overrides['payload'] ?? []),
+                array_key_exists('conversation', $overrides)
+                    ? ($overrides['conversation'] === null ? [] : ['conversation_id' => $overrides['conversation']])
+                    : ['conversation_id' => self::CONVERSATION],
+                $overrides['request'] ?? "req-{$id}",
+                'chain-1',
+                new DateTimeImmutable('2026-11-23 10:00:00'),
+            );
+            (new ReflectionProperty(AbstractContextEvent::class, 'id'))->setValue($event, $id);
+            // A pending line is in the history but never among the events that happened.
+            if (($overrides['status'] ?? 'spoken') === 'spoken' && !($overrides['hidden'] ?? false)) {
+                $events[] = $event;
+            }
+            if (!($overrides['excluded'] ?? false)) {
+                $history[] = ['event_id' => $id, 'event_type' => $overrides['type'] ?? 'dialogue', 'speaker' => $speaker,
+                    'listener' => 'Lydia', 'text' => $text, 'request_id' => $overrides['request'] ?? "req-{$id}"];
+            }
+        };
+        for ($line = 1; $line <= 9; $line++) {
+            $add('Player', "Line {$line}");
+        }
+        $add('Lydia', 'Another conversation', ['conversation' => self::OTHER_CONVERSATION]);
+        $add('Lydia', 'No conversation', ['conversation' => null]);
+        $add('Lydia', 'Still pending', ['status' => 'pending']);
+        $add('Lydia', 'A companion remark', ['payload' => ['source' => 'companion_comment']]);
+        $add('Lydia', 'Left out by the NPC history exclusions', ['excluded' => true]);
+        $add('Player', 'The line being answered', ['request' => 'req-now']);
+        $add('Narrator', 'A book was read', ['type' => 'book.read']);
+        $context = new DialogueContext(new DialogueContextRequest(self::PLAYTHROUGH, 200, 0), $events, [], 0, ['history' => $history]);
+
+        $lines = SceneClassifier::dialogueLines($context, self::CONVERSATION, 'req-now');
+
+        $this->assertSame(['Player: Line 2', 'Player: Line 3', 'Player: Line 4', 'Player: Line 5',
+            'Player: Line 6', 'Player: Line 7', 'Player: Line 8', 'Player: Line 9'], $lines);
+        $this->assertSame([], SceneClassifier::dialogueLines($context, null, 'req-now'));
+    }
+
+    /**
+     * Every line is cut to 300 characters and all lines together, the player's included, stay within 3 KB.
+     */
+    public function testDialogueIsBoundedPerLineAndInTotal(): void
+    {
+        $events = [];
+        $history = [];
+        for ($id = 1; $id <= 8; $id++) {
+            $event = new ContextEvent(self::PLAYTHROUGH, 'dialogue', $id, 0, 'spoken', [], null, [], ['text' => 'x'],
+                ['conversation_id' => self::CONVERSATION], "req-{$id}", null, new DateTimeImmutable());
+            (new ReflectionProperty(AbstractContextEvent::class, 'id'))->setValue($event, $id);
+            $events[] = $event;
+            $history[] = ['event_id' => $id, 'speaker' => 'Lydia', 'text' => str_repeat('é', 400)];
+        }
+        $context = new DialogueContext(new DialogueContextRequest(self::PLAYTHROUGH, 200, 0), $events, [], 0, ['history' => $history]);
+
+        $lines = SceneClassifier::dialogueLines($context, self::CONVERSATION, 'req-now');
+        foreach ($lines as $line) {
+            $this->assertSame(SceneClassifier::MAX_LINE_CHARS, mb_strlen($line));
+        }
+        $this->assertLessThanOrEqual(SceneClassifier::MAX_DIALOGUE_BYTES, array_sum(array_map('strlen', $lines)));
+
+        $sent = null;
+        SceneClassifier::cue($this->lane(), str_repeat('ü', 400), $lines, 'req-now', null, $this->answering(['o7' => 90, 'none' => 10], $sent));
+        $context = json_decode($sent->messages[1]['content'], true);
+        $this->assertSame(SceneClassifier::MAX_LINE_CHARS, mb_strlen($context['player_line']));
+        $this->assertLessThanOrEqual(
+            SceneClassifier::MAX_DIALOGUE_BYTES,
+            strlen($context['player_line']) + array_sum(array_map('strlen', $context['recent_dialogue']))
+        );
+        // The oldest lines give way to the player's line.
+        $this->assertLessThan(count($lines), count($context['recent_dialogue']));
+    }
+
+    /**
+     * A sure model answer becomes the genre's fixed cue. The call uses the 1000 ms cap, not a stored shorter limit, and keeps payloads out of logs.
+     */
+    public function testModelGenreBecomesTheFixedCue(): void
+    {
+        $this->entityManager->persist(new AbstractConfigSetting('decisions.timeout_ms', 400, new DateTimeImmutable()));
+        $this->entityManager->flush();
+        $sent = null;
+        $cue = SceneClassifier::cue($this->lane(), 'Run, the dragon is here!', ['Lydia: To arms!'], 'req-9', null,
+            $this->answering(['o2' => 95, 'none' => 5], $sent));
+
+        $this->assertSame('The mood is urgent and physical: keep the reply brief, alert and decisive.', $cue);
+        $this->assertSame(1.0, $sent->totalTimeout);
+        $this->assertSame(['purpose' => 'decision.scene.classifier', 'request_id' => 'req-9', 'omit_payload_logs' => true], $sent->meta);
+        $this->assertSame(['player_line' => 'Run, the dragon is here!', 'recent_dialogue' => ['Lydia: To arms!']],
+            json_decode($sent->messages[1]['content'], true));
+        $this->assertStringContainsString('- o1: The dialogue is primarily frightening', $sent->messages[0]['content']);
+        $this->assertStringContainsString('- none:', $sent->messages[0]['content']);
+        $this->assertSame(['horror', 'action', 'thriller', 'mystery', 'romance', 'comedy', 'drama', 'nsfw'], SceneClassifier::genres());
+        $this->assertSame(['role' => 'user', 'content' => 'Scene tone for this reply, a hint and not story data: ' . $cue],
+            SceneClassifier::promptMessage($cue));
+    }
+
+    /**
+     * "None", an unsure answer, a failed call or nothing to classify all leave the cue out.
+     */
+    public function testNoSureGenreMeansNoCue(): void
+    {
+        $sent = null;
+        $this->assertNull(SceneClassifier::cue($this->lane(), 'Hello.', [], 'r', null, $this->answering(['none' => 90, 'o1' => 10], $sent)));
+        $this->assertNull(SceneClassifier::cue($this->lane(), 'Hello.', [], 'r', null, $this->answering(['o1' => 40, 'o2' => 30, 'none' => 30], $sent)));
+        $failing = new TypedChoice(static fn (LLMRequest $request): ?array => throw new RuntimeException('down'));
+        $this->assertNull(SceneClassifier::cue($this->lane(), 'Hello.', [], 'r', null, $failing));
+
+        $sent = null;
+        $this->assertNull(SceneClassifier::cue($this->lane(), null, [], 'r', null, $this->answering(['o1' => 100], $sent)));
+        $this->assertNull(SceneClassifier::cue($this->lane(), " \n ", [], 'r', null, $this->answering(['o1' => 100], $sent)));
+        $this->assertNull($sent, 'Nothing to classify makes no call.');
+
+        // A cancelled turn makes no call either.
+        $this->assertNull(SceneClassifier::cue($this->lane(), 'Hello.', [], 'r', static fn (): bool => true, $this->answering(['o1' => 100], $sent)));
+        $this->assertNull($sent);
+    }
+
+    /**
+     * A Rechat follow-up has no player line and is classified from its delivered lines alone.
+     */
+    public function testRechatIsClassifiedFromDeliveredLines(): void
+    {
+        $sent = null;
+        $cue = SceneClassifier::cue($this->lane(), null, ['Lydia: Ha! Look at his face.'], 'r', null, $this->answering(['o6' => 80, 'none' => 20], $sent));
+
+        $this->assertSame('The mood is light and playful: humor fits where it suits the character.', $cue);
+        $this->assertSame(['recent_dialogue' => ['Lydia: Ha! Look at his face.']], json_decode($sent->messages[1]['content'], true));
+    }
+
+    /**
+     * The seeded decision alias is a scene connector. A chat connector is refused on write, and a missing Jev connector adds no cue.
+     */
+    public function testSceneUsesTheSeededJevAliasAndRefusesChat(): void
+    {
+        $config = new ConfigManager();
+        $this->storeConnectors([5, 6]);
+        $connection = $this->entityManager->getConnection();
+        $connection->update('core_llm_connector', [
+            'url' => 'https://openrouter.ai/api/v1/chat/completions',
+            'model' => 'typesafe/jev-router',
+        ], ['id' => 5]);
+        $connection->update('core_llm_connector', [
+            'url' => 'https://openrouter.ai/api/v1/chat/completions',
+            'model' => 'google/gemma-4-26b-a4b-it',
+        ], ['id' => 6]);
+        $config->set(ConfigManager::DECISIONS_ENABLED, true);
+        $config->set(ConfigManager::SCENE_CLASSIFIER_ENABLED, true);
+        $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 5);
+        $this->assertSame(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 5], SceneClassifier::laneFor($config));
+        $this->assertNull(SceneClassifier::cue(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 5], 'Hello.', [], 'r'));
+        $this->assertNull(SceneClassifier::cue(['lane' => 'legacy', 'connector_id' => 5], 'Hello.', [], 'r'));
+        try {
+            $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, 6);
+            $this->fail('A chat connector was stored for scene classification.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString('Jev', $exception->getMessage());
+        }
+        $this->assertSame(5, $config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
+    }
+
+    /**
+     * Returns a scene lane; the tests pass the service themselves, so its connector is never read.
+     *
+     * @return array{lane: string, connector_id: int}
+     */
+    private function lane(): array
+    {
+        return ['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 1];
+    }
+
+    /**
+     * Returns a service whose chat call records the request and answers $weights, with 0 for every key left out.
+     *
+     * @param array<string, int> $weights
+     */
+    private function answering(array $weights, ?LLMRequest &$sent): TypedChoice
+    {
+        $keys = [...array_map(static fn (int $index): string => 'o' . $index, range(1, 8)), 'none'];
+
+        return new TypedChoice(static function (LLMRequest $request) use ($weights, $keys, &$sent): array {
+            $sent = $request;
+
+            return array_merge(array_fill_keys($keys, 0), $weights);
+        });
+    }
+
+    /**
+     * Stores bare connector rows so connector settings may reference them.
+     *
+     * @param list<int> $ids
+     */
+    private function storeConnectors(array $ids): void
+    {
+        foreach ($ids as $id) {
+            $this->entityManager->getConnection()->insert('core_llm_connector', [
+                'id' => $id,
+                'label' => 'Jev ' . $id,
+                'url' => 'https://openrouter.ai/api/v1/chat/completions',
+                'model' => 'typesafe/jev-router',
+                'driver' => 'openrouterjson',
+                'enforce_json' => 1,
+                'prefill_json' => 0,
+            ]);
+        }
+    }
+}

@@ -1,0 +1,1424 @@
+// Game event routing. See GameEvents.h.
+
+#include "skyrim/GameEvents.h"
+#include "skyrim/GameTask.h"
+#include "skyrim/Crosshair.h"
+
+#include "core/AgentRegistry.h"
+#include "core/Config.h"
+#include "core/LoadEpoch.h"
+#include "features/bgl/BglDrive.h"
+#include "features/bgl/BglLetterNotes.h"
+#include "features/bgl/BglLocalMap.h"
+#include "features/bgl/BglMapTiles.h"
+#include "features/bgl/BglRoster.h"
+#include "features/plugins/PluginActions.h"
+#include "features/plugins/ChimCppApi.h"
+#include "features/plugins/PluginApi.h"
+#include "features/plugins/PluginSync.h"
+#include "features/plugins/PluginTurns.h"
+#include "features/plugins/NpcOverrides.h"
+#include "features/books/BookReads.h"
+#include "features/connection/ConnectionNotice.h"
+#include "features/context/ActionEvents.h"
+#include "features/context/CrimeEvents.h"
+#include "features/context/ContextEvents.h"
+#include "features/context/ItemEvents.h"
+#include "features/dialogue/DirectorMoment.h"
+#include "features/context/KillDetails.h"
+#include "features/context/Reanimations.h"
+#include "features/context/SmartWait.h"
+#include "features/dialogue/CombatActions.h"
+#include "features/dialogue/CombatBark.h"
+#include "features/dialogue/ComeCloser.h"
+#include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
+#include "features/narrator/NarratorActions.h"
+#include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/EndConversation.h"
+#include "features/dialogue/EquipGear.h"
+#include "features/dialogue/ConsumeItem.h"
+#include "features/dialogue/OpenInventory.h"
+#include "features/dialogue/Training.h"
+#include "features/dialogue/AddBounty.h"
+#include "features/dialogue/ForgiveCrime.h"
+#include "features/dialogue/ArrestPlayer.h"
+#include "features/dialogue/PayBounty.h"
+#include "features/dialogue/GiveGoldTo.h"
+#include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
+#include "features/dialogue/PickUpItem.h"
+#include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/SheatheWeapon.h"
+#include "features/dialogue/ConversationManners.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/OpenMic.h"
+#include "features/dialogue/PushToTalk.h"
+#include "features/interact/InteractCompositions.h"
+#include "features/interact/InteractPower.h"
+#include "features/interact/InteractActions.h"
+#include "features/bgl/BglPlaces.h"
+#include "features/factions/FactionExport.h"
+#include "features/locations/LocationExport.h"
+#include "features/locations/NamedPlaces.h"
+#include "features/npcs/NpcRegistration.h"
+#include "features/orders/CompanionOrders.h"
+#include "features/schedule/ScheduleTask.h"
+#include "features/actions/CastSpellCapture.h"
+#include "features/actions/CastSpellExecute.h"
+#include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
+#include "features/quests/QuestMemory.h"
+#include "features/quests/QuestObjectiveComments.h"
+#include "features/quests/QuestMilestones.h"
+#include "features/quests/QuestStop.h"
+#include "features/quests/VanillaQuestDialogue.h"
+#include "skyrim/QuestDialogue.h"
+#include "features/narrator/NarratorDialogue.h"
+#include "features/assistant/AssistantDialogue.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/rpc/RpcDispatcher.h"
+#include "features/saves/RollbackPrompt.h"
+#include "features/saves/SaveState.h"
+#include "features/speech/MenuVoice.h"
+#include "features/speech/SilentLineVoice.h"
+#include "features/speech/SpeakerManager.h"
+#include "features/speech/HeadTracking.h"
+#include "features/speech/VanillaVoiceMute.h"
+#include "features/trading/ConfirmedTrading.h"
+#include "features/trading/RoomRental.h"
+#include "features/trading/CarriageTravel.h"
+#include "features/trading/CarriageDestinations.h"
+#include "features/orders/MakeFollower.h"
+#include "features/trading/HireCarriage.h"
+#include "features/vision/BackgroundVision.h"
+#include "features/vision/ManualCapture.h"
+#include "features/vision/Soulgaze.h"
+#include "features/vision/SoulgazeKey.h"
+#include "features/vision/UseSoulGaze.h"
+#include "features/voices/VoiceExport.h"
+#include "skyrim/ActorApproach.h"
+#include "skyrim/ActorCondition.h"
+#include "skyrim/Papyrus.h"
+#include "skyrim/MissingEvents.h"
+#include "skyrim/NearbyLooseItems.h"
+#include "skyrim/PlayerGrab.h"
+#include "ui/ChatView.h"
+#include "ui/MasterMenuView.h"
+#include "ui/HistoryView.h"
+#include "ui/BackgroundLifeView.h"
+#include "ui/BrowserView.h"
+#include "ui/StatusHudView.h"
+#include "ui/ConfirmationView.h"
+#include "ui/InteractView.h"
+#include "ui/SettingsView.h"
+#include "ui/ConfigManagerView.h"
+#include "ui/UtilitiesView.h"
+#include "ui/ViewSupport.h"
+
+namespace chim {
+    namespace {
+        // The player's FormID, for the events that report only plain FormIDs.
+        constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+
+        // Game thread. Clears an offset this plugin still owns, then ends the inspect or come-closer
+        // walk for that actor. A slot owned by neither is left as it is.
+        void releaseOwnedApproach(RE::Actor* argActor) {
+            if (!argActor || !ActorCondition::onMainThread()) {
+                return;
+            }
+            if (const auto token = ActorApproach::currentIssuedToken(argActor->GetFormID())) {
+                Papyrus::releaseOwnedApproach(argActor, *token);
+            }
+            ComeCloser::get().onActorLost(argActor->GetFormID());
+            GiveGoldTo::get().onActorLost(argActor->GetFormID());
+            GiveItemTo::get().onActorLost(argActor->GetFormID());
+            TakeHeldItem::get().onActorLost(argActor->GetFormID());
+            PickUpItem::get().onActorLost(argActor->GetFormID());
+            DialogueActions::get().onActorLost(argActor->GetFormID());
+        }
+
+        using PlayerUpdate = void (*)(RE::PlayerCharacter*, float);
+        std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
+        // Only the voice features depend on push-to-talk starting.
+        std::atomic_bool voicePolling{false};
+        // Set once installPlayerUpdate succeeded; read by the features that need the player update.
+        std::atomic_bool playerUpdateInstalled{false};
+
+        // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
+        // attacking, sneaking or in a scene, and no dialogue menu is open. The narrator adds its own speech checks.
+        bool playerIdle(RE::PlayerCharacter& argPlayer) {
+            auto* ui = RE::UI::GetSingleton();
+            const auto* state = argPlayer.AsActorState();
+            return ui && !ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) && state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone &&
+                !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
+        }
+
+        void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
+            // Preserve the engine update and only run CHIM polls on a qualified actor thread.
+            originalPlayerUpdate.load()(argPlayer, argDelta);
+            if (!ActorCondition::onMainThread()) {
+                static std::atomic_bool loggedRejection{false};
+                if (!loggedRejection.exchange(true)) {
+                    spdlog::warn("player_update_poll_skipped reason=wrong_thread");
+                }
+                RpcDispatcher::get().pollBoundGameCall(false);
+                return;
+            }
+            if (argPlayer != RE::PlayerCharacter::GetSingleton()) {
+                return;
+            }
+            if (voicePolling.load() && LoadEpoch::ready()) {
+                static bool logged = false;
+                if (!logged) {
+                    logged = true;
+                    spdlog::info("push_to_talk_update_actor_thread_ready");
+                }
+                PushToTalk::get().onInputPoll();
+                // After push-to-talk, so a key press in the same update wins over open mic.
+                OpenMic::get().onInputPoll();
+            }
+            // Before the comment and bark polls, so a bark asked for in this fight is queued behind the cancel.
+            ConversationManners::onPlayerUpdate(*argPlayer);
+            // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
+            if (LoadEpoch::ready()) {
+                DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
+            }
+            if (voicePolling.load() && LoadEpoch::ready()) {
+                CombatBark::get().onPlayerUpdate(*argPlayer);
+            }
+            // Keep the journal witness fresh before a bound call, including when push-to-talk is off.
+            if (LoadEpoch::ready()) {
+                DialogueRequests::pollJournalFollower(*argPlayer);
+                RpcDispatcher::get().pollBoundGameCall(true);
+            }
+            // Reanimations that began or ended are noticed here; it returns at once between its checks.
+            Reanimations::get().poll();
+            CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
+            ComeCloser::get().onPlayerUpdate(*argPlayer);
+            ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
+            // A room question, helper note or stock expiry waits here. It returns at once when none is open.
+            RoomRental::get().onPlayerUpdate(*argPlayer);
+            HireCarriage::get().onPlayerUpdate();
+            MakeFollower::get().onPlayerUpdate();
+            // A timed Stay ends here once its game time has passed, without a server status call.
+            ScheduleTask::get().onPlayerUpdate();
+            CarriageTravel::get().onPlayerUpdate();
+            // An equip waiting for worn proof expires here. The call returns at once when none is waiting.
+            EquipGear::get().onPlayerUpdate();
+            // A known-spell cast waiting for its witness expires here. The call returns at once when none is waiting.
+            CastSpellExecute::get().onPlayerUpdate();
+            // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
+            ArrestPlayer::get().onPlayerUpdate();
+            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
+            CheatConsole::get().onPlayerUpdate();
+            // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
+            CombatActions::get().onPlayerUpdate();
+            // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
+            NarratorActions::get().onPlayerUpdate();
+            // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
+            PluginApi::get().onPlayerUpdate();
+            // A waiting plugin turn is asked for here once the floor is free. Returns at once when none waits.
+            PluginTurns::get().poll();
+            // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
+            GiveGoldTo::get().onPlayerUpdate();
+            // A trade menu waiting for its open expires here even when no later menu event arrives.
+            OpenInventory::get().onPlayerUpdate();
+            // A training menu waiting for its open expires here even when no later menu event arrives.
+            Training::get().onPlayerUpdate();
+            // A toast waiting for its release idle is checked here. It returns at once when none has started.
+            Toast::get().onPlayerUpdate();
+            // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
+            TakeHeldItem::get().onPlayerUpdate();
+            // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
+            NarratorDialogue::pollWelcome();
+            // An archived save rollback waits here for the clear game world before asking Keep or Delete.
+            RollbackPrompt::poll();
+            // A due web-authored narrator sync is sent from here; it returns at once when none is waiting.
+            NarratorDialogue::pollAuthoredSync();
+            // A narrator book reading armed by Shift and the chat key, or its next item, waits here the same way.
+            NarratorDialogue::pollBook();
+            // An assistant turn past its deadline is dropped and cancelled here; it returns at once when none is pending.
+            AssistantDialogue::poll();
+            // A Rechat follow-up waiting for or parked by a random narrator line resumes or ends here.
+            DialogueResults::pollNarratorWait();
+            // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
+            // released; the idle poll waits and its quiet time starts over.
+            const bool idle = playerIdle(*argPlayer) && !CombatBark::get().ownsOutput();
+            // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
+            // claim the narrator lane; it returns at once when none is armed.
+            QuestObjectiveComments::poll(idle);
+            // The followers' copy of the tracked quests; it looks only every few seconds.
+            QuestMemory::onPlayerUpdate(*argPlayer);
+            // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
+            if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
+                // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
+                DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
+            }
+            // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
+            // advertises director_moment and the world has stayed quiet.
+            DirectorMoment::poll(idle);
+            StatusHudView::poll(*argPlayer);
+        }
+
+        // Install only on a qualified runtime: SE/AE 1.6.1170 and Skyrim VR 1.4.15. A different slot owner
+        // keeps its hook; CHIM leaves its update-dependent services disabled and retains the guarded input path.
+        bool installPlayerUpdate(bool argVoice) {
+            const auto version = REL::Module::get().version();
+            const bool vr = REL::Module::IsVR();
+            if (vr ? version != REL::Version{1, 4, 15, 0} : version != REL::Version{1, 6, 1170, 0}) {
+                spdlog::warn("player_update_hook_refused reason=unsupported_runtime version={} vr={} supported=1.6.1170.0,vr-1.4.15.0",
+                    version.string("."), vr);
+                return false;
+            }
+
+            REL::Relocation<std::uintptr_t> table{RE::VTABLE_PlayerCharacter[0]};
+            // PlayerCharacter::Update. On 1.6.1170 it is slot 0xAD and Address Library ID 40447 (RVA 0x732660).
+            // VR's Actor table has two more entries before it, so it is slot 0xAF there (CommonLib's own
+            // Actor::Update relocates 0xAD to 0xAF), and the VR Address Library gives SE ID 39375 the VR
+            // function. Both VR values were read from SkyrimVR.exe 1.4.15.0 offline: slot 0xAF of the
+            // PlayerCharacter table holds 0x1406BEC10, the VR address of ID 39375.
+            const std::size_t UPDATE_SLOT = vr ? 0xAF : 0xAD;
+            const REL::Relocation<std::uintptr_t> expectedUpdate{REL::ID{vr ? 39375u : 40447u}};
+            const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
+            const auto current = slots[UPDATE_SLOT];
+            const auto expected = expectedUpdate.address();
+            const auto owned = reinterpret_cast<std::uintptr_t>(&pollAfterPlayerUpdate);
+            if (current == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+                if (argVoice) {
+                    voicePolling = true;
+                }
+                spdlog::info("player_update_hook_already_installed voice={}", voicePolling.load());
+                return true;
+            }
+            if (current != expected) {
+                spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x}",
+                    version.string("."), UPDATE_SLOT, current, expected);
+                return false;
+            }
+
+            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
+            table.write_vfunc(UPDATE_SLOT, &pollAfterPlayerUpdate);
+            if (slots[UPDATE_SLOT] != owned) {
+                spdlog::warn("player_update_hook_refused reason=slot_write_failed version={} slot={:#x}", version.string("."), UPDATE_SLOT);
+                return false;
+            }
+            voicePolling = argVoice;
+            spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
+            return true;
+        }
+
+        // Game-thread task of an NPC key ([Npcs] ActivateKey or ResetKey): the actor under the crosshair,
+        // or nullptr while a menu pauses the game or a confirmation is open. argKeyName is logged, so a
+        // press that did nothing can be told apart from one that never arrived.
+        RE::Actor* crosshairActorForKey(const char* argKeyName) {
+            auto* ui = RE::UI::GetSingleton();
+            if ((ui && ui->GameIsPaused()) || ConfirmationView::isVisible() || InteractView::isVisible()) {
+                spdlog::info("npc_key_ignored key={} reason={}", argKeyName, InteractView::isVisible() ? "interact" : (ConfirmationView::isVisible() ? "confirmation" : "paused"));
+                return nullptr;
+            }
+            auto*      pick = RE::CrosshairPickData::GetSingleton();
+            const auto target = Crosshair::target(pick);
+            auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+            spdlog::info("npc_key_target key={} actor={:08X}", argKeyName, actor ? actor->GetFormID() : 0);
+            return actor;
+        }
+
+        // An input sink for one NPC key. The engine's input thread is not assumed to be the game thread:
+        // the key-down is only matched and logged here, and argAction runs as a game-thread task.
+        // The key is read on every batch, so a key the MCM changes or binds applies at once.
+        void addNpcKeySink(RE::BSInputDeviceManager& argInput, Hotkey argKey, const char* argKeyName, void (*argAction)()) {
+            argInput.AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([argKey, argKeyName, argAction](RE::InputEvent* const& argEvents) {
+                const auto code = Config::key(argKey);
+                if (code == 0) {
+                    return;
+                }
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode() != code) {
+                        continue;
+                    }
+                    spdlog::info("npc_key_pressed key={} code={} game_thread={}", argKeyName, code, ActorCondition::onMainThread());
+                    auto* tasks = SKSE::GetTaskInterface();
+                    if (!tasks) {
+                        spdlog::warn("npc_key_ignored key={} reason=no_task_interface", argKeyName);
+                        continue;
+                    }
+                    GameTask::add(tasks, argAction);
+                }
+            }));
+        }
+
+        // [Npcs] ActivateKey on the game thread: activates the actor under the crosshair by hand.
+        void activateCrosshairActor() {
+            auto* actor = crosshairActorForKey("activate");
+            auto* ui = RE::UI::GetSingleton();
+            if (actor) {
+                NpcRegistration::activateManually(actor);
+            } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
+                RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+            }
+        }
+
+        // [Npcs] ResetKey on the game thread: gives the actor under the crosshair back to its own AI. Its
+        // Background Life slot is released now (and further drives refused until the server knows), and
+        // every companion order ends on the next player update, which also shows the notice.
+        void resetCrosshairActor() {
+            auto* actor = crosshairActorForKey("reset");
+            auto* ui = RE::UI::GetSingleton();
+            if (!actor || actor->IsPlayerRef()) {
+                if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
+                    RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
+                }
+                return;
+            }
+            const bool bglReleased = BglDrive::get().releaseByPlayer(*actor);
+            if (!CompanionOrders::get().requestReset(*actor, bglReleased)) {
+                spdlog::info("companion_orders_reset actor={:08X} slots=0 other_released={} orders=unavailable", actor->GetFormID(), bglReleased);
+                const std::string name = actor->GetDisplayFullName();
+                const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
+                RE::DebugNotification(notice.c_str(), nullptr, false);
+            }
+        }
+
+        // [Npcs] EditKey on the game thread: CHIM Settings opens on the NPC editor of the crosshair NPC, or of
+        // the NPC last spoken to; the view makes its own checks and tells the player when it cannot.
+        void editNpcFromKey() {
+            ConfigManagerView::openNpcEditorFromKey();
+        }
+
+        // Holding [Voice] OpenMicKey this long (seconds) calibrates the microphone instead of muting.
+        constexpr float OPEN_MIC_CALIBRATE_HOLD_SECONDS = 1.5f;
+
+        // An empty batch may still service pending dialogue work. Process keys first so a
+        // new press can invalidate an earlier exchange.
+        // The keys are read on every batch, so keys the MCM changes apply at once. The open mic key counts
+        // only while open mic is installed.
+        class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
+        public:
+            RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                const auto talkKey = Config::key(Hotkey::PushToTalk);
+                const auto chatKey = Config::key(Hotkey::ChatToggle);
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                const auto openMicKey = OpenMic::get().installed() ? Config::key(Hotkey::OpenMic) : 0;
+                auto& ptt = PushToTalk::get();
+                bool deferDelivery = false;
+                std::optional<bool> actorThread;
+                const auto onActorThread = [&]() {
+                    if (!actorThread.has_value()) {
+                        actorThread = ActorCondition::onMainThread();
+                    }
+                    return *actorThread;
+                };
+                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                        continue;
+                    }
+                    const auto key = button->GetIDCode();
+                    if (button->IsDown() && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
+                        // Let the other sink handle this interrupt before the next poll.
+                        deferDelivery = true;
+                    }
+                    if (openMicKey != 0 && key == openMicKey) {
+                        // Acted on at release: a short press mutes or unmutes, a long hold calibrates. Both run on
+                        // the game thread, where menus and the chat can be checked.
+                        const auto* tasks = button->IsUp() ? SKSE::GetTaskInterface() : nullptr;
+                        if (tasks) {
+                            const bool calibrate = button->HeldDuration() >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
+                            GameTask::add(tasks, [calibrate]() {
+                                if (PushToTalk::inputBlocked()) {
+                                    return;
+                                }
+                                if (calibrate) {
+                                    OpenMic::get().startCalibration();
+                                } else {
+                                    OpenMic::get().toggleMute();
+                                }
+                            });
+                        }
+                        continue;
+                    }
+                    if (talkKey != 0 && key == talkKey) {
+                        const bool down = button->IsDown();
+                        if (down && onActorThread() && (ConfirmationView::isVisible() || InteractView::isVisible())) {
+                            continue;
+                        }
+                        const bool up = button->IsUp();
+                        if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
+                            continue;
+                        }
+                        if (voicePolling.load()) {
+                            if (down) {
+                                ptt.queueKeyDown();
+                            } else if (up) {
+                                ptt.onKeyUp();
+                            }
+                            continue;
+                        }
+                        if ((!down && !up) || !onActorThread()) {
+                            if (down) {
+                                spdlog::info("push_to_talk_input_receipt key={} outcome=input_thread_refused", talkKey);
+                            }
+                            continue;
+                        }
+                        if (down) {
+                            spdlog::info("push_to_talk_input_receipt key={} outcome=dispatch", talkKey);
+                            Soulgaze::get().cancel();
+                            ptt.onKeyDown();
+                        } else {
+                            ptt.onKeyUp();
+                        }
+                    }
+                }
+                if (!deferDelivery && onActorThread()) {
+                    if (!voicePolling.load()) {
+                        ptt.onInputPoll();
+                    }
+                    DialogueResults::onInputPoll();
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
+    }
+
+    bool GameEvents::start() {
+        // SKSE delivers its lifecycle messages to this listener on the game's main thread.
+        const auto* messaging = SKSE::GetMessagingInterface();
+        if (!messaging || !messaging->RegisterListener(onSkseMessage)) {
+            spdlog::error("game_events_disabled reason=no_messaging_interface");
+            return false;
+        }
+        return true;
+    }
+
+    void GameEvents::onServerConnected() {
+        // TESDataHandler is engine data, so the load order is built on the game thread. NPCs are
+        // resent in the same task, after the load order, so the server knows the load order first. The
+        // on-screen notice learns first that the link is back.
+        ConnectionNotice::get().onSocketConnected();
+        PluginApi::get().onServerConnected();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::error("load_order_skipped reason=no_task_interface");
+            return;
+        }
+        GameTask::add(tasks, []() {
+            ReferenceResolver::sendLoadOrderIfDataLoaded();
+            NpcRegistration::sendUnfinished();
+            // A restarted server may hold a roster changed meanwhile.
+            BglRoster::synchronize();
+            NarratorDialogue::onServerConnected();
+        });
+    }
+
+    void GameEvents::onServerDisconnected(bool argWasOpen) {
+        DialogueRequests::invalidateCompanionComment();
+        CombatBark::get().invalidate("disconnect");
+        if (argWasOpen) {
+            CompanionOrders::get().onDisconnected();
+            FollowActor::get().clear();
+            CombatActions::get().clear();
+            FollowPace::get().clear();
+            CastSpellCapture::get().clear();
+            CastSpellExecute::get().clear();
+            ConfirmedTrading::get().onDisconnected();
+            RoomRental::get().onDisconnected();
+            HireCarriage::get().cancel("cancelled");
+            MakeFollower::get().cancel("cancelled");
+            DialogueResults::resetRechat(true);
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
+            }
+            PushToTalk::get().cancel("disconnect");
+            OpenMic::get().onServerLost();
+            if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                NarratorDialogue::cancel(*session);
+                AssistantDialogue::cancel(*session, "disconnect");
+            }
+        }
+        ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+        if (argWasOpen) {
+            PluginApi::get().onServerLost();
+        }
+    }
+
+    void GameEvents::onApiResult(bool argReachable) {
+        // Only the on-screen notice reacts; ApiClient already logged a failed request.
+        ConnectionNotice::get().onApiResult(argReachable);
+    }
+
+    bool GameEvents::playerUpdateHooked() {
+        return playerUpdateInstalled.load();
+    }
+
+    void GameEvents::onServerMessage(const nlohmann::json& argMessage) {
+        // Messages are already logged by ServerSocket. Three shapes arrive: {"type":"message_available"}
+        // announces a queued message (AI dialogue) to fetch, {"type":"rpc.request"} is a game call the
+        // server waits on, and {"type":"notification","data":{"type":...}} carries a result; each data
+        // type is routed here. Handlers that touch the game must go through SKSE::GetTaskInterface()->AddTask.
+        if (argMessage.value("type", nlohmann::json()) == "message_available") {
+            DialogueResults::onMessageAvailable(argMessage);
+            NarratorDialogue::onMessageAvailable(argMessage);
+            AssistantDialogue::onMessageAvailable(argMessage);
+            NarratorActions::onMessageAvailable(argMessage);
+            return;
+        }
+        if (argMessage.value("type", nlohmann::json()) == RpcDispatcher::REQUEST_TYPE) {
+            RpcDispatcher::get().onRequest(argMessage);
+            return;
+        }
+        const auto data = argMessage.find("data");
+        if (argMessage.value("type", nlohmann::json()) != "notification" || data == argMessage.end() || !data->is_object()) {
+            return;
+        }
+        const auto type = data->value("type", nlohmann::json());
+        if (type == "npc.add.result") {
+            NpcRegistration::onResult(*data);
+        } else if (type == "plugins.status") {
+            // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
+            PluginSync::get().onStatusPush(*data);
+        }
+    }
+
+    void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
+        // The load order is sent when the load order is known and again when each new game or
+        // loaded save starts its session, so a restarted server learns it before the session sends any
+        // rid. Known NPCs are forgotten before each game starts, and the actors already loaded are
+        // scanned once its session started.
+        if (!argMessage) {
+            return;
+        }
+        switch (argMessage->type) {
+            case SKSE::MessagingInterface::kPostPostLoad:
+                // Every plugin has loaded and registered its listeners, so HIGGS can be asked for its API (VR only).
+                PlayerGrab::connect();
+                // The same moment SKSE plugins that extend CHIM listen for CHIM's C++ interface (CHIM_API.h).
+                ChimCppApi::get().announce();
+                break;
+            case SKSE::MessagingInterface::kDataLoaded:
+                spdlog::info("game_data_loaded");
+                // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
+                PluginSync::get().startScan();
+                // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
+                // INFO records on a background thread, so no listing ever scans a file on the game thread.
+                QuestDialogue::get().buildIndex();
+                // Companion orders, trading, the narrator welcome and the narrator book reading need the player
+                // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
+                // an unqualified runtime or slot the hook is refused and the reason is logged.
+                {
+                    const bool openMic = OpenMic::get().start();
+                    const bool voice = PushToTalk::get().start(openMic);
+                    const bool orders = CompanionOrders::get().install();
+                    const bool trading = ConfirmedTrading::get().install();
+                    // Background Life drive mode only needs its records and the alias helpers.
+                    BglDrive::get().install();
+                    const bool updateInstalled = installPlayerUpdate(voice);
+                    playerUpdateInstalled = updateInstalled;
+                    RpcDispatcher::get().setBoundGameAvailable(updateInstalled);
+                    if (updateInstalled) {
+                        // Schedule tasks require the player update hook for native expiry.
+                        ScheduleTask::get().install();
+                        if (orders) {
+                            CompanionOrders::get().enable();
+                        }
+                        if (trading) {
+                            ConfirmedTrading::get().enable();
+                        }
+                    }
+                }
+                registerScriptEvents();
+                // Background frames for stored looks; starts nothing unless [Vision] Background is on.
+                BackgroundVision::get().start();
+                // A typed line, Cancel reply and opening the chat each end a push-to-talk take first, so
+                // its late transcript is never sent after them. Opening the chat then checks the server
+                // connection. A typed line carries the session of the epoch the chat captured before its
+                // game-thread queue, looked up here synchronously on the game thread.
+                ChatView::init(
+                    [](const std::string& argText, std::uint64_t argOriginEpoch, bool argDirector) {
+                        Soulgaze::get().cancel();
+                        PushToTalk::get().cancel("typed_line");
+                        const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+                        return argDirector ? DialogueRequests::sendDirectorLine(argText, session) : DialogueRequests::sendPlayerLine(argText, session);
+                    },
+                    DialogueRequests::describeTarget,
+                    []() {
+                        Soulgaze::get().cancel();
+                        PushToTalk::get().cancel("player_cancel");
+                        // Withdraws a waiting purchase even while the narrator is the target, where the
+                        // NPC replies below are left alone.
+                        ConfirmedTrading::get().cancelPending("player_cancel");
+                        // A grant already started on this save is rolled back. A paid room is left to its timer.
+                        RoomRental::get().cancelPending("player_cancel");
+                        HireCarriage::get().cancel("player_cancel");
+                        MakeFollower::get().cancel("player_cancel");
+                        CombatBark::get().invalidate("player_cancel");
+                        // NPC replies are left alone while the narrator or the assistant is the target, as before.
+                        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                        if (!session || (!NarratorDialogue::isTarget(*session) && !AssistantDialogue::isTarget(*session))) {
+                            DialogueRequests::cancelReplies();
+                        }
+                    },
+                    []() {
+                        Soulgaze::get().cancel();
+                        PushToTalk::get().cancel("chat_opened");
+                        ConnectionNotice::get().checkNow();
+                    });
+                initUtilities();
+                // Opened from the title of the chat or of the Utilities window, so it is created after both.
+                MasterMenuView::init();
+                HistoryView::init();
+                BackgroundLifeView::init();
+                BrowserView::init();
+                StatusHudView::init();
+                ConfirmationView::init();
+                InteractView::init();
+                InteractActions::get().setCompletionHandler(InteractView::notifyCompletion);
+                SettingsView::init();
+                ConfigManagerView::init();
+                SaveState::setEndingHandler([]() {
+                    // Every epoch move reaches here, including revert and reactivate. Those two do not
+                    // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
+                    // this thread. The view cleanup stays deferred and is unchanged.
+                    InteractActions::get().onGameEnding();
+                    InteractCompositions::get().onGameEnding();
+                    // Plugin actions still open are reported expired; a Confirm question of the old game is dropped.
+                    PluginActions::get().onGameEnding();
+                    PluginApi::get().onGameEnding();
+                    // An assistant turn of the ended game is cancelled on the server and never plays.
+                    AssistantDialogue::onGameEnding();
+                    RoomRental::get().onGameEnding();
+                    HireCarriage::get().clear();
+                    MakeFollower::get().clear();
+                    CarriageTravel::get().onGameEnding();
+                    // Revert-only transitions follow the same path; queued work keeps its original epoch.
+                    const auto epoch = LoadEpoch::current();
+                    ViewSupport::onGameThread([epoch]() {
+                        if (LoadEpoch::current() == epoch) {
+                            MasterMenuView::onGameEnding();
+                            HistoryView::onGameEnding();
+                            BackgroundLifeView::onGameEnding();
+                            BrowserView::onGameEnding();
+                            StatusHudView::onGameEnding();
+                            ConfirmationView::onGameEnding();
+                            InteractView::onGameEnding();
+                            SettingsView::onGameEnding();
+                            ConfigManagerView::onGameEnding();
+                            ChatView::clearContext();
+                        }
+                    });
+                });
+                ReferenceResolver::sendLoadOrder();
+                // Runs once per session, on the game thread, after save/created or save/loaded was
+                // queued: the load order first, so the server knows the load order before any rid, then the
+                // NPCs of the loaded game.
+                SaveState::setReadyHandler([]() {
+                    // Read once: SaveState changes the ready session only on this thread, so it holds
+                    // for the whole handler.
+                    const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                    if (session) {
+                        NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
+                    }
+                    // Once this load's load order is accepted, the location and faction catalogs are checked against it.
+                    ReferenceResolver::sendLoadOrder([epoch = LoadEpoch::ready()]() {
+                        LocationExport::get().onManifestAccepted(epoch);
+                        FactionExport::get().onManifestAccepted(epoch);
+                    });
+                    NpcRegistration::sendUnfinished();
+                    NpcRegistration::scanLoadedActors();
+                    // Queued after save/loaded, so the server has restored its NPCs when it answers.
+                    BglRoster::synchronize();
+                    // The policy read is queued after the load order and the NPCs. Until it answers,
+                    // every named pickup is reported as before.
+                    if (session) {
+                        ActionEvents::onLoadReady(*session);
+                    }
+                    Reanimations::get().onLoadReady();
+                    // Handlers that subscribed before this load was ready register again from this event.
+                    InteractActions::get().onLoadReady();
+                    // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.
+                    PluginApi::get().onLoadReady();
+                    // The server's overrides of this load start empty, and the player's place is known for cell changes.
+                    NpcOverrides::get().onLoadReady();
+                    // The Interact power follows the server's interact.config for this load.
+                    InteractPower::get().onLoadReady();
+                });
+                break;
+            case SKSE::MessagingInterface::kSaveGame:
+                // The save's name, sent with its save/created as player.save_file.
+                SaveState::noteSaveFile(argMessage->data, argMessage->dataLen);
+                break;
+            case SKSE::MessagingInterface::kPreLoadGame:
+                // Before anything else: readiness and the session end and a new local epoch starts, so
+                // queued work and late answers of the old game are dropped from here on. The save's
+                // name is noted first for save/loaded and for the playthrough ID of a save without one.
+                SaveState::noteLoadFile(argMessage->data, argMessage->dataLen);
+                SaveState::invalidate("pre_load");
+                InteractActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
+                DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("load");
+                LocationExport::get().onGameEnding();
+                FactionExport::get().onGameEnding();
+                BglMapTiles::get().onGameEnding();
+                CompanionOrders::get().onGameEnding();
+                FollowActor::get().clear();
+                CombatActions::get().clear();
+                FollowPace::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
+                ConfirmedTrading::get().onGameEnding();
+                DialogueActions::get().clear();
+                EndConversation::get().clear();
+                SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
+                EquipGear::get().clear();
+                ConsumeItem::get().clear();
+                Toast::get().clear();
+                CheatConsole::get().clear();
+                NarratorActions::get().clear();
+                ForgiveCrime::get().clear();
+                AddBounty::get().clear();
+                PayBounty::get().clear();
+                ArrestPlayer::get().clear();
+                GiveGoldTo::get().clear();
+                GiveItemTo::get().clear();
+                NpcTasks::get().clear();
+                TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
+                OpenInventory::get().clear();
+                Training::get().clear();
+                AgentRegistry::get().clear();
+                NpcRegistration::clearPending();
+                // The server cancels pending dialogue on load; lines of the old game are not spoken.
+                Soulgaze::get().cancel();
+                ManualCapture::get().cancel();
+                BackgroundVision::get().cancel();
+                UseSoulGaze::get().clear();
+                PushToTalk::get().cancel("load");
+                DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("pre_load");
+                SpeakerManager::get().stopAll();
+                VanillaVoiceMute::restoreAll("pre_load");
+                HeadTracking::forgetAll("pre_load");
+                break;
+            case SKSE::MessagingInterface::kNewGame:
+                // The old game ends first; the load order and NPCs follow as soon as the new game's
+                // session started (SaveState's ready handler).
+                SaveState::invalidate("new_game");
+                InteractActions::get().onGameEnding();
+                InteractCompositions::get().onGameEnding();
+                DialogueRequests::invalidateCompanionComment();
+                CombatBark::get().invalidate("new_game");
+                LocationExport::get().onGameEnding();
+                FactionExport::get().onGameEnding();
+                BglMapTiles::get().onGameEnding();
+                CompanionOrders::get().onGameEnding();
+                FollowActor::get().clear();
+                CombatActions::get().clear();
+                FollowPace::get().clear();
+                CastSpellCapture::get().clear();
+                CastSpellExecute::get().clear();
+                ConfirmedTrading::get().onGameEnding();
+                DialogueActions::get().clear();
+                EndConversation::get().clear();
+                SheatheWeapon::get().clear();
+                ComeCloser::get().clear();
+                EquipGear::get().clear();
+                ConsumeItem::get().clear();
+                Toast::get().clear();
+                CheatConsole::get().clear();
+                NarratorActions::get().clear();
+                ForgiveCrime::get().clear();
+                AddBounty::get().clear();
+                PayBounty::get().clear();
+                ArrestPlayer::get().clear();
+                GiveGoldTo::get().clear();
+                GiveItemTo::get().clear();
+                NpcTasks::get().clear();
+                TakeHeldItem::get().clear();
+                PickUpItem::get().clear();
+                OpenInventory::get().clear();
+                Training::get().clear();
+                CompanionOrders::get().onGameStarted(true);
+                BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(true);
+                AgentRegistry::get().clear();
+                NpcRegistration::clearPending();
+                Soulgaze::get().cancel();
+                BackgroundVision::get().cancel();
+                UseSoulGaze::get().clear();
+                PushToTalk::get().cancel("new_game");
+                DialogueResults::resetRechat();
+                QuestObjectiveComments::cancel("new_game");
+                SpeakerManager::get().stopAll();
+                VanillaVoiceMute::restoreAll("new_game");
+                HeadTracking::forgetAll("new_game");
+                SaveState::onNewGame();
+                ConnectionNotice::get().onGameStarted();
+                break;
+            case SKSE::MessagingInterface::kPostLoadGame:
+                // data is true when the save loaded; after a failed load the game state is unchanged. Either
+                // way the order quest's aliases are cleaned up before another order is offered.
+                CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
+                BglDrive::get().onGameStarted();
+                ScheduleTask::get().onGameStarted(argMessage->data != nullptr);
+                if (!argMessage->data) {
+                    spdlog::warn("game_load_failed");
+                    break;
+                }
+                // The session starts here, without waiting for the server; NPCs are registered from the
+                // ready handler. A failed load above stays not ready until a new load.
+                SaveState::onGameLoaded();
+                ConnectionNotice::get().onGameStarted();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void GameEvents::initUtilities() {
+        // The window shows the export's progress each time it changes and when it opens; its buttons
+        // start and stop the export. Everything here runs on the game thread.
+        const auto showProgress = [](const VoiceExport::Progress& argProgress) {
+            UtilitiesView::setVoiceExport({argProgress.running, argProgress.total, argProgress.stored, argProgress.failed, argProgress.missing, argProgress.message});
+        };
+        VoiceExport::get().setProgressHandler(showProgress);
+        const auto showLocations = [](const LocationExport::Progress& argProgress) {
+            UtilitiesView::setLocationExport({argProgress.running, argProgress.total, argProgress.sent, argProgress.stored, argProgress.refused, argProgress.message});
+        };
+        LocationExport::get().setProgressHandler(showLocations);
+        const auto showMapTiles = [](const BglMapTiles::Progress& argProgress) {
+            UtilitiesView::setMapTiles({argProgress.running, argProgress.total, argProgress.done, argProgress.ready, argProgress.missing, argProgress.uploaded,
+                argProgress.refused, argProgress.message});
+        };
+        BglMapTiles::get().setProgressHandler(showMapTiles);
+        // Every terrain tile that finishes, the in-game map's as well, is sent to the server from here on.
+        BglMapTiles::get().init();
+        NamedPlaces::get().setStateHandler([](const NamedPlaces::State& argState) {
+            UtilitiesView::setNamedPlace({argState.busy, argState.outdoors, argState.hasPlace, argState.placeId, argState.placeName, argState.placeKind,
+                argState.placeTags, argState.placeDescription, argState.placeParent, argState.placeHold, argState.bglPlace, argState.count,
+                argState.limit, argState.message});
+        });
+        UtilitiesView::init(
+            []() { VoiceExport::get().start(); }, []() { VoiceExport::get().stop(); },
+            [showProgress, showLocations, showMapTiles]() {
+                showProgress(VoiceExport::get().getProgress());
+                showLocations(LocationExport::get().getProgress());
+                showMapTiles(BglMapTiles::get().getProgress());
+                // Opening the window asks which named place the player stands in.
+                NamedPlaces::get().look();
+                QuestStop::get().show();
+            });
+        UtilitiesView::setLocationActions([]() { LocationExport::get().start(); }, []() { LocationExport::get().stop(); });
+        UtilitiesView::setMapTileActions([]() { BglMapTiles::get().start(); }, []() { BglMapTiles::get().stop(); });
+        UtilitiesView::setPlaceActions(
+            [](const std::string& argName, double argRadius, bool argShared, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().create(argName, argRadius, argShared, argTags, argDescription);
+            },
+            [](std::int64_t argPlaceId, const std::string& argName, const std::vector<std::string>& argTags, const std::string& argDescription) {
+                NamedPlaces::get().update(argPlaceId, argName, argTags, argDescription);
+            },
+            [](std::int64_t argPlaceId) { NamedPlaces::get().remove(argPlaceId); });
+        QuestStop::get().setStateHandler([](const QuestStop::State& argState) { UtilitiesView::setQuestStop({argState.busy, argState.message}); });
+        UtilitiesView::setQuestStopAction([]() { QuestStop::get().stopAll(); });
+    }
+
+    void GameEvents::registerScriptEvents() {
+        // Every script event the plugin listens to is added here, one line each.
+        if (!RE::ScriptEventSourceHolder::GetSingleton()) {
+            spdlog::error("script_events_disabled reason=no_event_source_holder");
+            return;
+        }
+
+        // A reference's 3D was loaded: if it is an actor, it may be an NPC the player is meeting (it waits
+        // for [Npcs] NameSettleSeconds and AddDistance). The game sends this event from worker threads too,
+        // and NpcRegistration keeps its waiting list on the game thread, so the actor is handed over by ID.
+        listen<RE::TESObjectLoadedEvent>([](const RE::TESObjectLoadedEvent& argEvent) {
+            // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
+            if (!argEvent.loaded) {
+                NarratorDialogue::onObjectChanged(argEvent.formID, 0);
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
+                return;
+            }
+            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+        });
+
+        // Cell transitions can happen within one named location. Use the event payload as
+        // an invalidation signal without trying to re-read the actor or the scene here.
+        // Skyrim 1.7.99 added a base class to PlayerCharacter, so its cell event source moved from 0x2D8 to
+        // 0x2E0. The pinned CommonLib only knows 0x2D0 and 0x2D8 and would add the sink into the wrong object,
+        // so the flat runtimes read 0x2D0 / 0x2D8 / 0x2E0 by version, as current CommonLibSSE-NG does.
+        // VR PlayerCharacter has three extra VR event sink bases at 0x2D0-0x2E0, so its cell event source is at
+        // 0x2E8. The pinned CommonLib reads 0x2D0 there, the VROverlayChange sink; current CommonLibSSE-NG reads 0x2E8.
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            auto* cellEvents = player->AsBGSActorCellEventSource();
+            constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);
+            if (REL::Module::IsVR()) {
+                cellEvents = &REL::RelocateMember<RE::BSTEventSource<RE::BGSActorCellEvent>>(player, 0x2E8);
+            } else if (REL::Module::get().version() >= RUNTIME_SSE_1_7_99) {
+                cellEvents = &REL::RelocateMember<RE::BSTEventSource<RE::BGSActorCellEvent>>(player, 0x2E0);
+            }
+            cellEvents->AddEventSink(
+                new CallbackEventSink<RE::BGSActorCellEvent>([](const RE::BGSActorCellEvent&) {
+                    DialogueRequests::invalidateNearbyScene(SpeechLine::PLAYER_ID);
+                    BackgroundVision::get().onPlayerCellChanged();
+                    // A free-text Interact run belongs to the place it was asked in.
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, []() { InteractView::onPlayerCellChanged(); });
+                    }
+                    VanillaQuestDialogue::get().invalidate("cell_change");
+                    // A pending private narrator reply belongs to the place it was asked in; the scene is read on
+                    // the game thread, since this event may arrive off it.
+                    if (const auto* tasks = SKSE::GetTaskInterface()) {
+                        GameTask::add(tasks, []() {
+                            NarratorDialogue::onPlayerCellChanged();
+                            // A Rechat exchange belongs to the place its root line was spoken in.
+                            DialogueResults::onPlayerCellChanged();
+                            // An assistant answer belongs to the place it was asked in, like a narrator reply.
+                            AssistantDialogue::onPlayerCellChanged();
+                            // A plugin's scene overrides end when the player leaves their place.
+                            NpcOverrides::get().onPlayerCellChanged();
+                        });
+                    }
+                }));
+        }
+        // A reference attached with its cell: a door that is not persistent becomes a building of the
+        // Background Life map. BglPlaces takes only the ID of a door and reads it on the game thread.
+        listen<RE::TESCellAttachDetachEvent>([](const RE::TESCellAttachDetachEvent& argEvent) {
+            if (argEvent.attached && argEvent.reference) {
+                BglPlaces::onReferenceAttached(argEvent.reference.get());
+            }
+        });
+        listen<RE::TESMoveAttachDetachEvent>([](const RE::TESMoveAttachDetachEvent& event) {
+            if (event.movedRef) {
+                DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
+                if (!event.isCellAttached) {
+                    NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
+                }
+            }
+        });
+
+        // The player's location changed, also into no location. Nothing guarantees this event arrives on
+        // the game thread, so only the new location's ID, the ready epoch and the event time are taken
+        // here, and the location is read in a game-thread task. Changes before the session is ready are
+        // not sent, as for every context event.
+        listen<RE::TESActorLocationChangeEvent>([](const RE::TESActorLocationChangeEvent& argEvent) {
+            if (!argEvent.actor || !argEvent.actor->IsPlayerRef()) {
+                return;
+            }
+            const RE::FormID locationId = argEvent.newLoc ? argEvent.newLoc->GetFormID() : 0;
+            const auto       originEpoch = LoadEpoch::ready();
+            const auto       gametm = ContextEvents::currentGametm();
+            const auto*      tasks = SKSE::GetTaskInterface();
+            if (originEpoch == 0 || !tasks) {
+                return;
+            }
+            GameTask::add(tasks, [locationId, originEpoch, gametm]() { ContextEvents::onPlayerLocationChanged(locationId, originEpoch, gametm); });
+        });
+
+        // An actor began or finished a dialogue line: the moment to read dialogue menu lines and
+        // ambient subtitles.
+        listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
+                VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
+            }
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                const auto speakerRef = argEvent.speakerRef.get();
+                VanillaQuestDialogue::get().onTopicInfoEnded(speakerRef ? speakerRef->GetFormID() : 0, argEvent.topicInfoFormID);
+            }
+            const auto topicSpeaker = argEvent.speakerRef.get();
+            ContextEvents::onTopicInfo(argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd,
+                topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID);
+            if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
+                MenuVoice::get().onTopicEnded();
+            }
+            // A game line without a voice file may be voiced with the NPC's own CHIM voice.
+            SilentLineVoice::get().onTopicInfo(topicSpeaker ? topicSpeaker->GetFormID() : 0, argEvent.topicInfoFormID,
+                argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd);
+            CarriageDestinations::noteStockFerryActivity(argEvent.topicInfoFormID);
+        });
+        listen<RE::TESQuestStageEvent>([](const RE::TESQuestStageEvent& argEvent) {
+            CarriageDestinations::noteStockFerryActivity(argEvent.formID, argEvent.stage);
+            VanillaQuestDialogue::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // Only stages the server watches go further; every other stage ends at one hash lookup.
+            QuestMilestones::get().onQuestStage(argEvent.formID, argEvent.stage);
+            // A stage can complete or rename what the journal shows.
+            QuestMemory::markJournalStale();
+        });
+
+        // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
+        // a key while the game runs; each sink reads its key on every batch of input events.
+        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
+        auto* input = RE::BSInputDeviceManager::GetSingleton();
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
+        }
+
+        // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
+        // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
+        // run again.
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
+        }
+        // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
+        if (input) {
+            addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
+        }
+        spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
+            Config::key(Hotkey::NpcEdit), input != nullptr);
+
+        // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
+        // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto interactKey = Config::key(Hotkey::Interact);
+                if (interactKey == 0) {
+                    return;
+                }
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == interactKey) {
+                        InteractPower::get().onKey();
+                    }
+                }
+            }));
+        }
+        spdlog::info("interact_key_registered key={} input={}", Config::key(Hotkey::Interact), input != nullptr);
+
+        // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
+        // held events), so holding the key never starts a second take.
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink());
+        }
+
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto visionKey = Config::key(Hotkey::Soulgaze);
+                if (visionKey == 0) {
+                    return;
+                }
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    // Press, hold and release go to SoulgazeKey: tap, double-tap and hold, or a plain press with
+                    // [Soulgaze] Gestures=0. Every action stops push-to-talk and a background frame first.
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->GetIDCode() == visionKey) {
+                        SoulgazeKey::get().onButton(button->IsDown(), button->IsUp(), button->HeldDuration());
+                    }
+                }
+            }));
+        }
+
+        // The dialogue menu opened: a new vanilla conversation starts. The book menu opened: the player
+        // reads a book, from the world or the inventory (TESBookReadEvent is not used, the menu covers
+        // both). The loading menu closed: the HUD shows again after a load. Menus that take over the game
+        // also end a push-to-talk take. The UI sends this on the main thread.
+        if (auto* ui = RE::UI::GetSingleton()) {
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
+                StatusHudView::onGameMenuChanged();
+                if (argEvent.opening) {
+                    OpenMic::get().onGameMenuOpened();
+                }
+                // Plugins hear every menu as CHIM_MenuOpened or CHIM_MenuClosed with its name.
+                PluginApi::get().onMenuChanged(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
+                InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
+                ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
+                // Follower exchanges and the player's InventoryMenu; both open on a UI thread, which
+                // ItemEvents allows for.
+                ItemEvents::get().onMenu(argEvent.menuName, argEvent.opening);
+                // The name is copied here. OpenInventory reads the target only on the game thread.
+                OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                // Training reads its trainer only on the game thread, and only after its own claim.
+                Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    CarriageTravel::get().onLoadingMenuOpened();
+                }
+                // The local map is drawn while the map menu is open; Background Life may save it for the town.
+                if (argEvent.menuName == RE::MapMenu::MENU_NAME) {
+                    BglLocalMap::onMapMenu(argEvent.opening);
+                }
+                // Quests may have been tracked or untracked in the journal.
+                if (!argEvent.opening && argEvent.menuName == RE::JournalMenu::MENU_NAME) {
+                    QuestMemory::markJournalStale();
+                }
+                // A Smart Wait scene belongs to the Wait menu it opened; SmartWait's state lives on the game thread.
+                if (argEvent.menuName == RE::SleepWaitMenu::MENU_NAME) {
+                    const bool opening = argEvent.opening;
+                    GameTask::add(SKSE::GetTaskInterface(), [opening]() { SmartWait::onSleepWaitMenu(opening); });
+                }
+                if (argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    RoomRental::get().onVanillaDialogueOpened();
+                    HireCarriage::get().cancel("interrupted");
+                    MakeFollower::get().cancel("interrupted");
+                    ContextEvents::onDialogueMenuOpened();
+                    MenuVoice::get().onMenuOpened();
+                    SilentLineVoice::get().onMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::DialogueMenu::MENU_NAME) {
+                    // The player's dialogue-menu line stops with the menu, and the server stops preparing choices.
+                    MenuVoice::get().onMenuClosed();
+                    SilentLineVoice::get().onMenuClosed();
+                } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
+                    BookReads::onBookMenuOpened();
+                } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
+                    // A letter note closed to show its letter opens again with that text.
+                    BglLetterNotes::get().onBookMenuClosed();
+                } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    // The HUD is visible again, so a connection notice can now be seen.
+                    ConnectionNotice::get().onLoadingFinished();
+                    PluginSync::get().onLoadingFinished();
+                }
+                if (argEvent.opening) {
+                    Soulgaze::get().onMenuOpened();
+                    ManualCapture::get().onMenuOpened();
+                    BackgroundVision::get().onMenuOpened();
+                    UseSoulGaze::get().cancel("menu_opened");
+                    PushToTalk::get().onMenuOpened(argEvent.menuName);
+                }
+            }));
+        } else {
+            spdlog::warn("menu_events_disabled reason=no_ui");
+        }
+
+        // Actions of the player and nearby NPCs (ActionEvents decides who is worth reporting).
+        listen<RE::TESDeathEvent>([](const RE::TESDeathEvent& argEvent) {
+            // dead is false at the moment of death and true when the body is processed later.
+            if (!argEvent.dead && argEvent.actorDying) {
+                auto* dying = argEvent.actorDying->As<RE::Actor>();
+                auto* killer = argEvent.actorKiller ? argEvent.actorKiller->As<RE::Actor>() : nullptr;
+                ActionEvents::onDeath(dying, killer);
+                CrimeEvents::get().onKill(killer, dying);
+                if (dying) {
+                    SheatheWeapon::get().onActorLost(dying->GetFormID());
+                    OpenInventory::get().onActorLost(dying->GetFormID());
+                    Training::get().onActorLost(dying->GetFormID());
+                    Toast::get().onActorLost(dying->GetFormID());
+                    releaseOwnedApproach(dying);
+                    EquipGear::get().onActorLost(dying->GetFormID());
+                    ConsumeItem::get().onActorLost(dying->GetFormID());
+                    CastSpellExecute::get().onActorLost(dying->GetFormID());
+                }
+            }
+        });
+        // The newest hits tell what brought a dying actor down; reanimation magic raises it again.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) { KillDetails::onHit(argEvent); });
+        listen<RE::TESMagicEffectApplyEvent>([](const RE::TESMagicEffectApplyEvent& argEvent) { Reanimations::get().onEffectApplied(argEvent); });
+        listen<RE::TESCombatEvent>([](const RE::TESCombatEvent& argEvent) {
+            const auto state = argEvent.newState.get();
+            if (argEvent.actor && state != RE::ACTOR_COMBAT_STATE::kSearching) {
+                auto* actor = argEvent.actor->As<RE::Actor>();
+                ActionEvents::onCombat(actor, argEvent.targetActor ? argEvent.targetActor->As<RE::Actor>() : nullptr,
+                    state == RE::ACTOR_COMBAT_STATE::kCombat);
+                if (actor && state == RE::ACTOR_COMBAT_STATE::kCombat) {
+                    releaseOwnedApproach(actor);
+                }
+            }
+        });
+        listen<RE::TESEnterBleedoutEvent>([](const RE::TESEnterBleedoutEvent& argEvent) {
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            ActionEvents::onBleedout(actor);
+            if (actor) {
+                SheatheWeapon::get().onActorLost(actor->GetFormID());
+                OpenInventory::get().onActorLost(actor->GetFormID());
+                Training::get().onActorLost(actor->GetFormID());
+                Toast::get().onActorLost(actor->GetFormID());
+                releaseOwnedApproach(actor);
+                EquipGear::get().onActorLost(actor->GetFormID());
+                ConsumeItem::get().onActorLost(actor->GetFormID());
+                CastSpellExecute::get().onActorLost(actor->GetFormID());
+            }
+        });
+        // Level-ups, learned shouts and Words of Power, and the crime counts arrive as the game's
+        // tracked statistics, once each. Crimes read who detects the player, so they need the game thread.
+        listen<RE::TESTrackedStatsEvent>([](const RE::TESTrackedStatsEvent& argEvent) {
+            ActionEvents::onTrackedStat(argEvent.stat);
+            const std::string stat = argEvent.stat.empty() ? std::string() : std::string(argEvent.stat.c_str());
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onTrackedStat(stat);
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [stat]() { CrimeEvents::get().onTrackedStat(stat); });
+            }
+        });
+        // The player's hits, as the possible victim of an assault. Every fighter's hits come through
+        // here, so anything not hit by the player is dropped before any other work.
+        listen<RE::TESHitEvent>([](const RE::TESHitEvent& argEvent) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* target = argEvent.target ? argEvent.target->As<RE::Actor>() : nullptr;
+            if (!player || !target || argEvent.cause.get() != static_cast<RE::TESObjectREFR*>(player)) {
+                return;
+            }
+            if (ActorCondition::onMainThread()) {
+                CrimeEvents::get().onHit(player, target);
+                return;
+            }
+            const auto targetHandle = target->GetHandle();
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [targetHandle]() {
+                    if (const auto hitTarget = targetHandle.get()) {
+                        CrimeEvents::get().onHit(RE::PlayerCharacter::GetSingleton(), hitTarget.get());
+                    }
+                });
+            }
+        });
+        listen<RE::TESSleepStartEvent>([](const RE::TESSleepStartEvent&) {
+            ActionEvents::onSleep(true, false);
+            BglRoster::onTimeSkip(true, "sleep");
+        });
+        listen<RE::TESSleepStopEvent>([](const RE::TESSleepStopEvent& argEvent) {
+            ActionEvents::onSleep(false, argEvent.interrupted);
+            BglRoster::onTimeSkip(false, "sleep");
+        });
+        listen<RE::TESWaitStartEvent>([](const RE::TESWaitStartEvent&) {
+            ActionEvents::onWait(true, false);
+            BglRoster::onTimeSkip(true, "wait");
+        });
+        listen<RE::TESWaitStopEvent>([](const RE::TESWaitStopEvent& argEvent) {
+            ActionEvents::onWait(false, argEvent.interrupted);
+            BglRoster::onTimeSkip(false, "wait");
+        });
+
+        // An AI package started, changed or ended. This fires constantly for every loaded actor, so only
+        // plain IDs are taken and BglRoster drops everyone who is not a Background Life NPC first.
+        listen<RE::TESPackageEvent>([](const RE::TESPackageEvent& argEvent) {
+            if (argEvent.actor) {
+                BglRoster::onPackageEvent(argEvent.actor->GetFormID(), argEvent.package, static_cast<std::uint32_t>(argEvent.type.get()));
+            }
+        });
+        listen<RE::TESSpellCastEvent>([](const RE::TESSpellCastEvent& argEvent) {
+            auto* caster = argEvent.object ? argEvent.object->As<RE::Actor>() : nullptr;
+            // The Interact power opens the view and is never reported as an ordinary spell cast.
+            if (InteractPower::isPower(argEvent.spell)) {
+                if (caster && caster->IsPlayerRef()) {
+                    InteractPower::get().onPowerCast();
+                }
+                return;
+            }
+            CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
+            ActionEvents::onSpellCast(caster, argEvent.spell);
+        });
+        listen<RE::TESFurnitureEvent>([](const RE::TESFurnitureEvent& argEvent) {
+            ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
+                argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
+        });
+        listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
+            ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+            CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
+        });
+        listen<RE::TESFastTravelEndEvent>([](const RE::TESFastTravelEndEvent& argEvent) {
+            CarriageTravel::get().onFastTravelEnd(argEvent.fastTravelEndHours);
+            ActionEvents::onFastTravel(argEvent.fastTravelEndHours);
+        });
+        listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
+            ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
+        });
+
+        // Weapon draw and sheathe and shouts come from SKSE's action events, which the game may send
+        // from an animation thread. Only IDs are copied here; the actor is read later on the game thread.
+        if (auto* actions = SKSE::GetActionEventSource()) {
+            actions->AddEventSink(new CallbackEventSink<SKSE::ActionEvent>([](const SKSE::ActionEvent& argEvent) {
+                const auto type = argEvent.type.get();
+                const bool isWeapon = type == SKSE::ActionEvent::Type::kEndDraw || type == SKSE::ActionEvent::Type::kEndSheathe;
+                const bool isShout = type == SKSE::ActionEvent::Type::kVoiceFire;
+                const auto* tasks = SKSE::GetTaskInterface();
+                if ((!isWeapon && !isShout) || !argEvent.actor || !tasks) {
+                    return;
+                }
+                const auto actorHandle = argEvent.actor->GetHandle();
+                const auto formId = argEvent.sourceForm ? argEvent.sourceForm->GetFormID() : 0;
+                const bool drawn = type == SKSE::ActionEvent::Type::kEndDraw;
+                GameTask::add(tasks, [actorHandle, formId, isShout, drawn]() {
+                    const auto actor = actorHandle.get();
+                    auto*      form = formId ? RE::TESForm::LookupByID(formId) : nullptr;
+                    if (actor && isShout) {
+                        ActionEvents::onShout(actor.get(), form);
+                    } else if (actor) {
+                        ActionEvents::onWeapon(actor.get(), form, drawn);
+                        SheatheWeapon::get().onWeaponEvent(actor.get(), drawn);
+                    }
+                });
+            }));
+        } else {
+            spdlog::warn("action_events_disabled reason=no_action_event_source");
+        }
+
+        // Items moved between containers; ItemEvents keeps only those of a followed exchange. An item
+        // that reaches the player from no container came from the world when it has a reference; one
+        // without a reference was created or added by a script, and is only logged.
+        listen<RE::TESContainerChangedEvent>([](const RE::TESContainerChangedEvent& argEvent) {
+            ItemEvents::get().onContainerChanged(argEvent);
+            // Any move of the addressed object's base ends its turn; the binding itself stays.
+            NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
+            // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
+                NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
+                return;
+            }
+            if (!argEvent.reference) {
+                spdlog::info("item_added_without_reference base={:08X} count={}", argEvent.baseObj, argEvent.itemCount);
+                return;
+            }
+            // The ready epoch is taken here and checked again in the task, so a pickup queued before a
+            // load is never measured against the next load's threshold nor sent into its session.
+            const auto originEpoch = LoadEpoch::ready();
+            if (originEpoch == 0) {
+                return;
+            }
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                spdlog::warn("item_pickup_dropped reason=no_task_interface base={:08X}", argEvent.baseObj);
+                return;
+            }
+            GameTask::add(tasks, [itemId = argEvent.baseObj, count = argEvent.itemCount, originEpoch]() {
+                if (!LoadEpoch::isReady(originEpoch)) {
+                    return;
+                }
+                ActionEvents::onItemPickedUp(itemId, count, ActionEvents::pickupMinimum());
+            });
+        });
+        // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
+        listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) {
+            ItemEvents::get().onEquip(argEvent);
+            // Equip gear only settles its own watched base, and only on the main thread.
+            auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
+            if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {
+                return;
+            }
+            // Actor::GetHandle is the handle the offer stored. The refr handle is a different type.
+            const auto actorId = actor->GetFormID();
+            const auto handle = actor->GetHandle().native_handle();
+            const auto baseId = argEvent.baseObject;
+            if (ActorCondition::onMainThread()) {
+                EquipGear::get().onEquipEvent(actorId, handle, baseId);
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [actorId, handle, baseId]() { EquipGear::get().onEquipEvent(actorId, handle, baseId); });
+            }
+        });
+
+        spdlog::info("script_events_registered count=23");
+
+        // A quest objective changed state. This is the engine's own objective source, not a script event; it is
+        // subscribed only on the runtime whose journal QuestObjectiveComments reads, and each callback first
+        // checks its own thread before it follows the objective.
+        if (!QuestObjectiveComments::supported()) {
+            spdlog::info("quest_objective_events_disabled reason=unsupported_runtime");
+        } else if (auto* objectives = RE::ObjectiveState::GetEventSource()) {
+            objectives->AddEventSink(new CallbackEventSink<RE::ObjectiveState::Event>(
+                [](const RE::ObjectiveState::Event& argEvent) {
+                    QuestMemory::onObjectiveChanged(argEvent);
+                    QuestObjectiveComments::onObjectiveChanged(argEvent);
+                }));
+            spdlog::info("quest_objective_events_registered");
+        } else {
+            spdlog::warn("quest_objective_events_disabled reason=no_event_source");
+        }
+    }
+}

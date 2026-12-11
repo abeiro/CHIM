@@ -1,0 +1,33 @@
+{
+  "format": "chim-oghma-catalog",
+  "format_version": 1,
+  "catalog_version": "npcs-skyrim-vanilla-20261203-v2",
+  "articles_file": "articles.json",
+  "articles_sha256": "054857bb0342a7c9ace0f44f47295a4d1fc9b11f123b1441a199ef2934fe44d1",
+  "articles_bytes": 1368449,
+  "row_count": 1110,
+  "row_fields": [
+    "topic",
+    "aliases",
+    "retrieval_phrases",
+    "topic_desc",
+    "knowledge_class",
+    "topic_desc_basic",
+    "knowledge_class_basic",
+    "tags",
+    "category"
+  ],
+  "subjects_file": "subjects.json",
+  "subjects_sha256": "fd052d958973b3233465df214f2f5585d6f06129d96aa7e90a174a86ac42ddfc",
+  "subjects_bytes": 81819,
+  "subject_count": 1231,
+  "reader_tags_file": "reader_tags.json",
+  "reader_tags_sha256": "da54f15275599f80e94e42c921826356771e2147366b1f3946856b1fe6d8694a",
+  "reader_tags_bytes": 27681,
+  "reader_topic_count": 1025,
+  "generated_with": {
+    "model": "z-ai/glm-5.3",
+    "facts": "read-only xEdit dump of Skyrim.esm, Update.esm, Dawnguard.esm, HearthFires.esm, Dragonborn.esm and the installed Creation Club plugins; short hints from data/npc_biographies.sql (MIT)",
+    "tooling": "tools/oghma-npcs"
+  }
+}

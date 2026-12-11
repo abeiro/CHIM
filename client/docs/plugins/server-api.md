@@ -1,0 +1,417 @@
+# Server API
+
+The PHP API of a plugin's server half, plugin API 2.0. Classes live in
+`Chim\Managers\PluginManager\Api`. For autocomplete, add a chim checkout (or
+`\\wsl$\DwemerAI4Skyrim3\opt\chim`) to your editor's include path.
+
+## One way per job
+
+Each job has one supported way. Start here.
+
+| Job | The one way |
+|---|---|
+| Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
+| Static lore or NPC biographies | Manifest `content.lore` and `content.bios` ([layout.md](layout.md#content)) |
+| Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
+| Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
+| Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |
+| Speak an AI line, asked for by the game | Papyrus `CHIM_API.RequestTurn`; answer in `plugin.turn.requested` |
+| Know how a turn ended | `plugin.turn.completed`, once per turn id |
+| Speak after an action | `$done->followUp($instruction)` in `plugin.action.completed` |
+| A scene among NPCs | `$context->game()->director($direction, $characterIds)` |
+| An action NPCs pick | Manifest `actions.<Name>` + one `ActionProvider`; with a game half, Papyrus `OnChimAction` → `CHIM_API.CompleteRequest` |
+| An action the server starts | `$context->game()->runAction()` |
+| An Interact chooser entry, no server half | Papyrus `CHIM_API.RegisterInteractAction` ([game-api.md](game-api.md#interact-chooser-actions)) |
+| User settings | Manifest `settings`, read with `$context->setting($name)` |
+| Data for every playthrough | `$context->globalStore()` |
+| Data that follows saves | `$context->saveStore()`; per NPC `$context->npcData()` |
+| Big or relational data | Own tables from `migrations/*.sql`, `$context->database()`; rewind on `save.loaded` |
+| Events from the game | Manifest `event_types`; Papyrus `CHIM_API.SendContextEvent`; react in `game.event.received` or `game.event.recorded` |
+| A page | Manifest `page`, served from `web/` |
+| HTTP routes | `$registrar->route('GET', 'notes/{id}', $handler)` |
+| Background work | Manifest `workers.<name>` + `$registrar->worker()` |
+| Share code between plugins | `$registrar->service()`; the user lists the provider in `requires` or `suggests` |
+
+`director()`, `runAction()` and `giveLetter()` work but have no real user yet.
+
+## The entry class
+
+```php
+final class MyModPlugin implements PluginInterface {
+    public function register(PluginRegistrar $registrar): void {
+        $context = $registrar->context();
+        $registrar->promptSection('my_mod', fn (ContextSectionsPayload $turn): array => [(string) $context->setting('prompt_line')]);
+        $registrar->on(Hooks::SAVE_LOADED, fn (SaveEvent $save) => $this->rewind($context, $save));
+    }
+}
+```
+
+- `register()` runs once per PHP process, the first time one of the plugin's hooks, routes or pages
+  is used. Only attach handlers there. Do not read the database or call services.
+- Optional `InstallablePlugin` adds `install($context)`, `upgrade($context, $fromVersion)` and
+  `uninstall($context, $deleteData)`. They run on install, upgrade and uninstall, never during a game
+  request.
+- Handlers run by priority (lower first), then load order (required plugins first), then
+  registration order.
+- Each handler runs in its own `try`/`catch`. A throw is one failure. 5 failures in 10 minutes switch
+  the plugin off (`auto_disabled`) until the user turns it on again. Handlers slower than 50 ms are
+  logged.
+
+## Registrar
+
+| Method | What it does |
+|---|---|
+| `context(): PluginContext` | The plugin's services ([below](#context-services)) |
+| `filter($hook, $handler, $priority = 100)` | A filter: the handler returns a value of the same class, changed or not |
+| `on($hook, $handler, $priority = 100)` | An event or deferred event handler |
+| `promptSection($name, $lines, $after = 'character', $priority = 100)` | One prompt section. `$lines` gets the turn's `ContextSectionsPayload` and returns a list of strings; `[]` leaves it out. Uses `dialogue.context.sections`. |
+| `action(ActionProvider $provider, $priority = 100)` | An action NPCs may pick ([actions](#actions)). Uses `dialogue.context.sections`. |
+| `route($method, $pattern, $handler)` | An HTTP route ([routes](#routes)) |
+| `worker(WorkerInterface $worker)` | A background worker ([workers](#workers)) |
+| `service($name, $object)` | An object other plugins may use ([services](#services)) |
+
+`$after` is one of the core sections: `world`, `character`, `relationships`, `inventory`,
+`knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`,
+`nearby_creatures`, `nearby_items`, `adventuring_party`, `points_of_interest`.
+
+## Hooks
+
+19 hooks. List each one you use in the manifest `hooks`.
+
+- A **filter** runs while the game waits and returns its value object. Keep it quick.
+- An **event** tells handlers something happened while the game waits.
+- A **deferred** event runs later in the `plugin-events` worker, at least once. Make handlers safe to
+  run twice, for example with the event id as a unique key.
+
+| Hook | Kind | Payload | When |
+|---|---|---|---|
+| `game.event.received` | filter | `GameEventPayload` | A game event arrives, before it is stored. `withEvent()` or `drop()`. |
+| `game.event.recorded` | deferred | `GameEventRecordedEvent` | A game event was stored |
+| `dialogue.request.received` | filter | `DialogueRequestPayload` | The player's line arrives. `withText()`, `withListener($rid)`, `skip()`. |
+| `dialogue.context.sections` | filter | `ContextSectionsPayload` | Every AI turn, on the data its prompt is written from. `turnKind()` says which turn. |
+| `dialogue.prompt.messages` | filter | `PromptMessagesPayload` | Every AI turn, on the finished messages |
+| `dialogue.response.schema` | filter | `ResponseSchemaPayload` | Extra answer fields the model is asked for |
+| `dialogue.reply.completed` | deferred | `DialogueReplyCompletedEvent` | Every line of a reply reached the game. `turnId` names a plugin turn. |
+| `dialogue.line.spoken` | deferred | `GameEventRecordedEvent` | A line was really heard: played, or the player's own |
+| `dialogue.unprompted.decide` | filter | `UnpromptedDecisionPayload` | Core is about to speak unprompted. `withCandidates()` or `skip()`. |
+| `tts.text` | filter | `TtsTextPayload` | A line is about to be voiced |
+| `plugin.turn.requested` | filter, owner only | `TurnRequestedPayload` | The game asked an NPC to take a turn for this plugin ([turns](#turns-the-game-asks-for)) |
+| `plugin.turn.completed` | deferred, owner only | `TurnCompletedEvent` | One of this plugin's turns ended |
+| `plugin.action.completed` | filter, owner only | `ActionCompletedPayload` | The game reported one of this plugin's actions |
+| `core.action.completed` | deferred | `CoreActionCompletedEvent` | The game reported one of core's dialogue actions |
+| `save.created`, `save.loaded` | event | `SaveEvent` | A save was made or loaded. Rewind your own tables on `save.loaded`. |
+| `playthrough.started` | deferred | `PlaythroughStartedEvent` | A new playthrough began |
+| `playthrough.copied`, `playthrough.deleted` | deferred | `PlaythroughCopiedEvent`, `PlaythroughDeletedEvent` | A playthrough copy was stored or restored, or a playthrough was deleted |
+
+No hook turns line streaming off. To fix the reply's emotion or listener, use
+`withForcedEmotion()` and `withForcedListener()` in `dialogue.context.sections`.
+
+## Prompt text and reply shaping
+
+`promptSection()` covers plain lines. For anything more, filter `dialogue.context.sections`:
+
+| `ContextSectionsPayload` method | Effect for this turn |
+|---|---|
+| `withPluginSection($name, $lines, $after)` | What `promptSection()` does |
+| `withNearbyActorCustomState($position, $fact)` | A short fact about one nearby actor |
+| `withoutActions($names)` | Hide core or plugin actions |
+| `withEmotions($words)` | Add emotion words the model may pick |
+| `withEnforcedActions()` | Ask the model to pick an action |
+| `withForcedEmotion($emotion, $intensity)` | Fix the reply's emotion |
+| `withForcedListener($characterId)` | Fix who the reply is addressed to; `ContextSectionsPayload::PLAYER` for the player |
+
+Fields: `playthroughId`, `npcCharacterId`, `npcName`, `speakerCharacterId`, `speakerName`,
+`gamets`, `sections`.
+
+## Turns
+
+A turn is one AI line (short) or one AI dialogue turn (full) by an NPC, or one narration line,
+started by a plugin. Every turn has a turn id and ends once in `plugin.turn.completed`.
+
+```php
+$turnId = $context->game()->startTurn($npcId, 'Warn the player that the bridge is out.', ['length' => 'short', 'max_words' => 30]);
+$turnId = $context->game()->startTurn($npcId, 'Answer the guard.', ['length' => 'full', 'as_player' => 'Halt!', 'rechat' => false]);
+$turnId = $context->game()->startTurn(GameService::NARRATOR, 'Describe the storm rolling in.');
+```
+
+- **Full** (the default for an NPC) runs the normal player-turn pipeline: a reply of normal length,
+  the NPC's actions, every dialogue hook and Rechat unless `'rechat' => false`. `as_player` (1 to 1,000
+  characters) is shown first as the player's line.
+- **Short** writes one line with no actions, at most `max_words` (1 to 60, default 60) words. The
+  narrator's turn is always short.
+- The game asks for the turn when nobody else is speaking. A newer player line, a cell change or a
+  load cancels it like any other reply, so no stale line plays.
+- A plugin may start 4 turns per 10 seconds. `startTurn()` throws `GameNotConnectedException` with no
+  game, and `\InvalidArgumentException` for a bad option, an unknown NPC or the rate.
+
+### Turns the game asks for
+
+Papyrus `CHIM_API.RequestTurn(npc, "plugin.<id>.<name>", detailsJson, inCombat)` asks an NPC to take
+a turn about one of your event types. Only your plugin hears it. Answer with `speak()` or `skip()`;
+with no answer the turn is skipped.
+
+```php
+$registrar->filter(Hooks::PLUGIN_TURN_REQUESTED, static function (TurnRequestedPayload $turn): TurnRequestedPayload {
+    if ($turn->name() !== 'wound_cry') {
+        return $turn->skip('not_mine');
+    }
+
+    return $turn->inCombat
+        ? $turn->speak('Cry out in pain.', ['max_words' => 8])
+        : $turn->speak('React to the wound.', ['length' => 'full']);
+});
+```
+
+- `speak()` options: `length` (`short` by default here). Short takes `situation` (game text the NPC
+  sees, at most 3,000 characters) and `max_words` (1 to 60, default 25). Full takes `as_player` and
+  `rechat`.
+- `skip($reason)`: lowercase snake_case, at most 40 characters. A bad reason throws.
+- Fields: `turnId`, `playthroughId`, `eventType`, `name()`, `speakerCharacterId`, `speakerName`,
+  `gamets`, `details` (at most 2 KiB), `inCombat`.
+- The filter runs before any model call while the game waits. Keep it quick.
+
+### How a turn ended
+
+```php
+$registrar->on(Hooks::PLUGIN_TURN_COMPLETED, static function (TurnCompletedEvent $done): void {
+    // $done->turnId, status, reason, source (start_turn, follow_up, request), length, speakerCharacterId, eventType
+});
+```
+
+| `status` | Meaning |
+|---|---|
+| `spoken` | chim wrote the line and handed it to the game |
+| `skipped` | No line: `busy`, `stale`, `unsupported`, the game's own reason, or your `skip()` reason |
+| `failed` | Taken but never written (`cancelled`, `no_line`, `no_reply`), or the game reports it never played |
+| `expired` | The game never asked for it within 120 seconds |
+
+`dialogue.reply.completed` carries the same `turnId` for a full turn's reply.
+
+## Actions
+
+```php
+final class ShareRumor implements ActionProvider {
+    public function name(): string { return 'ShareRumor'; }
+    public function description(ContextSectionsPayload $context): ?string { return 'Tell the listener a rumor you heard.'; }
+    public function declaration(): ActionContract {
+        return ActionContract::server('ShareRumor', [ActionArgument::string('target', true, 'Who you tell.')]);
+    }
+    public function execute(ActionCall $call): ActionOutcome { return ActionOutcome::accepted(null, ['told' => $call->arguments['target']]); }
+}
+```
+
+1. Register it with `$registrar->action(new ShareRumor())`, list `dialogue.context.sections`, and
+   give it an `actions.ShareRumor` entry in `plugin.json`.
+2. `description()` is the line the action list shows, or null when this NPC cannot use it now. Core
+   applies the manifest cooldown and `available_to` first.
+3. Arguments: `target` and `item` are the only names the dialogue can carry, as
+   `ActionArgument::string()` or `ActionArgument::enum()`.
+4. Core checks the arguments and calls `execute()`. Keep it quick: the game waits. Return
+   `ActionOutcome::accepted($message, $data)`; `$data` is at most 8 entries and 1 KiB.
+5. With `game.script` in the manifest, the action then runs in game: chim.dll calls that script's
+   `OnChimAction` with `$data` as `argsJson` ([game-api.md](game-api.md#actions-run-in-game)).
+6. The game's result reaches `plugin.action.completed`:
+
+```php
+$registrar->filter(Hooks::PLUGIN_ACTION_COMPLETED, function (ActionCompletedPayload $done): ActionCompletedPayload {
+    if ($done->action !== 'ShareRumor' || $done->status !== 'succeeded') {
+        return $done;
+    }
+
+    return $done->followUp('Say in one sentence that you told them.');
+});
+```
+
+`status` is `succeeded`, `failed`, `skipped`, `unknown` or `expired`. `followUp()` is a short turn;
+core drops it after a cancelled, unanswered or expired action.
+
+`$context->game()->runAction($actorCharacterId, $action, $targetCharacterId, $value, $arguments)`
+runs one of your game-script actions without the AI choosing it, and returns its request id.
+
+## Talk to the game
+
+`$context->game()` sends to the game being played now. Nothing is kept across a load or disconnect.
+Speakers are character ids or `GameService::NARRATOR`.
+
+| Method | What it does |
+|---|---|
+| `notify($text, ['chat' => true, 'delay_seconds' => n])` | One HUD line, 1 to 160 characters; with `chat`, also in CHIM's chat |
+| `say($speaker, $text, ['voice' => false, 'delay_seconds' => n])` | One fixed line, 1 to 500 characters, voiced with the speaker's voice. Not written to history: call `core()->recordEvent()` if NPCs should remember it. Voicing blocks, so do not call it in a filter the game waits on. |
+| `startTurn($speaker, $instruction, $options)` | An AI line ([turns](#turns)) |
+| `director($instruction, $characterIds)` | A scene among 1 to 6 NPCs; returns its id, or null when Director Mode is off |
+| `interrupt($target = 'all')` | Stops speech now: `all`, the narrator or one NPC |
+| `giveLetter($from, GameService::PLAYER, $title, $body, ['delivery' => 'hand'])` | A readable letter; `$from` is an NPC or `GameService::COURIER` |
+| `sendModEvent($name, $json, $num)` | Mod event `CHIM_Plugin_<snake id>_<name>`; `$json` at most 4 KiB |
+| `runAction(...)` | [Above](#actions) |
+| `beginOverride(...)`, `endOverride($scopeId)` | [Below](#overrides) |
+
+Methods that return `bool` return false when the push was dropped (no game, or over the rate).
+`delay_seconds` (1 to 3,600) holds the push in chim unless the game loads or disconnects first.
+
+## Overrides
+
+Scoped changes to how core treats one NPC during a scene.
+
+| Key | Value | Effect |
+|---|---|---|
+| `mute` | `"true"` | The NPC says nothing: no replies, comments or barks |
+| `busy` | `"true"` | Same as a busy mouth: core does not pick the NPC to speak |
+| `listen_distance` | `"64"` to `"4096"` | Replaces `[Context] ListenDistance` around this NPC |
+| `comment_cooldown` | `"0"` to `"3600"` seconds | Replaces the comment cooldown for this NPC |
+
+Start with `game()->beginOverride($characterId, $key, $value, $scopeId)` or Papyrus
+`CHIM_API.BeginOverride`, and end with the same scope id (1 to 64 characters). Every override also ends
+on a game load or a cell change, so a scene that ends badly never leaves the user's settings changed.
+
+## Context services
+
+`$registrar->context()` returns a `PluginContext`. Data services connect on first use, so call them
+in handlers, never in `register()`.
+
+| Method | What it does |
+|---|---|
+| `id()`, `version()` | From the manifest |
+| `setting($name)` | The saved value or the default. Throws for an undeclared name. Secret settings are readable here only. |
+| `log($level, $message)` | `Logger::ERROR`, `INFO` or `DEBUG`, under `Plugin:<id>` in chim's log |
+| `globalStore()` | Key/value store for every playthrough; loads do not change it |
+| `saveStore()` | Key/value store that follows saves |
+| `npcData($id)`, `setNpcData($id, $data)` | Per-NPC data that follows saves |
+| `database()` | Own tables |
+| `core()` | Read and write chim's data ([below](#core-data)) |
+| `game()` | Talk to the game ([above](#talk-to-the-game)) |
+| `llm()`, `tts()` | Model and voice calls ([below](#llm-and-tts)) |
+| `wakeWorker($name)` | Ask the supervisor to run one of your workers soon |
+| `service($pluginId, $name)` | Another plugin's service, or null |
+
+### Data
+
+| Store | Follows saves | Rules |
+|---|---|---|
+| `globalStore()` | No | `get($key, $default)`, `set()`, `delete()`, `keys($prefix)`. Keys 1 to 200 characters, values up to 1 MiB as JSON. |
+| `saveStore()` | Yes | Same methods. Each write is stamped with the playthrough and game time; loading an older save rewinds it, and another playthrough sees its own values. Before a save is loaded, reads return the default and `set()` throws `\LogicException`. |
+| `npcData($id)`, `setNpcData($id, $data)` | Yes | Part of the NPC's state, at most 64 KiB per NPC. `setNpcData()` returns false on a stale read. |
+| `database()` | No | Your own tables ([below](#own-tables)) |
+
+### Own tables
+
+`database()`: `table($name)` gives the full name (`plugin_<snake>_<name>`); `fetchAll()`, `fetchOne()`
+and `execute()` take SQL with `?` parameters (never paste values into SQL); `transactional($work)` runs
+one transaction.
+
+- Migrations are `migrations/NNNN_name.sql`, with an optional `NNNN_name.down.sql`. They run in order
+  on install and upgrade, each in a transaction. A failure rolls it back and the plugin is `failed`
+  (`migration_failed`).
+- Any SQL is allowed. Name your objects with the `plugin_<snake>_` prefix: uninstall with "also delete
+  its data" drops those tables. Drop anything else in your `.down.sql` or `uninstall()`.
+- Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
+- Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
+  delete the rows a loaded save made untrue on `save.loaded`.
+- Read chim's own data through `core()`, not SQL: core tables may change in any release.
+
+### Core data
+
+| Helper | Returns or does |
+|---|---|
+| `core()->playthrough()` | `{id, gamets, gametm}` of the active playthrough, or null |
+| `core()->party()` | The player's party: `[{characterId, name, rid, order}]` |
+| `core()->npcs()->get($id)`, `byRid($rid)`, `byName($name)` | `{characterId, name, rid, race, gender, isFollower, isDead, isChild, isEssential, bio, personality, occupation, skills, plugin, basePlugin, tasks, relationshipToPlayer, …}`, or null |
+| `core()->npcs()->list($nameContains, $limit, $offset)` | `[{characterId, name}]` by name |
+| `core()->events()->recent($types, $limit, $characterId)` | Newest context events first |
+| `core()->events()->tags($eventId)` | Tags stored with `tagEvent()` |
+| `core()->world()->location()` | `{locationId, name, hold, interior, weather, parentName, town, holdName}`, or null |
+| `core()->world()->nearbyActors()` | Who the game last saw around the player, or null |
+| `core()->player()->summary()` | `{characterId: 'player', name, race, gender, level, equipped, naked}` |
+| `core()->narrator()->name()` | The narrator's configured name |
+| `core()->relationship()->get($id, $otherId)` | How the NPC sees another NPC, or the player (`CoreService::PLAYER`) |
+| `core()->recordEvent($name, $actors, $roles, $payload)` | Records `plugin.<id>.<name>` from PHP; returns the event id |
+| `core()->tagEvent($eventId, $tag)` | Tags a core event in a record your plugin owns |
+| `core()->addPrivateThought($id, $text)` | A thought the NPC sees in its own prompt |
+| `core()->memories()->add($id, $text, $gamets)` | A long-term memory your plugin owns. NPCs recall it only while your plugin is enabled. |
+| `core()->memories()->list($id, $options)` | Memories the NPC can recall now; options `limit`, `offset`, `fromGamets`, `toGamets`, `onlyMine`, `withEmbedding` |
+| `core()->relationship()->adjust($id, $otherId, $delta, $reason)` | Moves affinity by −20 to 20. Toward the player it applies after the next spoken reply. |
+| `core()->relationship()->setType($id, $otherId, $type, $reason)` | Sets the relationship type; toward the player only `neutral`, `grateful` or `suspicious` |
+
+### LLM and TTS
+
+```php
+$text = $context->llm()->chat(
+    [['role' => 'system', 'content' => 'Answer in one word.'], ['role' => 'user', 'content' => 'Sky colour?']],
+    'summary_connector',   // an llm_connector setting, or null for the dialogue connector
+    ['max_tokens' => 200, 'temperature' => 0.7, 'json' => false],
+);
+```
+
+- `llm()->chat()` uses the connector and core's fallback order, and throws `LlmCallFailedException`
+  when every route fails.
+- `tts()->synthesize($speaker, $text)` voices a line with the speaker's own voice and returns
+  `{file, path, bytes}`, or null. `tts()->speak()` is `game()->say()`.
+- Both block. Use them in workers, routes and deferred hooks, never in a filter the game waits on.
+
+## Unprompted speech
+
+`dialogue.unprompted.decide` runs before core speaks on its own: kinds `idle`, `rechat`,
+`narration`, `core_comment`, `director`, `bgl`, `combat_bark` and `greeting`. Narrow the speakers
+with `withCandidates($characterIds)`, or `skip($reason)`. To speak instead, skip and call
+`game()->startTurn()`.
+
+## Pages
+
+The manifest `page` opens a file in `web/`, served at `/ui/plugin/<id>/web/`. A `.php` file runs with:
+
+- `$web` (`PluginWebRequest`): `pluginId`, `pluginName`, `version`, `path`, `page`, `request` (PSR-7),
+  `baseUrl` (the `web/` folder's URL), `apiBase`, `assetsBase`, `uiBase`, `method()` and `navBar()`;
+- `$context`: the plugin's context, as routes get it. The plugin's classes are loaded.
+
+It may echo HTML, call `header()`, read `$_GET` and `$_POST`, or return a PSR-7 response. Other files
+are sent as they are.
+
+- With frame `shell` (default) print a fragment. chim puts it inside its page shell, under the
+  page head with your title.
+- With frame `none` print the whole document. Print `$web->navBar()` for chim's top bar.
+- **Settings form:** add
+  `<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>` and
+  `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
+  shows connector pickers and password fields, and saves through chim.
+- Escape everything you print. The scaffold's `web/index.php` is a working starting point.
+
+## Routes
+
+`$registrar->route('GET', 'notes/{id}', $handler)` answers `/api/v1/plugin/<id>/notes/12`. Methods:
+`GET`, `POST`, `PUT`, `PATCH`, `DELETE`. The handler gets a `PluginRoute` (`method`, `path`,
+`parameters`, `body`, `query`, `json()`, `fromGame()`) and returns `new ApiResponse($status, $body)`.
+Routes use chim's local API, which has no authentication.
+
+Your own SKSE DLL calls its routes through CHIM's connection with `callRoute`
+([game-api.md](game-api.md#c-api)). Then `fromGame()` is true and `$route->game` holds the load's
+`playthrough_id` and `session_id`.
+
+## Workers
+
+A class implementing `Chim\Workers\WorkerInterface` (`name()`, `description()`, `pendingUnits()`,
+`run(WorkerLimits): WorkerReport`), registered with `$registrar->worker()` and named in the manifest
+`workers`. The supervisor runs it as `<id>:<name>`, and picks up new and removed workers without a
+restart. Its exceptions count as plugin failures.
+
+- With `interval_seconds` it runs on that interval.
+- `kind: persistent` runs one long process: loop until `$limits->stopRequested()`, and let blocking
+  reads time out every few seconds. It restarts after an exit, with a growing wait, and restarts with
+  fresh code and settings when the plugin changes. Its error output goes to
+  `log/persistent-<id>-<name>.log`.
+
+## Services
+
+Offer an object in `register()`: `$registrar->service('scenes', $object)`. Another plugin gets it in a
+handler with `$context->service('my-scenes', 'scenes')`. That plugin must be in its `requires` or
+`suggests`; the call returns null when it is missing, off or out of range, so check for null. Keep the
+object's methods small and stable: they are your public API.
+
+## Errors
+
+| Exception | When |
+|---|---|
+| `\InvalidArgumentException` | A bad argument: an undeclared setting, a text too long, an unknown section anchor, a bad turn option, a worker or service you did not declare |
+| `\LogicException` | `saveStore()->set()` before a save is loaded |
+| `GameNotConnectedException` | `startTurn()`, `runAction()` or `director()` with no game connected |
+| `LlmCallFailedException` | Every model route failed |
+
+A throw inside a handler counts as one failure of the plugin ([the entry class](#the-entry-class)).

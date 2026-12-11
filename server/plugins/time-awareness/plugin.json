@@ -1,0 +1,30 @@
+{
+  "id": "time-awareness",
+  "name": "Time Awareness",
+  "version": "3.0.0",
+  "description": "Tells NPCs how long ago they last talked to the player, or that they are talking for the first time.",
+  "authors": [{"name": "CHIM team"}],
+  "license": "MIT",
+
+  "api": "^2.0",
+
+  "entry": "TimeAwareness\\TimeAwarenessPlugin",
+  "autoload": {"psr-4": {"TimeAwareness\\": "src/"}},
+
+  "hooks": ["dialogue.context.sections", "dialogue.reply.completed"],
+
+  "settings": {
+    "min_hours": {
+      "type": "integer",
+      "default": 25,
+      "label": "Quiet below",
+      "description": "Say nothing when the last talk was fewer game hours ago than this."
+    },
+    "language": {
+      "type": "enum",
+      "default": "en",
+      "options": ["en", "es", "de", "fr", "pl"],
+      "label": "Language of the prompt line"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+source,audit_state,sha256,source_lines,reference_witnesses,native_evidence
+ui/addons/diary/script-tts.js,contract-audited,f1c3448ed8da37cb26a0d6b2774180c1bed3041b2a77741faf926869504ef07c,20,ui/addons/diary/template.html:30,donor-addon-script-contracts.md
+ui/addons/diary/script.js,contract-audited,274ed114d8cd10e200602903e8cd364aac371d9476e23519e7fd65dd9c911cba,40,ui/addons/diary/template.html:29,donor-addon-script-contracts.md
+ui/addons/websocket/websocket_util/browser_extension/background.js,contract-audited,ec6defe65d312f2074e71e0b4b2b727dab77978e515cdce325c7834586fd676a,182,,donor-addon-script-contracts.md
+ui/addons/websocket/websocket_util/browser_extension/content_script.js,contract-audited,74cc25e6d3e82bd533f7cf63ddd3f529e0c1cf41df6f0af912b9b2c80dc9ec84,160,,donor-addon-script-contracts.md
+ui/addons/websocket/websocket_util/browser_extension/popup.js,contract-audited,ee6e365669dda3b297353eb9a16775df0beb93b0f819cb857d60cde1afedae90,115,ui/addons/websocket/websocket_util/browser_extension/popup.html:23,donor-addon-script-contracts.md
+ui/js/background_life_history.js,contract-audited,4289b4dbb20ceefacf7d9b9a9429cc72f2046f97f3bc321f8f2615ca443de692,767,ui/mapview.php:3255,background-life-contract.md
+ui/js/npc_event_history.js,contract-audited,cbd10730c11b0cfb63d9c5c20d73237683ba3606cba063ee21b478f5593b028b,268,ui/core/npc_master.php:1970,npc-event-history-contract.md
+ui/js/playthrough_retention.js,contract-audited,18268cc1c678ddac2a33dff7a421d46103d7f3efdf468e6939ecce9d3d65c5a6,472,ui/playthrough_manager.php:1478,retention-contract.md
+ui/js/settings-portability.js,contract-audited,01638505814fd25df8ca54159f04b7765cee2270195d4da5262c189977632aed,103,ui/core/narrator_management.php:2141;ui/core/player_management.php:1723;ui/global_settings.php:2019,donor-settings-packages.md

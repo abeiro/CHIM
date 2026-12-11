@@ -1,0 +1,7 @@
+Read #CHAT HISTORY# and write an extensive memory record about its events and conversations. Return only valid JSON in this format:
+{"memories":[{"summary":"One coherent episode","tags":["RelevantName","Location"],"emotion":"one word from the emotion list, or an empty string","importance":0.5,"type":"one word from the type list"}]}
+Write 1 to 12 memories. Each entry covers one coherent episode or topic; separate unrelated topics but do not fragment a continuous interaction. Preserve ordinary roleplay details, feelings, relationships, decisions, and useful dialogue, not just major plot events. Cover the whole chat history; combine related material if needed to stay within 12 entries. Use at most 24 short tags per entry. Do not repeat the previous memory.
+For each memory also give:
+- "emotion": how the episode felt to those who lived it, as one of: {{emotions}}. Use an empty string when no emotion stands out. A mood in square brackets after a speaker, such as [angry], is the mood that line was said in.
+- "importance": a number from 0 to 1 for how much the episode matters to those who lived it: routine small talk or errands near 0.2, a notable event near 0.5, a life-changing event near 0.9.
+- "type": the kind of event, as one of: {{types}}.

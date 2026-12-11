@@ -1,0 +1,211 @@
+# Diary: requested NPC diary entries
+
+`RequestedDiaries` lets the player on this machine ask one NPC to write a
+diary entry about played dialogue involving that NPC, and read those entries
+back. It is the explicit, local Roleplay diary slice only. Automatic diaries,
+player and narrator diaries, in-game books and audio are not part of it. The
+one prompt use is the dialogue route's: an NPC whose assigned named profile
+turns on `diary.latest_context.enabled` gets its own newest entry, cut to 1,200
+characters, in its ordinary single-call reply to the player's direct line
+(`api/v1/dialogue/request.php`, `latestDiaryContext()`; see "Latest entry in
+dialogue").
+
+## Routes
+
+`api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most
+512 bytes. It needs a strictly local request (`LocalAccess` with
+`REMOTE_USER` and `AUTH_TYPE` removed, so a remote user the web server logged
+in is refused) and `SameOriginRequest` with `X-Chim-Request: requested-diary`.
+`api/index.php` must answer it before the plugin host is built, so no
+plugin sees the lines or the entries.
+
+| Route | Body | Answer |
+|---|---|---|
+| `diary/preview` | `playthrough_id`, `session_id`, `character_id` | `profile_context` and `sources` with exact attributed `context_line`s, `source_fingerprint`, `connector_id`, `connector_label` (or null), `connector_host` (host and port only, or null), `name`, the `entry` already written for these lines or null, `limits`. No provider call. |
+| `diary/request` | the same, with `source_fingerprint`, `operation_id` (a new UUID from the page) and `consent: true` | `{"created": true\|false, "entry": {...}}` |
+| `diary/cancel` | `operation_id` | `state`: `cancelled` or `already_written` |
+| `diary/entries` | `playthrough_id`, `session_id`, `character_id`, optional `limit` (1–20, default 10) | written entries, newest first |
+| `diary/book` | `playthrough_id`, `session_id`, `character_id`, optional `offset` (0–1000), optional `include_automatic` | one page (10) of the Diaries page's book: requested, automatic (when asked) and read-only Background Life (`core_bgl_diary`) entries merged newest first, each with `provenance`, `game_date` and `game_time`, plus `more` |
+| `diary/diarists` | `playthrough_id`, `session_id`, optional `include_automatic` | the NPCs with entries from those sources (at most 200), the most recent writer first, with `entries` and `latest_date` |
+
+Refusals answer `{"error", "code"}` with fixed text. No source line, entry
+text or provider message ever appears in an error or in the file log.
+
+## Who writes and with which connector
+
+The author is exactly the `core_npc.character_id` the page sends; never a
+name, a profile or someone nearby. The connector is only
+`core_profiles.diary_connector_id` of the profile assigned to that NPC
+(`core_npc.profile_id`). No default profile, regular connector or other
+fallback is used: an NPC without one gets `no_diary_connector`.
+A connector that `LLMWrapper::forDialogue()` would refuse (decision-only, not
+a full HTTP(S) URL, or with credentials or a fragment in it) is refused with
+`connector_unusable` before the call. The player is not a `core_npc`, and narrators are never
+the speaker of a played line, so neither can be an author here.
+
+## Which lines are sent
+
+Lines of the active playthrough, and only while the page's `session_id` is
+still its current load (`core_playthrough.companion_comment_session`). Each
+line must be a `core_context_event` that is:
+
+- `event_type = 'dialogue'`, `dialogue_status = 'spoken'`;
+- `context_metadata.speech_confirmation = 'confirmed'` and `reason = 'played'`,
+  with a positive `message_id`;
+- involving this NPC as `speaker`, `listener` or `present`;
+- the preview labels the speaker, listener, this NPC's role, and the exact
+  speech text; the same attribution accompanies the line sent to the provider.
+- the preview shows the diarist's current prompt profile; the same profile
+  context is included in the provider request.
+- made only of known payload, metadata and participant keys, with no
+  `visibility` other than `public`, and `source` absent or `companion_comment`.
+  An older reply may carry `payload.translation`. The diary uses the original
+  `text`.
+
+Anything else is skipped, never repaired: interrupted, assumed or
+Rechat-prefetched lines, menu and ambient dialogue, Background Life thoughts,
+dialogue not involving this NPC, and anything private or
+malformed. An older reply may carry `payload.translation`; the diary uses the
+original `text`.
+
+The 120 newest candidate rows are checked; the 30 newest that qualify are
+kept, each cut to 600 characters, at most 9,000 characters in all, then sent
+oldest first. The historical-context user message explicitly labels the lines
+as chronological, oldest first. The provider receives four messages in order:
+the existing system prompt, a user message with the current NPC prompt profile,
+a user message with these attributed historical lines, and a final user
+message with the roleplay and formatting instruction.
+
+## Fingerprint, consent and repeats
+
+Two hashes are kept apart:
+
+- The source digest (SHA-256 of a version tag, the character ID and each
+  line's event ID, game time and text) keys the entry. Event IDs are never
+  reused, so a line spoken again after a load is a different line.
+- The `source_fingerprint` the page sends back is what the player consents
+  to: a SHA-256 of a second version tag, the source digest, the exact profile
+  context, the NPC's name and the connector's destination (ID, label, driver,
+  full URL, model, configured provider preference and API badge ID as stored).
+  The preview shows the exact profile context, connector label and URL host;
+  never connector credentials, path or query.
+
+`diary/request` reads the lines, the connector and the existing entry again
+inside the capture, and calls the provider only when `consent` is `true`,
+there is at least one line, the fingerprint equals the previewed one, and no
+entry exists for the lines. The connector is loaded as an `LlmConnector` in
+the same read and must hold exactly the consented destination; the claim
+reads the NPC's connector again and refuses a change; the provider is built
+from that same object. So another connector, or one edited after the
+preview, gets `stale_source` and no call. Otherwise it answers
+`consent_required`, `no_sources`, or the existing entry with `created: false`.
+
+## One call per set of lines
+
+- One request per playthrough runs at a time, under a non-blocking file lock
+  in `cache/` (as `ReplyReview` does); a second one gets `busy` at once.
+- The call is claimed by a `running` row, unique per playthrough, NPC and
+  fingerprint. A running row found while holding the lock belongs to a
+  request that died, so it is adopted (same lines) or removed (other lines).
+- On success the row becomes `written`. A failure, an empty or unusable reply
+  or a cancel removes the claim: nothing is stored and asking again is
+  allowed. Asking again after success returns the stored entry without a call.
+
+## Saves, loads and switches
+
+Lines, connector and the existing entry are read inside
+`Playthrough::captureWorkerControl()`.
+The claim and the text are stored inside
+`Playthrough::withCurrentWorkerCapture()`. No transaction is open during the
+provider call. A save, load or switch in between answers `stale_load` and
+keeps nothing. Entries of another playthrough are never read, because every
+read needs the active playthrough and its current load.
+
+Loading an earlier save deletes entries whose newest line is after the save
+point, without any change to SaveState: `last_event_id` (the line with the
+latest game time) references `core_context_event` with `ON DELETE CASCADE`.
+`PlaythroughDAO::discardEventsAfter()` deletes every event after the save's
+game time, and the newest line is discarded whenever any line is, so the
+entry goes with it. The first and last event IDs are by game time, not by ID:
+a reply gets its ID when its generation ends, so overlapping replies can
+have IDs out of order.
+
+## Privacy of the call
+
+Like every LLM request, the call is recorded in `core_llm_request_log`, prompt
+and reply included. The request carries
+`omit_payload_logs: true`, so `OpenAiJsonDriver`'s file log has only the connector,
+state and HTTP status. A provider failure is logged by exception class only.
+Entries are rows of `core_npc_diary` with source `requested`. Like every
+written NPC diary entry, a written one can become a private memory of its
+author (`memory-sources`, source type `npc_diary`), and from there reach that
+NPC's prompts. It is never stored in a prompt.
+
+## Cancelling
+
+Closing the page does not stop a request: PHP keeps running until it writes
+output, and the route sets `ignore_user_abort(true)` so the lock and claim are
+always released. Cancelling is explicit, by the `operation_id` the page chose:
+
+1. `diary/cancel` leaves a note `cache/requested-diary-cancel-<operation_id>`,
+   then deletes that operation's `running` row.
+2. A request checks the note before it starts, right after its claim, and at
+   every read of the provider call (`LLMRequest::cancelWhen`), which closes
+   the connection.
+3. Storing the text updates only a `running` row with that operation ID, so
+   exactly one of cancel and store wins. Cancel answers `already_written` when
+   the store won.
+
+An operation ID with a note is never used again. Notes older than a day are
+removed.
+
+## Latest entry in dialogue
+
+`diary.latest_context.enabled` is off by default and counts only as the
+exact JSON `true` on the named profile the NPC is assigned to
+(`ConfigManager::isNamedProfileConsent()`); NPC overrides, NPC Defaults, the
+legacy default profile, compatibility values, Global and profile presets
+never turn it on. It never writes an entry: generation keeps its own consent.
+
+The entry is added only to the NPC's reply to the game's own ordinary
+`dialogue.request`: a direct standard or voice line from the player to the
+admitted NPC, routed as `api/index.php` witnessed it before any plugin ran
+and still bound to the admitted playthrough and listener. Other readings on
+the line (nearby actors, equipment and the like) and the reply's usual action
+choices do not stop it. Observations, book readings and summaries, Rechat,
+Director and narrator requests, and two-step action resolution never get it.
+
+Only the newest written entry of that NPC in the active playthrough is read,
+in `RequestedDiaryDAO::readEntries()`'s own snapshot while the line's load is
+current. It is used only when its `(gamets, gametm)` is no later than the
+line's, compared in that order as integers; a newer entry leaves the reply
+without one rather than an older entry standing in. The listener is resolved
+again, to the same NPC, before the read; the line must still be pending, and
+its playthrough the active one on the same load, both before and after it.
+Any failure leaves it out and logs nothing. Right before the reply's request
+opens, on the dialogue connector and again before any Dialogue Fallback
+attempt, the playthrough must still be the active one on the same load;
+otherwise the reply is dropped quietly, as when its line was cancelled, and
+the entry is sent nowhere.
+
+The entry goes to the NPC's dialogue connector, or to the profile's Dialogue
+Fallback connector when the reply is retried there. It is never passed to
+prompt hooks or filters, stored prompts, payload logs or a two-step action
+resolver request. The reply itself is public like any other: what the NPC says
+and the actions it picks may reflect the entry, and that reply is shown,
+voiced, kept in history and seen by other NPCs.
+
+## Table
+
+Every NPC diary entry is a row of `core_npc_diary`, created by migration
+`Version20261202190000`, which merged the former `core_requested_diary`,
+`core_wait_diary` and `core_bgl_diary` into it. `source` tells them apart:
+`requested` (asked for here), `after_wait` and `after_sleep` (automatic) and
+`background_life` (written by `BglDAO`). Each source keeps its own rules as
+CHECK constraints and partial unique keys: one requested row per playthrough,
+NPC and source digest; one automatic row per playthrough, NPC and wait, and
+one running automatic row per NPC; a Background Life row is always written.
+Background Life entries kept their IDs in the merge. Rows are written only by
+`RequestedDiaryDAO`'s and `BglDAO`'s SQL; the Doctrine mapping
+(`AbstractNpcDiary`) is read-only. The player's own diary
+(`core_player_diary`) is separate.
