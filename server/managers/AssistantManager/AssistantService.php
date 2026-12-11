@@ -24,7 +24,7 @@ use Throwable;
 final class AssistantService
 {
     public const PURPOSE = 'assistant.turn';
-    public const MAX_ROUNDS = 6;
+    public const MAX_ROUNDS = 20;
     public const MAX_MESSAGE_CHARS = 2000;
     public const MAX_ANSWER_CHARS = 6000;
     public const MAX_SPOKEN_BYTES = 1024;
