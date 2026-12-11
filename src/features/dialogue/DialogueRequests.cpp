@@ -1808,6 +1808,14 @@ namespace chim {
             ConversationManners::onRequestRefused(chainId);
             if (turnAnswer) {
                 spdlog::info("extension_turn_refused chain_id={} status={}", Log::shown(chainId), argResponse.status);
+                // No reply follows and onRefused is not told, so the waiting status goes here.
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    GameTask::add(tasks, [session]() {
+                        if (LoadEpoch::matches(session)) {
+                            ChatView::setStatus({});
+                        }
+                    });
+                }
                 return;
             }
             onRefused(argResponse, listenerName, session);
