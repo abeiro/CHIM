@@ -61,7 +61,8 @@ duration to the step's duration.
 
 ## Checks
 
-- Each stock effect must match a pinned SHA-256 of its record data; any other Skyrim.esm stops the build.
+- Each stock effect must match a pinned SHA-256 of its record data without the VMAD field (never copied,
+  and ordered differently in the Skyrim VR and newer SE Skyrim.esm); any other Skyrim.esm stops the build.
 - The input must be a light plugin with the order quest aliases, next object ID 0x87E, nothing at
   0x87E or later, and no MGEF or SPEL group.
 - Before writing, the output is parsed again: every input record and group byte for byte, the header
