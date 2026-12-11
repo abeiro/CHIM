@@ -200,7 +200,9 @@ namespace chim {
         // argObject is a new entry's binding from NarratorObject::capture, or null for an ordinary definition.
         static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent,
             nlohmann::json argObject = nullptr);
-        static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent);
+        // argDone, when set, hears once on the API worker whether the selection was applied; never when this returns false.
+        static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,
+            std::function<void(bool)> argDone = {});
         // Retires one entry through the checkpoint route ({"action":"retire", ..., "narrator_id"}), only while the
         // connection reports narrator_retire and never for DEFAULT_NARRATOR_ID. Answered like select and edit, with a
         // child manifest that leaves the entry out. False when nothing was sent.

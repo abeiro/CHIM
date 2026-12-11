@@ -52,6 +52,8 @@ template revision and field report used at creation; it never reapplies it.
 | `voice_type_rid` | no | FormID of the voice type, as hexadecimal text. Stored (8 uppercase digits) in `core_npc.metadata.voice_type_rid`, for information. Omit it when the NPC has no voice type. |
 | `factions` | no | List of every faction the actor belongs to: `{"rid", "plugin", "name", "rank", "vendor"?, "crime"?}`. `rid` and `plugin` are the faction's, checked like the actor's; `name` is its display name and may be empty; `rank` is 0 to 127. Up to 128 entries, and an unusable one is left out. A list, also `[]`, replaces the NPC's stored factions; without the field they stay. A value that is not a list is a `400`. See `../FactionManager/README.md`. |
 | `activation` | no | `auto` (default when absent or null): the server's policy decides whether the NPC becomes active. `manual`: the player pressed the activation key on this NPC; the server activates it whenever it can register it, even if the policy would not. Any other value (including `""` or `"MANUAL"`) is a `400`. See section 5. |
+| `kind` | no | `object` registers a world object the player turned into an NPC (Make this an NPC); `rid` is then the object reference. Absent or null is an ordinary actor; any other value is a `400`. See section 6. |
+| `bio` | no | With `kind` `object` only: the player's short biography, up to 2000 characters, line breaks allowed. Written to `core_npc.npc_static_bio` when the NPC is created; later requests only fill an empty one. |
 
 One NPC per request. Responses:
 
@@ -249,3 +251,34 @@ Rules:
   NPC has nothing stored: its reason is computed again on every request.
 - NPCs registered before activation existed have no stored activation; the
   next `npc.add` (`auto`) activates them by policy.
+
+## 6. Object NPCs (`kind: "object"`)
+
+The game sends `kind: "object"` for a world object the player turned into an
+NPC (CHIM_4 `client/docs/design/object-npcs.md`). It uses the same identity as
+an actor: `core_npc` linked through `core_npc_actor` by the object's plugin and
+local refid, or by its full `FF` rid. The object is not an actor, so this is a
+deliberate use of the actor link for another reference type; about 40 server
+files resolve NPCs through `ActorReferenceResolver`, and a separate object
+reference type would have to be taught to all of them. `race`, `gender` and
+`class` are absent.
+
+On every such request the server:
+
+- stores `metadata.kind = "object"`, which the prompt reads to say the NPC is
+  an object that can see, hear and speak but cannot move or act, and which
+  makes the dialogue offer it no action;
+- sets `lock_profile = 1` and `dynamic_profile = 0`, so biography autofill and
+  the dynamic biography never rewrite the player's text;
+- sets the NPC's own `bgl.enabled` setting to `false` unless one is already
+  stored, so Background Life never enrolls it automatically;
+- writes `bio` over a creation template on a new NPC, and otherwise only into
+  an empty biography;
+- gives an NPC without a voice one random game voice, once: a voice name from
+  the race voice table that the NPC's TTS connector speaks (its voice map or
+  local samples, never the provider), or any of them when none can be
+  confirmed. The stored voice is kept from then on, so the object is never
+  voiced by race or gender.
+
+The client always sends the name the player chose, never the item's display
+name, so a renamed runtime reference is never moved to a new NPC.

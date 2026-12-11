@@ -188,6 +188,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglLetterNotes.cpp src/features/bgl/BglLetterNotes.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
+		src/features/npcs/ObjectNpcs.cpp src/features/npcs/ObjectNpcs.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
@@ -302,7 +303,7 @@ add_commonlibsse_plugin(
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
-		src/ui/HistoryView.cpp src/ui/HistoryView.h
+		src/ui/DiariesView.cpp src/ui/DiariesView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h

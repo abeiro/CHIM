@@ -32,8 +32,9 @@ namespace chim {
         static constexpr int MAX_CELL = 96;
         // Most tiles one request may name.
         static constexpr std::size_t MAX_REQUEST = 64;
-        // Texture bytes read from the game per game-thread task; a task always reads at least one tile.
-        static constexpr std::size_t READ_BYTES_PER_TASK = 2 * 1024 * 1024;
+        // Texture bytes read from the game per game-thread task; a task always reads at least one tile. Kept at
+        // 1 MB so panning the map costs about 1-2 ms of a frame rather than 2-4 ms.
+        static constexpr std::size_t READ_BYTES_PER_TASK = 1024 * 1024;
         // Build tiles looked up per game-thread task, found or not, so a large area without textures is
         // not searched in a single frame.
         static constexpr std::size_t BUILD_READS_PER_TASK = 32;

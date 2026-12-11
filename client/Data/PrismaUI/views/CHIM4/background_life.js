@@ -231,6 +231,8 @@
             rows.appendChild(row);
         });
         document.getElementById('bgl-roster').querySelector('.bgl-table-wrap').hidden = npcs.length === 0;
+        // An empty roster is said in the Roster tab only, so the Map and History tabs stay usable.
+        document.getElementById('bgl-empty').hidden = npcs.length !== 0;
     }
 
     // Remove asks once, inside the row; Cancel or Escape puts the buttons back.
@@ -479,9 +481,6 @@
         renderHistoryPicker();
         renderHistory();
         if (map) { map.setNpcs(npcs); }
-        if (npcs.length === 0) {
-            showMessage('No NPC is on the Background Life roster yet. To enrol one, look at them, open this page and choose Enrol.', false);
-        }
         selectTab(currentTab);
     };
 

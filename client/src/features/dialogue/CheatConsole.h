@@ -76,8 +76,16 @@ namespace chim {
         // Any thread: a load or a new game drops the offer and a waiting question. Nothing is run or reported.
         void clear();
 
-        // The command to run, or nothing when it is empty, too long, not one line or a blocked verb.
+        // The command to run, or nothing when it is not a consoleLine or its verb is blocked.
         static std::optional<std::string> acceptCommand(const std::string& argCommand);
+
+        // The trimmed command, or nothing when it is empty, longer than MAX_LENGTH or not one printable line. Any
+        // verb passes; the distro assistant uses this check alone.
+        static std::optional<std::string> consoleLine(const std::string& argCommand);
+
+        // Game thread: hands one command to the engine's console compiler with no selected reference, as if typed in
+        // the console. No confirmation and no verb check. False when the console script could not be created.
+        static bool execute(const std::string& argCommand);
 
         // The question shown to the player: who asks, then the exact command on its own line.
         static std::string question(const std::string& argNpcName, const std::string& argCommand);

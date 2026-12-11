@@ -29,7 +29,7 @@ Current managers include:
 | [`FactionManager`](./FactionManager/) | Stores the factions NPCs belong to, decides who may hear of each and serves the Factions page. |
 | [`WorldManager`](./WorldManager/) | Describes location, game date/time and nearby items; hold, weather and items wait for WorldState. |
 | [`LocationManager`](./LocationManager/) | Keeps the location catalog the DLL exports: stable location IDs, hierarchy, holds and global positions. |
-| [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, read tools over DwemerDistro and chim, approved changes only. |
+| [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, tools over DwemerDistro, chim settings and the database; changes run at once, audited. |
 | [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's middle-term memory, written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
 | [`OghmaManager`](./OghmaManager/README.md) | Gives the dialogue the Skyrim knowledge articles an NPC may know for the place and the player's line, with authored additions; the catalog is imported with `bin/oghma-catalog.php`. |
 | [`RumorManager`](./RumorManager/) | Interface for rumors; the implementation is a placeholder that returns nothing. |

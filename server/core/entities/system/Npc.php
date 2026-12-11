@@ -263,6 +263,23 @@ class Npc extends AbstractNpc
     }
 
     /**
+     * Marks the NPC as an object the player turned into an NPC; the voice fills only an empty value, and the
+     * biography replaces the stored one only with $replaceBio (a new NPC).
+     */
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    {
+        NpcDAO::markObject($characterId, $bio, $voiceId, $replaceBio);
+    }
+
+    /**
+     * Tells whether the NPC is an object the player turned into an NPC, so it cannot move or act.
+     */
+    public static function isObject(int $characterId): bool
+    {
+        return NpcDAO::isObject($characterId);
+    }
+
+    /**
      * Marks the NPC active with the given reason unless it already is, and returns its activation afterwards.
      *
      * The activation is stored in metadata.active and

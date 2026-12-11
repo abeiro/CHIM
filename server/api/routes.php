@@ -42,6 +42,11 @@ if (in_array($route, ['dialogue/request', 'dialogue/observe', 'dialogue/director
     return;
 }
 
+if ($route === 'dialogue/scene-note' && $method === 'POST') {
+    require __DIR__ . '/v1/dialogue/scene-note.php';
+    return;
+}
+
 if ($route === 'dialogue/spoken' && $method === 'POST') {
     require __DIR__ . '/v1/dialogue/spoken.php';
     return;
@@ -175,6 +180,11 @@ if ($route === 'npc/hypnosis' && $method === 'POST') {
 
 if ($route === 'context/history' && $method === 'POST') {
     require __DIR__ . '/v1/context/history.php';
+    return;
+}
+
+if ($route === 'context/diaries' && $method === 'POST') {
+    require __DIR__ . '/v1/context/diaries.php';
     return;
 }
 

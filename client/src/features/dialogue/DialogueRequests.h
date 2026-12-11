@@ -38,7 +38,12 @@ namespace chim {
         // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
         // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
         std::uint64_t groupJoined = 0;
+        // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
+        // listenerHandle stays empty. Empty for an actor.
+        std::string objectRid;
     };
+
+    struct ObjectNpcPresence;
 
     // One NPC offered to the server for a quest comment: its rid and the character the server registered for it.
     struct QuestCommentCandidate {
@@ -296,7 +301,14 @@ namespace chim {
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
         // the player. argGroup limits a spoken line's listener to the group conversation, as for a typed line.
-        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false);
+        // argObjects lets an object NPC under the crosshair or held (ObjectNpcs) be chosen first, for a spoken line,
+        // and the nearest object NPC within hearing be chosen when no actor can answer.
+        static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false,
+            bool argObjects = false);
+
+        // Game thread. A reply addressed to an object NPC lost its object (unloaded, moved or its base changed
+        // container): stops waiting replies like Cancel reply does, without a chat line.
+        static void cancelObjectReply();
 
         // Group conversation: at most this many NPCs the player chose in the chat, and at most this many
         // nearby NPCs offered there to choose from. Each member keeps the number of its joining
@@ -338,9 +350,12 @@ namespace chim {
             std::int64_t characterId;
             std::string name;
             float distance;
+            // An object NPC (ObjectNpcs): formId is its reference, handle stays empty and joined is 0.
+            bool object = false;
         };
 
-        // Freeze the eligible identities in the original listener scope, on the game thread.
+        // Freeze the eligible identities in the original listener scope, on the game thread. Object NPCs within
+        // hearing are offered after the actors, up to the same cap, and never in a group conversation.
         static std::vector<SpeechCandidate> speechCandidates(const DialogueTarget& argOrigin);
 
         // Game thread. argActor as an idle speaker in argSession, by the group member rules: a living, loaded,
@@ -354,7 +369,8 @@ namespace chim {
         // or a pending narrator reply.
         static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
 
-        // Resolve the selected live identity, or nearest eligible fallback in the original scope.
+        // Resolve the selected live identity, or nearest eligible fallback in the original scope. An object NPC is
+        // the fallback only when no actor is.
         static std::optional<DialogueTarget> resolveSpeechTarget(const DialogueTarget& argOrigin,
             const std::vector<SpeechCandidate>& argCandidates, const std::string& argSelected);
 
@@ -438,6 +454,13 @@ namespace chim {
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the
         // non-zero ready epoch the caller read once; a newer load withdraws the queued cancel.
         static void postCancel(const char* argReason, std::uint64_t argTicket, std::uint64_t argOriginEpoch);
+
+        // Builds and queues a typed (argVoiceTakeId 0) or spoken line from the player to object NPC argObject, chosen
+        // for argReason (routing.reason). Nothing is read from an actor for it: no inventory, condition, gear or action
+        // offer goes with the line. It opens Rechat like a line to an NPC (DialogueResults::beginRechat). Once queued,
+        // the line is shown in the chat and ObjectNpcs watches its reply. Returns whether it was queued.
+        static bool sendToObject(const ObjectNpcPresence& argObject, const std::string& argText, const char* argReason,
+            const char* argInputMode, const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0);
 
         // Builds the dialogue.request for argText from the player to argListener, queues it and, once
         // queued, shows it in the chat. argSession is the session the caller checked: its session_id and

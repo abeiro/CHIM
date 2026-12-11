@@ -6,18 +6,16 @@
  *   {"action": "chat", "opening"}       the CHIM Chat button: the menu closes and the chat opens
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
- *   {"action": "history", "opening"}    the Conversation History button: the menu closes and the
- *                                       read-only history opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens
- *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
- *                                       request logs open
- *   {"action": "diaries" | "questManager", "opening"}  the Diaries and AI Quest Manager buttons: the
- *                                       menu closes and that server page opens in the Server browser
+ *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
+ *                                       Diaries page opens
+ *   {"action": "questManager", "opening"}  the AI Quest Manager button: the menu closes and that
+ *                                       server page opens in the Server browser
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
  *                                       Background Life page opens
- *   {"action": "infoHud", "opening"}    the Info HUD button: the menu closes and the passive Info
- *                                       HUD is turned on or off
+ *   {"action": "infoHud", "opening"}    the Info HUD switch: the passive Info HUD is turned on or
+ *                                       off; the menu stays open and shows the new state
  *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
  *                                       opens
  *   {"action": "interact", "opening"}   the Interact button: the menu closes and the plugin opens the
@@ -29,7 +27,8 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "version"}
+ *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version"}
+ *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
  *     plugin version for the footer. A malformed state, or one of an earlier opening, is ignored.
@@ -38,7 +37,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 9;
+    window.chim4MasterMenuVersion = 11;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -50,12 +49,12 @@
     var closeButton = document.getElementById('menu-close');
     var chatButton = document.getElementById('chim-chat-button');
     var contextButton = document.getElementById('context-window-button');
-    var historyButton = document.getElementById('history-button');
     var contextState = document.getElementById('context-window-state');
     var contextHelp = document.getElementById('context-help');
     var utilitiesButton = document.getElementById('utilities-button');
     var footerHelp = document.getElementById('hover-description');
     var versionLine = document.getElementById('plugin-version');
+    var serverLine = document.getElementById('master-menu-server');
     // The passive displays besides the Recent Context, each with its On/Off word and spoken help.
     var displayButtons = {
         infoHud: {
@@ -161,7 +160,7 @@
             return;
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
-            || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean'
+            || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean' || typeof data.server !== 'boolean'
             || typeof data.version !== 'string') {
             return;
         }
@@ -174,6 +173,8 @@
         }
         showContextVisible(data.contextVisible);
         showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
+        serverLine.textContent = data.server ? 'Server: connected' : 'Server: not connected';
+        serverLine.classList.toggle('is-offline', !data.server);
         // Shown as text only; an empty or over-long value leaves the line blank.
         versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
         showHelpFor(focusedControl);
@@ -187,19 +188,21 @@
         handOver('utilities');
     });
 
-    // History is a read-only child, with the same one-handoff-per-opening rule as the other panels.
-    historyButton.addEventListener('click', function () { handOver('history'); });
 
-    // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
+    // Server Home is a server page, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
-    document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
-    // Diaries and AI Quest Manager are the server's own pages, opened the same way; Background Life is
-    // CHIM's own page, handed over once per opening like History.
+    // Diaries and Background Life are CHIM's own pages and AI Quest Manager the server's own page, each
+    // handed over once per opening like the panels above.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
     document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
-    // The Info HUD is a passive overlay: the native toggle releases the menu without focusing it.
-    document.getElementById('info-hud-button').addEventListener('click', function () { handOver('infoHud'); });
+    // The Info HUD is a passive overlay: like the Context Window switch it waits for the plugin's answer and
+    // the menu stays open.
+    document.getElementById('info-hud-button').addEventListener('click', function () {
+        if (!handedOver) {
+            sendCommand('infoHud');
+        }
+    });
     // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
     document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.

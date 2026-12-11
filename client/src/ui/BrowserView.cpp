@@ -5,7 +5,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
@@ -36,14 +36,10 @@ namespace chim {
             switch (argPage) {
             case BrowserView::Page::HOME:
                 return "/ui/";
-            case BrowserView::Page::REQUEST_LOGS:
-                return "/ui/?section=control&tab=requests";
             case BrowserView::Page::BACKGROUND_LIFE:
                 return "/ui/?section=roleplay&tab=backgroundlife";
             case BrowserView::Page::BACKGROUND_LIFE_HISTORY:
                 return "/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history";
-            case BrowserView::Page::DIARIES:
-                return "/ui/?section=roleplay&tab=diaries";
             case BrowserView::Page::QUEST_MANAGER:
                 return "/ui/?section=roleplay&tab=questgen";
             }
@@ -52,7 +48,7 @@ namespace chim {
 
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
                 SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
     }

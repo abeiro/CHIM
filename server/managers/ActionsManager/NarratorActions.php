@@ -385,6 +385,7 @@ final class NarratorActions
             timeoutMs: 8000,
             meta: ['request_id' => is_string($input['operation_id'] ?? null) ? $input['operation_id'] : ''],
             maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
+            noneDescription: 'The narrator\'s reply grants none of these right now: it refuses, delays, jokes, asks a question or only talks.',
         );
         $result = $resolver->chooseClosed($question);
         if ($result === null || !$result->isFromModel() || $result->reason !== null || $result->chosen === ChoiceQuestion::NONE) {

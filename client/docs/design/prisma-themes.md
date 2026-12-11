@@ -26,7 +26,7 @@ as `default.css` does, so it never reaches another page:
 | CHIM Actions (`settings_menu.html`) | `#settings-modal`, `#settings-modal-help-tip` (compact help tip) |
 | Purchase confirmation (`confirmation.html`) | `#chim-confirmation` |
 | Info HUD (`status_hud.html`) | `#chim-status-hud` |
-| Conversation History (`history.html`) | `#chim-history-panel` |
+| Diaries (`diaries.html`) | `#chim-diaries-panel` |
 | CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
 | Server browser (`browser.html`) | `#browser-container` |
 | Background Life (`background_life.html`) | `#bgl-panel` (the window; its map tokens `--bgl-map-*` and state colours `--bgl-travel`, `--bgl-stay`, `--bgl-own` are set on it) |
@@ -154,7 +154,7 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 
 | Part | Hooks |
 | --- | --- |
-| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-history-panel`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
+| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-diaries-panel`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
 | Headers and titles | `.focus-chatbox-header`, `.focus-chatbox-context-header`, `.chatbox-side-header`, `.modal-header`, `.breadcrumb`, `.group-title`, `.confirmation-header`, `.confirmation-title`, `.overlay-header`, `.overlay-title`, `.panel-header`, `.panel-title`, `#settings-shell h1`, `h2`, `h3`, `#browser-container header` |
 | Buttons | Chat: `.focus-btn`, `.focus-btn-primary`, `.focus-btn-danger`, `.focus-btn-stop`, `.focus-btn-soulgaze`, `.focus-btn-close`, `.chatbox-profile-menu-toggle`, `.focus-chatbox-position-btn`. Menus: `.setting-btn`, `.setting-btn[aria-pressed="true"]`, `.layout-toggle-btn`, `.layout-reset-btn`, `.close-btn`. Others: `.confirmation-button-accept`, `.confirmation-button-cancel`, `.confirmation-button-resist`, `.confirmation-close`, `.panel-controls button`, `.button.primary`, `.button.secondary`, `.button.danger`, `.icon-button`, `#browser-container button`, `#browser-container #discard` |
 | Fields | `.focus-chatbox-input`, `.profile-menu-select`, `.narrator-form input`, `.narrator-form textarea`, `#settings-shell select`, `#editor-modal select` |

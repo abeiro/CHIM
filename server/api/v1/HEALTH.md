@@ -108,6 +108,16 @@ most the plugin's protocol.
 `cache/assistant-public.json` so the health route still opens no database; the plugin shows that name and
 never a fixed one.
 
+`server.capabilities.assistant_game_actions` is `true` on a server whose `assistant/game` route takes
+`game_actions: true` and may then answer with `action`: one narrator action result (give an item, give
+gold, teleport) that the plugin runs on the game thread as it presents the answer, with no confirmation.
+A plugin sends `game_actions` only when this flag is `true`, so older plugins and older servers keep working.
+
+`server.capabilities.assistant_console` is `true` on a server whose `assistant/game` route takes
+`console: true` and may then answer with `console`: a list of up to 20 Skyrim console commands, any verb, that the
+plugin runs in order on the game thread as it presents the answer, with no confirmation. A plugin sends `console` only
+when this flag is `true`, so older plugins and older servers keep working.
+
 `server.capabilities` names optional request fields this server knows how to
 handle. Adding a capability does not raise `protocol`. The server advertises:
 
