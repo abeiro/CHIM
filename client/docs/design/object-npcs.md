@@ -37,7 +37,7 @@ A line to the object is an ordinary `dialogue.request` with `routing.listener_ri
 
 ## Saves
 
-The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id}`, at most 32 entries. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve is absent from that load and kept, never deleted.
+The co-save record `ONPC` (version 1) holds a JSON list of `{binding, name, bio, character_id}`, at most 32 entries. A save made before an object became an NPC has no entry for it, so loading it leaves the item an ordinary item. When a load is ready, every entry whose exact reference resolves is registered again with `npc.add`; one that does not resolve yet is kept, never deleted, and registers the first time it is loaded near the player or held. An entry the server refuses before ever accepting it is dropped from the save; one it accepted before is kept through a failed request.
 
 ## Cancelling
 

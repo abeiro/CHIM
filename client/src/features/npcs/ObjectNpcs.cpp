@@ -80,6 +80,7 @@ namespace chim {
         Entry entry{argBinding, *name, bio};
         {
             std::lock_guard lock(mutex);
+            dropRefused();
             if (std::ranges::any_of(entries, [&argBinding](const Entry& argEntry) { return argEntry.binding == argBinding; })) {
                 return "This object is already an NPC.";
             }
@@ -102,12 +103,13 @@ namespace chim {
     bool ObjectNpcs::isBound(const Json& argBinding) {
         // Plain comparison of the stored binding; no game object is read.
         std::lock_guard lock(mutex);
+        dropRefused();
         return std::ranges::any_of(entries, [&argBinding](const Entry& argEntry) { return argEntry.binding == argBinding; });
     }
 
     void ObjectNpcs::registerAll() {
         // Each load starts with an empty agent registry, so every resolvable object NPC is registered again. One that
-        // does not resolve keeps its entry and stays absent from this load.
+        // does not resolve yet keeps its entry and is registered once it loads (addressed, around).
         if (!ActorCondition::onMainThread()) {
             return;
         }
@@ -115,9 +117,7 @@ namespace chim {
         std::size_t registered = 0;
         for (auto& entry : entries) {
             entry.rid.clear();
-            bool held = false;
-            const auto found = NarratorObject::find(entry.binding, held);
-            if (found && registerEntry(entry, found->reference, found->base)) {
+            if (resolve(entry)) {
                 ++registered;
             }
         }
@@ -146,6 +146,32 @@ namespace chim {
         return NpcRegistration::registerObject(agent);
     }
 
+    bool ObjectNpcs::resolve(Entry& argEntry) {
+        // An entry registers at most once per load: registerEntry fills rid even when the queue refuses it.
+        if (!argEntry.rid.empty()) {
+            return true;
+        }
+        bool held = false;
+        const auto found = NarratorObject::find(argEntry.binding, held);
+        return found && registerEntry(argEntry, found->reference, found->base);
+    }
+
+    void ObjectNpcs::dropRefused() {
+        // Only an entry the server never accepted is dropped; one it accepted before keeps its NPC through a failed
+        // request, which is retried next load.
+        std::erase_if(entries, [](const Entry& argEntry) {
+            if (argEntry.rid.empty() || argEntry.characterId > 0) {
+                return false;
+            }
+            const auto agent = AgentRegistry::get().find(argEntry.rid);
+            if (!agent || agent->state != Agent::State::REJECTED) {
+                return false;
+            }
+            spdlog::info("object_npc_dropped rid={} reason=refused", argEntry.rid);
+            return true;
+        });
+    }
+
     std::optional<ObjectNpcPresence> ObjectNpcs::presence(const Entry& argEntry) {
         // Only an entry registered in this load, found again as the same reference, is present.
         if (argEntry.rid.empty()) {
@@ -169,7 +195,8 @@ namespace chim {
             return std::nullopt;
         }
         std::lock_guard lock(mutex);
-        for (const auto& entry : entries) {
+        for (auto& entry : entries) {
+            resolve(entry);
             if (entry.rid.empty() || !NarratorObject::locate(entry.binding, argSelection)) {
                 continue;
             }
@@ -187,7 +214,8 @@ namespace chim {
             return found;
         }
         std::lock_guard lock(mutex);
-        for (const auto& entry : entries) {
+        for (auto& entry : entries) {
+            resolve(entry);
             if (auto object = presence(entry); object && (object->held || object->distance <= argRadius)) {
                 found.push_back(std::move(*object));
             }
@@ -259,6 +287,7 @@ namespace chim {
         Json saved = Json::array();
         {
             std::lock_guard lock(mutex);
+            dropRefused();
             for (auto& entry : entries) {
                 if (const auto agent = entry.rid.empty() ? std::nullopt : AgentRegistry::get().find(entry.rid);
                     agent && agent->state == Agent::State::MANAGED && agent->characterId > 0) {

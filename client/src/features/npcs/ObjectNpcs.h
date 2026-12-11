@@ -48,14 +48,15 @@ namespace chim {
 
         // Turns the object of argBinding (NarratorObject::capture) into an NPC named argName with argBio, and sends
         // npc.add. Returns the reason shown to the player when it is refused, or an empty string once it is queued.
-        // A talking object, an object that is already an NPC and a name the server could not take are refused.
+        // A talking object and an object that is already an NPC are refused. One the server then refuses is dropped
+        // from the save, so the player can try again after the next load.
         static std::string create(const LoadSession& argSession, const nlohmann::json& argBinding, std::string argName, std::string argBio);
 
         // True when argBinding already belongs to an object NPC of this save, so a talking object refuses it.
         static bool isBound(const nlohmann::json& argBinding);
 
         // Registers every saved object NPC whose exact reference resolves in this load (session ready). One that does
-        // not resolve is absent from this load and is kept, never deleted.
+        // not resolve yet is kept, never deleted, and registers once it loads or is held.
         static void registerAll();
 
         // The object NPC the player addresses now: under the crosshair, held, or the object the paused chat opened on
@@ -112,6 +113,12 @@ namespace chim {
 
         // Game thread: sends npc.add for argEntry, found as argReference/argBase, and remembers its rid.
         static bool registerEntry(Entry& argEntry, RE::FormID argReference, RE::FormID argBase);
+
+        // Game thread, mutex held: registers argEntry once its exact reference resolves in this load. True once it has.
+        static bool resolve(Entry& argEntry);
+
+        // Mutex held: removes entries the server refused before ever accepting them.
+        static void dropRefused();
 
         static inline std::mutex           mutex;
         static inline std::vector<Entry>   entries;
