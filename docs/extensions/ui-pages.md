@@ -257,7 +257,7 @@ Built (chevo #785–#796). Installed plugins show as cards, up to four per row.
 |---|---|
 | Picture | The manifest [`image`](manifest.md#fields), or the plugin's initial |
 | Version line | `Installed <version>`; `Latest <tag>` and an **Update available** badge when `homepage` is a GitHub repository with releases; the source when it is not `mod` (for example **Dev (linked folder)**) |
-| Notes | The state and its reason, the last error, "Turns off line streaming" for `dialogue.reply.parsed` or `dialogue.listener.resolved`, and any problem the game reported about the mod folder (below) |
+| Notes | The state and its reason, the last error, and any problem the game reported about the mod folder (below) |
 | **Open** | The plugin's first page, inside Server Plugins. Only while enabled. |
 | **Download** | Green button to `https://github.com/<owner>/<repo>/releases`, when `homepage` is a GitHub repository |
 | **Enable** / **Disable** | Switches it. Enable is the only way back for a plugin the user or chevo switched off. |
