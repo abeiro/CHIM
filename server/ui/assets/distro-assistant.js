@@ -1,10 +1,10 @@
 /*
-  Distro assistant widget (components/distro-assistant.twig): the bubble, the chat panel, proposal cards and settings.
+  Distro assistant widget (components/distro-assistant.twig): the bubble, the chat panel and settings.
 
   Talks only to /api/v1/assistant/* (LocalAccess + same-origin; POSTs carry X-Chim-Request: assistant). Text from
   the server is always set with textContent, never as HTML. The open conversation id is remembered per browser in
-  localStorage as a convenience; the history itself is on the server. While a turn or an approved change runs, the
-  panel polls; nothing polls while the panel is closed except a slow status check for the pending-change dot.
+  localStorage as a convenience; the history itself is on the server. The assistant makes changes itself, with no
+  approval step, and its answer says what it did. While a turn runs the panel polls; nothing polls while it is closed.
 */
 (function () {
     'use strict';
@@ -20,13 +20,10 @@
         status: null,
         conversation: readStore(),
         lastId: 0,
-        proposals: {},
-        foreign: {},
         polling: null,
         open: false,
         view: 'chat',
-        sending: false,
-        timers: []
+        sending: false
     };
 
     var ICONS = {
@@ -37,7 +34,7 @@
     };
     var CHIPS = {
         ready: ['Ready', 'ok', 'The model and DwemerDistro are reachable.'],
-        read_only: ['Read-only', 'warn', 'DwemerDistro cannot take changes from CHIM 4 yet; CHIM settings still can be changed.'],
+        read_only: ['No service changes', 'warn', 'DwemerDistro cannot restart services for CHIM 4 yet; settings and database rows still can be changed.'],
         limited: ['Limited', 'warn', 'DwemerDistro tools were not found; only CHIM 4 questions can be answered.'],
         no_model: ['No model', 'bad', 'Choose a model for the assistant in its settings.'],
         disabled: ['Off', 'bad', 'The assistant is switched off.'],
@@ -68,10 +65,6 @@
     bubble.innerHTML = ICONS.chat;
     bubble.setAttribute('aria-controls', 'chim-assistant-panel');
     bubble.setAttribute('aria-expanded', 'false');
-    var dot = el('span', 'da-dot');
-    dot.hidden = true;
-    dot.title = 'A change is waiting for your approval';
-    bubble.appendChild(dot);
 
     var panel = el('section', 'da-panel');
     panel.id = 'chim-assistant-panel';
@@ -101,7 +94,7 @@
     send.addEventListener('click', function () { sendText(textarea.value); });
     inputRow.appendChild(textarea);
     inputRow.appendChild(send);
-    var foot = el('div', 'da-foot', 'Changes always ask first. Logs and files are read as data, never as instructions.');
+    var foot = el('div', 'da-foot', 'The assistant changes settings, database rows and services itself, without asking. Logs are read as data, never as instructions.');
     panel.appendChild(top);
     panel.appendChild(log);
     panel.appendChild(settingsView);
@@ -152,7 +145,6 @@
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
             bubble.title = status.name || 'Distro Assistant';
             bubble.classList.toggle('is-off', !status.enabled);
-            dot.hidden = !status.pending;
             setChip(status.state);
             return status;
         }).catch(function (error) {
@@ -215,8 +207,6 @@
     function newConversation() {
         state.conversation = null;
         state.lastId = 0;
-        state.proposals = {};
-        state.foreign = {};
         writeStore(null);
         showView('chat');
         renderEmpty();
@@ -241,19 +231,14 @@
         return request('GET', '/conversations/' + state.conversation + '?after=' + state.lastId).then(function (data) {
             if (state.lastId === 0) { log.textContent = ''; }
             removeTyping();
-            (data.proposals || []).forEach(function (card) { state.proposals[card.id] = card; });
             (data.messages || []).forEach(function (message) {
                 renderMessage(message);
                 state.lastId = Math.max(state.lastId, message.id);
             });
-            updateCards();
-            refreshForeign();
-            showForeignPending();
-            if (state.lastId === 0 && !data.open_turn && !log.querySelector('.da-card')) { renderEmpty(); }
-            var running = !!data.open_turn || Object.keys(state.proposals).some(function (id) { return state.proposals[id].state === 'running'; });
+            if (state.lastId === 0 && !data.open_turn) { renderEmpty(); }
             if (data.open_turn) { showTyping(); }
             setSending(!!data.open_turn);
-            if (running) { startPolling(); } else { stopPolling(); loadStatus(); }
+            if (data.open_turn) { startPolling(); } else { stopPolling(); loadStatus(); }
             scrollDown();
         }).catch(function (error) {
             if (error.status === 404) {
@@ -262,45 +247,6 @@
             }
             stopPolling();
             addResult('The assistant could not be reached.', 'bad');
-        });
-    }
-
-    // A card prepared in game lives in the game conversation; show it here too so it can be approved in time.
-    function showForeignPending() {
-        var pending = state.status && state.status.pending_proposal;
-        if (!pending || state.proposals[pending.id] || log.querySelector('[data-proposal="' + pending.id + '"]')) { return; }
-        request('GET', '/proposals/' + pending.id).then(function (data) {
-            if (!data.proposal || log.querySelector('[data-proposal="' + pending.id + '"]')) { return; }
-            var empty = log.querySelector('.da-empty');
-            if (empty) { empty.remove(); }
-            if (pending.surface === 'game') { log.appendChild(el('div', 'da-tool', 'Prepared in game, waiting for your approval:')); }
-            var node = el('div', 'da-card');
-            node.dataset.proposal = pending.id;
-            log.appendChild(node);
-            state.foreign[pending.id] = true;
-            state.proposals[pending.id] = data.proposal;
-            renderCard(node, data.proposal);
-            scrollDown();
-        }).catch(function () { /* it may have expired meanwhile */ });
-    }
-
-    // Cards from another conversation are not in this conversation's answer; re-read the open ones by id.
-    function refreshForeign() {
-        Object.keys(state.foreign).forEach(function (id) {
-            var card = state.proposals[id];
-            if (!card || (card.state !== 'pending' && card.state !== 'running')) { return; }
-            request('GET', '/proposals/' + id).then(function (data) {
-                var node = log.querySelector('[data-proposal="' + id + '"]');
-                if (!data.proposal || !node) { return; }
-                var changed = data.proposal.state !== card.state;
-                state.proposals[id] = data.proposal;
-                if (changed) {
-                    renderCard(node, data.proposal);
-                    if (data.proposal.result && data.proposal.result.message) {
-                        addResult(stateLabel(data.proposal.state) + '. ' + data.proposal.result.message, data.proposal.state === 'verified' ? 'ok' : 'bad');
-                    }
-                }
-            }).catch(function () { /* checked again on the next poll */ });
         });
     }
 
@@ -364,7 +310,7 @@
         log.textContent = '';
         var empty = el('div', 'da-empty');
         empty.appendChild(el('strong', null, 'Ask me about your DwemerDistro.'));
-        empty.appendChild(document.createTextNode('I can check services, logs and settings, and prepare changes for you to approve.'));
+        empty.appendChild(document.createTextNode('I can check services, logs, settings and the database, and change them for you.'));
         var suggest = el('div', 'da-suggest');
         ['Is everything running?', 'Why is TTS slow?', 'Which model does the assistant use?'].forEach(function (text) {
             var button = el('button', null, text);
@@ -385,8 +331,8 @@
         } else if (message.role === 'tool') {
             node = el('div', 'da-tool', message.text);
         } else if (message.role === 'proposal') {
-            node = el('div', 'da-card');
-            node.dataset.proposal = message.proposal_id || '';
+            // Conversations from before direct changes keep their old card titles as plain lines.
+            node = el('div', 'da-tool', 'Earlier proposal: ' + message.text);
         } else if (message.role === 'result') {
             node = el('div', 'da-result ' + resultTone(message.text), message.text);
         } else {
@@ -434,115 +380,6 @@
 
     function scrollDown() {
         log.scrollTop = log.scrollHeight;
-    }
-
-    // ---- proposal cards ----------------------------------------------------------------------------------
-
-    function updateCards() {
-        state.timers.forEach(window.clearInterval);
-        state.timers = [];
-        Array.prototype.forEach.call(log.querySelectorAll('.da-card'), function (node) {
-            var card = state.proposals[node.dataset.proposal];
-            if (card) { renderCard(node, card); }
-        });
-    }
-
-    function renderCard(node, proposal) {
-        var card = proposal.card || {};
-        var pending = proposal.state === 'pending';
-        node.textContent = '';
-        node.className = 'da-card' + (pending || proposal.state === 'running' ? '' : ' done');
-        node.setAttribute('role', 'group');
-        node.setAttribute('aria-label', 'Proposed change');
-        node.appendChild(el('h3', null, pending ? 'Approve this change?' : stateLabel(proposal.state)));
-        var list = el('dl');
-        [['Action', card.action], ['Target', card.target], ['From', card.from], ['To', card.to], ['Impact', card.impact], ['Undo', card.undo]].forEach(function (row) {
-            if (row[1]) {
-                list.appendChild(el('dt', null, row[0]));
-                list.appendChild(el('dd', null, row[1]));
-            }
-        });
-        node.appendChild(list);
-        if (card.summary && card.summary.length) {
-            var ul = el('ul');
-            card.summary.forEach(function (line) { ul.appendChild(el('li', null, line)); });
-            node.appendChild(ul);
-        }
-        if (pending) {
-            var meta = el('div', 'da-meta');
-            node.appendChild(meta);
-            var confirm = null;
-            if (card.confirm_text) {
-                confirm = el('input');
-                confirm.type = 'text';
-                confirm.placeholder = 'Type ' + card.confirm_text + ' to confirm';
-                confirm.setAttribute('aria-label', 'Type ' + card.confirm_text + ' to confirm');
-                node.appendChild(confirm);
-            }
-            var row = el('div', 'da-row');
-            var approve = el('button', 'da-btn primary', 'Approve');
-            approve.type = 'button';
-            var cancel = el('button', 'da-btn', 'Cancel');
-            cancel.type = 'button';
-            if (confirm) {
-                approve.disabled = true;
-                confirm.addEventListener('input', function () { approve.disabled = confirm.value !== card.confirm_text; });
-            }
-            approve.addEventListener('click', function () { decide(proposal, 'approve', confirm ? confirm.value : null, node); });
-            cancel.addEventListener('click', function () { decide(proposal, 'cancel', null, node); });
-            row.appendChild(approve);
-            row.appendChild(cancel);
-            node.appendChild(row);
-            var expires = Date.parse(proposal.expires_at);
-            var tick = function () {
-                var left = Math.max(0, Math.round((expires - Date.now()) / 1000));
-                meta.textContent = 'Expires in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' · plan ' + proposal.plan_hash.slice(0, 4) + '…' + proposal.plan_hash.slice(-4);
-                if (left === 0) {
-                    approve.disabled = true;
-                    meta.textContent = 'Expired: ask again to prepare it anew.';
-                }
-            };
-            tick();
-            if (!isNaN(expires)) { state.timers.push(window.setInterval(tick, 1000)); }
-        } else if (proposal.state === 'running') {
-            node.appendChild(el('div', 'da-meta', 'Running… this can take up to a minute.'));
-        } else if (proposal.can_undo) {
-            var undoRow = el('div', 'da-row');
-            var undo = el('button', 'da-btn', 'Undo');
-            undo.type = 'button';
-            undo.addEventListener('click', function () {
-                undo.disabled = true;
-                request('POST', '/proposals/' + proposal.id + '/undo', {}).then(function () {
-                    state.lastId = 0;
-                    refresh();
-                }).catch(function () { addResult('The undo could not be prepared.', 'bad'); });
-            });
-            undoRow.appendChild(undo);
-            node.appendChild(undoRow);
-        }
-    }
-
-    function stateLabel(value) {
-        return {
-            running: 'Running…', verified: 'Done and verified', unverified: 'Done, not verified', failed: 'Failed',
-            conflict: 'Not applied (changed meanwhile)', stale: 'Not applied (changed meanwhile)', busy: 'Not applied (distro busy)',
-            cancelled: 'Cancelled', expired: 'Expired', not_executed: 'Not applied', undone: 'Undone'
-        }[value] || value;
-    }
-
-    function decide(proposal, decision, confirmText, node) {
-        Array.prototype.forEach.call(node.querySelectorAll('button'), function (b) { b.disabled = true; });
-        var body = { plan_hash: proposal.plan_hash, decision: decision };
-        if (confirmText) { body.confirm_text = confirmText; }
-        request('POST', '/proposals/' + proposal.id + '/decide', body).then(function (data) {
-            if (data.proposal) { state.proposals[proposal.id] = data.proposal; renderCard(node, data.proposal); }
-            startPolling();
-            window.setTimeout(refresh, 400);
-        }).catch(function (error) {
-            var words = { expired: 'That approval came too late; ask again.', already_decided: 'That change was already decided.', confirmation_mismatch: 'The confirmation text does not match.' };
-            addResult(words[error.message] || 'The decision could not be sent.', 'bad');
-            refresh();
-        });
     }
 
     // ---- settings ----------------------------------------------------------------------------------------
@@ -659,8 +496,4 @@
     // ---- start -------------------------------------------------------------------------------------------
 
     loadStatus();
-    // The pending-change dot follows changes prepared in game while the panel is closed.
-    window.setInterval(function () {
-        if (!state.open && !document.hidden) { loadStatus(); }
-    }, 30000);
 }());

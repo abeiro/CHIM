@@ -48,8 +48,6 @@ final class AssistantRunner
         if (AssistantStore::hasOpenTurn($conversationId)) {
             throw new DomainException('busy');
         }
-        // A new line voids a change still waiting for approval in this conversation.
-        AssistantStore::voidPending($conversationId);
         $turnId = AssistantStore::startTurn($conversationId, $source, $operationId, $sessionId);
         AssistantStore::addMessage($conversationId, $turnId, 'user', $text, $source === 'ptt' ? ['source' => 'ptt'] : null);
         AssistantStore::touch($conversationId, mb_substr($text, 0, 60, 'UTF-8'));
@@ -60,8 +58,8 @@ final class AssistantRunner
     /**
      * Runs a queued turn to the end; never throws.
      *
-     * @param array{surface: string, page?: ?string} $context
-     * @return array{state: string, text: string, spoken: string, proposal: ?array<string, mixed>}
+     * @param array{surface: string, page?: ?string, game_actions?: bool} $context
+     * @return array{state: string, text: string, spoken: string, action: ?array<string, mixed>}
      */
     public static function execute(string $turnId, array $context): array
     {
@@ -78,13 +76,13 @@ final class AssistantRunner
             if (!$locked) {
                 AssistantStore::moveTurn($turnId, ['queued'], 'failed', 'busy');
 
-                return ['state' => 'failed', 'text' => 'The assistant is busy with another question. Try again in a moment.', 'spoken' => 'I am busy right now. Try again in a moment.', 'proposal' => null];
+                return ['state' => 'failed', 'text' => 'The assistant is busy with another question. Try again in a moment.', 'spoken' => 'I am busy right now. Try again in a moment.', 'action' => null];
             }
             $connector = AssistantSettings::connector();
             if ($connector === null) {
                 AssistantStore::moveTurn($turnId, ['queued'], 'failed', 'no_connector');
 
-                return ['state' => 'failed', 'text' => 'Choose a model for the assistant in its settings first.', 'spoken' => 'Choose a model for me in the assistant settings first.', 'proposal' => null];
+                return ['state' => 'failed', 'text' => 'Choose a model for the assistant in its settings first.', 'spoken' => 'Choose a model for me in the assistant settings first.', 'action' => null];
             }
             // 60 s per model call keeps a whole turn well inside the 600 s life of a game message.
             $service = new AssistantService(new LlmTextCompletion($connector['id'], ['max_tokens' => self::MAX_TOKENS], 45.0, 60.0));
@@ -94,7 +92,7 @@ final class AssistantRunner
             Logger::log(Logger::ERROR, 'AssistantRunner', 'execute_failed (' . $exception::class . ')');
             AssistantStore::moveTurn($turnId, ['queued', 'running'], 'failed', 'error');
 
-            return ['state' => 'failed', 'text' => 'The assistant failed. Please try again.', 'spoken' => 'Something went wrong. Please try again.', 'proposal' => null];
+            return ['state' => 'failed', 'text' => 'The assistant failed. Please try again.', 'spoken' => 'Something went wrong. Please try again.', 'action' => null];
         } finally {
             if ($locked) {
                 WorkerUnit::unlock(AssistantService::PURPOSE, 0);
