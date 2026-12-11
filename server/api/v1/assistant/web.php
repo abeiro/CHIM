@@ -6,12 +6,12 @@
  * Answered before the plugin host is built, so no plugin sees questions or answers.
  * Every method needs LocalAccess (a web-server-authenticated user, or a direct loopback browser);
  * every POST also needs SameOriginRequest with X-Chim-Request: assistant and a JSON body of at most
- * MAX_BODY bytes, all checked before the database opens. A turn answers 202 at once and finishes after
- * the response, changes included (they run without approval); the widget polls. Errors are fixed codes;
- * bodies are never logged.
+ * MAX_BODY bytes, all checked before the database opens. A turn answers 202 at once; the DwemerDistro assistant
+ * (AssistantRelay, through the assistant worker) or the local loop (after the response) finishes it, changes
+ * included (they run without approval); the widget polls. Errors are fixed codes; bodies are never logged.
  *
- *   GET  status                               enabled, name, model, distro reach
- *   POST settings {fields}                    save assistant settings (enabled, in_game, name, connector_id, tts_connector_id, voice)
+ *   GET  status                               enabled, name, brain, model, distro reach
+ *   POST settings {fields}                    save assistant settings (enabled, in_game, name, connector_id, tts_connector_id, voice, brain)
  *   GET  conversations | POST conversations   list | create a web conversation
  *   GET  conversations/{id}?after=N           messages after N and the open turn
  *   POST conversations/{id}/messages {text, page?}   start a turn (202 {turn_id})
@@ -29,6 +29,7 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
+use Chim\Managers\AssistantManager\AssistantRelay;
 use Chim\Managers\AssistantManager\AssistantRunner;
 use Chim\Managers\AssistantManager\AssistantSettings;
 use Chim\Managers\AssistantManager\CoreOperations;
@@ -117,11 +118,19 @@ function assistantStatus(): void
     $settings = AssistantSettings::all();
     $connector = AssistantSettings::connector();
     $operations = CoreOperations::available();
+    $capabilities = $operations ? CoreOperations::capabilities() : null;
+    // The DwemerDistro assistant needs a Core that takes CHIM 4's tools (its capabilities list them).
+    $brain = $settings['brain'] === 'distro' ? (is_array($capabilities['tools'] ?? null) ? 'ready' : 'unavailable') : 'local';
     sendJsonResponse(200, [
         'enabled' => $settings['enabled'],
         'name' => $settings['name'],
         'settings' => $settings,
         'connector' => $connector,
+        'brain' => [
+            'state' => $brain,
+            'engine' => is_string($capabilities['engine'] ?? null) ? $capabilities['engine'] : null,
+            'callback' => ($capabilities['tools']['callback'] ?? false) === true,
+        ],
         'distro' => [
             'cli' => DistroCli::available(),
             'operations' => $operations,
@@ -133,7 +142,8 @@ function assistantStatus(): void
         ],
         'state' => match (true) {
             !$settings['enabled'] => 'disabled',
-            $connector === null => 'no_model',
+            $brain === 'unavailable' => 'no_distro',
+            $brain === 'local' && $connector === null => 'no_model',
             !DistroCli::available() => 'limited',
             !$operations => 'read_only',
             default => 'ready',
@@ -148,7 +158,7 @@ function assistantStatus(): void
  */
 function assistantSaveSettings(array $body): void
 {
-    $allowed = ['enabled', 'in_game', 'name', 'connector_id', 'tts_connector_id', 'voice'];
+    $allowed = ['enabled', 'in_game', 'name', 'connector_id', 'tts_connector_id', 'voice', 'brain'];
     if ($body === [] || array_diff(array_keys($body), $allowed) !== []) {
         throw new InvalidArgumentException('invalid');
     }
@@ -212,6 +222,12 @@ function assistantSend(string $conversationId, array $body): void
         throw new InvalidArgumentException('invalid');
     }
     $turnId = AssistantRunner::accept($conversationId, 'web', $body['text'], 'web');
+    if (AssistantRelay::enabled()) {
+        // The DwemerDistro assistant answers; the assistant worker submits the turn and stores the answer.
+        AssistantRelay::queue($turnId, AssistantRunner::cleanText($body['text']), ['surface' => 'web', 'page' => $page]);
+        sendJsonResponse(202, ['turn_id' => $turnId]);
+        return;
+    }
     assistantRespondEarly(202, ['turn_id' => $turnId]);
     // execute() never throws; the answer is already sent either way.
     AssistantRunner::execute($turnId, ['surface' => 'web', 'page' => $page]);

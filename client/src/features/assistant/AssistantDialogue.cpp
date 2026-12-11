@@ -139,6 +139,12 @@ namespace chim {
             return true;
         }
 
+        // True while argOperation is still the pending turn and its answer is not being fetched.
+        bool isPending(const std::string& argOperation) {
+            std::lock_guard lock(turnMutex);
+            return pending && pending->operationId == argOperation && !pending->fetching;
+        }
+
         // Drops the presenting marker only while it is still argOperation's.
         void forgetPresenting(const std::string& argOperation) {
             std::lock_guard lock(turnMutex);
@@ -401,10 +407,17 @@ namespace chim {
         if (ServerHandshake::get().assistantConsole()) {
             body["console"] = true;
         }
+        if (ServerHandshake::get().assistantProgress()) {
+            body["progress"] = true;
+        }
         const auto bytes = argText.size();
         const auto queued = ApiClient::get().post(GAME_PATH, std::move(body), [operation](const ApiResponse& argResponse) {
             if (argResponse.status == 202) {
                 spdlog::info("assistant_turn_accepted");
+                // The answer can take a while; the player sees it is being worked on.
+                if (isPending(operation)) {
+                    tell(spokenName() + " is thinking...");
+                }
                 return;
             }
             // A turn withdrawn because the game changed, or already replaced, says nothing.
@@ -439,6 +452,14 @@ namespace chim {
             }
             const auto& payload = argResponse.body["payload"];
             const auto operation = field(payload, "operation_id");
+            // A "waiting" notice only says the request queues for the DwemerDistro assistant; the answer follows.
+            if (field(payload, "outcome") == "waiting") {
+                if (isPending(operation)) {
+                    spdlog::info("assistant_turn_waiting");
+                    tell(spokenName() + " is waiting for the DwemerDistro assistant...");
+                }
+                return;
+            }
             PendingTurn turn;
             {
                 std::lock_guard lock(turnMutex);

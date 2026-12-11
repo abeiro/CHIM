@@ -283,6 +283,7 @@ namespace chim {
             result.distroAssistant = narratorFlag("distro_assistant");
             result.assistantGameActions = narratorFlag("assistant_game_actions");
             result.assistantConsole = narratorFlag("assistant_console");
+            result.assistantProgress = narratorFlag("assistant_progress");
         }
         // server.assistant sits beside the capabilities. Absent on older servers; enabled false switches the
         // assistant off and in_game false keeps it on the web page only, even when the capability is true. Only a
@@ -781,6 +782,12 @@ namespace chim {
         // Only meaningful while the assistant itself is offered on this connection.
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant && current.assistantConsole;
+    }
+
+    bool ServerHandshake::assistantProgress() const {
+        // Only meaningful while the assistant itself is offered on this connection.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant && current.assistantProgress;
     }
 
     std::optional<std::uint64_t> ServerHandshake::pluginSyncGeneration() const {
@@ -1343,7 +1350,8 @@ namespace chim {
             && logged.distroAssistant == argResult.distroAssistant
             && logged.assistantName == argResult.assistantName
             && logged.assistantGameActions == argResult.assistantGameActions
-            && logged.assistantConsole == argResult.assistantConsole) {
+            && logged.assistantConsole == argResult.assistantConsole
+            && logged.assistantProgress == argResult.assistantProgress) {
             return;
         }
         anythingLogged = true;
