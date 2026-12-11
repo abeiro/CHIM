@@ -243,7 +243,7 @@ final class AssistantTools
             return [];
         }
         // chim is not a Core status product (its logs are); it reports through chim_server instead.
-        if (!is_string($product) || $product === 'chim' || !in_array($product, DistroCli::PRODUCTS, true)) {
+        if (!is_string($product) || $product === 'chim4' || !in_array($product, DistroCli::PRODUCTS, true)) {
             throw new InvalidArgumentException('product must be one of ' . implode(', ', DistroCli::PRODUCTS) . '.');
         }
 

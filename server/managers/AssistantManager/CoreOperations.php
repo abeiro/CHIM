@@ -18,7 +18,7 @@ use RuntimeException;
 final class CoreOperations
 {
     public const BASE_URL = 'http://127.0.0.1:18423/v1';
-    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim.token';
+    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim4.token';
     private const CACHE_SECONDS = 60;
     // Shared across requests so status polls do not call Core each time; holds no token, only the capability answer.
     private const CACHE_FILE = __DIR__ . '/../../cache/assistant-core-capabilities.json';

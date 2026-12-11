@@ -31,7 +31,7 @@ final class AssistantProposals
     public const MAX_PER_TEN_MINUTES = 6;
     private const VERBS = ['restart', 'start', 'stop', 'update'];
     // The CHIM server's own stack: stopping, restarting or updating it from a CHIM page would cut the run off mid-way.
-    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim'];
+    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim4'];
 
     /**
      * CHIM 4 settings the assistant may change: alias => [config key, kind, label].
