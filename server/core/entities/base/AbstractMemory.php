@@ -17,9 +17,8 @@
  * The table also has search columns that are not mapped here, because only
  * SQL reads and writes them (see MemoryDAO::search()): search_fts, a
  * full-text vector PostgreSQL generates from text and tags, and
- * embedding_384 / embedding_768 with embedding_model and embedded_at.
+ * embedding_384 with embedding_model and embedded_at.
  * The memory-embedding worker fills embedding_384 for minime-384 only.
- * embedding_768 stays in the table and is not searched or rewritten.
  * Loading the vectors into every memory object would only cost time.
  */
 declare(strict_types=1);

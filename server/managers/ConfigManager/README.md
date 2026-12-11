@@ -688,9 +688,8 @@ settings API does not list or accept them. `memory.recall.enabled` and
 already stored under those names, and the old `MEMORY_EMBEDDING_DIMENSIONS`
 alias, stay in the database and are not read. There is no separate embedding
 switch: MiniMe on uses the installed 384-number model, and MiniMe off makes
-no MiniMe call. The `embedding_768` column is not searched or rewritten.
-Using it needs a real 768-number model with a stable name and storage kept
-apart from `minime-384`.
+no MiniMe call. A 768-number model would need its own column, with a stable
+name, kept apart from `minime-384`.
 
 ### Typed choices
 
