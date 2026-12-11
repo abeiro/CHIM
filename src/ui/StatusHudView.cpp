@@ -72,7 +72,7 @@ namespace chim {
 
     void StatusHudView::init() {
         // Without PrismaUI the HUD does not exist, and the master menu that offers it does not either.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::warn("status_hud_disabled reason=prisma_missing");
             return;

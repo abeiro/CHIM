@@ -47,7 +47,7 @@ namespace chim {
                 toggleFromKey();
             }
         });
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::warn("master_menu_disabled reason=prisma_missing");
             return;
@@ -63,6 +63,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // The game being played and the page load are noted now, so a click that waits across a
             // game load or a page load is refused. The text is copied: the page's string is not ours.
@@ -133,7 +134,7 @@ namespace chim {
             return;
         }
         if (!prisma || !view) {
-            RE::DebugNotification("The CHIM menu needs PrismaUI.", nullptr, false);
+            RE::DebugNotification("The CHIM menu needs Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!pageChecked || domGeneration != latestDomGeneration.load()) {

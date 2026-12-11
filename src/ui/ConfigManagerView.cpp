@@ -480,7 +480,7 @@ namespace chim {
 
     void ConfigManagerView::init() {
         // Without PrismaUI no command is registered and the window is never offered.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::warn("config_manager_disabled reason=prisma_missing");
             return;
@@ -496,6 +496,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // The page load and the game are noted now, so a click that waits across either is
             // refused. The text is copied: the page's string is not ours to keep.

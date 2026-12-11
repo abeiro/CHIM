@@ -1,5 +1,6 @@
 // Background frames for stored looks: when to take one, what it is of, and what the server said.
 #include "features/vision/BackgroundVision.h"
+#include "ui/UiHost.h"
 #include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
@@ -59,7 +60,7 @@ namespace chim {
         spdlog::info("background_vision_enabled check_seconds={}", CHECK_INTERVAL.count());
         // Kept before the worker starts, so every later check sees it. Without PrismaUI no window of
         // any plugin can hold the focus, so a missing interface only skips that one test.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         // The worker never touches the game: it only queues the check. It runs for the whole process
         // (detached), as SKSE never unloads plugins and joining during DLL unload is unsafe.
         try {

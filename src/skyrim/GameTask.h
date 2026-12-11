@@ -24,7 +24,13 @@ namespace chim {
             });
         }
 
-        // True while this thread runs a task queued through add().
+        // Runs argWork now, marked like a queued task. For work another host already delivered as a game task.
+        static void run(const std::function<void()>& argWork) {
+            const Scope scope;
+            argWork();
+        }
+
+        // True while this thread runs a task queued through add() or run().
         static bool isRunning() {
             return running;
         }

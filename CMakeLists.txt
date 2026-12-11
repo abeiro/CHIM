@@ -312,6 +312,8 @@ add_commonlibsse_plugin(
 		src/ui/SettingsView.cpp src/ui/SettingsView.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
 		src/ui/ViewSupport.h
+		src/ui/UiHost.cpp src/ui/UiHost.h
+		src/ui/MagelightUI_API.h
 		src/ui/PrismaUI_API.h
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
