@@ -70,9 +70,18 @@ if ($result->chosen === 'faendal') { /* ... */ }
    or a limit out of range is a mistake in the calling code:
    `ChoiceQuestion` throws `InvalidArgumentException` before any model call.
    A model failure never throws.
+8. **Say what "none" means.** With `allowNone`, pass `noneDescription`: one
+   line (at most 300 characters) naming when nothing should happen, such as
+   "No listed action should happen now: the player only talked about it,
+   asked a question or spoke hypothetically, or the NPC refused, delayed or
+   joked." Without it the model reads a generic "none of the other options"
+   and treats "none" as a vague leftover, which costs real requests. In a
+   benchmark of 569 labelled decisions this text gave 3 to 9 points on every
+   decision model tested.
 
 A question may set its own `timeoutMs` (200 to 10000), `confidenceFloor`
-(0 to 1) and `cancelWhen` check; otherwise the settings below apply.
+(0 to 1), `cancelWhen` check and `noneDescription`; otherwise the settings
+and generic texts below apply.
 
 ## The connector
 
@@ -221,6 +230,9 @@ to copy an ID:
 - o2: Faendal answers.
 - none: none of the options above is right.     (only when allowNone is set)
 ```
+
+With `noneDescription` set, that text replaces the generic `none` line here and
+the `none` criterion of the Jev lane.
 
 It replies with one flat JSON object: one whole number from 0 to 100 per key.
 
