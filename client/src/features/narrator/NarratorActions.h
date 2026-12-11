@@ -14,6 +14,10 @@
 // count_invalid, amount_invalid, marker_unavailable, marker_undiscovered, combat, confirm_unavailable), cancelled
 // (player_cancel, new_line, push_to_talk, reply_cancelled, superseded, expired, interrupted) or failed (apply_failed).
 // Nothing is saved.
+//
+// The in-game distro assistant reuses the same three actions through runForAssistant(): its answer may carry one
+// result of the same shape, which runs as the answer is presented, with no confirmation and no receipt. The checks
+// against the game (form, marker discovered, combat) are the same.
 
 #pragma once
 
@@ -91,6 +95,10 @@ namespace chim {
 
         // Any thread: the message box's button index. Moved to the game thread before it acts.
         void queueBoxAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argButton);
+
+        // Game thread: runs one assistant answer's action result for argSession at once, without asking and without a
+        // receipt. A malformed result or a game that changed runs nothing and tells the player.
+        static void runForAssistant(const LoadSession& argSession, const nlohmann::json& argResult);
 
         // The question shown to the player: the narrator's name, then the exact effect.
         static std::string question(const std::string& argNarratorName, const std::string& argEffect);

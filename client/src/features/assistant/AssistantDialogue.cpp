@@ -8,6 +8,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -54,11 +55,12 @@ namespace chim {
             std::string operationId;
         };
 
-        // What a finished turn carries, read from the message payload.
+        // What a finished turn carries, read from the message payload. action is null or the game action result.
         struct Reply {
             std::string name;
             std::string text;
             std::string spoken;
+            Json action;
         };
 
         std::mutex turnMutex;
@@ -254,9 +256,15 @@ namespace chim {
                 presenting = PresentingTurn{argTurn.session, argTurn.operationId};
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [session = argTurn.session, name = argReply.name, text = argReply.text]() {
-                    if (LoadEpoch::matches(session)) {
-                        addToChatLog(name, text);
+                // The game action runs with the answer, only while this turn's lane is unchanged and its load still plays.
+                GameTask::add(tasks, [session = argTurn.session, generation = argTurn.generation, name = argReply.name, text = argReply.text,
+                                         action = argReply.action]() {
+                    if (!LoadEpoch::matches(session)) {
+                        return;
+                    }
+                    addToChatLog(name, text);
+                    if (action.is_object() && laneGeneration.load() == generation) {
+                        NarratorActions::runForAssistant(session, action);
                     }
                 });
             }
@@ -292,6 +300,9 @@ namespace chim {
             if (argReply.text.empty()) {
                 argReply.text = argReply.spoken;
             }
+            // Only a server this connection told it runs game actions may send one.
+            const auto action = argPayload.find("action");
+            argReply.action = action != argPayload.end() && action->is_object() && ServerHandshake::get().assistantGameActions() ? *action : Json();
             return !argReply.name.empty() && argReply.name.find_first_not_of(" \t") != std::string::npos && !argReply.spoken.empty();
         }
     }
@@ -358,6 +369,10 @@ namespace chim {
         SpeakerManager::get().stopObsoleteNarrator();
         Json body{{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}, {"operation_id", operation},
             {"text", argText}, {"source", argSource}};
+        // Older servers refuse unknown fields, so game_actions goes only to a server that reports it.
+        if (ServerHandshake::get().assistantGameActions()) {
+            body["game_actions"] = true;
+        }
         const auto bytes = argText.size();
         const auto queued = ApiClient::get().post(GAME_PATH, std::move(body), [operation](const ApiResponse& argResponse) {
             if (argResponse.status == 202) {
