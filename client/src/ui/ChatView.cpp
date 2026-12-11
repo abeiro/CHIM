@@ -27,7 +27,6 @@
 #include "ui/ChatEventDelete.h"
 #include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
-#include "ui/HistoryView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
 #include "ui/ViewSupport.h"
@@ -644,11 +643,6 @@ namespace chim {
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
                                         {"context", std::to_string(LoadEpoch::current())}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-        // A spoken line may be in the public history now; an open Conversation History reads it again.
-        // Callers are not all on the game thread, so the view is told there.
-        if (std::string_view(argKind) == "player" || std::string_view(argKind) == "npc") {
-            ViewSupport::onGameThread([]() { HistoryView::onLineAdded(); });
-        }
     }
 
     void ChatView::clearContext() {
@@ -1096,6 +1090,23 @@ namespace chim {
             clear = cuePage.clear();
         }
         clear.dispatch();
+        prepareOpening();
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            spdlog::warn("chat_open_failed reason=focus_refused");
+            return;
+        }
+        isOpen = true;
+        {
+            std::lock_guard lock(cuePage.mutex);
+            cuePage.chatFocused = true;
+        }
+        if (onOpen) {
+            onOpen();
+        }
+    }
+
+    void ChatView::prepareOpening() {
         // The token tells the page which load its draft belongs to: the newest local epoch, confirmed or
         // not, so a draft survives a temporary suspension of the same load and every real load (even
         // between two unconfirmed ones) clears it. It never makes a send acceptable: readiness is checked
@@ -1231,19 +1242,6 @@ namespace chim {
         objectEpoch = currentEpoch;
         objectPage = domGeneration;
         objectOpening = openingSequence;
-        if (!api(prisma)->Focus(view, true, false)) {
-            close();
-            spdlog::warn("chat_open_failed reason=focus_refused");
-            return;
-        }
-        isOpen = true;
-        {
-            std::lock_guard lock(cuePage.mutex);
-            cuePage.chatFocused = true;
-        }
-        if (onOpen) {
-            onOpen();
-        }
     }
 
     void ChatView::close() {
@@ -1341,8 +1339,8 @@ namespace chim {
         } else if (ChatHypnosis::onCommand(action, command, token, argOriginEpoch)) {
             // Hypnosis and its Undo: handled, refused or ignored there.
         } else if (action == "assistantTarget") {
-            // "assistant" addresses the in-game assistant and "npc" the NPCs again; the chat then closes, as after
-            // choosing the narrator. Anything else, another game or a server without the assistant changes nothing.
+            // "assistant" addresses the in-game assistant and "npc" the NPCs again; the chat stays open and shows the
+            // new target. Anything else, another game or a server without the assistant changes nothing.
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             const auto choice = readText("target");
             if (!ActorCondition::onMainThread() || token != argOriginEpoch || !session || (choice != "assistant" && choice != "npc")) {
@@ -1354,17 +1352,46 @@ namespace chim {
                 return;
             }
             switchTarget(*session, choice == "assistant" ? TalkTarget::ASSISTANT : TalkTarget::NPC, {});
-            close();
+            prepareOpening();
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
-        } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary" ||
-                   action == "narratorRetire") {
+        } else if (action == "narratorTarget" || action == "narratorPick" || action == "narratorSelect" || action == "narratorEdit" ||
+                   action == "narratorCommentary" || action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
                 return;
             }
             const auto session = LoadEpoch::sessionOf(argOriginEpoch);
             if (!session) {
+                return;
+            }
+            if (action == "narratorPick") {
+                // The Narrator tab: talk to the chosen narrator. The selected one is addressed at once; another is
+                // selected first and addressed once the server applied the choice. The chat stays open either way.
+                const auto narrator = readText("narrator");
+                const auto view = NarratorCheckpoint::view(*session);
+                if (!view || narrator.empty() || !view->narrators.contains(narrator)) {
+                    setStatus("Choose a narrator first.");
+                    return;
+                }
+                if (view->narratorId == narrator) {
+                    switchTarget(*session, TalkTarget::NARRATOR, {});
+                    prepareOpening();
+                    return;
+                }
+                const auto origin = *session;
+                const bool queued = NarratorDialogue::select(*session, narrator, readText("checkpoint"), [origin, narrator](bool argApplied) {
+                    ViewSupport::onGameThread([origin, narrator, argApplied]() {
+                        const auto chosen = NarratorCheckpoint::view(origin);
+                        if (argApplied && LoadEpoch::matches(origin) && chosen && chosen->narratorId == narrator) {
+                            switchTarget(origin, TalkTarget::NARRATOR, {});
+                        }
+                        if (isOpen) {
+                            prepareOpening();
+                        }
+                    });
+                });
+                setStatus(queued ? "Switching narrator..." : "The narrator could not be chosen.");
                 return;
             }
             if (action == "narratorTarget") {
@@ -1401,7 +1428,8 @@ namespace chim {
                 if (!object.empty()) {
                     NarratorDialogue::refreshObjectHistory(*session, object, view->token);
                 }
-                close();
+                // The chat stays open on the new target; only sending a line closes it.
+                prepareOpening();
                 return;
             }
             bool queued = false;

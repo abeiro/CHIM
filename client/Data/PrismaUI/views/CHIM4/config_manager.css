@@ -2,8 +2,8 @@
  * CHIM Settings window. The rules down to "CHIM 4 additions" are those of the original CHIM Settings
  * hub (CHIM fc56996): first npc_manager.css (the NPC list, cards and editor), then config_manager.css
  * (the shell, tabs, settings sections and profiles), in the order the original page loaded them, so
- * the later rules win as they did there. The original's CHIM MCM rules are left out: CHIM 4 has no
- * MCM page. The additions at the end cover what CHIM 4 changes: values that cannot be edited or
+ * the later rules win as they did there. The original's CHIM MCM rules are left out: the CHIM MCM
+ * tab only opens the game's own MCM. The additions at the end cover what CHIM 4 changes: values that cannot be edited or
  * saved here, the unsaved-edit marks, the notices and the narrow layout.
  */
 

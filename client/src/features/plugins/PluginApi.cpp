@@ -19,7 +19,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -165,7 +165,7 @@ namespace chim {
     bool PluginApi::inputCaptured() {
         // Each of these windows takes the keyboard while it is open.
         return ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || MasterMenuView::isVisible() ||
-            SettingsView::isVisible() || ConfigManagerView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() ||
+            SettingsView::isVisible() || ConfigManagerView::isVisible() || DiariesView::isVisible() || BrowserView::isVisible() ||
             BackgroundLifeView::isVisible() || UtilitiesView::isVisible();
     }
 

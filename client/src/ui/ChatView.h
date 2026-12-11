@@ -88,7 +88,7 @@ namespace chim {
         // Version 36 adds the in-game assistant: the target's "assistant" {"offered", "active", "name"}, the Assistant
         // mode tile, the "Talk to <name>" toggle, the ? shortcut, {"action": "assistantTarget", "target": "assistant" |
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
-        static constexpr auto PAGE_VERSION = "36";
+        static constexpr auto PAGE_VERSION = "37";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -189,6 +189,9 @@ namespace chim {
         // Shows and focuses the window, or hides it when it is open.
         static void toggle();
         static void open();
+        // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
+        // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
+        static void prepareOpening();
         static void close();
 
         // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.

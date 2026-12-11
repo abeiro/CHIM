@@ -6,14 +6,14 @@
  *   {"action": "chat", "opening"}       the CHIM Chat button: the menu closes and the chat opens
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
- *   {"action": "history", "opening"}    the Conversation History button: the menu closes and the
- *                                       read-only history opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens
  *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
  *                                       request logs open
- *   {"action": "diaries" | "questManager", "opening"}  the Diaries and AI Quest Manager buttons: the
- *                                       menu closes and that server page opens in the Server browser
+ *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
+ *                                       Diaries page opens
+ *   {"action": "questManager", "opening"}  the AI Quest Manager button: the menu closes and that
+ *                                       server page opens in the Server browser
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
  *                                       Background Life page opens
  *   {"action": "infoHud", "opening"}    the Info HUD button: the menu closes and the passive Info
@@ -38,7 +38,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 9;
+    window.chim4MasterMenuVersion = 10;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -50,7 +50,6 @@
     var closeButton = document.getElementById('menu-close');
     var chatButton = document.getElementById('chim-chat-button');
     var contextButton = document.getElementById('context-window-button');
-    var historyButton = document.getElementById('history-button');
     var contextState = document.getElementById('context-window-state');
     var contextHelp = document.getElementById('context-help');
     var utilitiesButton = document.getElementById('utilities-button');
@@ -187,14 +186,12 @@
         handOver('utilities');
     });
 
-    // History is a read-only child, with the same one-handoff-per-opening rule as the other panels.
-    historyButton.addEventListener('click', function () { handOver('history'); });
 
     // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
     document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
-    // Diaries and AI Quest Manager are the server's own pages, opened the same way; Background Life is
-    // CHIM's own page, handed over once per opening like History.
+    // Diaries and Background Life are CHIM's own pages and AI Quest Manager the server's own page, each
+    // handed over once per opening like the panels above.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
     document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
