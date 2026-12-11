@@ -342,6 +342,22 @@ namespace chim {
         return effect;
     }
 
+    void NarratorActions::runForAssistant(const LoadSession& argSession, const nlohmann::json& argResult) {
+        // The same parse and run as an allowed narrator action; the assistant's turn already passed the cancel checks.
+        const char* reason = nullptr;
+        auto effect = parse(argResult, reason);
+        if (!effect) {
+            spdlog::info("assistant_action_rejected reason={}", reason);
+            notify("The assistant's game action could not be run.");
+            return;
+        }
+        Confirmation direct;
+        direct.session = argSession;
+        direct.effect = std::move(*effect);
+        spdlog::info("assistant_action_run action={}", direct.effect.action);
+        run(direct);
+    }
+
     std::string NarratorActions::describe(const Effect& argEffect) {
         if (argEffect.action == SPAWN_ITEM) {
             return std::format("give you {} x {}", argEffect.count, argEffect.name);
