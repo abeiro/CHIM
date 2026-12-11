@@ -8,7 +8,7 @@ numbers. CHIM 4 can read the same build and protocol fields it already uses.
 ## Official release feed
 
 The stable channel uses published, non-prerelease versions from the GitHub
-Releases feed for `abeiro/CHIM_4`. It selects the highest newer stable SemVer
+Releases feed for `RANGROO/CHIM_4`. It selects the highest newer stable SemVer
 and requires an immutable release with one `chim-server.tar.gz` asset and
 GitHub SHA-256 metadata. Apply also verifies the GitHub release attestation.
 A branch, loose tag or prerelease is never an update candidate. The private
