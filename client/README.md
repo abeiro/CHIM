@@ -21,7 +21,7 @@ Network work runs on the `ApiClient` and `ServerSocket` worker threads.
 
 Open the CHIM menu by selecting the title in Chat or Utilities (mouse or keyboard), or with
 `[Menu] ToggleKey` in `chim.ini` (unbound by default). It offers Chat, the passive Context Window
-switch, Diaries, Server Home, Request Logs, the Info HUD switch (On or Off; `[Menu]
+switch, Diaries, Server Home, the Info HUD switch (On or Off; `[Menu]
 ShowInfoHud` turns it on at startup), CHIM Actions, Interact, Settings and, under Tools, Utilities, and shows
 the plugin version in its footer. A compact tip beside the control under the mouse or with keyboard
 focus repeats the footer help in the CHIM menu, Utilities and CHIM Actions. Escape closes to gameplay. `[Chat] ContextKey` (unbound by default)

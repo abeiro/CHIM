@@ -123,6 +123,7 @@ final class PlaythroughDeleteDAO
         'core_relationship_session',
         'core_relationship_source_lock',
         'core_save_point',
+        'core_scene_note',
         'core_skyrim_stat_snapshot',
         'core_soulgaze_image',
         'core_timeline_branch',
