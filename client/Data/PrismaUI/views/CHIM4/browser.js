@@ -16,10 +16,8 @@
     // frame titles. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
         '': 'CHIM server home',
-        '?section=control&tab=requests': 'CHIM recorded request logs',
         '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
         '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
-        '?section=roleplay&tab=diaries': 'CHIM Diaries',
         '?section=roleplay&tab=questgen': 'CHIM AI Quest Manager'
     };
 

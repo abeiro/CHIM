@@ -54,7 +54,23 @@ class DirectorSceneNote extends AbstractDirectorSceneNote
     }
 
     /**
-     * Returns the unexpired notes of this load, oldest first.
+     * Returns the playthrough's standing note, or null (DirectorSceneNoteDAO::standing()).
+     */
+    public static function standing(string $playthroughId): ?string
+    {
+        return DirectorSceneNoteDAO::standing($playthroughId);
+    }
+
+    /**
+     * Replaces the playthrough's standing note, or clears it when $text is null; inside withActivePlaythrough().
+     */
+    public static function setStanding(string $playthroughId, ?string $text): void
+    {
+        DirectorSceneNoteDAO::setStanding($playthroughId, $text);
+    }
+
+    /**
+     * Returns the standing note, then the unexpired notes of this load, oldest first.
      *
      * @return list<string>
      */

@@ -33,6 +33,8 @@ namespace chim {
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
+        // The standing scene note of the playthrough: {"page", "opening", "status", "text", "director"}.
+        static constexpr auto SET_STANDING_NOTE_FUNCTION = "chim4ChatSetStandingNote";
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
@@ -89,8 +91,9 @@ namespace chim {
         // mode tile, the "Talk to <name>" toggle, the ? shortcut, {"action": "assistantTarget", "target": "assistant" |
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
         // Version 38 adds Make this an NPC ({"action": "objectNpcCreate", "name", "bio"}) and the Who answers
-        // NPCs/Narrator tabs ({"action": "narratorPick"}). An older page lacks them.
-        static constexpr auto PAGE_VERSION = "38";
+        // NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing scene note
+        // ({"action": "standingNoteSave" | "standingNoteClear"}). An older page lacks them.
+        static constexpr auto PAGE_VERSION = "39";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -239,6 +242,9 @@ namespace chim {
         // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
         // or "unknown" with the place's name.
         static void readVisualContext();
+        // The standing scene note (game thread): argType "scene.note.read", "scene.note.save" (with argText) or
+        // "scene.note.clear" goes to the server for the opening's game, and the answer is shown to this opening.
+        static void sendStandingNote(const char* argType, const std::string& argText = {});
         static void showVisualContext(const char* argState, const std::string& argLocation);
         // The Vanilla Dialogue switch (game thread): uses argEnabled when it is a boolean and a game is
         // being played, then tells the page the value in use (null without a game).
