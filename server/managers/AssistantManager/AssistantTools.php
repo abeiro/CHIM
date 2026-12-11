@@ -5,8 +5,8 @@
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
- * change tools (set_setting, sql_write, service_operation, game_action) run at once, with no approval, and
- * write one audit row each. Settings, connectors and database rows reach the model as stored, API keys
+ * change tools (set_setting, sql_write, service_operation, game_action, console) run at once, with no approval, and
+ * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
  * included; only the distro and server logs are still redacted. Files, shell and DDL stay out of reach.
  */
 declare(strict_types=1);
@@ -21,6 +21,7 @@ use Chim\Core\Entities\System\TtsConnector;
 use Chim\Lib\LogRedactor;
 use Chim\Lib\ServerBuild;
 use Chim\Lib\ServerLogTools;
+use Chim\Managers\ActionsManager\CheatConsoleAction;
 use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Exception as DbalException;
@@ -30,7 +31,9 @@ use RuntimeException;
 final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
-    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action'];
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console'];
+    /** The most console commands one answer may run. */
+    public const MAX_CONSOLE_COMMANDS = 20;
     private const LOG_TOOLS = ['overview', 'read_log', 'trace_id', 'recent_llm_requests', 'llm_request'];
     private const VERBS = ['restart', 'start', 'stop'];
     // The CHIM server's own stack: stopping or restarting it from a CHIM turn would kill that turn mid-way.
@@ -52,7 +55,7 @@ final class AssistantTools
     /**
      * Describes the tools of one turn for the system prompt; game_action only for a game that can run it.
      *
-     * @param array{surface: string, game_actions?: bool} $context
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
      * @return array<string, array{description: string, args: array<string, string>}>
      */
     public static function definitions(array $context): array
@@ -88,16 +91,29 @@ final class AssistantTools
                 ],
             ];
         }
+        if ($context['surface'] === 'game' && ($context['console'] ?? false) === true) {
+            $tools['console'] = [
+                'description' => 'CHANGE: runs Skyrim console commands, any command at all, in order as your answer is shown, exactly as if typed in the'
+                    . ' game console with nothing selected. Name the reference explicitly (player.additem, player.placeatme). Calls add up to '
+                    . self::MAX_CONSOLE_COMMANDS . ' commands per answer. Form IDs: well-known vanilla base IDs and editor IDs work where the'
+                    . ' console accepts them; for items of the loaded game, core_item_description has (plugin, baseid, name) and core_game_files'
+                    . ' has (canonical_name, is_light, formid_prefix), so the console ID is formid_prefix || right(baseid, 6), or'
+                    . ' formid_prefix || right(baseid, 3) when is_light (sql_read, join on plugin = canonical_name, formid_prefix not empty);'
+                    . ' core_npc_actor has known NPCs (plugin, refid, base_plugin, base_formid) in the same local form (an empty plugin'
+                    . ' means refid is already the full ID).',
+                'args' => ['commands' => 'list of 1-' . self::MAX_CONSOLE_COMMANDS . ' console commands, one line of at most ' . CheatConsoleAction::MAX_LENGTH . ' characters each'],
+            ];
+        }
 
         return $tools;
     }
 
     /**
-     * Runs one tool and returns its transcript summary and model text; a game action also returns its result.
+     * Runs one tool and returns its transcript summary and model text; a game action also returns its result, and console its commands.
      *
      * @param array<mixed> $args
-     * @param array{surface: string, game_actions?: bool} $context
-     * @return array{summary: string, text: string, game_action?: array<string, mixed>}
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @return array{summary: string, text: string, game_action?: array<string, mixed>, console?: list<string>}
      * @throws InvalidArgumentException For an unknown tool or bad arguments.
      */
     public static function call(string $tool, array $args, array $context): array
@@ -121,6 +137,7 @@ final class AssistantTools
             'sql_write' => self::sqlWrite($args['sql'] ?? null, $context['surface']),
             'service_operation' => self::serviceOperation($args, $context['surface']),
             'game_action' => self::gameAction($args, $context),
+            'console' => self::console($args['commands'] ?? null, $context),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
     }
@@ -420,7 +437,7 @@ final class AssistantTools
      * The plugin checks the form, marker and combat again on the game thread and drops it when the turn is cancelled.
      *
      * @param array<mixed> $args
-     * @param array{surface: string, game_actions?: bool} $context
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
      * @return array{summary: string, text: string, game_action: array<string, mixed>}
      */
     private static function gameAction(array $args, array $context): array
@@ -442,6 +459,33 @@ final class AssistantTools
         AssistantStore::audit($context['surface'], 'assistant', 'executed', ['kind' => 'game_action', 'target' => $label, 'outcome' => 'sent']);
 
         return ['summary' => 'Game action: ' . $label, 'text' => "Sent: the game will {$label} as your answer is shown.", 'game_action' => $result];
+    }
+
+    /**
+     * Returns the console commands for the plugin to run as the answer is shown, and audits them.
+     *
+     * Any verb is allowed; each command only has to be one printable line the console takes.
+     *
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @return array{summary: string, text: string, console: list<string>}
+     */
+    private static function console(mixed $commands, array $context): array
+    {
+        if ($context['surface'] !== 'game' || ($context['console'] ?? false) !== true) {
+            throw new InvalidArgumentException('Console commands run only in game.');
+        }
+        if (!is_array($commands) || !array_is_list($commands) || $commands === [] || count($commands) > self::MAX_CONSOLE_COMMANDS) {
+            throw new InvalidArgumentException('commands must be a list of 1 to ' . self::MAX_CONSOLE_COMMANDS . ' console commands.');
+        }
+        $lines = [];
+        foreach ($commands as $index => $command) {
+            $lines[] = CheatConsoleAction::consoleLine($command)
+                ?? throw new InvalidArgumentException('Command ' . ($index + 1) . ' must be one line of 1 to ' . CheatConsoleAction::MAX_LENGTH . ' characters.');
+        }
+        $label = implode(' ; ', $lines);
+        AssistantStore::audit($context['surface'], 'assistant', 'executed', ['kind' => 'console', 'target' => $label, 'outcome' => 'sent']);
+
+        return ['summary' => 'Console: ' . $label, 'text' => 'Sent: the game runs ' . count($lines) . ' console command(s) as your answer is shown.', 'console' => $lines];
     }
 
     /**

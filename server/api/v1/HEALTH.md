@@ -113,6 +113,11 @@ never a fixed one.
 gold, teleport) that the plugin runs on the game thread as it presents the answer, with no confirmation.
 A plugin sends `game_actions` only when this flag is `true`, so older plugins and older servers keep working.
 
+`server.capabilities.assistant_console` is `true` on a server whose `assistant/game` route takes
+`console: true` and may then answer with `console`: a list of up to 20 Skyrim console commands, any verb, that the
+plugin runs in order on the game thread as it presents the answer, with no confirmation. A plugin sends `console` only
+when this flag is `true`, so older plugins and older servers keep working.
+
 `server.capabilities` names optional request fields this server knows how to
 handle. Adding a capability does not raise `protocol`. The server advertises:
 

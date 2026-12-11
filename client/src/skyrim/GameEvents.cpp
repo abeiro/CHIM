@@ -107,7 +107,7 @@
 #include "skyrim/PlayerGrab.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
@@ -671,7 +671,7 @@ namespace chim {
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init();
-                HistoryView::init();
+                DiariesView::init();
                 BackgroundLifeView::init();
                 BrowserView::init();
                 StatusHudView::init();
@@ -700,7 +700,7 @@ namespace chim {
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
-                            HistoryView::onGameEnding();
+                            DiariesView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();

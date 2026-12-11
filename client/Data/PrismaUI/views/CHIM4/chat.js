@@ -64,6 +64,10 @@
  * presses; with no list after a few seconds the roster takes presses again. A refusal the plugin shows on
  * the status line during the wait is cleared by a later choice that succeeds, if still shown. Only members answer and follow up; the plugin ends the
  * group when the player changes cell, the game is loaded or the server connection is replaced.
+ * Who answers tabs (page version 38): the Scene drawer's NPCs tab holds the group conversation and its Narrator tab
+ * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
+ * the plugin addresses it, selecting it first when another is selected, and the chat stays open. The full narrator
+ * editor sits under Manage narrators in that tab.
  * Local web editor (page version 16): window.chim4ChatSetNarratorWeb(json) {"page", "opening", "token", "state":
  * "unpaired" | "pairing" | "paired", "reason", "refused", "pending"} shows this game's pairing with the web editor on
  * this computer. The plugin sends it when the window opens, when the narrator popover opens and after each web action,
@@ -226,7 +230,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 37;
+    window.chim4ChatVersion = 38;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -423,6 +427,13 @@
     var narratorPanel = document.getElementById('narrator-panel');
     var narratorToggle = document.getElementById('narrator-toggle');
     var narratorToggleName = document.getElementById('narrator-toggle-name');
+    // The NPCs and Narrator tabs of Who answers (page version 38), and the Narrator tab's list of narrators to talk to.
+    var targetTabs = [document.getElementById('chat-tab-npcs'), document.getElementById('chat-tab-narrator')];
+    var targetPanels = {'chat-tab-npcs': document.getElementById('chat-tabpanel-npcs'), 'chat-tab-narrator': document.getElementById('chat-tabpanel-narrator')};
+    var narratorList = document.getElementById('chat-narrator-list');
+    var narratorNote = document.getElementById('chat-narrator-note');
+    // Whether the narrator answered when the list was last drawn, so the tab follows only a change.
+    var narratorWasActive = null;
     var narratorToggleMode = document.getElementById('narrator-toggle-mode');
     var narratorSlot = document.getElementById('narrator-panel-slot');
     var narratorForm = document.getElementById('narrator-form');
@@ -579,6 +590,16 @@
     var groupList = document.getElementById('chat-group-list');
     var groupMore = document.getElementById('chat-group-more');
     var groupNote = document.getElementById('chat-group-note');
+    var groupStart = document.getElementById('chat-group-start');
+    var groupAdd = document.getElementById('chat-group-add');
+    var groupEnd = document.getElementById('chat-group-end');
+    // The page's own group steps: whether the nearby NPCs are offered to add (after Start or Add people),
+    // and whether End is removing the members, one per list the plugin sends back.
+    var groupPicking = false;
+    var groupEnding = false;
+    // The last list the plugin sent, so Start, Add people and End can redraw it.
+    var groupChoices = [];
+    var groupLimit = 0;
     var GROUP_EMPTY = 'Nobody nearby can join a group conversation.';
     var GROUP_NO_ANSWER = 'The game did not answer the group choice. Press it again to retry.';
     var GROUP_SEND_FAILED = 'The group conversation could not be changed. Reopen the chat to try again.';
@@ -938,6 +959,10 @@
     // presses again as it was drawn; the plugin's reason stays on the status line, or one is shown.
     function groupWaitExpired() {
         var reason = groupWaitStatus;
+        // A removal that got no answer stops End; the members left stay listed.
+        groupEnding = false;
+        groupEnd.disabled = false;
+        groupAdd.disabled = false;
         setGroupWaiting(false);
         if (chat.hidden) {
             return;
@@ -990,7 +1015,16 @@
     // other buttons are disabled. The badge repeats the pressed state for sight only. Focus that was in
     // the list, or left on the page by a press, stays in the list.
     function showGroup(choices, limit) {
+        groupChoices = choices;
+        groupLimit = limit;
         var members = choices.filter(function (choice) { return choice.selected; }).length;
+        // End removes the next member as soon as the previous removal came back.
+        if (groupEnding && members === 0) {
+            groupEnding = false;
+            groupPicking = false;
+        }
+        // Until the player starts a group or asks to add people, only the members are listed.
+        var shown = choices.filter(function (choice) { return choice.selected || groupPicking; });
         var active = document.activeElement;
         var inList = groupList.contains(active);
         var focusRid = inList && active.dataset.rid ? active.dataset.rid : groupFocusRid;
@@ -998,7 +1032,7 @@
         var keepFocus = inList || (groupFocusRid !== '' && (!active || active === document.body));
         groupList.textContent = '';
         setGroupWaiting(false);
-        choices.forEach(function (choice, index) {
+        shown.forEach(function (choice, index) {
             var item = document.createElement('li');
             var button = document.createElement('button');
             var name = document.createElement('span');
@@ -1027,16 +1061,59 @@
         if (keepFocus) {
             groupFocusTarget(focusRid, focusIndex).focus();
         }
+        var active = members > 0;
+        groupStart.hidden = active || groupPicking;
+        groupStart.disabled = choices.length === 0;
+        groupAdd.hidden = !active;
+        groupAdd.textContent = groupPicking ? 'Done adding' : 'Add people';
+        groupAdd.setAttribute('aria-expanded', groupPicking ? 'true' : 'false');
+        groupAdd.disabled = groupEnding;
+        groupEnd.hidden = !active && !groupPicking;
+        groupEnd.textContent = active ? 'End group' : 'Cancel';
+        groupEnd.disabled = groupEnding;
+        groupCount.textContent = active ? members + ' of ' + limit : '';
         if (choices.length === 0) {
-            groupCount.textContent = '';
             groupNote.textContent = GROUP_EMPTY;
+        } else if (groupEnding) {
+            groupNote.textContent = 'Ending the group conversation...';
+        } else if (!active && !groupPicking) {
+            groupNote.textContent = 'Talk with several NPCs at once.';
+        } else if (!active) {
+            groupNote.textContent = 'Add up to ' + limit + ' NPCs. Only they answer and follow up; everyone nearby still hears.';
         } else {
-            groupCount.textContent = members + ' of ' + limit;
-            groupNote.textContent = (members === 0 ? 'Choose up to ' + limit + ' NPCs.' : members + ' of ' + limit + ' chosen.') +
-                ' Only they answer and follow up; everyone nearby still hears.';
+            groupNote.textContent = 'Only the group answers and follows up; everyone nearby still hears.';
         }
         updateGroupMore();
+        if (groupEnding) {
+            var next = groupList.querySelector('.chatbox-group-member[aria-pressed="true"]');
+            if (next) {
+                chooseGroupMember(next, next.dataset.rid, 0, false);
+            }
+        }
     }
+
+    // Start offers the nearby NPCs; Add people shows them again beside the members, or hides them.
+    groupStart.addEventListener('click', function () {
+        groupPicking = true;
+        showGroup(groupChoices, groupLimit);
+        groupFocusTarget('', 0).focus();
+    });
+    groupAdd.addEventListener('click', function () {
+        groupPicking = !groupPicking;
+        showGroup(groupChoices, groupLimit);
+    });
+    // End removes every member, one choice at a time; with nobody added yet it only cancels the start.
+    groupEnd.addEventListener('click', function () {
+        if (groupBusy) {
+            return;
+        }
+        groupPicking = false;
+        groupEnding = groupChoices.some(function (choice) { return choice.selected; });
+        showGroup(groupChoices, groupLimit);
+        if (!groupEnding) {
+            groupStart.focus();
+        }
+    });
 
     // Asks the plugin to add or remove one NPC. The list stays as it is, marked as waiting, until the plugin
     // answers with a new one.
@@ -1068,7 +1145,7 @@
     }
 
     // Asks the plugin to address the in-game assistant ('assistant') or the NPCs again ('npc'). The plugin checks that
-    // the server still offers the assistant and closes the chat once it switched.
+    // the server still offers the assistant; the chat stays open on the new target.
     function assistantCommand(choice) {
         if (draftToken === '') {
             showStatus('Load a game before asking the assistant.');
@@ -1156,6 +1233,71 @@
         narratorRetireQuestion.textContent = '';
     }
 
+    // Shows one tab of Who answers; the tab is only where the player looks, who answers changes on a pick.
+    function showTargetTab(tab, focus) {
+        targetTabs.forEach(function (each) {
+            var on = each === tab;
+            each.setAttribute('aria-selected', on ? 'true' : 'false');
+            each.tabIndex = on ? 0 : -1;
+            targetPanels[each.id].hidden = !on;
+        });
+        if (focus) {
+            tab.focus();
+        }
+    }
+
+    // The Narrator tab: one button per narrator (bound objects stay under Manage narrators). Pressing one talks
+    // to it; pressing the one answering goes back to the NPCs. The chat stays open.
+    function showNarratorList() {
+        narratorList.textContent = '';
+        var active = !!(narratorState && narratorState.active && !narratorState.object);
+        var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
+            var entry = narratorState.definitions[id];
+            return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
+        }) : [];
+        ids.forEach(function (id) {
+            var entry = narratorState.definitions[id];
+            var talking = active && narratorState.selected === id;
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            var name = document.createElement('span');
+            var badge = document.createElement('span');
+            button.type = 'button';
+            button.className = 'chatbox-target-item chatbox-group-member';
+            button.setAttribute('aria-pressed', talking ? 'true' : 'false');
+            button.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.settings.name;
+            name.className = 'chatbox-target-name';
+            name.textContent = entry.settings.name;
+            badge.className = 'chatbox-target-distance';
+            badge.setAttribute('aria-hidden', 'true');
+            badge.textContent = talking ? '✓ Talking' : 'Talk';
+            button.appendChild(name);
+            button.appendChild(badge);
+            button.addEventListener('click', function () {
+                if (talking) {
+                    narratorCommand('narratorTarget', {target: 'npc'});
+                } else {
+                    narratorCommand('narratorPick', {narrator: id});
+                }
+            });
+            item.appendChild(button);
+            narratorList.appendChild(item);
+        });
+        if (!narratorState) {
+            narratorNote.textContent = 'Load a game to talk to a narrator.';
+        } else if (ids.length === 0) {
+            narratorNote.textContent = 'No narrator yet. Create one under Manage narrators.';
+        } else {
+            narratorNote.textContent = active ? 'The narrator answers privately; only you hear it.' : 'Choose who to talk to privately.';
+        }
+        // A switch to or from the narrator brings its tab along; otherwise the tab the player chose stays.
+        var anyActive = !!(narratorState && narratorState.active);
+        if (narratorWasActive !== anyActive) {
+            showTargetTab(anyActive ? targetTabs[1] : targetTabs[0], false);
+        }
+        narratorWasActive = anyActive;
+    }
+
     function showNarrator(data) {
         narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
         narratorDefinition.textContent = '';
@@ -1192,7 +1334,18 @@
         narratorAutomatic.textContent = automatic;
         narratorAutomatic.hidden = automatic === '';
         populateNarratorDefinition();
+        showNarratorList();
     }
+
+    targetTabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { showTargetTab(tab, false); });
+        tab.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                event.preventDefault();
+                showTargetTab(targetTabs[(index + 1) % targetTabs.length], true);
+            }
+        });
+    });
 
     // Marks the web editor as waiting for the plugin. The controls that wait are aria-busy; the status line
     // is not, so what it says while waiting is still announced.
@@ -2637,6 +2790,8 @@
         groupStatus = '';
         groupFocusRid = '';
         groupFocusIndex = -1;
+        groupPicking = false;
+        groupEnding = false;
         showGroup([], 0);
         if (pending) {
             queryPending();

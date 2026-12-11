@@ -178,6 +178,11 @@ if ($route === 'context/history' && $method === 'POST') {
     return;
 }
 
+if ($route === 'context/diaries' && $method === 'POST') {
+    require __DIR__ . '/v1/context/diaries.php';
+    return;
+}
+
 if ($route === 'context/event' && $method === 'POST') {
     require __DIR__ . '/v1/context/event.php';
     return;

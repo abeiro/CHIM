@@ -3,8 +3,9 @@
 // chat target. Its answers are spoken through the narrator presentation (centered audio, the HUD cue and timed
 // text when there is no audio) and the full answer is added to the chat log under the name the server gives.
 // When the server reports assistant_game_actions, an answer may carry one narrator action (an item, gold or a
-// teleport), run on the game thread as the answer is presented, without a confirmation; a turn that was cancelled
-// or superseded runs nothing. Nothing it says reaches NPC prompts, memories or the recent context.
+// teleport), and when it reports assistant_console, up to 20 Skyrim console commands of any verb. Both run on the
+// game thread as the answer is presented, without a confirmation; a turn that was cancelled or superseded runs
+// nothing. Nothing it says reaches NPC prompts, memories or the recent context.
 #pragma once
 
 #include "core/LoadEpoch.h"

@@ -18,6 +18,8 @@
  *     "npcSetting"      the same for an NPC
  *     "npcFavorite"     {"id", "favorite", "expected"}
  *   {"action": "relation", "opening", "request", "read", "what": "npcs", "offset", "search"}
+ *   {"action": "openMcm", "opening"}   the CHIM MCM tab's Open MCM button: the window closes and the
+ *     plugin opens the game's Journal, where Mod Configuration lists CHIM
  *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
  *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
  *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
@@ -54,7 +56,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 9;
+    window.chim4ConfigVersion = 10;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -2130,8 +2132,13 @@
         first.hidden = list.length === 0;
         var edits = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
         byId('unsaved-title').textContent = list.length ? 'Discard unsaved changes?' : saving ? 'Close while saving?' : 'Close settings?';
-        byId('unsaved-discard').textContent = unsavedThen === 'visit' ? (list.length ? 'Discard and visit' : 'Visit')
-            : list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        var discard = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
+        if (unsavedThen === 'visit') {
+            discard = list.length ? 'Discard and visit' : 'Visit';
+        } else if (unsavedThen === 'mcm') {
+            discard = list.length ? 'Discard and open MCM' : 'Open MCM';
+        }
+        byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
         byId('unsaved-summary').textContent = (list.length ? 'You have ' + edits + '. Closing discards ' + (list.length === 1 ? 'it' : 'them') + '.' : '')
             + (saving ? (list.length ? ' ' : '') + 'A save is still running; after closing you will not see whether it was stored.' : '')
@@ -2177,6 +2184,14 @@
             return;
         }
         sendClose();
+    }
+
+    // Asks the plugin to close this window and open the MCM; like a close, the window is then retired.
+    function sendOpenMcm() {
+        hideUnsaved(false);
+        if (sendCommand({action: 'openMcm'})) {
+            retired = true;
+        }
     }
 
     // Asks the plugin to close. When it cannot take the command the window stays and says so.
@@ -2402,6 +2417,17 @@
         readHistory();
     });
 
+    // The MCM is the game's own menu: the plugin closes this window and opens the Journal. Unsaved
+    // edits or a running save ask first, as Close does.
+    byId('open-mcm').addEventListener('click', function () {
+        if (!active || retired) { return; }
+        if (hasEdits() || saving) {
+            unsavedThen = 'mcm';
+            openUnsaved();
+            return;
+        }
+        sendOpenMcm();
+    });
     byId('reload-button').addEventListener('click', function () {
         if (saving) { return; }
         // A preset list that failed is asked for again with the profile.
@@ -2417,6 +2443,10 @@
             unsavedThen = '';
             hideUnsaved(false);
             sendMove('visit');
+            return;
+        }
+        if (unsavedThen === 'mcm') {
+            sendOpenMcm();
             return;
         }
         sendClose();

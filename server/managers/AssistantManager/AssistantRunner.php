@@ -58,8 +58,8 @@ final class AssistantRunner
     /**
      * Runs a queued turn to the end; never throws.
      *
-     * @param array{surface: string, page?: ?string, game_actions?: bool} $context
-     * @return array{state: string, text: string, spoken: string, action: ?array<string, mixed>}
+     * @param array{surface: string, page?: ?string, game_actions?: bool, console?: bool} $context
+     * @return array{state: string, text: string, spoken: string, action: ?array<string, mixed>, console?: list<string>}
      */
     public static function execute(string $turnId, array $context): array
     {

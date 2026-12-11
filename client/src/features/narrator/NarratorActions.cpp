@@ -16,7 +16,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -120,7 +120,7 @@ namespace chim {
 
         // True while a CHIM window other than the chat, a pause or a game menu owns the screen.
         bool screenBusy() {
-            if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
+            if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible() || ConfirmationView::isVisible() ||
                 InteractView::isVisible()) {
                 return true;
@@ -614,7 +614,7 @@ namespace chim {
             if (!item) {
                 spdlog::info("narrator_action_rejected message_id={} reason=form_invalid", messageId);
                 report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, "form_invalid");
-                notify("The narrator's gift is not an item this game has.");
+                notify("That item is not in this game.");
                 return;
             }
             const auto before = carried(*player, item);
@@ -651,7 +651,7 @@ namespace chim {
         if (!location || !location->As<RE::BGSLocation>() || !mapData || !mapData->mapData) {
             spdlog::info("narrator_action_rejected message_id={} reason=marker_unavailable", messageId);
             report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, "marker_unavailable");
-            notify("The narrator cannot find that place.");
+            notify("That place cannot be found.");
             return;
         }
         if (!mapData->mapData->flags.all(RE::MapMarkerData::Flag::kCanTravelTo)) {
