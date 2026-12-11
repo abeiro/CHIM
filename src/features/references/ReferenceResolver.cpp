@@ -1,6 +1,7 @@
 // Plugin manifest and rid formatting. See ReferenceResolver.h.
 
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/PluginForms.h"
 
 #include "net/ApiClient.h"
 
@@ -58,7 +59,7 @@ namespace chim {
         const auto      prefix = argFormId >> 24;
         const RE::TESFile* file = nullptr;
         if (prefix == 0xFE) {
-            file = dataHandler->LookupLoadedLightModByIndex(static_cast<std::uint16_t>((argFormId >> 12) & 0xFFF));
+            file = PluginForms::loadedLightFile(*dataHandler, static_cast<std::uint16_t>((argFormId >> 12) & 0xFFF));
         } else if (prefix < 0xFE) {
             file = dataHandler->LookupLoadedModByIndex(static_cast<std::uint8_t>(prefix));
         }
@@ -94,7 +95,7 @@ namespace chim {
         if (!dataHandler || argPlugin.empty()) {
             return nullptr;
         }
-        return dataHandler->LookupForm<RE::Actor>(argLocalFormId, argPlugin);
+        return PluginForms::lookup<RE::Actor>(*dataHandler, argLocalFormId, argPlugin);
     }
 
     RE::Actor* ReferenceResolver::findActor(RE::FormID argFormId) {
@@ -104,8 +105,8 @@ namespace chim {
 
     nlohmann::json ReferenceResolver::buildManifest() {
         // The data handler's compiled file lists hold only the loaded plugins, already in load order.
-        // On Skyrim VR there is no light plugin list, so it is skipped when absent.
-        const auto* dataHandler = RE::TESDataHandler::GetSingleton();
+        // Skyrim VR has light plugins only through skyrimvresl.dll, whose list PluginForms reads.
+        auto* dataHandler = RE::TESDataHandler::GetSingleton();
         if (!dataHandler) {
             spdlog::error("plugin_manifest_skipped reason=no_data_handler");
             return nullptr;
@@ -118,9 +119,8 @@ namespace chim {
                 plugins.push_back({{"name", std::string(file->GetFilename())}, {"compile_index", file->GetCompileIndex()}});
             }
         }
-        const auto* const* lightMods = dataHandler->GetLoadedLightMods();
-        for (std::uint32_t index = 0; lightMods && index < dataHandler->GetLoadedLightModCount(); ++index) {
-            if (const auto* file = lightMods[index]) {
+        for (const auto* file : PluginForms::loadedLightFiles(*dataHandler)) {
+            if (file) {
                 plugins.push_back({{"name", std::string(file->GetFilename())}, {"is_light", true}, {"small_file_compile_index", file->GetSmallFileCompileIndex()}});
             }
         }

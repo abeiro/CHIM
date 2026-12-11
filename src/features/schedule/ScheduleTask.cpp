@@ -4,6 +4,7 @@
 // pinned SDK exposes, then refuses the slot when they differ.
 
 #include "features/schedule/ScheduleTask.h"
+#include "skyrim/PluginForms.h"
 
 #include "features/npcs/NpcControl.h"
 #include "features/references/ReferenceResolver.h"
@@ -93,7 +94,7 @@ namespace chim {
             }
             argMalformed = false;
             auto* data = RE::TESDataHandler::GetSingleton();
-            auto* found = data ? data->LookupForm<RE::TESObjectREFR>(*local, plugin->get_ref<const std::string&>()) : nullptr;
+            auto* found = data ? PluginForms::lookup<RE::TESObjectREFR>(*data, *local, plugin->get_ref<const std::string&>()) : nullptr;
             if (!found || ReferenceResolver::isRuntimeForm(found->GetFormID()) || found->IsDeleted()) {
                 return nullptr;
             }
@@ -249,14 +250,6 @@ namespace chim {
                 {TOKEN_FIELD, argParams.at(TOKEN_FIELD)}};
         }
 
-        // The loaded plugin named argName, as a full or a light plugin, or nullptr.
-        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
-            if (const auto* file = argData.LookupLoadedModByName(argName)) {
-                return file;
-            }
-            return argData.LookupLoadedLightModByName(argName);
-        }
-
         // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
         bool onlyFrom(const RE::TESForm& argForm, const RE::TESFile* argFile) {
             const auto* files = argForm.sourceFiles.array;
@@ -333,8 +326,8 @@ namespace chim {
         // A CHIM.esp generated before the schedule quest has no record at FIRST_ID, and the slot stays off.
         available = false;
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* file = data ? loadedFile(*data, PLUGIN) : nullptr;
-        if (!file || !data->LookupForm(FIRST_ID, PLUGIN)) {
+        const auto* file = data ? PluginForms::loadedFile(*data, PLUGIN) : nullptr;
+        if (!file || !PluginForms::lookup(*data, FIRST_ID, PLUGIN)) {
             spdlog::info("schedule_task_unavailable reason=records_missing plugin={} first_id={:03X}", PLUGIN, FIRST_ID);
             return false;
         }
@@ -355,10 +348,10 @@ namespace chim {
         // The four records, each only from CHIM.esp, then the quest's two aliases and both packages.
         // Location inputs stay with the generator: the pinned SDK does not describe them.
         auto* data = RE::TESDataHandler::GetSingleton();
-        auto* foundMode = data->LookupForm<RE::TESGlobal>(FIRST_ID, PLUGIN);
-        auto* foundQuest = data->LookupForm<RE::TESQuest>(FIRST_ID + 1, PLUGIN);
-        auto* foundTravel = data->LookupForm<RE::TESPackage>(FIRST_ID + 2, PLUGIN);
-        auto* foundStay = data->LookupForm<RE::TESPackage>(FIRST_ID + 3, PLUGIN);
+        auto* foundMode = PluginForms::lookup<RE::TESGlobal>(*data, FIRST_ID, PLUGIN);
+        auto* foundQuest = PluginForms::lookup<RE::TESQuest>(*data, FIRST_ID + 1, PLUGIN);
+        auto* foundTravel = PluginForms::lookup<RE::TESPackage>(*data, FIRST_ID + 2, PLUGIN);
+        auto* foundStay = PluginForms::lookup<RE::TESPackage>(*data, FIRST_ID + 3, PLUGIN);
         const auto named = [](const RE::TESForm* argForm, std::string_view argName) {
             const char* editorId = argForm ? argForm->GetFormEditorID() : nullptr;
             return editorId && std::string_view(editorId) == argName;

@@ -2,6 +2,7 @@
 // CarriageDestinations.h. Carriage resolve, available and idle keep their previous checks.
 
 #include "features/trading/CarriageDestinations.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
@@ -140,13 +141,13 @@ namespace chim {
         template <class T>
         T* owningForm(RE::FormID argLocalId, const char* argFile) {
             auto* data = RE::TESDataHandler::GetSingleton();
-            return data && argFile ? data->LookupForm<T>(argLocalId, argFile) : nullptr;
+            return data && argFile ? PluginForms::lookup<T>(*data, argLocalId, argFile) : nullptr;
         }
 
         // The runtime id of argLocalId in argFile, or 0 when that file is not loaded.
         RE::FormID owningFormId(RE::FormID argLocalId, const char* argFile) {
             auto* data = RE::TESDataHandler::GetSingleton();
-            return data && argFile ? data->LookupFormID(argLocalId, argFile) : 0;
+            return data && argFile ? PluginForms::formId(*data, argLocalId, argFile) : 0;
         }
 
         // The Skyrim.esm form argLocalId as type T, or nullptr when it is missing or of another type.

@@ -2,6 +2,7 @@
 // checked by QuestAliasHelpers (runtime 1.6.1170 only, each helper's bytes pinned).
 
 #include "features/orders/OrderQuest.h"
+#include "skyrim/PluginForms.h"
 
 #include "features/bgl/BglDrive.h"
 #include "features/schedule/ScheduleTask.h"
@@ -65,15 +66,6 @@ namespace chim {
         bool hasReadableProcess(RE::Actor& argActor) {
             const auto* process = argActor.GetActorRuntimeData().currentProcess;
             return argActor.Is3DLoaded() && process && process->middleHigh;
-        }
-
-        // The loaded plugin named argName, as a full or a light plugin, or nullptr when it is not in
-        // the load order. Both lists are read so an ESL-flagged copy of either plugin is still found.
-        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
-            if (const auto* file = argData.LookupLoadedModByName(argName)) {
-                return file;
-            }
-            return argData.LookupLoadedLightModByName(argName);
         }
 
         // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
@@ -141,7 +133,7 @@ namespace chim {
             if (argId == 0) {
                 return found;
             }
-            auto* record = argData.LookupForm(argId, argPlugin);
+            auto* record = PluginForms::lookup(argData, argId, argPlugin);
             if (!record) {
                 spdlog::info("companion_orders_sleep_unqualified reason=record_missing package={} plugin={} record_set={} slot={} form={:08X}", argPackage,
                     argPlugin, argSet, argSlot, argId);
@@ -166,7 +158,7 @@ namespace chim {
         auto* data = RE::TESDataHandler::GetSingleton();
         const auto& records = argRecords;
         const auto* recordSetName = &argRecords == &LEGACY_RECORDS ? "legacy" : "consolidated";
-        const RE::TESFile* file = data ? loadedFile(*data, records.pluginName) : nullptr;
+        const RE::TESFile* file = data ? PluginForms::loadedFile(*data, records.pluginName) : nullptr;
         if (!file) {
             spdlog::info("companion_orders_unavailable reason=plugin_not_loaded plugin={} record_set={} slot={}", records.pluginName, recordSetName,
                 argSlot);
@@ -174,7 +166,7 @@ namespace chim {
         }
 
         // The mode global comes first: it is CHIM's own and disableMode() may use it on any runtime.
-        auto* foundMode = data->LookupForm<RE::TESGlobal>(records.modeId, records.pluginName);
+        auto* foundMode = PluginForms::lookup<RE::TESGlobal>(*data, records.modeId, records.pluginName);
         if (!foundMode) {
             // No global at that ID: a CHIM.esp built without the order records (no Skyrim.esm at
             // build time) ends here, as does any plugin whose record there is not a global. A CHIM.esp
@@ -191,9 +183,9 @@ namespace chim {
             return false;
         }
         mode = foundMode;
-        auto* foundQuest = data->LookupForm<RE::TESQuest>(records.questId, records.pluginName);
-        auto* foundFollow = data->LookupForm<RE::TESPackage>(records.followId, records.pluginName);
-        auto* foundWait = data->LookupForm<RE::TESPackage>(records.waitId, records.pluginName);
+        auto* foundQuest = PluginForms::lookup<RE::TESQuest>(*data, records.questId, records.pluginName);
+        auto* foundFollow = PluginForms::lookup<RE::TESPackage>(*data, records.followId, records.pluginName);
+        auto* foundWait = PluginForms::lookup<RE::TESPackage>(*data, records.waitId, records.pluginName);
         if (!foundQuest || !onlyFrom(*foundQuest, file) ||
             !packageMatches(foundFollow, file, foundQuest, foundMode, Mode::FOLLOW, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS) ||
             !packageMatches(foundWait, file, foundQuest, foundMode, Mode::WAIT, WAIT_TEMPLATE_ID, WAIT_INPUTS)) {
@@ -204,7 +196,7 @@ namespace chim {
         // record at its ID and keeps Follow and Wait. Any record there, of any type, must be the exact
         // generated package, or the whole set is refused.
         RE::TESPackage* foundSit = nullptr;
-        if (auto* sitRecord = data->LookupForm(records.sitId, records.pluginName)) {
+        if (auto* sitRecord = PluginForms::lookup(*data, records.sitId, records.pluginName)) {
             foundSit = sitRecord->As<RE::TESPackage>();
             if (!packageMatches(foundSit, file, foundQuest, foundMode, Mode::SIT, SIT_TEMPLATE_ID, SIT_INPUTS)) {
                 spdlog::warn("companion_orders_unavailable reason=sit_record_differs plugin={} record_set={} slot={}", records.pluginName, recordSetName,
@@ -215,7 +207,7 @@ namespace chim {
         // The follow-actor package is optional in the same way. No record at its ID keeps every earlier
         // order. Any other record there refuses the whole set, so a bad package is never run.
         RE::TESPackage* foundFollowActor = nullptr;
-        if (auto* followActorRecord = data->LookupForm(records.followActorId, records.pluginName)) {
+        if (auto* followActorRecord = PluginForms::lookup(*data, records.followActorId, records.pluginName)) {
             foundFollowActor = followActorRecord->As<RE::TESPackage>();
             if (!packageMatches(foundFollowActor, file, foundQuest, foundMode, Mode::FOLLOW_ACTOR, FOLLOW_TEMPLATE_ID, FOLLOW_INPUTS)) {
                 spdlog::warn("companion_orders_unavailable reason=follow_actor_record_differs plugin={} record_set={} slot={}", records.pluginName,

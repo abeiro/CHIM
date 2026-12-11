@@ -1,6 +1,7 @@
 // Typed narrator actions. See NarratorActions.h and docs/design/narrator-actions.md.
 
 #include "features/narrator/NarratorActions.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/Text.h"
 #include "core/Uuid.h"
@@ -111,7 +112,7 @@ namespace chim {
             }
             for (const auto* file : data->files) {
                 if (file && _stricmp(file->fileName, argPlugin.c_str()) == 0) {
-                    return data->LookupForm(*local, std::string_view(file->fileName));
+                    return PluginForms::lookup(*data, *local, std::string_view(file->fileName));
                 }
             }
             return nullptr;

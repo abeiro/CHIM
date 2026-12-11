@@ -138,6 +138,7 @@ add_commonlibsse_plugin(
 		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
 		src/skyrim/SeatFinder.cpp src/skyrim/SeatFinder.h
 		src/skyrim/PlayerFollowers.cpp src/skyrim/PlayerFollowers.h
+		src/skyrim/PluginForms.cpp src/skyrim/PluginForms.h
 	src/skyrim/ActorSpells.cpp src/skyrim/ActorSpells.h
     src/skyrim/ActorSkills.cpp src/skyrim/ActorSkills.h
     src/skyrim/QuestJournal.cpp src/skyrim/QuestJournal.h
