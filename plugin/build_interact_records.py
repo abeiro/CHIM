@@ -66,7 +66,8 @@ and have no second actor value. Every copied effect is fire-and-forget with targ
 delivery, has no counter effects, and keeps only the stock keywords (KSIZ, KWDA) and target conditions
 (CTDA, CIS1, CIS2), never the stock script, sounds, menu display object or description.
 
-Each stock effect must have exactly the known payload (SHA-256 below), so any other Skyrim.esm stops the
+Each stock effect must have exactly the known payload apart from its script (SHA-256 below, without VMAD,
+whose property order differs between releases and is never copied), so any other Skyrim.esm stops the
 build, as it does for the order packages. Before the plugin is written it is parsed again and checked:
 every input record and group is present byte for byte, the header differs only in its record count
 (+53: 51 records and two groups) and next object ID, the new records are exactly the bytes this script
@@ -186,25 +187,26 @@ def family_spell(index):
     return form(FAMILY_FIRST + 2 * index + 1)
 
 
-# SHA-256 of each stock effect's uncompressed record data, as the Skyrim.esm of Skyrim SE 1.6 has it.
+# SHA-256 of each stock effect's uncompressed record data without its VMAD field, the same in the
+# Skyrim.esm of Skyrim SE 1.6.1170 and Skyrim VR 1.4.15.
 SOURCE_SHA256 = {
-    POISON_SOURCE: "b780a058fd7521f2c6baf0111bc6a8fb09c576bea92456c67019f5b0111f9a46",
-    FIRE_SOURCE: "0ea84febbfd71779bb3b8bc24894bd92398fb407558152e7db6eb82896c461eb",
+    POISON_SOURCE: "dd4e51166d3712e5d1b22194b9ec3da72feefcb3c3e11df36af4400481271fa4",
+    FIRE_SOURCE: "0301e73b6e115fb4d448653f644560119441f82f746db116b9203875f998ba97",
     PARALYSIS_SOURCE: "c69e7f06b90c11cad49b78608af91bb271d4a23d17d677242f3a3b947fd9d02b",
-    CALM_SOURCE: "4ccd8315c42a973e989cbf442304281ac3be4a770391b6656cee3b3f20ad97b4",
+    CALM_SOURCE: "524c5e0726f888e23b96f937f8a3c1bad1fba12c4e6358272581ce94fa248e59",
     FEAR_SOURCE: "ad03ce96f49e969541e8ffebeea686a3724ce3fe3300799575a638816570f3dc",
     FRENZY_SOURCE: "3bb571aee97e3c00ed04c36a394e0de60e3928604dcb892ac6efdf1cf94d16e4",
     FROST_SOURCE: "1acd1f989d49d73327b450564796e9df2f72a0c97493c2030d3b25cb9326efe2",
     SHOCK_SOURCE: "db16d79dce3f8d77ef659134c86321572706b05a6cd8afac9ca473a6e825d782",
     SPEED_SOURCE: "13e8b6a89648daf91730114e24e86283f4c56650f1d7c4d1777ac49f2a228354",
-    ABSORB_HEALTH_SOURCE: "22c0ae969ee74016c79462c4ea7a277e3c050912febd146ebb8c8351ccc8226e",
-    ABSORB_STAMINA_SOURCE: "d10198bd56b128926fd1be50b72f21f31c8605f79b576db8f4d445be37e3c951",
-    ABSORB_MAGICKA_SOURCE: "d906eaa3e326cd3c800839b4d0f10b8ee669dd8ba429944bdbe31424b6ae240c",
-    ETHEREAL_SOURCE: "72073fc1da5b1df7bf092277fc791323ed1fde94c302fd3399f9078f23d6ed8c",
-    SOUL_TRAP_SOURCE: "9e50390f4342067b22d91448f4243eb7ad1d2c03f637fa693e1301376fe88f43",
+    ABSORB_HEALTH_SOURCE: "017e3456a91ab610f3da7cd6075e2cc47139543b79f7fc7baeacf101943b6c3f",
+    ABSORB_STAMINA_SOURCE: "d15daeb7c2b3478e273567c30435941848fad9b091ad9344925b2c3269594133",
+    ABSORB_MAGICKA_SOURCE: "0a05a1473f1ff82d596782aae87f7a47fc1cefdb5394408e4eb01ab194594d86",
+    ETHEREAL_SOURCE: "7dce2fa1732d93ad15f7040ba5ada3f7bc395d69e1caebf1b693cdf0561b6554",
+    SOUL_TRAP_SOURCE: "d5c905864553af86e4801faeae2c94a425c0dbd52b9cfd2adbef5b3c674fcb33",
     REANIMATE_SOURCE: "2843b9ebee3eb9bd54a46be19a1c7a881ab5e557ef62c669cba79c8bb666a435",
-    TURN_UNDEAD_SOURCE: "7261b7a620064b8b4c0d6232acbcd55d8945d3c57ac7e3db8563b2cfb5ef1eff",
-    BANISH_SOURCE: "025e08490b86fb65d8c416e1825dc5535c8eab73241ca2d3f7b1835d9ae8f49f",
+    TURN_UNDEAD_SOURCE: "2942168e7b6602a9073ff467777621a86a072cdd4e72d812eeb9bea034293820",
+    BANISH_SOURCE: "798101ff9eef2f26a1ac28d669fca917c0b474a8c0e3d53a5c209dc348ef1389",
 }
 # Equip slots (EQUP) the spells name: the voice slot for the power, either hand for the family spells.
 VOICE_SLOT = 0x00025BEE
@@ -279,9 +281,12 @@ def stock_records(master):
                     if label == b"MGEF":
                         if form_id in effects:
                             raise ValueError(f"Stock effect {form_id:08X} appears twice")
-                        if hashlib.sha256(payload).hexdigest() != SOURCE_SHA256[form_id]:
+                        effect = list(fields(payload))
+                        # The script (VMAD) is never copied and its property order differs between releases.
+                        kept = b"".join(field(name, value) for name, value in effect if name != b"VMAD")
+                        if hashlib.sha256(kept).hexdigest() != SOURCE_SHA256[form_id]:
                             raise ValueError(f"Stock effect {form_id:08X} differs from the known source")
-                        effects[form_id] = list(fields(payload))
+                        effects[form_id] = effect
                     else:
                         slots[form_id] = only(list(fields(payload)), b"EDID")
                 offset += 24 + size
