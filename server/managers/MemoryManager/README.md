@@ -73,12 +73,12 @@ The candidates are the 20 best by vector distance and the 20 best by
 full-text rank. Each gets a score from 0 to 1:
 
 - with a compatible `minime-384` vector: `0.7 × cosine similarity + 0.3 × full-text rank`,
-  compared with 0.55 before the LLM call or 0.65 after the reply;
+  compared with 0.45 before the LLM call or 0.65 after the reply;
 - with a missing or differently tagged vector: the full-text rank, compared with 0.55.
 
-Older memories are harder to pull. Each cutoff rises by 0.015 for every
+Older memories are harder to pull. Each cutoff rises by 0.01 for every
 Fibonacci number of game days (1, 2, 3, 5, 8, 13, 21, 34, 55, 89) the
-memory's age has passed, up to +0.15 at 89 days and never above 0.95, so a
+memory's age has passed, up to +0.10 at 89 days and never above 0.95, so a
 weak match from long ago stays out while a strong one still comes back. The
 tiers grow further apart, so memories fade quickly in the first days and
 slowly after. The age is divided by `0.5 + importance`, like the recency
@@ -87,12 +87,24 @@ is counted from the scene's game time (`MemoryManager::agePenalty()`).
 
 | Age at importance 0.5 | under 1 day | 1 | 3 | 7 | 14 | 30 | 60 | 89+ |
 |---|---|---|---|---|---|---|---|---|
-| Cutoff before the reply | 0.55 | 0.565 | 0.595 | 0.61 | 0.64 | 0.655 | 0.685 | 0.70 |
+| Cutoff before the reply | 0.45 | 0.46 | 0.48 | 0.49 | 0.51 | 0.52 | 0.54 | 0.55 |
+
+When nothing reaches its cutoff before the reply, the best hybrid match
+still passes if it scores at least 0.30 (plus its age rise) and leads the next
+hybrid match by 0.08: the search usually ranks the right memory first even
+when it scores a little under the cutoff. The after-reply search and
+full-text-only matches do not use this.
+
+The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
+(a year of memories with graded questions): against 0.55 with no age rise
+they answered 23 of 39 questions instead of 21, with the same share of
+unrelated memories; the clear best match (floor 0.30, margin 0.08) raised that
+to 29, with no wrong memory and fewer unrelated ones.
 
 When MiniMe's `/memory-trigger` says `TRIGGER` (the player asks the NPC to
 remember), the search before the LLM call trusts the order more than the
 score: a hybrid score passes from 0.25 if it is at least 60% of the best
-hybrid score, and never needs more than 0.55. Full-text-only candidates keep
+hybrid score, and never needs more than 0.45. Full-text-only candidates keep
 0.55. Age raises no cutoff then: the player is reaching back on purpose.
 
 These cutoffs are fixed. Rows still stored under the old

@@ -182,6 +182,27 @@ final class MemoryManagerTest extends TestCase
     }
 
     /**
+     * When nothing passes, a best hybrid match below the cutoff is still taken if it clearly leads, and not when another is as close.
+     */
+    public function testClearBestMatchPassesBelowTheCutoff(): void
+    {
+        $this->embedAll();
+        $memories = new MemoryManager(null, false);
+        // Similarity 0.6 with the dragon memory (score 0.42, under 0.45) and 0 with the sweetroll; no word for the full-text search.
+        $embedding = array_fill(0, 384, 0.0);
+        $embedding[0] = 0.6;
+        $embedding[383] = 0.8;
+        $intent = new DialogueIntent(null, null, $embedding);
+
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
+
+        // A second memory just as close leaves no clear lead.
+        $twin = $this->database->addMemory(1100, self::DRAGON, [$this->lydia]);
+        Memory::saveEmbedding($twin, 384, FakeMiniMe::vector(self::DRAGON), 'minime-384');
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
+    }
+
+    /**
      * The full-text query drops common words, words about remembering and the given names, and matches longer forms.
      */
     public function testTextQueryLeavesOutNamesAndMatchesLongerWords(): void

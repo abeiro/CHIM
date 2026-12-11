@@ -14,12 +14,14 @@
  * A search ranks the memories the NPC remembers by a score from 0 to 1:
  * 0.7 x vector similarity + 0.3 x full-text rank when both the line and the
  * memory have an embedding, the full-text rank alone otherwise. The hybrid
- * score must reach 0.55 before the reply and 0.65 after it; full-text alone
+ * score must reach 0.45 before the reply and 0.65 after it; full-text alone
  * must reach 0.55. An older memory must reach more: its cutoff rises by
  * AGE_TIER_STEP for each Fibonacci number of game days (AGE_TIER_DAYS) its
  * age has passed, so a weak match from long ago stays out while a strong
- * one still comes back (see agePenalty()). Those cutoffs, the age tiers, the
- * bonus weights and the 30-game-day recency half-life are fixed.
+ * one still comes back (see agePenalty()). When nothing reaches its cutoff
+ * before the reply, the best hybrid match is still taken if it clearly leads
+ * (see acceptClearBest()). Those cutoffs, the age tiers, the bonus weights
+ * and the 30-game-day recency half-life are fixed.
  * That score only decides which memories qualify. The ones that do are then
  * ordered by the score plus small weighted bonuses for the scene: how recent
  * the memory is, which NPCs of the scene were in it, whether it happened
@@ -71,7 +73,8 @@ final class MemoryManager implements MemoryManagerInterface
     // When the player asks to remember, a memory must score at least this share of the best one.
     public const TRIGGER_MARGIN = 0.6;
     // Lowest hybrid score before the LLM call, and the stricter one after the reply.
-    public const HYBRID_THRESHOLD = 0.55;
+    // tests/memory-eval.php chose 0.45 with AGE_TIER_STEP 0.01: more answers than 0.55 without age, and no more noise.
+    public const HYBRID_THRESHOLD = 0.45;
     public const POST_HYBRID_THRESHOLD = 0.65;
     // Lowest full-text rank when the memory or the line has no embedding.
     public const FTS_THRESHOLD = 0.55;
@@ -81,9 +84,13 @@ final class MemoryManager implements MemoryManagerInterface
     public const RECENCY_HALF_LIFE_DAYS = 30;
     // Ages in game days, Fibonacci numbers; each one a memory's age has passed raises its cutoff by AGE_TIER_STEP.
     public const AGE_TIER_DAYS = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89];
-    public const AGE_TIER_STEP = 0.015;
+    public const AGE_TIER_STEP = 0.01;
     // No cutoff rises above this, so a near-exact match is always found.
     private const MAX_THRESHOLD = 0.95;
+    // Before the reply, when nothing passes, the best hybrid match still passes from this score (plus its age rise)
+    // if it leads the next one by BEST_MATCH_MARGIN. tests/memory-eval.php chose both.
+    public const BEST_MATCH_FLOOR = 0.30;
+    public const BEST_MATCH_MARGIN = 0.08;
     // The bonuses that order the memories that passed, each with its fixed weight.
     public const BONUS_WEIGHTS = [
         'recency' => 0.10,
@@ -450,6 +457,8 @@ final class MemoryManager implements MemoryManagerInterface
      * Every threshold rises with the memory's age (agePenalty()), counted from
      * the scene's game time, or $newestGamets without a scene, up to
      * MAX_THRESHOLD. When the player asks to remember, age raises nothing.
+     * At the threshold before the reply, a clear best match passes even
+     * below it (acceptClearBest()).
      *
      * The order is by rank: the score plus the fixed weighted bonuses of $scene
      * (see withRank()). Without a scene the rank is the score; on equal ranks
@@ -503,10 +512,44 @@ final class MemoryManager implements MemoryManagerInterface
         }, $candidates);
         if ($triggered) {
             $scored = self::relaxForTrigger($scored, $hybridThreshold);
+        } elseif ($hybridThreshold === self::HYBRID_THRESHOLD) {
+            $scored = self::acceptClearBest($scored);
         }
         $scored = self::withRank($scored, $scene, $characterId);
         // Best rank first; on equal ranks the newer memory wins.
         usort($scored, static fn (array $a, array $b): int => [$b['rank'], $b['gamets']] <=> [$a['rank'], $a['gamets']]);
+
+        return $scored;
+    }
+
+    /**
+     * Lets the best hybrid match pass when nothing passed, if it reaches BEST_MATCH_FLOOR plus its age rise
+     * and leads the next hybrid match by BEST_MATCH_MARGIN.
+     *
+     * The search usually ranks the right memory first even when its score is
+     * a little under the cutoff; a clear lead is the signal that it is the
+     * one. Full-text-only candidates are left as they are: their rank is on
+     * another scale.
+     *
+     * @param array<int, array<string, mixed>> $scored
+     * @return array<int, array<string, mixed>>
+     */
+    private static function acceptClearBest(array $scored): array
+    {
+        if (array_filter($scored, static fn (array $memory): bool => $memory['passes']) !== []) {
+            return $scored;
+        }
+        $hybrid = array_filter($scored, static fn (array $memory): bool => $memory['similarity'] !== null);
+        uasort($hybrid, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
+        $keys = array_keys($hybrid);
+        if ($keys === []) {
+            return $scored;
+        }
+        $best = $hybrid[$keys[0]];
+        $next = isset($keys[1]) ? $hybrid[$keys[1]]['score'] : 0.0;
+        if ($best['score'] >= self::BEST_MATCH_FLOOR + $best['age_penalty'] && $best['score'] - $next >= self::BEST_MATCH_MARGIN) {
+            $scored[$keys[0]]['passes'] = true;
+        }
 
         return $scored;
     }
