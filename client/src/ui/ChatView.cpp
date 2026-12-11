@@ -1303,7 +1303,7 @@ namespace chim {
             }
             // The chat closes first; a menu that cannot open leaves the game running.
             close();
-            MasterMenuView::openFromWindow();
+            MasterMenuView::openAfterHandoff();
         } else if (action == "soulgaze") {
             onSoulgaze(readText("kind"), token, argOriginEpoch);
         } else if (action == "vanillaDialogue") {
