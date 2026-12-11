@@ -40,13 +40,42 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | Cleanup before the mod is removed | `CHIM_ExtensionRemoved` mod event (game API level 1) |
 | Self-made scaffolds and test harnesses | `bin/extensions.php new`, `link`, `ExtensionTestCase` (1.8.2) |
 
+## Old patterns and the API 1.12 to 1.15 calls
+
+The 2026-12-10 port check of every old add-on found twelve more gaps. chevo API 1.12 to 1.15 and game
+API level 2 close them:
+
+| Old pattern | CHIM 4 (API) |
+|---|---|
+| `requestMessage` for a full answer: normal length, actions offered, Rechat | `game()->startTurn($npc, $instruction, ['as_player' => …, 'rechat' => …])` is a full turn (1.13) |
+| A scene among several NPCs (Twitch director) | `game()->director($instruction, [$npcA, $npcB])` (1.13) |
+| Talking to a sibling add-on only when it is installed | Manifest `suggests`; `service()` returns null when it is missing (1.14) |
+| Hidden player state in `infoaction` strings, own player-state prompt text | `SetActorState` with the player, the `player_state` prompt section; `core()->recordEvent()` with `CoreService::PLAYER` (1.12) |
+| Writing a readable note or BGL letter | `game()->giveLetter()` (1.12) |
+| A DLL with its own HTTP client calling its own PHP | `ChimApiV1::callRoute` to the extension's routes; `ExtensionRoute::fromGame()` (1.12, level 2) |
+| A cry or comment while the player fights | `RequestCommentInCombat`, or `comment()` with `['in_combat' => true]` (1.12, level 2) |
+| Trying the next follower when a comment was not spoken | `CHIM_ExtensionCommentResult`, `ChimApiV1::requestCommentEx`, or `extension.comment.completed` on the server (1.12, level 2) |
+| Child checks on an NPC's race | `isChild` in `core()->npcs()->get()` (1.12) |
+| An API key or token in `conf_opts` | A `secret` setting, never sent to the game (1.14) |
+| Reading `memory_summary` directly | `core()->memories()->list()` (1.14) |
+| A forking daemon that stays connected (IRC) | A worker with `"kind": "persistent"` (1.14) |
+| Acting only on lines the player heard | `dialogue.line.spoken` (1.14) |
+| The town or hold around the player | `world()->location()` `town`/`holdName`, a `location` event's `place` (1.14) |
+| Who is around the player outside a request | `world()->nearbyActors()` (1.14) |
+| Essential checks on an NPC | `isEssential` in `core()->npcs()->get()` (1.15) |
+| Drunk or muffled speech | `tts.text` `withVoiceParams(['wobble' => …, 'muffle' => …])` (1.10.1) |
+
+Still not covered: runtime NPC spawning with a profile write, Papyrus calls for core features (halt,
+soulgaze, NPC AI on or off, diary), voice packs, and the Sharmat leftovers (a TTS audio hook, the AI
+package task, the relationship tier label).
+
 ## Papyrus natives
 
 | Old call | CHIM 4 | Status |
 |---|---|---|
 | `AIAgentFunctions.logMessage(text, type)`, `logMessageForActor(...)` | `CHIM_API.SendContextEvent("ext.<id>.<name>", actors, roles, json)` with a declared event type. Typed fields replace `@`, `^` and `/` strings. | built |
 | `logMessageForActor("command@X@…", "funcret")` (action result) | `CHIM_API.CompleteRequest(requestId, status, detail)` | built (step 3) |
-| `requestMessage`, `requestMessageForActor(prompt, type, npc)` | Short line: `RequestComment`. Full turn with your prompt: the server calls `game()->startTurn()`. | built (turn: step 3) |
+| `requestMessage`, `requestMessageForActor(prompt, type, npc)` | Short line: `RequestComment` (`RequestCommentInCombat` in a fight, level 2). Full turn with your prompt: the server calls `game()->startTurn()`. | built (turn: step 3; a full turn since chevo API 1.13 and level 2) |
 | `sendMessage` | `SendContextEvent`, then react on the server | built |
 | `setAnimationBusy(npc)` | `SetMouthBusy`, or override `busy` | built (step 3): local wait and server told |
 | `setLocked(npc)` | `BeginOverride(npc, "mute", "true", scope)` | built (step 3) |
@@ -56,7 +85,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `AIAgentAIMind.ResetPackages(npc)`, `setDrivenByAIA` | `ReleaseActor` / `ResumeActor` | built (step 3) |
 | Mod event `CHIM_CommandReceived`, `SPG_CommandReceived` | `OnChimAction` on the script named in the manifest | built (step 3) |
 | Prisma consent prompt | `CHIM_API.Confirm`, or `confirmation: "prisma_action"` on the action | built (step 3) |
-| Own HTTP client in a DLL (WinHTTP, INI address, polling) | C++ API `ChimApiV1` | built (game API level 1) |
+| Own HTTP client in a DLL (WinHTTP, INI address, polling) | C++ API `ChimApiV1`; the extension's own routes with `callRoute` (level 2) | built (game API level 1; `callRoute` level 2) |
 
 ## `ext/` hook files
 
@@ -85,7 +114,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `COOLDOWNMAP` | `cooldown_seconds`, with `cooldown_scope` `actor` or `all` (built, API 1.8.0) |
 | `structuredOutputTemplate`, `HOOKS["JSON_TEMPLATE"]` | `dialogue.response.schema` |
 | `FORCE_MOOD`, `EMOTEMOODS` | Allow extra moods: `withEmotions()` (built, API 1.8.0). Force one: `withForcedEmotion()` in `dialogue.context.sections` (built, API 1.10.0); lines keep streaming. |
-| `TTS_FFMPEG_FILTERS` | `tts.text` `withVoiceParams()` (built, API 1.7.0); provider sampling with `withProviderParams()` (built, API 1.8.0) |
+| `TTS_FFMPEG_FILTERS` | `tts.text` `withVoiceParams()` (built, API 1.7.0; `wobble` and `muffle` in 1.10.1); provider sampling with `withProviderParams()` (built, API 1.8.0) |
 | `RANDOM_NARATION = false`, request-type rewrites | `dialogue.unprompted.decide` `skip()` (built, API 1.6) |
 | `$gameRequest` rewrite to take the bored turn | `dialogue.unprompted.decide` `claim()` (built, API 1.6) |
 | `talkedSoFar`, `HERIKA_NAME` | `DialogueReplyCompletedEvent` fields; `core()->npcs()->get()` |
@@ -105,7 +134,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `core_npc_master` (profile texts) | Read: `core()->npcs()->get()` (profile fields built, API 1.8.0). Ship: `content.bios` (built, API 1.8.1). |
 | `core_npc_master` (relationships) | `core()->relationship()->adjust()` and `setType()`, toward an NPC or the player (built, API 1.5; the player and `setType()` in 1.7.2) |
 | `CurrentParty`, `chim_meta.playthrough_profiles` | `core()->party()`, `core()->playthrough()` (built, API 1.5; party `order` is null so far) |
-| `memory_summary` | `core()->memories()` (built, API 1.5). Memories you add are recalled only while your extension is enabled (built, API 1.8.1). Seed memories in the manifest are a later item. |
+| `memory_summary` | `core()->memories()` (built, API 1.5); `memories()->list()` reads them (built, API 1.14). Memories you add are recalled only while your extension is enabled (built, API 1.8.1). Seed memories in the manifest are a later item. |
 | Oghma tables | `content.lore` (built, API 1.8.0) |
 | `actions_issued` | `extension.action.completed` (own actions; later results with `firstResult`, built, API 1.8.0), `core.action.completed` (core actions, built, API 1.7.2), `DialogueReplyCompletedEvent::$data` |
 | `core_action`, `core_action_custom` seeding | Not needed: actions come from the manifest and `action()` |
@@ -142,7 +171,7 @@ These come from the 2026-12-09 port check of each add-on against this plan.
 - **Data:** relationship writes via `core()->relationship()->adjust()`, scene thread tags via
   `core()->tagEvent()`, profile generation via `llm()`.
 - **Delete:** the self-updater (sync replaces it), temp-file state, `pcntl_fork` workers.
-- **Drunk speech:** `withVoiceParams(['tempo' => …])`.
+- **Drunk speech:** `withVoiceParams(['tempo' => …, 'wobble' => …])` (`wobble` built, API 1.10.1).
 - **Delayed pushes** (`$dropAt`): `notify`/`sendModEvent` `delay_seconds`, or a worker timer.
 
 ### Promise Engine
@@ -153,6 +182,8 @@ These come from the 2026-12-09 port check of each add-on against this plan.
 - The agreement classifier: `llm()`.
 - Party, playthrough and deaths: `core()` helpers. Roll-back on load: `saveStore()`.
 - Push lines: `game()->notify()` and `startTurn()`. See [idle chatter](cookbook/idle-chatter.md).
+- Essential NPCs and the town around the player: `isEssential` (1.15), `world()->location()` `town`
+  (1.14).
 - Its checker loop: a worker with `interval_seconds`.
 
 ### CHIM-Custom
@@ -186,10 +217,11 @@ These come from the 2026-12-09 port check of each add-on against this plan.
 
 ### Twitch Bot
 
-- The forking IRC daemon becomes a `worker()`.
-- Settings, including the token, become manifest settings.
+- The forking IRC daemon becomes a `worker()` with `"kind": "persistent"` (built, API 1.14).
+- Settings become manifest settings; the token is a `secret` setting (built, API 1.14).
 - Chat lines in the prompt: `dialogue.context.sections`.
-- Viewer instructions and "speak as the player": `game()->startTurn($npc, $instruction, $asPlayer)`.
+- Viewer instructions and "speak as the player": `game()->startTurn($npc, $instruction, ['as_player' => $text])`,
+  a full turn since API 1.13. The director command: `game()->director()` (1.13).
 - Shelling out to core `service/manager.php`: gone.
 - Cheat commands have no chevo equivalent.
 - Encounters need a small game half: `runAction()` or `sendModEvent()`.
@@ -199,12 +231,16 @@ These come from the 2026-12-09 port check of each add-on against this plan.
 
 - UI only. Copy `index.html` and `api.php` into a `web` folder and add a page with `url`
   `web/index.html` (API 1.9.0). `api.php` then runs at `web/api.php` with `$context` and `$web`.
-- Read memories through `core()->memories()` instead of the old memory table and hard-coded
-  database credentials.
+- Read memories through `core()->memories()->list()` (built, API 1.14, with `withEmbedding`) instead
+  of the old memory table and hard-coded database credentials.
 
 ### Gore and Injury Framework
 
-- Delete the DLL's HTTP calls to `decide.php`, `config.php` and `status.php`. Use the C++ API.
+- Delete the DLL's HTTP calls to `decide.php`, `config.php` and `status.php`. Use the C++ API:
+  `callRoute` for the status and log routes, and `requestCommentEx` to hear whether a comment was
+  spoken (level 2).
+- Injury's comments during a fight: `RequestCommentInCombat` (level 2); player wounds as player
+  state with `SetActorState` (level 2).
 - The "decide" step moves into a `dialogue.extension_comment` filter (`withPrompt` or `skip`).
 - `instruction` request rewrites become `startTurn()`.
 - Merging into the core death line: `core()->tagEvent()` plus a prompt section, or a declared

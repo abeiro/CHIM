@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/extensions/extension.schema.json",
   "title": "CHIM 4 extension manifest (extension.json)",
-  "description": "chevo's extension manifest (extension API 1.10.0). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
+  "description": "chevo's extension manifest (extension API 1.15.0). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api", "entry", "autoload"],
@@ -53,6 +53,12 @@
         }
       },
       "propertyNames": {"pattern": "^(plugins|skse|[a-z][a-z0-9]*(-[a-z0-9]+)*)$"},
+      "additionalProperties": {"$ref": "#/$defs/range"}
+    },
+    "suggests": {
+      "description": "API 1.14: optional extensions. One that is missing, switched off or outside the range never blocks this one; service() then returns null. An id may not also be in requires.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {"$ref": "#/$defs/range"}
     },
     "conflicts": {
@@ -108,7 +114,9 @@
           "core.action.completed",
           "relationship.changed",
           "playthrough.copied",
-          "playthrough.deleted"
+          "playthrough.deleted",
+          "extension.comment.completed",
+          "dialogue.line.spoken"
         ]
       }
     },
@@ -183,8 +191,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "interval_seconds": {"type": "integer", "minimum": 5, "maximum": 86400}
-        }
+          "interval_seconds": {"type": "integer", "minimum": 5, "maximum": 86400},
+          "kind": {"description": "API 1.14: scheduled (the default, bounded runs) or persistent (one long process the supervisor keeps running; no interval_seconds).", "enum": ["scheduled", "persistent"]}
+        },
+        "if": {"required": ["kind"], "properties": {"kind": {"const": "persistent"}}},
+        "then": {"not": {"required": ["interval_seconds"]}}
       }
     },
     "content": {
@@ -229,7 +240,7 @@
       "additionalProperties": false,
       "required": ["type", "default"],
       "properties": {
-        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector"]},
+        "type": {"enum": ["string", "text", "integer", "number", "boolean", "enum", "llm_connector", "tts_connector", "secret"]},
         "default": {"type": ["string", "integer", "number", "boolean"]},
         "label": {"type": "string", "maxLength": 100},
         "description": {"type": "string", "maxLength": 500},
@@ -248,7 +259,8 @@
         {"if": {"properties": {"type": {"const": "integer"}}}, "then": {"properties": {"default": {"type": "integer"}}}},
         {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"default": {"type": "number"}}}},
         {"if": {"properties": {"type": {"enum": ["string", "text"]}}}, "then": {"properties": {"default": {"type": "string"}}}},
-        {"if": {"properties": {"type": {"enum": ["llm_connector", "tts_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}}
+        {"if": {"properties": {"type": {"enum": ["llm_connector", "tts_connector"]}}}, "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}},
+        {"if": {"properties": {"type": {"const": "secret"}}}, "then": {"properties": {"default": {"const": ""}, "per_npc": {"const": false}}}}
       ]
     },
     "eventType": {

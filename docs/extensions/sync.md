@@ -129,7 +129,7 @@ Body at most 64 KiB.
 | `status.*.source` | `mod`, `bundled`, `manual` or `dev` |
 | `status.*.reason` | A [reason](#reasons), or `null` |
 | `status.*.message` | Text for the player, at most 200 characters, or `""` |
-| `settings` | Current setting values of every enabled extension |
+| `settings` | Current setting values of every enabled extension. `secret` settings (API 1.14) are left out, so the game never sees them. |
 | `extension_api` | chevo's `ExtensionApi::VERSION` |
 | `removed` | API 1.8: `[{id, version, since}]` for every `mod` extension disabled as `absent`, repeated on every sync. The game sends `CHIM_ExtensionRemoved` once per `(id, since)` ([game-api.md](game-api.md#mod-events-built-step-3)). |
 
@@ -309,6 +309,11 @@ on the game socket:
 
 The game merges them into its cache. It shows a HUD line only for `failed`, with the same text
 and once-per-session rule as the [HUD lines](#hud-lines) table.
+
+A push may also carry `"settings": {"<id>": {...}}`, the same shape as the sync answer, without
+`secret` settings. chevo sends it when an enabled extension's settings are saved, and when an
+extension is enabled, so a change saved while it was disabled reaches the game at once. The game
+replaces that extension's settings.
 
 ## States
 

@@ -1,6 +1,6 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.10.0). Each field is marked
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.15.0). Each field is marked
 **built** with the API version that added it. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
@@ -25,9 +25,10 @@ Status: the manifest chevo reads today (`ManifestReader`, extension API 1.10.0).
 | `license` | string | no | built | At most 100 characters. |
 | `homepage` | string | no | built | At most 500 characters. Your GitHub repository, exactly `https://github.com/<owner>/<repo>`, gives the card a green **Download** button (its releases page), `Latest <tag>` and an **Update available** badge, and marks the plugin browser entry as installed ([Publish your plugin](author-kit.md#publish-your-plugin)). |
 | `image` | string | no | built (1.9.1) | A picture shown on Server Plugins: a `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` file under `assets/`, at most 1 MiB, inside the extension folder. Served at `/api/v1/extensions/<id>/image`. Needs `"api": "^1.9.1"`. |
-| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.10.0`. Use the lowest version whose features you use. |
+| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.14.0`. Use the lowest version whose features you use ([versioning.md](versioning.md#chevo-api-versions)). `bin/extensions.php new` writes the running server's `^<major>.<minor>.0`. |
 | `php` | string | no | built | A range against the server's PHP version. |
-| `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-and-conflicts). |
+| `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-suggests-and-conflicts). |
+| `suggests` | object | no | built (API 1.14) | `{"<id>": "<range>"}`: optional extensions. See [suggests](#requires-suggests-and-conflicts). |
 | `conflicts` | object | no | built | `{"<id>": "<range>"}`. |
 | `entry` | string | yes | built | Fully qualified class implementing `ExtensionInterface`, inside an `autoload` namespace. At most 255 characters. |
 | `autoload` | object | yes | built | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist inside the extension. |
@@ -63,13 +64,14 @@ Derived names:
 | Web folder (API 1.9) | `/ui/ext/<id>/web/<path>` | `/ui/ext/shrine-blessings/web/index.php` |
 | Mod event | `CHIM_Ext_<snake>_<name>` | `CHIM_Ext_shrine_blessings_blessed` |
 
-### `requires` and `conflicts`
+### `requires`, `suggests` and `conflicts`
 
 | Key | Type | Status | Rule |
 |---|---|---|---|
 | `requires.<id>` | string | built | Another extension that must be enabled at a version in the range. It loads first. Needed to use its [services](#provides) (API 1.8.0). |
 | `requires.plugins` | array of strings | built (step 1) | Game plugin files that must be active, for example `"OStim.esp"`. Matched without case. Each ends in `.esp`, `.esm` or `.esl`. At most 32. |
 | `requires.skse` | array of strings | built (step 1) | SKSE plugin names as SKSE reports them (not DLL file names). At most 16. |
+| `suggests.<id>` | string | built (API 1.14) | An optional extension. Its absence, being switched off or being outside the range never blocks installing or enabling this one, and switching it off is never refused because this one suggests it. When it is enabled, this one loads after it. `service()` returns its service, or null when it is missing ([server-api.md](server-api.md#services-between-extensions)). An id may not be in both `requires` and `suggests`. Older servers refuse the key, so use `"api": "^1.14.0"`. |
 | `conflicts.<id>` | string | built | While that extension is enabled at a version in the range, this one cannot be enabled. |
 
 Only the game knows its plugins, so the game checks `requires.plugins` and `requires.skse` during
@@ -123,7 +125,7 @@ An object of setting name to declaration (built). Names are `^[a-z][a-z0-9_]{0,6
 
 | Field | Status | Rule |
 |---|---|---|
-| `type` | built | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` |
+| `type` | built | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector`; `secret` (API 1.14, [below](#secret-settings)) |
 | `default` | built | Matches the type. Connector types take a connector id, 0 for none. |
 | `label`, `description` | built | Shown in the settings form on the plugin's page. |
 | `options` | built | For `enum`: the allowed strings. |
@@ -133,6 +135,25 @@ An object of setting name to declaration (built). Names are `^[a-z][a-z0-9_]{0,6
 Users change settings on the plugin's own page. Include chevo's settings form there (built, API
 1.9.2, [ui-pages.md](ui-pages.md#settings-form)); it shows connector settings as a picker of the
 user's connectors.
+
+#### Secret settings
+
+Built (API 1.14, capability `secret_settings`). For an API key or a token:
+
+```json
+"settings": {"api_key": {"type": "secret", "default": "", "label": "API key"}}
+```
+
+- The default must be `""`, and a secret cannot be `per_npc`.
+- Your PHP reads it with `context()->setting('api_key')`.
+- It never leaves the server in clear. `GET /api/v1/extensions/<id>` (and the answer to a settings
+  change) gives `"value": null` and `"is_set": true|false`. The sync answer and status pushes leave it
+  out, so the game half never sees it: `GetExtensionSetting` returns `""`.
+  `php bin/extensions.php settings <id>` prints only `secrets_set`.
+- The settings form shows a password field: an empty field keeps the saved value; "Clear the saved
+  value" stores `""`. A `PATCH /api/v1/extensions/<id>/settings` that sends `""` clears it.
+- A whole-database backup still holds it, as it holds every API key in chevo's own settings.
+- Older servers refuse the type, so use `"api": "^1.14.0"`.
 
 ### Event types
 
@@ -256,7 +277,14 @@ Built (API 1.8.0). Run settings for workers. Since API 1.10 the keys are the wor
 
 | Field | Type | Rule |
 |---|---|---|
-| `interval_seconds` | integer | 5–86,400. The worker runs on this interval, whatever its last run found. Without it the worker keeps the supervisor's usual wait. No other field is allowed. |
+| `interval_seconds` | integer | 5–86,400. The worker runs on this interval, whatever its last run found. Without it the worker keeps the supervisor's usual wait. |
+| `kind` | string | Built (API 1.14). `scheduled` (the default: bounded runs the supervisor plans) or `persistent`: one long process the supervisor keeps running and restarts ([server-api.md](server-api.md#persistent-workers)). A persistent worker takes no `interval_seconds`. Older servers refuse the field, so use `"api": "^1.14.0"`. |
+
+No other field is allowed.
+
+```json
+"workers": {"irc": {"kind": "persistent"}}
+```
 
 `context()->wakeWorker(name)` runs a worker sooner ([server-api.md](server-api.md#workers)).
 

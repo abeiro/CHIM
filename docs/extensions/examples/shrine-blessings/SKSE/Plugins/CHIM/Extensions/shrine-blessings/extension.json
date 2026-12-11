@@ -7,7 +7,7 @@
   "authors": [{"name": "Example Author"}],
   "license": "MIT",
 
-  "api": "^1.9.2",
+  "api": "^1.10.0",
 
   "requires": {
     "plugins": ["ShrineBlessings.esp"]
@@ -25,11 +25,8 @@
   ],
   "provides": {
     "context_sections": ["recent_blessings"],
-    "context_event_types": ["prayed"],
-    "actions": ["GrantBlessing"],
     "routes": ["GET blessings"]
   },
-  "permissions": ["storage.tables", "http.routes"],
 
   "settings": {
     "include_prayed": {

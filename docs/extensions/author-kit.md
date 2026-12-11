@@ -39,7 +39,7 @@ database, and it refuses chevo's own `extensions/` folder, the extension store a
 ```text
 my-mod/
   SKSE/Plugins/CHIM/Extensions/my-mod/
-    extension.json            "$schema", api ^1.10.0, and homepage and image stubs
+    extension.json            "$schema", api ^<running major.minor>.0, and homepage and image stubs
     src/MyModExtension.php    entry class with one handler per --with part
     src/MyModAction.php       when --with action
     src/MyModWorker.php       when --with worker
@@ -70,7 +70,9 @@ is that page, and `page` adds only its route. Put tabs inside the one page: **Op
 first page.
 
 Since API 1.10 the skeleton's manifest has no `permissions` and no `provides` lists for actions,
-event types or workers. chevo takes those from the `actions`, `event_types` and `workers` objects
+event types or workers. Its `api` range is the running server's major and minor version, such as
+`^1.15.0` on chevo 1.15 (older servers wrote `^1.10.0`). Lower it to
+the oldest version whose features you use ([versioning.md](versioning.md#chevo-api-versions)). chevo takes those from the `actions`, `event_types` and `workers` objects
 ([manifest.md](manifest.md#provides)).
 
 The command prints, in plain words, the new folder and the `link` command to try it. Before you

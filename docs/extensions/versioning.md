@@ -5,7 +5,7 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.10.0) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.15.0) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.2) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 2) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
@@ -38,6 +38,12 @@ an extension that uses them raises its `api` range.
 | 1.9.1 | Manifest `image` (a picture on Server Plugins, served at `/api/v1/extensions/<id>/image`) | built |
 | 1.9.2 | Game problems with plugin folders saved for Server Plugins (`POST extensions/sync/problem`); refused folders remembered by hash, not uploaded every launch; a refused downgrade keeps the newer copy running; the settings form for plugin pages (`components/extension-settings.twig`, `assets/extension-settings.js`); `pack` runs `php -l`; `help`; scaffold `homepage`/`image` stubs, `build.ps1 -Compile`/`-Zip`. Capability: `extension_problems` | built |
 | 1.10.0 | `withForcedEmotion()` and `withForcedListener()` on `dialogue.context.sections`, also for comment and extension turns ([server-api.md](server-api.md#forced-emotion-and-listener)); `provides` lists of event types, actions and workers taken from their objects when left out; `permissions` optional and ignored; `provides.response_fields` ignored; `pack`/`link` hook warnings; `dialogue.listener.resolved` deprecated; the scaffold writes one page. Capabilities: `forced_reply_fields`, `derived_provides`, `optional_permissions`, `hook_check` | built |
+| 1.10.1 | The `wobble` and `muffle` voice parameters of `TtsTextPayload::withVoiceParams()`, built into the ffmpeg chain for every TTS driver ([server-api.md](server-api.md#small-hook-additions-built-api-170)). Capability: `voice_effects` | built |
+| 1.11.0 | No such release: the version went from 1.10.1 to 1.12.0 | — |
+| 1.12.0 | The game bridges old CHIM plugins needed: `game()->giveLetter()` (`ext.letter`); routes called from an extension's own SKSE plugin (`POST extensions/route`, `ExtensionRoute::fromGame()`); the player's live state (`player_state` prompt section) and `core()->recordEvent()` with the player; comments while the player fights (`in_combat`); `extension.comment.completed` with each comment's result (`POST extensions/comment-result`); `isChild` in `npcs()->get()`. Capabilities: `give_letter`, `game_route_bridge`, `player_state`, `comment_in_combat`, `comment_result`, `npc_is_child` | built |
+| 1.13.0 | `game()->startTurn()` for an NPC is a full turn on the player-turn pipeline (normal length, offered actions, every dialogue hook, Rechat unless `'rechat' => false`; options `as_player` and `rechat`); `game()->director()`, a Director scene among up to six NPCs ([server-api.md](server-api.md#full-turns-and-director-scenes)). Capabilities: `full_turn`, `director_scene` | built |
+| 1.14.0 | What old CHIM plugins read: manifest `suggests`, the `secret` setting type, `core()->memories()->list()`, persistent workers (worker `kind`), the deferred `dialogue.line.spoken` hook, a location's town and hold (`world()->location()` and the `place` of a `location` event) and `world()->nearbyActors()`. Older servers refuse `suggests`, the `secret` type and the worker `kind`. Capabilities: `suggests`, `secret_settings`, `memory_list`, `persistent_workers`, `dialogue_line_spoken`, `location_place`, `nearby_actors` | built |
+| 1.15.0 | `isEssential` in `core()->npcs()->get()`, from the `is_essential` flag the game sends in `npc.add`. Capability: `npc_is_essential` | built |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
@@ -49,7 +55,7 @@ manifest that has them gets a clear error naming the key.
 |---|---|---|
 | 1.0 | Step 3: `CHIM_API`, its mod events and the step 3 pushes | built |
 | 1.1 | `GetHostilesNearPlayer`, `IsInputCaptured`, `CHIM_LineSpoken`, `CHIM_MenuOpened`, `CHIM_MenuClosed`, `CHIM_ExtensionRemoved`, the C++ API `ChimApiV1`, and handling of the chevo API 1.8 pushes `ext.say` and `ext.interrupt` | built |
-| 1.2 | The game halves of chevo API 1.12 to 1.15: `RequestCommentInCombat`, comment results (`CHIM_ExtensionCommentResult`, `extensions/comment-result`), the player in `SetActorState`, `ChimApiV1::requestCommentEx` and `callRoute`, the pushes `ext.letter` and `ext.director`, full `ext.turn` turns, `in_combat` on `ext.comment`, and `is_essential` in `npc.add` | built |
+| 1.2 | The game halves of chevo API 1.12 to 1.15: `RequestCommentInCombat`, comment results (`CHIM_ExtensionCommentResult`, `extensions/comment-result`), the player in `SetActorState`, `ChimApiV1::requestCommentEx` and `callRoute`, the pushes `ext.letter` and `ext.director`, full `ext.turn` turns, `in_combat` on `ext.comment`, and `is_essential` in `npc.add`. `ext.turn` `as_player` and `line` are checked as 1,000 characters, the server's rule (they were 1,024 bytes before) | built |
 
 ## Ranges
 

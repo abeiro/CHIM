@@ -1,7 +1,7 @@
 # Core event catalogue
 
 Status: the 14 core context event types chevo accepts today (`ContextEventType`,
-`EventTypeRegistry::CORE`, extension API 1.10.0; unchanged since 1.5). From this spec on, the types and fields below are a
+`EventTypeRegistry::CORE`, extension API 1.15.0; the types unchanged since 1.5). From this spec on, the types and fields below are a
 **stable API**: a minor chevo release may add types and optional fields, but never removes or
 renames one.
 
@@ -95,6 +95,10 @@ The player changed location. Every field is optional. Recorded by: game.
 | `weather` | enum | The weather there |
 | `description` | string | A sentence about the change, used when the place has no name |
 | `text` | string | Prompt line; the server writes it when the game sends none |
+
+Since extension API 1.14 the `game.event.recorded` payload of a `location` event also carries
+`place`: `{parent, town, hold}`, each `{locationId, name}` from chevo's location catalog or null.
+The game does not send it ([server-api.md](server-api.md#where-a-location-sits)).
 
 ### `npc.action`
 
