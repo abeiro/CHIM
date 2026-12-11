@@ -153,7 +153,7 @@ No new harness is needed. In order of cost:
 ## Schema in your editor
 
 The scaffold writes
-`"$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json"`.
+`"$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json"`.
 The repository is private for now, so that address answers 404 without access. Point your editor at a
 clone instead. In VS Code `settings.json`:
 
