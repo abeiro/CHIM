@@ -66,10 +66,50 @@ plugin decides who sings, what, and when.
 - Decoded size: 3 minutes of mono 16-bit at 44.1 kHz is about 16 MB in memory, for the duration of
   the song only.
 
-## Timeline JSON (proposed, to be matched to the existing pipeline)
+## Alignment from the existing pipeline
 
-The existing pipeline builds the sync JSON from the lyrics with several models. Its real format
-decides this one; the fields below are what the DLL needs. Unknown fields are ignored.
+The existing pipeline takes the lyrics and the song audio and returns word timings:
+
+```json
+{
+  "text": "Beneath the moon, a dragon flies,\nWith burning fire across the skies.\n...",
+  "language": "en",
+  "words": [
+    {"word": "Beneath", "start_sample": 83200, "end_sample": 92160, "confidence": 0},
+    {"word": "the", "start_sample": 94720, "end_sample": 96000, "confidence": 0}
+  ],
+  "timing": {"wall_ms": 588.532}
+}
+```
+
+- Samples are at **16 kHz** whatever the original audio rate: seconds = sample / 16000. The JSON does
+  not say so; adding `"sample_rate": 16000` would make it self-describing.
+- `text` keeps the lyric lines (`\n`, blank line between stanzas); `words` is the same words in order,
+  without punctuation.
+- Times are multiples of 1,280 samples (80 ms), the aligner's frame.
+
+What the sample song (about 92 s, 100 words) shows:
+
+- **Word starts are usable; word ends are not.** About a fifth of the words last exactly one frame
+  (80 ms), sung words included ("moon", "flies", "bright", "free"), so the end marks the onset, not the
+  sung note. A few words swallow a rest: "in" lasts 3.76 s, a leading "A" 1.36 s.
+- `confidence` is always 0, so it cannot be used to filter.
+
+So the server turns it into the timeline below, never the DLL:
+
+1. **Lines:** split `text` on `\n`, match its words in order to `words` (case and punctuation
+   ignored); a line runs from its first word's start to its last word's end, extended to the next
+   line's start minus a short gap. Stanza breaks become `sections`.
+2. **Word windows:** a word runs from its start to the next word's start, capped (proposed 1.5 s),
+   so one-frame words get their sung length and rests do not keep the mouth open.
+3. **Mouth closing in rests and long notes:** from `vocal_energy` of the vocal stem, not from the
+   word ends.
+4. **Visemes:** phonemes per word (English dictionary first, as `language` says), consonants short at
+   the word edges and the vowel holding the rest of the window, which is what singing looks like.
+
+## Timeline JSON (proposed)
+
+What the DLL receives, built by the server from the alignment above. Unknown fields are ignored.
 
 ```json
 {
@@ -203,8 +243,8 @@ New `src/features/songs/SongPerformance`, separate from `SpeakerManager`'s line 
 
 ## Open questions
 
-1. A sample of the existing pipeline's sync JSON, and where it runs (in the distro, another machine,
-   GPU needs). It decides the timeline format and how the worker calls it.
+1. Where the alignment pipeline runs (in the distro, another machine, GPU needs) and how the worker
+   calls it. Can it also return the separated vocal stem, for `vocal_energy`?
 2. Which music generator (local or API) and the expected time per song.
 3. Lyrics language: English only at first? Phoneme-to-viseme mapping depends on it.
 4. What happens if the player talks to the bard mid-song: the song continues and the bard does not
