@@ -10,6 +10,10 @@
 ;   setConfigFlag, setConfigNumber and setConfigText, and used from the next time the game starts.
 ;   chim.dll checks every value against the setting's range, step or allowed form before saving it.
 ; Status rows are not settings and stay read-only.
+; - Send All Factions (Status page): sends every faction of the load order to the server, as the previous
+;   CHIM's Send Factions/Locations option did. The player starts it and stays on the page: the option
+;   shows the progress and a message box the final result. chim.dll also runs it once on its own for
+;   each new load order, and notifies the end when the page was left.
 ; It overrides SkyUI's OnConfigManagerReady, which SkyUI's SDK copy of SKI_ConfigBase.psc leaves
 ; out, so it compiles against SkyUI's full script sources (see docs/build-and-deploy.md). Those sources
 ; are SkyUI 4's and have no text input option; the game's SkyUI 5.2 has one (option type 8, with the
@@ -39,6 +43,8 @@ int property ROW_ADDRESS = 4 autoReadonly
 int property ROW_MENU = 5 autoReadonly
 ; SkyUI 5's text input option type (OPTION_TYPE_INPUT in its SKI_ConfigBase).
 int property OPTION_TYPE_INPUT_SKYUI5 = 8 autoReadonly
+; Longest the Send All Factions option waits on the page for the export to end, in seconds of menu time.
+float property MAX_FACTION_WAIT = 300.0 autoReadonly
 
 ; Help text of each option on the current page, by option ID; rebuilt on every page reset.
 int[] helpOptions
@@ -58,6 +64,11 @@ float[] rowStep
 string[] rowFormats
 string[] rowZeroTexts
 int rowCount
+
+; The Send All Factions option of the Status page, or -1 on other pages.
+int sendFactionsOption = -1
+; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
+int pageGeneration
 
 ; A new game: SkyUI runs this once, from OnInit and before it listens for the menu manager, so the
 ; name set here is the one the menu is first registered under.
@@ -112,6 +123,8 @@ event OnPageReset(string a_page)
 	rowFormats = new string[32]
 	rowZeroTexts = new string[32]
 	rowCount = 0
+	sendFactionsOption = -1
+	pageGeneration += 1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
 	if CHIM_Functions.getPluginVersion() == ""
@@ -188,6 +201,10 @@ endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
+	if a_option == sendFactionsOption && sendFactionsOption >= 0
+		SendAllFactions(a_option)
+		return
+	endif
 	int row = RowOf(a_option, ROW_FLAG)
 	if row >= 0
 		SaveFlag(a_option, rowSettings[row], !CHIM_Functions.getConfigFlag(rowSettings[row]))
@@ -336,10 +353,50 @@ function ShowStatus()
 	AddStatus("PrismaUI", StatusText(CHIM_Functions.isDependencyLoaded("PrismaUI"), "Loaded", "Not loaded"), "Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.")
 	AddStatus("Better Facial Animations", StatusText(CHIM_Functions.isDependencyLoaded("BetterFacialAnimations"), "Loaded", "Not loaded"), "Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.")
 
+	AddHeaderOption("Server Catalog")
+	int[] progress = CHIM_Functions.getFactionExportProgress()
+	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))
+	AddHelp(sendFactionsOption, "Sends every faction of your load order, all plugins, so the server's Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.")
+
 	SetCursorPosition(1)
 	AddHeaderOption("Server Address")
 	AddAddress("API", "Connection.ApiUrl", "Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chevo.")
 	AddAddress("Socket", "Connection.SocketUrl", "Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.")
+endFunction
+
+; Send All Factions: starts chim.dll's faction export and waits on this page, showing the progress on the
+; option, until it ends; then shows the result. Leaving the page or the menu stops only the waiting: the
+; export goes on, and chim.dll notifies its end.
+function SendAllFactions(int a_option)
+	if !ShowMessage("Send every faction of your load order to the server?\n\nThis takes up to a minute. Stay on this page until the final message.", true, "$Yes", "$No")
+		return
+	endif
+	int generation = pageGeneration
+	CHIM_Functions.startFactionExport()
+	int[] progress = CHIM_Functions.getFactionExportProgress()
+	float waited = 0.0
+	while progress.Length == 6 && progress[0] == 1 && waited < MAX_FACTION_WAIT
+		if generation != pageGeneration || !UI.IsMenuOpen("Journal Menu")
+			return
+		endif
+		SetTextOptionValue(a_option, progress[2] + " / " + progress[1])
+		Utility.WaitMenuMode(0.5)
+		waited += 0.5
+		progress = CHIM_Functions.getFactionExportProgress()
+	endWhile
+	if generation != pageGeneration || !UI.IsMenuOpen("Journal Menu")
+		return
+	endif
+	if progress.Length != 6
+		SetTextOptionValue(a_option, "Send")
+		ShowMessage("chim.dll did not report the export. Check chim.log.", false)
+	elseif progress[0] == 1
+		SetTextOptionValue(a_option, "Running")
+		ShowMessage("Still sending (" + progress[2] + " of " + progress[1] + " factions). It goes on in the background, and a notification reports the end.", false)
+	else
+		SetTextOptionValue(a_option, StatusText(progress[5] == 1, "Done", "Failed"))
+		ShowMessage(CHIM_Functions.getFactionExportMessage(), false)
+	endif
 endFunction
 
 ; A status row: read-only, since it is not a setting, and checked once, when the page opened.

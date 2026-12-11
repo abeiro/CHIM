@@ -60,6 +60,7 @@
 #include "features/interact/InteractPower.h"
 #include "features/interact/PluginActions.h"
 #include "features/bgl/BglPlaces.h"
+#include "features/factions/FactionExport.h"
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
@@ -723,8 +724,11 @@ namespace chim {
                     if (session) {
                         NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
-                    // Once this load's manifest is accepted, the location catalog is checked against it.
-                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() { LocationExport::get().onManifestAccepted(epoch); });
+                    // Once this load's manifest is accepted, the location and faction catalogs are checked against it.
+                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() {
+                        LocationExport::get().onManifestAccepted(epoch);
+                        FactionExport::get().onManifestAccepted(epoch);
+                    });
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -760,6 +764,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
                 LocationExport::get().onGameEnding();
+                FactionExport::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
@@ -812,6 +817,7 @@ namespace chim {
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
                 LocationExport::get().onGameEnding();
+                FactionExport::get().onGameEnding();
                 BglMapTiles::get().onGameEnding();
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();

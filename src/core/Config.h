@@ -101,6 +101,9 @@ namespace chim {
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
         // needs it (empty, never fully exported or the load order changed). The Send locations button works either way.
         bool utilitiesAutoSyncLocations = true;
+        // [Utilities] AutoSyncFactions: after a load, runs Send All Factions when the server says its faction catalog
+        // needs it (never fully exported or the load order changed). The MCM option works either way.
+        bool utilitiesAutoSyncFactions = true;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so

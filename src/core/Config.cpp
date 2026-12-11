@@ -490,6 +490,8 @@ namespace chim {
                 number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
             } else if (section == "utilities" && key == "autosynclocations") {
                 config.utilitiesAutoSyncLocations = flag(value);
+            } else if (section == "utilities" && key == "autosyncfactions") {
+                config.utilitiesAutoSyncFactions = flag(value);
             } else if (section == "soulgaze" && key == "key") {
                 number(key, value, 0.0f, 255.0f, config.soulgazeKey);
             } else if (section == "soulgaze" && key == "gestures") {
