@@ -1,6 +1,6 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.2). Each field is marked
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.10.0). Each field is marked
 **built** with the API version that added it. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
@@ -25,15 +25,15 @@ Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.2). 
 | `license` | string | no | built | At most 100 characters. |
 | `homepage` | string | no | built | At most 500 characters. Your GitHub repository, exactly `https://github.com/<owner>/<repo>`, gives the card a green **Download** button (its releases page), `Latest <tag>` and an **Update available** badge, and marks the plugin browser entry as installed ([Publish your plugin](author-kit.md#publish-your-plugin)). |
 | `image` | string | no | built (1.9.1) | A picture shown on Server Plugins: a `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` file under `assets/`, at most 1 MiB, inside the extension folder. Served at `/api/v1/extensions/<id>/image`. Needs `"api": "^1.9.1"`. |
-| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.9.2`. Use the lowest version whose features you use. |
+| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.10.0`. Use the lowest version whose features you use. |
 | `php` | string | no | built | A range against the server's PHP version. |
 | `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-and-conflicts). |
 | `conflicts` | object | no | built | `{"<id>": "<range>"}`. |
 | `entry` | string | yes | built | Fully qualified class implementing `ExtensionInterface`, inside an `autoload` namespace. At most 255 characters. |
 | `autoload` | object | yes | built | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist inside the extension. |
-| `hooks` | array of strings | no | built | Every hook the extension uses ([server-api.md](server-api.md#hooks)). Using an unlisted hook stops the extension. |
+| `hooks` | array of strings | no | built | Every hook the extension uses ([server-api.md](server-api.md#hooks)). Using an unlisted hook stops the extension. List only hooks you register: a listed hook acts even with no handler, and `pack` and `link` warn about it (API 1.10, [author-kit.md](author-kit.md#hook-warnings)). |
 | `provides` | object | no | built | See [provides](#provides). |
-| `permissions` | array of strings | no | built | See [permissions](#permissions). |
+| `permissions` | array of strings | no | optional and ignored (API 1.10) | Leave it out. See [permissions](#permissions). |
 | `settings` | object | no | built | See [settings](#settings). |
 | `event_types` | object | no | built (API 1.1) | See [event types](#event-types). |
 | `actions` | object | no | built (API 1.6, step 3) | See [actions](#actions). |
@@ -80,27 +80,42 @@ the scan. A miss gives state `missing_plugin`, and the extension is not uploaded
 Lists that tell chevo what the extension registers. Registering something not listed stops the
 extension.
 
+Since API 1.10 three lists are optional. Leave them out and chevo takes them from the keys of their
+detailed object:
+
+| List | Taken from |
+|---|---|
+| `context_event_types` | [`event_types`](#event-types) |
+| `actions` | [`actions`](#actions) |
+| `workers` | [`workers`](#workers) |
+
+A list you do give keeps the old rules, so older manifests keep loading: `context_event_types` must
+list exactly the `event_types` names, and every `actions` or `workers` key must be in its list. An
+action or worker with no detailed entry still needs its `provides` list, or an empty entry such as
+`"MyAction": {}`.
+
 | Key | Status | Rule |
 |---|---|---|
 | `context_sections` | built | Section names, lowercase snake_case. |
-| `response_fields` | built | Extra reply fields added by `dialogue.response.schema`. |
-| `actions` | built (API 1.2) | Action wire names, `^[A-Za-z][A-Za-z0-9_]{0,63}$`. At most 64 (API 1.6). |
-| `routes` | built | `"METHOD path"`, for example `"GET blessings/{id}"`. Needs `http.routes`. |
-| `workers` | built | Worker names, lowercase words joined by hyphens. |
-| `entities` | built | Doctrine entity classes. Needs `storage.tables`. |
-| `context_event_types` | built (API 1.1) | Must list every name in `event_types`. |
+| `response_fields` | ignored (API 1.10) | Accepted, but nothing reads it. `withField()` in `dialogue.response.schema` works without it. Leave it out. |
+| `actions` | built (API 1.2); optional (API 1.10) | Action wire names, `^[A-Za-z][A-Za-z0-9_]{0,63}$`. At most 64 (API 1.6). |
+| `routes` | built | `"METHOD path"`, for example `"GET blessings/{id}"`. Always listed: routes have no detailed object. |
+| `workers` | built; optional (API 1.10) | Worker names, lowercase words joined by hyphens. |
+| `entities` | built | Doctrine entity classes. |
+| `context_event_types` | built (API 1.1); optional (API 1.10) | When given, must list exactly the names in `event_types`. |
 | `services` | built (API 1.8.0) | Service names offered with `$registrar->service()`, lowercase snake_case `^[a-z][a-z0-9_]{0,63}$`. Others get them with `context()->service(<id>, <name>)` ([server-api.md](server-api.md#services-between-extensions)). |
 | `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` | **refused** (built, API 1.5) | Nothing reads them. TTS and STT drivers from extensions are a later item. |
 
 ### `permissions`
 
-From `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc.extensions_data`,
-`http.routes`, `http.outbound`.
+Optional and ignored since API 1.10. Plugins are trusted, so no service, route or table needs a
+permission. Leave the key out.
 
-- Permissions are labels that say what the extension does. They are not a sandbox.
-- chevo checks `npc.extensions_data` for `npcData()`, `storage.tables` for `database()` and
-  `http.routes` for routes (built). It also checks `llm.call` for `llm()` (built, API 1.5) and
-  `tts.call` for `tts()` (built, API 1.8.0).
+- Older manifests that list permissions still load.
+- A list may name only `llm.call`, `tts.call`, `storage.tables`, `npc.extensions_data`,
+  `http.routes` and `http.outbound`. Any other name is refused as a likely typo.
+- Before 1.10, chevo threw `\LogicException` when a service ran without its permission. A plugin
+  that must also run on chevo older than 1.10 keeps its list.
 
 ### `settings`
 
@@ -147,12 +162,13 @@ Built in API 1.1. Each entry declares a context event type the game may send as
 | `roles` | At most 8, `^[a-z][a-z_]{0,31}$` |
 | `lifetime_hours` | Above 0, at most 744 |
 | Switch setting | Each type needs a boolean setting `include_<name>` |
-| Listing | Each name must also be in `provides.context_event_types` |
+| Listing | Since API 1.10, `provides.context_event_types` may be left out. When given, it must list every name |
 
 ### Actions
 
-Built (API 1.6, step 3). Extra behaviour for the actions listed in `provides.actions`. Each key must be a
-listed wire name. The action's description and arguments still come from its PHP provider
+Built (API 1.6, step 3). Extra behaviour for actions. Each key is a wire name. Since API 1.10 the
+keys are the action list when `provides.actions` is left out; when it is given, each key must be in
+it. The action's description and arguments still come from its PHP provider
 ([server-api.md](server-api.md#actions)).
 
 ```json
@@ -184,7 +200,14 @@ can instead open a file in the extension's [web](#web) folder.
 
 ```json
 "pages": [
-  {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"},
+  {"id": "blessings", "title": "Blessings", "template": "blessings.twig", "icon": "✨"}
+]
+```
+
+Or, with a [web](#web) folder:
+
+```json
+"pages": [
   {"id": "dashboard", "title": "Shrine Map", "url": "web/index.php", "frame": "nav", "icon": "🗺️"}
 ]
 ```
@@ -204,8 +227,9 @@ can instead open a file in the extension's [web](#web) folder.
   Server Plugins loads that URL straight away.
 - `$registrar->page()` handlers apply to `template` pages only.
 
-At most 8 pages per extension. **Open** shows only the first, so make one page with tabs inside
-it and link any others from it.
+**One page per plugin.** **Open** on Server Plugins shows only the first page, so make one page
+with tabs inside it. Extra pages are not shown on Server Plugins; reach them only through your own
+links. Up to 8 are still accepted, for older plugins.
 
 ### Web
 
@@ -223,11 +247,10 @@ static files, and PHP files that answer any request ([ui-pages.md](ui-pages.md#c
 
 ### Workers
 
-Built (API 1.8.0). Run settings for workers listed in `provides.workers`. Each key must be a listed
-worker name.
+Built (API 1.8.0). Run settings for workers. Since API 1.10 the keys are the worker list when
+`provides.workers` is left out; when it is given, each key must be in it.
 
 ```json
-"provides": {"workers": ["my-mod-tidy"]},
 "workers": {"my-mod-tidy": {"interval_seconds": 3600}}
 ```
 

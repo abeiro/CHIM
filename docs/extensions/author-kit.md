@@ -23,9 +23,9 @@ The tables below write `php bin/extensions.php` for short.
 | `events`, `retry-events [<id>]` | built | Shows deferred events waiting or given up; retries them |
 | `settings <id> [name=<json value> …]` | built | Reads or writes settings, for example `keep_days=30` |
 | `uninstall <id> [--delete-data]` | built | Removes a disabled extension |
-| `pack <folder>` | built (step 1); `php -l` (API 1.9.2) | Checks the manifest, the [layout limits](layout.md#limits) and every PHP file with `php -l`, and prints the folder hash. A syntax error fails it. |
+| `pack <folder>` | built (step 1); `php -l` (API 1.9.2); hook warnings (API 1.10) | Checks the manifest, the [layout limits](layout.md#limits) and every PHP file with `php -l`, and prints the folder hash and [hook warnings](#hook-warnings). A syntax error fails it; a warning does not. |
 | `new <id> [--with section,action,page,web,event,worker,papyrus] [<target>]` | built (API 1.8.2; `web` 1.9.0) | Writes a working plugin skeleton |
-| `link <folder>`, `unlink <id>` | built (API 1.8.2) | Dev mode: run an extension straight from a local folder |
+| `link <folder>`, `unlink <id>` | built (API 1.8.2); hook warnings (API 1.10) | Dev mode: run an extension straight from a local folder. `link` also prints [hook warnings](#hook-warnings). |
 | `help` | built (API 1.9.2) | Every command in plain words |
 | `try <id> <hook> --fixture <file.json>` | later | Runs one hook with a saved payload |
 
@@ -39,12 +39,12 @@ database, and it refuses chevo's own `extensions/` folder, the extension store a
 ```text
 my-mod/
   SKSE/Plugins/CHIM/Extensions/my-mod/
-    extension.json            "$schema", api ^1.9.2, and homepage and image stubs
+    extension.json            "$schema", api ^1.10.0, and homepage and image stubs
     src/MyModExtension.php    entry class with one handler per --with part
     src/MyModAction.php       when --with action
     src/MyModWorker.php       when --with worker
     migrations/0001_init.sql  the ext_my_mod_notes table, and 0001_init.down.sql
-    ui/main.twig              when --with page
+    ui/main.twig              when --with page and not --with web
     web/index.php             when --with web, with web/about.html and web/style.css
     assets/main.js
     assets/cover.png          placeholder picture for the Server Plugins card
@@ -59,14 +59,19 @@ my-mod/
 | always | The notes table, and a `save.loaded` handler that deletes notes after the loaded moment |
 | `section` | A prompt section named after the id: the `prompt_line` setting and the newest notes |
 | `action` | `MyModAction`, a versioned server action with a 60-second cooldown |
-| `page` | Page `main` with the [settings form](ui-pages.md#settings-form), and route `GET notes`, with `http.routes` |
+| `page` | Page `main` with the [settings form](ui-pages.md#settings-form), and route `GET notes`. With `web` too, only the route: the web page is the plugin's one page |
 | `web` | The `web` folder and page `dashboard` (`url` `web/index.php`, frame `none`): a whole custom page with `$web->navBar()`, a form POST kept in `store()`, a `?format=json` answer, the settings form, and a static `about.html` ([ui-pages.md](ui-pages.md#custom-web-pages)) |
 | `event` | Context event type `noticed`, stored as a note by `game.event.recorded` |
 | `worker` | Worker `my-mod-tidy`, every hour, deleting old notes |
 | `papyrus` | The script; brings `event` along. With `action`, the action gets `game.script` and a follow-up line |
 
-With both `page` and `web`, the plugin has two pages. **Open** shows only the first, so keep one
-and put tabs inside it.
+The scaffold writes **one page** (API 1.10). With both `page` and `web`, the web page `dashboard`
+is that page, and `page` adds only its route. Put tabs inside the one page: **Open** shows only the
+first page.
+
+Since API 1.10 the skeleton's manifest has no `permissions` and no `provides` lists for actions,
+event types or workers. chevo takes those from the `actions`, `event_types` and `workers` objects
+([manifest.md](manifest.md#provides)).
 
 The command prints, in plain words, the new folder and the `link` command to try it. Before you
 publish, set `homepage` to your GitHub repository and replace `assets/cover.png`. The full
@@ -83,7 +88,8 @@ from this scaffold.
     [-Zip my-mod.zip]
 ```
 
-- Runs `pack` in WSL first. A manifest, layout or PHP syntax problem stops the build.
+- Runs `pack` in WSL first. A manifest, layout or PHP syntax problem stops the build. Hook
+  warnings are printed but do not stop it.
 - `-Compile` compiles `Scripts\Source\*.psc` into `Scripts\` with the Creation Kit's
   PapyrusCompiler. `-ImportDirs` lists the folders with `CHIM_API.psc`, the Skyrim and SKSE script
   sources and `TESV_Papyrus_Flags.flg`. Without `-Compile`, the `.pex` files already in `Scripts\`
@@ -91,6 +97,21 @@ from this scaffold.
 - Copies the extension folder, the `.pex` files and any `.esp` next to `build.ps1` into the mod
   folder.
 - `-Zip` zips the built mod folder (without MO2's `meta.ini`) for a release.
+
+### Hook warnings
+
+Built (API 1.10). `pack` and `link` print a `"warnings": [...]` list in their JSON. A warning never
+fails the command. To find them, chevo loads your entry class with every hook allowed and only calls
+`register()`. No handler runs and no database is used.
+
+| Warning | Why it matters |
+|---|---|
+| A hook in `hooks` that the entry class never registers | It still acts. Core prepares its value, and a declared `dialogue.reply.parsed` or `dialogue.listener.resolved` still turns off line streaming for every NPC. Remove it from `hooks`, or register it. |
+| A hook the entry class registers that `hooks` leaves out | chevo stops the plugin when it loads. Add it to `hooks`. |
+| A declared `dialogue.reply.parsed` or `dialogue.listener.resolved` | It turns off line streaming ([server-api.md](server-api.md#keep-line-streaming)). `listener.resolved` is also deprecated. |
+| The entry class cannot register outside chevo | The error is shown. Its hooks could not be checked. |
+
+An empty list (`"warnings": []`) means the hooks match.
 
 ## Folder hash
 
@@ -164,7 +185,8 @@ For Papyrus, recompile and reload the save as usual.
 No new harness is required. In order of cost:
 
 1. **Manifest:** validate `extension.json` against [extension.schema.json](extension.schema.json)
-   in your editor, then `pack`, which runs chevo's own checks.
+   in your editor, then `pack`, which runs chevo's own checks and prints
+   [hook warnings](#hook-warnings).
 2. **Syntax:** `pack` runs `php -l` on every PHP file.
 3. **Hooks:** extend `Chevo\Testing\ExtensionTestCase` (built, API 1.8.2) in PHPUnit, with a chevo
    checkout that has its dev dependencies. `loadExtension($folder)` loads your folder on a real

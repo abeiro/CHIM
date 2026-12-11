@@ -160,7 +160,7 @@ Two variables are set:
 
 | Variable | Gives |
 |---|---|
-| `$context` | The extension's `ExtensionContext`, the same one its routes get: `setting()`, `store()`, `saveStore()`, `database()`, `core()`, `game()`, `llm()`, `tts()`, `service()` and the rest, with the same permission checks ([server-api.md](server-api.md#extensioncontext-services)). |
+| `$context` | The extension's `ExtensionContext`, the same one its routes get: `setting()`, `store()`, `saveStore()`, `database()`, `core()`, `game()`, `llm()`, `tts()`, `service()` and the rest ([server-api.md](server-api.md#extensioncontext-services)). |
 | `$web` | `Chevo\Managers\ExtensionManager\Api\ExtensionWebRequest` (below). |
 
 | `$web` member | Gives |

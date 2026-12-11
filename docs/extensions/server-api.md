@@ -1,7 +1,7 @@
 # Server API: hooks and services
 
 Status: each item is marked **built (API x.y)** or **later**. "API" is chevo's
-`ExtensionApi::VERSION` (1.9.2 on chevo `unstable`). The PHP namespace of everything below is
+`ExtensionApi::VERSION` (1.10.0 on chevo `unstable`). The PHP namespace of everything below is
 `Chevo\Managers\ExtensionManager\Api` unless stated.
 
 chevo's own guides stay the deeper reference for built parts: `extensions/README.md` and
@@ -30,7 +30,7 @@ chevo's own guides stay the deeper reference for built parts: `extensions/README
 | `filter(string $hook, callable $handler, int $priority = 100)` | built (1.0) | Attach a filter. The handler returns a payload of the same class. |
 | `on(string $hook, callable $handler, int $priority = 100)` | built (1.0) | Attach an event or deferred-event handler. Its return value is ignored. |
 | `contextSection(ContextSectionProvider $provider, int $priority = 100)` | built (1.0) | Add a prompt section. Name listed in `provides.context_sections`. |
-| `route(string $method, string $pattern, callable $handler)` | built (1.0) | Answer `/api/v1/ext/<id>/<pattern>`. Listed in `provides.routes`, needs `http.routes`. |
+| `route(string $method, string $pattern, callable $handler)` | built (1.0) | Answer `/api/v1/ext/<id>/<pattern>`. Listed in `provides.routes`. |
 | `action(ActionProvider $provider, int $priority = 100)` | built (1.0, versioned 1.2; without `dialogue.reply.parsed` 1.6) | Offer an action to NPCs ([actions](#actions)). |
 | `worker(WorkerInterface $worker)` | built (1.0) | Add a background worker ([workers](#workers)). |
 | `page(string $pageId, callable $handler)` | built (API 1.5, step 2) | Give a Twig page its variables ([ui-pages.md](ui-pages.md#server-data)). Optional. Not used by `url` pages: their PHP files get `$context` and `$web` (`ExtensionWebRequest`, API 1.9.0, [ui-pages.md](ui-pages.md#php-files)). |
@@ -46,23 +46,25 @@ Three kinds:
 - **deferred**: stored and delivered later by the `extension-events` worker, at least once. Backoff
   1, 2, 4 … 60 minutes; given up after 5 failures. Never slows the game.
 
-Every hook used must be listed in the manifest `hooks`.
+Every hook used must be listed in the manifest `hooks`. List only hooks you register: a listed hook
+acts even with no handler. `pack` and `link` warn about both mismatches (API 1.10,
+[author-kit.md](author-kit.md#hook-warnings)).
 
 ### Built hooks
 
 | Hook | Kind | Payload (in `Api\Payload`) | Mutators and fields | Status |
 |---|---|---|---|---|
 | `app.boot` | event | `AppBootEvent` | `entryPoint` (`api` or `worker`). The database may not be connected. | built (1.0) |
-| `api.request` | filter | `ApiRequestPayload` | `method`, `route`, `body`, `query`; `withBody()`, `respond(status, body)`, `json()` | built (1.0) |
-| `api.response` | filter | `ApiResponsePayload` | `method`, `route`, `status`, `body`; `withBody()`, `withStatus()`. Not for `dialogue/request`, `user/input`, `npc/add`. | built (1.0) |
+| `api.request` | filter | `ApiRequestPayload` | `method`, `route`, `body`, `query`; `withBody()`, `respond(status, body)`, `json()`. **Advanced:** it can rewrite any core endpoint. Prefer your own [`route()`](#routes). | built (1.0) |
+| `api.response` | filter | `ApiResponsePayload` | `method`, `route`, `status`, `body`; `withBody()`, `withStatus()`. Not for `dialogue/request`, `user/input`, `npc/add`. **Advanced:** it can rewrite any core answer. Prefer your own [`route()`](#routes). | built (1.0) |
 | `game.event.received` | filter | `GameEventPayload` | `event`, `type()`; `withEvent()`, `drop()`. Only events posted to `/api/v1/context/event` ([core-events.md](core-events.md#which-hooks-see-which-events)). | built (1.0) |
 | `game.event.recorded` | deferred | `GameEventRecordedEvent` | `eventId`, `playthroughId`, `eventType`, `gamets`, `charactersPresent`, `locationId`, `payload` | built (1.0) |
 | `dialogue.request.received` | filter | `DialogueRequestPayload` | `input`, `text()`; `withInput()`, `withText()`. The result is checked again. `skip()` (1.7.0), `presentActors()` and `withListener()` (1.8.0, [below](#another-listener-for-the-players-line)). | built (1.0) |
-| `dialogue.listener.resolved` | filter | `ListenerPayload` | `requestId`, `text`, `listeners`, `candidates`; `withListeners()`. **Turns off line streaming** ([below](#streaming-warning)). | built (1.0) |
-| `dialogue.context.sections` | filter | `ContextSectionsPayload` | `playthroughId`, `npcCharacterId`, `gamets`, `chainId`, `sections`, `npcName`, `speakerCharacterId`, `speakerName`; `withSection()`, `withoutSection()`, `withExtensionSection(name, lines, after)`, `withNearbyActorCustomState(position, fact)`; `withoutActions()`, `withEmotions()`, `withEnforcedActions()` (1.8.0, [below](#prompt-switches-for-one-turn)) | built (1.0) |
+| `dialogue.listener.resolved` | filter | `ListenerPayload` | `requestId`, `text`, `listeners`, `candidates`; `withListeners()`. **Deprecated (API 1.10), removed in API 2.** Turns off line streaming, and `text` is empty while a reply streams. Use [`withForcedListener()`](#forced-emotion-and-listener). | built (1.0); deprecated (1.10) |
+| `dialogue.context.sections` | filter | `ContextSectionsPayload` | `playthroughId`, `npcCharacterId`, `gamets`, `chainId`, `sections`, `npcName`, `speakerCharacterId`, `speakerName`; `withSection()`, `withoutSection()`, `withExtensionSection(name, lines, after)`, `withNearbyActorCustomState(position, fact)`; `withoutActions()`, `withEmotions()`, `withEnforcedActions()` (1.8.0, [below](#prompt-switches-for-one-turn)); `withForcedEmotion()`, `withForcedListener()` (1.10.0, [below](#forced-emotion-and-listener)) | built (1.0) |
 | `dialogue.prompt.messages` | filter | `PromptMessagesPayload` | `requestId`, `messages` (`role`, `content`); `withMessages()` | built (1.0) |
 | `dialogue.response.schema` | filter | `ResponseSchemaPayload` | `fields`; `withField(name, instruction)`. Adds optional text fields. Core fields cannot change. | built (1.0) |
-| `dialogue.reply.parsed` | filter | `DialogueReplyPayload` | `requestId`, `data`, `message()`; `withData()`, `withMessage()`. **Turns off line streaming.** | built (1.0) |
+| `dialogue.reply.parsed` | filter | `DialogueReplyPayload` | `requestId`, `data`, `message()`; `withData()`, `withMessage()`. **Turns off line streaming** for every NPC while declared ([below](#streaming-warning)). | built (1.0) |
 | `dialogue.reply.completed` | deferred | `DialogueReplyCompletedEvent` | `requestId`, `playthroughId`, `speakerCharacterId`, `npcCharacterId`, `text`, `data`, `gamets` | built (1.0) |
 | `dialogue.extension_comment` | filter | `ExtensionCommentPayload` | `playthroughId`, `eventType`, `speakerCharacterId`, `speakerName`, `gamets`, `details`; `withPrompt(instruction, situation, maxWords)` (max 60 words), `skip(reason)` | built (1.4) |
 | `tts.text` | filter | `TtsTextPayload` | `text`, `voiceId`, `language`, `driver`; `withText()`; `withVoiceParams()` (1.7.0); `withProviderParams()` (1.8.0) | built (1.0) |
@@ -105,14 +107,24 @@ skip it.
 
 ### Streaming warning
 
-Built behaviour: while any enabled extension uses `dialogue.reply.parsed` or
+Built behaviour: while any enabled extension **declares** `dialogue.reply.parsed` or
 `dialogue.listener.resolved`, chevo cannot stream reply lines to the game. Every reply then waits
-for the whole answer, for every extension and every NPC.
+for the whole answer, for every extension and every NPC. Declaring is enough: the gate reads the
+manifest, not the handlers.
 
 - Use `dialogue.reply.completed` (deferred) when you only read the reply.
 - Built (API 1.6): `action()` no longer needs `dialogue.reply.parsed`, because core calls action
   handlers itself. An extension with actions keeps streaming unless it declares that hook for
   another reason.
+
+#### Keep line streaming
+
+- Decide the reply's mood and listener **before** the LLM call, in `dialogue.context.sections`,
+  with [`withForcedEmotion()` and `withForcedListener()`](#forced-emotion-and-listener) (API 1.10).
+- Avoid `dialogue.reply.parsed`. Use it only when you must rewrite the reply's words after the
+  model wrote them.
+- Do not use `dialogue.listener.resolved`. It is deprecated.
+- Read finished replies in `dialogue.reply.completed`.
 
 ### Step 3 and later hooks
 
@@ -215,6 +227,46 @@ player and Rechat turns. The short-prompt turns ignore them.
 Core rebuilds its own action list after the filter, so editing `sections['actions']` never hides a
 core action. Use `withoutActions()`.
 
+### Forced emotion and listener
+
+Built (API 1.10.0). Mutators of `ContextSectionsPayload` (`dialogue.context.sections`). They fix
+the reply's emotion and listener before the LLM call, so lines keep streaming. They replace
+rewriting the reply in `dialogue.reply.parsed`.
+
+```php
+public function withForcedEmotion(string $emotion, ?string $intensity = null): self
+public function withForcedListener(string $name): self
+public function forcedReplyFields(): array // any of 'emotion', 'emotion_intensity', 'listener'
+```
+
+| Mutator | What it does |
+|---|---|
+| `withForcedEmotion($emotion, $intensity)` | Fixes the reply's `emotion`, like old CHIM's `FORCE_MOOD`. The model still writes one; core replaces it. `$emotion` is 1–32 lowercase letters, `_` or `-`, as for `withEmotions()`. The NPC's emotion list does not limit it. `$intensity` is a **word**, not a number, such as `strong` or `very strong`: 1–32 lowercase letters, spaces, `_` or `-`. Calling it without an intensity clears an earlier forced intensity. |
+| `withForcedListener($name)` | Fixes who the reply is spoken to. One name, 1–80 characters, one line; it is trimmed. Core resolves it like a name the model wrote: against the player and the actors present, never the speaker. |
+| `forcedReplyFields()` | Reads them back. |
+
+- The last call wins. Filters run in priority order.
+- Bad input throws `\InvalidArgumentException`.
+
+Where they apply:
+
+| Turn | Effect |
+|---|---|
+| Player and Rechat turns | Every streamed line already carries the forced `emotion`, `emotion_intensity` and `listener`. The listener picker and Rechat addresses use the forced listener. The validated reply gets them too, before `dialogue.reply.parsed`. A backup connector attempt applies them again. A listener name that matches nobody falls back as a bad model listener does. |
+| Comment turns: companion, bored, event and extension comments, and extension turns | A forced listener found among the actors the game observed for that line gets the line instead of the player. A name that matches nobody keeps the player, and chevo logs `forced listener not present`. A forced emotion sets the line's mood, intensity and voice emotion. |
+| Narrator, quest comment and Director turns | Ignored. |
+
+No new path sends lines. Rechat cancel, stale-line and seal checks are unchanged.
+
+```php
+$registrar->filter('dialogue.context.sections', static function (ContextSectionsPayload $context): ContextSectionsPayload {
+    if ($context->turnKind() !== 'extension_comment') {
+        return $context;
+    }
+    return $context->withForcedEmotion('nervous', 'strong')->withForcedListener('Lydia');
+});
+```
+
 ### Another listener for the player's line
 
 Built (API 1.8.0). On `dialogue.request.received`:
@@ -245,6 +297,9 @@ instead.
 `$registrar->context()` returns the extension's own services. Data services connect on first use,
 so call them in handlers, never in `register()`.
 
+Since API 1.10 no service needs a manifest permission. Plugins are trusted. Before 1.10, `npcData()`,
+`database()`, `llm()`, `tts()` and routes each needed one ([manifest.md](manifest.md#permissions)).
+
 ### Identity, settings and logging
 
 | Method | Status | Rule |
@@ -258,10 +313,10 @@ so call them in handlers, never in `register()`.
 
 | Store | Method | Follows saves | Status |
 |---|---|---|---|
-| Per-NPC data | `npcData(int $characterId): array`, `setNpcData(int $characterId, array $data): bool` | Yes: part of the NPC row, copied by save points | built (1.0). Needs `npc.extensions_data`. 64 KB per NPC. `setNpcData` returns false on a stale read. |
+| Per-NPC data | `npcData(int $characterId): array`, `setNpcData(int $characterId, array $data): bool` | Yes: part of the NPC row, copied by save points | built (1.0). 64 KB per NPC. `setNpcData` returns false on a stale read. |
 | Key/value store | `store(): ExtensionStore` with `get`, `set`, `delete`, `keys(prefix)` | No | built (1.0). Keys 1–200 characters, values up to 1 MB as JSON. |
 | Save-aware store | `saveStore(): ExtensionStore` | Yes | built (API 1.5, step 2) |
-| Own tables | `database(): ExtensionDatabase` | No (see below) | built (1.0). Needs `storage.tables`. |
+| Own tables | `database(): ExtensionDatabase` | No (see below) | built (1.0) |
 
 **Save-aware store (built, API 1.5).** Same methods as `store()`. Each write is stamped with the
 playthrough and `gamets`. Loading an older save rewinds it to the newest values at or before the
@@ -300,7 +355,7 @@ Reading core tables with SQL works, but core's schema may change in any chevo re
 
 ### LLM calls
 
-Built (API 1.5). Needs `llm.call`.
+Built (API 1.5).
 
 ```php
 $text = $context->llm()->chat(
@@ -318,8 +373,7 @@ Options: `max_tokens`, `temperature`, `json` (ask for a JSON object). Unknown op
 
 ### TTS calls
 
-Built (API 1.8.0). `tts()` returns a `TtsService`. Needs `tts.call`; without it `tts()` throws
-`\LogicException`.
+Built (API 1.8.0). `tts()` returns a `TtsService`.
 
 | Method | Rule |
 |---|---|
@@ -506,7 +560,8 @@ game does with each push is in [game-api.md](game-api.md#server-to-game).
 - `ActionOutcome::accepted(?string $message, array $data)` may replace the spoken line. It cannot
   reach the game.
 - The extension must declare `dialogue.context.sections` and list the wire name in
-  `provides.actions`. Before API 1.6 it also needed `dialogue.reply.parsed`. The server id is
+  `provides.actions`, or (API 1.10) give it a key in the manifest `actions` object. Before API 1.6
+  it also needed `dialogue.reply.parsed`. The server id is
   `<id>/<WireName>`.
 
 **Built (API 1.6, step 3): actions that run in game.** Add the manifest
@@ -560,7 +615,8 @@ authentication.
 ### Workers
 
 Built (1.0). A class implementing `Chevo\Workers\WorkerInterface` (`name()`, `description()`,
-`pendingUnits()`, `run(WorkerLimits): WorkerReport`), listed in `provides.workers`. The supervisor
+`pendingUnits()`, `run(WorkerLimits): WorkerReport`), listed in `provides.workers` or (API 1.10)
+as a key of the manifest `workers` object. The supervisor
 runs it as `php bin/worker.php <id>:<name>`. Its exceptions count as extension failures.
 
 - Built (step 1): the supervisor picks up new and removed workers without a restart.
@@ -590,7 +646,7 @@ Built (API 1.8.0).
 | Exception | When |
 |---|---|
 | `\InvalidArgumentException` | Bad argument: undeclared setting, too-long text, unknown section anchor, a worker not in `provides.workers`, a service id not in `requires`. |
-| `\LogicException` | Missing permission, for example `tts()` without `tts.call`. |
+| `\LogicException` | Before API 1.10: a missing permission, for example `tts()` without `tts.call`. Since 1.10 permissions are ignored. |
 | `GameNotConnectedException` (built, API 1.6) | `startTurn` or `runAction` with no game connected. |
 | `LlmCallFailedException` (built, API 1.5) | Every connector route failed. |
 

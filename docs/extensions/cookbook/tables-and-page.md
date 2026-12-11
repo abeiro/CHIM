@@ -29,12 +29,11 @@ travel-journal/
   "id": "travel-journal",
   "name": "Travel Journal",
   "version": "1.0.0",
-  "api": "^1.9.2",
+  "api": "^1.10.0",
   "entry": "TravelJournal\\TravelJournalExtension",
   "autoload": {"psr-4": {"TravelJournal\\": "src/"}},
   "hooks": ["game.event.recorded", "save.loaded"],
   "provides": {"routes": ["GET visits"]},
-  "permissions": ["storage.tables", "http.routes"],
   "pages": [{"id": "journal", "title": "Travel Journal", "template": "journal.twig", "icon": "🗺️"}]
 }
 ```
