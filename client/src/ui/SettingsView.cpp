@@ -1,4 +1,4 @@
-// CHIM Actions menu. See SettingsView.h. Built like HistoryView: the PrismaUI SDK header needs
+// CHIM Actions menu. See SettingsView.h. Built like DiariesView: the PrismaUI SDK header needs
 // <Windows.h> with the Unicode API, so it is only included here. The NPC under the crosshair, and the
 // NPC who would answer the chat or a Soulgaze scene, are read once, when the menu opens, as the
 // original menu did.
@@ -22,7 +22,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/UtilitiesView.h"
@@ -148,7 +148,7 @@ namespace chim {
 
         // True while another CHIM window is open, focused or not: the windows Soulgaze stays out of.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
 

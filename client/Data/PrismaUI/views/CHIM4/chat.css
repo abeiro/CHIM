@@ -752,6 +752,56 @@ body {
     outline-offset: 2px;
 }
 
+/* CHIM 4 addition: Start, Add people and End sit in one row under the heading. */
+.chatbox-target-tabs {
+    display: flex;
+    gap: 4px;
+    margin: 8px 0 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.chatbox-target-tab {
+    padding: 4px 12px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+    background: transparent;
+    color: #b8b8c0;
+    font: inherit;
+    font-size: 0.85em;
+    cursor: pointer;
+}
+
+.chatbox-target-tab[aria-selected="true"] {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f0f0f4;
+}
+
+.chatbox-target-tab:focus-visible {
+    outline: 1px dotted currentColor;
+    outline-offset: 2px;
+}
+
+.chatbox-target-tabpanel[hidden] {
+    display: none;
+}
+
+.chatbox-group-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0;
+}
+
+.chatbox-group-actions .focus-btn[hidden] {
+    display: none;
+}
+
+.chatbox-group-list:empty {
+    display: none;
+}
+
 .chatbox-group-count {
     flex-shrink: 0;
     font-size: 0.72em;

@@ -1,4 +1,4 @@
-/* Read-only CHIM History, using the original CHIM panel and public dialogue card styling. */
+/* Read-only CHIM Diaries, using the original CHIM panel and dialogue card styling. */
 
 * {
     margin: 0;
@@ -13,7 +13,7 @@ body {
 }
 
 /* Main Panel */
-#chim-history-panel {
+#chim-diaries-panel {
     position: fixed;
     top: 50%;
     left: 50%;
@@ -108,14 +108,14 @@ body {
 }
 
 /* History List */
-#history-list {
+#diaries-list {
     display: flex;
     flex-direction: column;
     gap: 10px;
 }
 
 /* Entry Styles */
-.history-entry {
+.diary-entry {
     padding: 10px 12px;
     background: rgba(30, 30, 38, 0.7);
     border-radius: 6px;
@@ -123,17 +123,17 @@ body {
     transition: background 0.2s ease;
 }
 
-.history-entry:hover {
+.diary-entry:hover {
     background: rgba(40, 40, 50, 0.8);
 }
 
 /* Speaker-specific colors */
-.history-entry.player {
+.diary-entry.player {
     border-left-color: #4a9eff;
     background: rgba(30, 40, 55, 0.7);
 }
 
-.history-entry.npc {
+.diary-entry.npc {
     border-left-color: rgb(242, 124, 17);
 }
 
@@ -150,11 +150,11 @@ body {
     font-size: 1.05em;
 }
 
-.history-entry.player .entry-speaker {
+.diary-entry.player .entry-speaker {
     color: #4a9eff;
 }
 
-.history-entry.npc .entry-speaker {
+.diary-entry.npc .entry-speaker {
     color: rgb(242, 124, 17);
 }
 
@@ -266,7 +266,7 @@ body {
 }
 
 /* Refresh says what it does; Retry inside the error is the same command. Neither is red. */
-#chim-history-panel .panel-controls .btn-refresh {
+#chim-diaries-panel .panel-controls .btn-refresh {
     width: auto;
     padding: 0 10px;
     font-size: 13px;
@@ -296,7 +296,7 @@ body {
 }
 
 /* One heading per game day; each line then shows only its time of day. */
-.history-day {
+.diary-day {
     margin: 6px 0 -2px;
     padding-bottom: 4px;
     border-bottom: 1px solid rgba(242, 124, 17, 0.25);
@@ -306,27 +306,20 @@ body {
     letter-spacing: 0.04em;
 }
 
-.history-day:first-child {
+.diary-day:first-child {
     margin-top: 0;
 }
 
 /* Brighter and larger than the theme's dim stamp: the time is read, not decoration. */
-#chim-history-panel .history-entry .entry-timestamp {
+#chim-diaries-panel .diary-entry .entry-timestamp {
     color: #a9a7a0;
     font-size: 0.85em;
     font-variant-numeric: tabular-nums;
 }
 
 /* Rows of the last answer while a Refresh reads. */
-#history-list.is-stale {
+#diaries-list.is-stale {
     opacity: 0.55;
-}
-
-.history-cap {
-    padding: 12px 0 4px;
-    color: #a9a7a0;
-    font-size: 0.85em;
-    text-align: center;
 }
 
 .panel-body:focus {
@@ -346,5 +339,96 @@ body {
     }
     .panel-controls {
         flex-shrink: 0;
+    }
+}
+
+/* Diarists on the left, the chosen diary book on the right. */
+.diaries-layout {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+.diaries-authors {
+    width: 260px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 12px 8px;
+    border-right: 1px solid rgba(242, 124, 17, 0.25);
+}
+
+.diaries-authors ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.diaries-author {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: rgba(30, 30, 38, 0.7);
+    color: #e8e8e8;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.diaries-author:hover,
+.diaries-author:focus-visible {
+    border-color: rgba(242, 124, 17, 0.6);
+    outline: none;
+}
+
+.diaries-author.is-selected {
+    border-color: rgb(242, 124, 17);
+    background: rgba(60, 45, 30, 0.8);
+}
+
+.diaries-author-name {
+    font-weight: 600;
+}
+
+.diaries-author-meta {
+    font-size: 0.8em;
+    color: #a9a7a0;
+}
+
+.diaries-book-title {
+    margin-bottom: 10px;
+    font-size: 1.1em;
+    color: rgb(242, 124, 17);
+}
+
+/* A diary entry keeps its paragraphs. */
+#chim-diaries-panel .entry-text {
+    white-space: pre-wrap;
+}
+
+.diaries-more {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 12px;
+}
+
+.diaries-more button[hidden] + button {
+    margin-left: auto;
+}
+
+@media (max-width: 700px) {
+    .diaries-layout {
+        flex-direction: column;
+    }
+
+    .diaries-authors {
+        width: auto;
+        max-height: 30vh;
+        border-right: none;
+        border-bottom: 1px solid rgba(242, 124, 17, 0.25);
     }
 }

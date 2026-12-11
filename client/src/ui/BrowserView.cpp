@@ -5,7 +5,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
@@ -52,7 +52,7 @@ namespace chim {
 
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
                 SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
     }

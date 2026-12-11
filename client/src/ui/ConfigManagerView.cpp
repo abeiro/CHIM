@@ -1,4 +1,4 @@
-// Settings window. See ConfigManagerView.h. Built like HistoryView: the PrismaUI SDK header needs
+// Settings window. See ConfigManagerView.h. Built like DiariesView: the PrismaUI SDK header needs
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
@@ -651,6 +651,17 @@ namespace chim {
         }
         const bool current = argEpoch == session.localEpoch && LoadEpoch::matches(session) &&
             api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+        if (action == "openMcm") {
+            // The MCM lives in the game's Journal (Mod Configuration). This window gives up the keyboard
+            // first; the Journal is queued after the release, so it opens over the running game.
+            close();
+            if (current) {
+                if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                    queue->AddMessage(RE::JournalMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
+                }
+            }
+            return;
+        }
         if (action == "read") {
             // No read starts while a save of this opening is in flight: its answer belongs to the
             // record on screen, and the page keeps that record there until the answer came.

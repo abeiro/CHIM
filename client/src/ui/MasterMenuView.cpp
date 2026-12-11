@@ -7,7 +7,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
@@ -264,14 +264,12 @@ namespace chim {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
             handOff("utilities", []() { UtilitiesView::openFromMenu(); });
-        } else if (action == "history") {
-            handOff("history", []() { HistoryView::openFromMenu(); });
         } else if (action == "browserHome") {
             handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
         } else if (action == "requestLogs") {
             handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS); });
         } else if (action == "diaries") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::DIARIES); });
+            handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
         } else if (action == "questManager") {
