@@ -1,6 +1,6 @@
 # Manifest: `extension.json`
 
-Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.0). Each field is marked
+Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.2). Each field is marked
 **built** with the API version that added it. Machine-readable form:
 [extension.schema.json](extension.schema.json).
 
@@ -16,16 +16,16 @@ Status: the manifest chevo reads today (`ManifestReader`, extension API 1.9.0). 
 
 | Field | Type | Required | Status | Rule |
 |---|---|---|---|---|
-| `$schema` | string | no | built (API 1.5, step 2) | Any text. Ignored by chevo. Lets editors find [extension.schema.json](extension.schema.json). |
+| `$schema` | string | no | built (API 1.5, step 2) | Any text. Ignored by chevo. Lets editors find [extension.schema.json](extension.schema.json). Use `https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/extensions/extension.schema.json`, as the scaffold does (while the repo is private, see [author-kit.md](author-kit.md#schema-while-private)). |
 | `id` | string | yes | built | See [id](#id). |
 | `name` | string | yes | built | 1–100 characters. |
 | `version` | string | yes | built | SemVer, at most 64 characters, for example `1.2.0`. |
 | `description` | string | no | built | At most 500 characters. |
 | `authors` | array | no | built | A list. Each entry `{"name", "email"?, "url"?}` by convention. |
 | `license` | string | no | built | At most 100 characters. |
-| `homepage` | string | no | built | At most 500 characters. A GitHub repo URL gives the plugin a **Download** button (its releases page) on Server Plugins. |
+| `homepage` | string | no | built | At most 500 characters. Your GitHub repository, exactly `https://github.com/<owner>/<repo>`, gives the card a green **Download** button (its releases page), `Latest <tag>` and an **Update available** badge, and marks the plugin browser entry as installed ([Publish your plugin](author-kit.md#publish-your-plugin)). |
 | `image` | string | no | built (1.9.1) | A picture shown on Server Plugins: a `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` file under `assets/`, at most 1 MiB, inside the extension folder. Served at `/api/v1/extensions/<id>/image`. Needs `"api": "^1.9.1"`. |
-| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.4`. |
+| `api` | string | yes | built | A [range](versioning.md#ranges) against chevo's `ExtensionApi::VERSION`, for example `^1.9.2`. Use the lowest version whose features you use. |
 | `php` | string | no | built | A range against the server's PHP version. |
 | `requires` | object | no | built; `plugins` and `skse` built (step 1) | See [requires](#requires-and-conflicts). |
 | `conflicts` | object | no | built | `{"<id>": "<range>"}`. |
@@ -97,7 +97,7 @@ extension.
 From `ExtensionApi::PERMISSIONS`: `llm.call`, `tts.call`, `storage.tables`, `npc.extensions_data`,
 `http.routes`, `http.outbound`.
 
-- Permissions are labels shown on the Extensions page. They are not a sandbox.
+- Permissions are labels that say what the extension does. They are not a sandbox.
 - chevo checks `npc.extensions_data` for `npcData()`, `storage.tables` for `database()` and
   `http.routes` for routes (built). It also checks `llm.call` for `llm()` (built, API 1.5) and
   `tts.call` for `tts()` (built, API 1.8.0).
@@ -110,13 +110,14 @@ An object of setting name to declaration (built). Names are `^[a-z][a-z0-9_]{0,6
 |---|---|---|
 | `type` | built | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` |
 | `default` | built | Matches the type. Connector types take a connector id, 0 for none. |
-| `label`, `description` | built | Shown in the settings dialog. |
+| `label`, `description` | built | Shown in the settings form on the plugin's page. |
 | `options` | built | For `enum`: the allowed strings. |
 | `per_npc` | built (API 1.5, step 2) | The value can be overridden per NPC. Read it with `setting(name, characterId)`. |
 | `per_profile` | **refused** (built, API 1.5) | Deferred. No add-on needs it. |
 
-The settings dialog (built, API 1.5) shows connector settings as a picker of the user's connectors
-([ui-pages.md](ui-pages.md#settings-dialog)).
+Users change settings on the plugin's own page. Include chevo's settings form there (built, API
+1.9.2, [ui-pages.md](ui-pages.md#settings-form)); it shows connector settings as a picker of the
+user's connectors.
 
 ### Event types
 
@@ -191,7 +192,7 @@ can instead open a file in the extension's [web](#web) folder.
 | Field | Type | Required | Rule |
 |---|---|---|---|
 | `id` | string | yes | `^[a-z][a-z0-9-]{0,31}$`, unique in the extension. `web` and `assets` are reserved (API 1.9). The URL is `/ui/ext/<id>/<page id>`. |
-| `title` | string | yes | 1–60 characters. Shown in the Settings menu's Plugins section. |
+| `title` | string | yes | 1–60 characters. The page name: the browser tab title, and the heading of the `shell` frame and the error page (`page.title` in Twig). |
 | `template` | string | one of `template` or `url` | A Twig file path inside `ui/`. |
 | `url` | string | one of `template` or `url` | Built (API 1.9). A file or folder inside the web folder, written from the extension's root: `"web/index.php"`, `"web/about.html"` or `"web"` (the folder's index file). Needs `web`. |
 | `frame` | string | no | Built (API 1.9). What chevo draws around a `url` page: `none` (default), `nav` or `shell` ([ui-pages.md](ui-pages.md#frames)). A `template` page is always `shell`; any other value is refused. |
@@ -199,11 +200,12 @@ can instead open a file in the extension's [web](#web) folder.
 | `in_game` | boolean | no | Later: lists the page in the in-game browser. Accepted and ignored. |
 
 - A page gives either `template` or `url`, never both.
-- A `url` page's `/ui/ext/<id>/<page id>` redirects to its URL in the web folder. The Plugins menu
-  links straight to that URL.
+- A `url` page's `/ui/ext/<id>/<page id>` redirects to its URL in the web folder. **Open** on
+  Server Plugins loads that URL straight away.
 - `$registrar->page()` handlers apply to `template` pages only.
 
-At most 8 pages per extension.
+At most 8 pages per extension. **Open** shows only the first, so make one page with tabs inside
+it and link any others from it.
 
 ### Web
 

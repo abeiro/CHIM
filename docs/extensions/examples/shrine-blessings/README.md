@@ -41,7 +41,7 @@ The folder mirrors the mod's `Data` folder, plus the scaffold's `build.ps1`:
 | [migrations/0001_create_log.sql](SKSE/Plugins/CHIM/Extensions/shrine-blessings/migrations/0001_create_log.sql) and [.down.sql](SKSE/Plugins/CHIM/Extensions/shrine-blessings/migrations/0001_create_log.down.sql) | server | Own table, with a down migration so downgrades work |
 | [ui/blessings.twig](SKSE/Plugins/CHIM/Extensions/shrine-blessings/ui/blessings.twig) | server | A page in chevo's shell, opening with `page_head` |
 | [assets/blessings.css](SKSE/Plugins/CHIM/Extensions/shrine-blessings/assets/blessings.css) | server | A served asset |
-| [build.ps1](build.ps1) | both | Runs `pack` in WSL and copies the mod into an MO2 mod folder |
+| [build.ps1](build.ps1) | both | Runs `pack` in WSL, can compile the script (`-Compile`), copies the mod into an MO2 mod folder and can zip it (`-Zip`) |
 
 ## The ESP
 
@@ -64,7 +64,16 @@ Make `ShrineBlessings.esp` in the Creation Kit, with `Skyrim.esm` as its only ma
 ## Build and install
 
 1. Compile the script. The import folders must include the script's own folder,
-   [docs/extensions](../..) (for `CHIM_API.psc`), and the Skyrim and SKSE script sources:
+   [docs/extensions](../..) (for `CHIM_API.psc`), and the Skyrim and SKSE script sources.
+   `build.ps1 -Compile` does it (it adds `Scripts\Source` itself):
+
+   ```text
+   .\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings" -Compile
+     -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
+     -ImportDirs "<CHIM_4>\docs\extensions;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"
+   ```
+
+   Or by hand:
 
    ```text
    PapyrusCompiler.exe ShrineBlessingsChim.psc -f=TESV_Papyrus_Flags.flg -o=Scripts
@@ -74,7 +83,8 @@ Make `ShrineBlessings.esp` in the Creation Kit, with `Skyrim.esm` as its only ma
    Do not ship `CHIM_API.pex`.
 2. Put `ShrineBlessings.esp` next to `build.ps1`, then run
    `.\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings"`. It checks the server half with
-   `pack` and copies the ESP, `Scripts\ShrineBlessingsChim.pex` and the extension folder.
+   `pack` (manifest, layout and `php -l`) and copies the ESP, `Scripts\ShrineBlessingsChim.pex` and
+   the extension folder. Add `-Zip ShrineBlessings.zip` for a release zip.
 3. Start the game. CHIM uploads and enables the extension on connect.
 
 ## Develop it without the game
@@ -91,5 +101,6 @@ php bin/extensions.php unlink shrine-blessings
 
 - Pray at a shrine with a follower nearby. The follower comments.
 - Ask the follower for a blessing. Confirm it. The blessing is cast and the follower says a line.
-- Open Settings → Plugins → Blessings in chevo.
+- In chevo, open Settings > Server Plugins and press **Open** on Shrine Blessings. The page lists
+  the blessings and has the plugin's settings form.
 - Load an earlier save and open the page again. Later blessings are gone.

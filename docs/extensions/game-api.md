@@ -149,7 +149,7 @@ String Function GetExtensionSetting(String id, String key) Global Native
 | 0 | absent | Not in this game, or unknown id. |
 | 1 | pending | Found, sync not finished. |
 | 2 | enabled | Running. |
-| 3 | user_disabled | The player turned it off on the Extensions page. |
+| 3 | user_disabled | The player turned it off on Server Plugins. |
 | 4 | incompatible | Needs a newer server, a missing or conflicting extension, a bad manifest, or the server cannot sync. |
 | 5 | failed | Files, upload, install or migration failed, or auto-disabled after errors. |
 | 6 | missing_plugin | A plugin in `requires.plugins` or `requires.skse` is not loaded. |
@@ -226,7 +226,7 @@ Both run on the game thread (normal Papyrus scheduling).
 Function Log(String id, String text) Global Native
 ```
 
-Later (not in version 1). Writes to the extension's server log tab.
+Later (not in version 1). Writes to chevo's log under `Extension:<id>`.
 
 ## Mod events (built, step 3)
 

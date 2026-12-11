@@ -29,7 +29,7 @@ travel-journal/
   "id": "travel-journal",
   "name": "Travel Journal",
   "version": "1.0.0",
-  "api": "^1.5",
+  "api": "^1.9.2",
   "entry": "TravelJournal\\TravelJournalExtension",
   "autoload": {"psr-4": {"TravelJournal\\": "src/"}},
   "hooks": ["game.event.recorded", "save.loaded"],
@@ -110,9 +110,9 @@ list.replaceChildren(...visits.map((visit) => Object.assign(document.createEleme
 
 ## Notes
 
-- The page appears under Settings → Plugins once the extension is enabled.
+- **Open** on the plugin's Server Plugins card shows the page once the extension is enabled.
 - Use `$database->table('visits')`, not a hard-coded name, so the prefix is always right.
-- "Delete data" on the Extensions page drops every `ext_travel_journal_*` table after the
+- Uninstall on Server Plugins with "also delete its data" drops every `ext_travel_journal_*` table after the
   `.down.sql` files run.
 - Remove a deleted save's rows (API 1.8.0): declare `playthrough.deleted` and delete
   `WHERE playthrough_id = ?` with `$event->playthroughId`.

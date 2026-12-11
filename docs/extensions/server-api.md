@@ -1,11 +1,12 @@
 # Server API: hooks and services
 
 Status: each item is marked **built (API x.y)** or **later**. "API" is chevo's
-`ExtensionApi::VERSION` (1.9.0 on chevo `unstable`). The PHP namespace of everything below is
+`ExtensionApi::VERSION` (1.9.2 on chevo `unstable`). The PHP namespace of everything below is
 `Chevo\Managers\ExtensionManager\Api` unless stated.
 
 chevo's own guides stay the deeper reference for built parts: `extensions/README.md` and
-`extensions/CREATING_AN_EXTENSION.md` in the chevo repository.
+`extensions/CREATING_AN_EXTENSION.md` in the chevo repository (private for now; readable at
+`/opt/chevo/extensions/` inside the DwemerDistro WSL distro).
 
 ## Lifecycle
 
@@ -112,7 +113,7 @@ for the whole answer, for every extension and every NPC.
 - Built (API 1.6): `action()` no longer needs `dialogue.reply.parsed`, because core calls action
   handlers itself. An extension with actions keeps streaming unless it declares that hook for
   another reason.
-- The Extensions page shows a warning on extensions that declare either hook (built, API 1.5).
+- The plugin's Server Plugins card shows "Turns off line streaming" while either hook is declared (built, API 1.5).
 
 ### Step 3 and later hooks
 
@@ -252,7 +253,7 @@ so call them in handlers, never in `register()`.
 | `id(): string`, `version(): string` | built (1.0) | From the manifest. |
 | `setting(string $name): mixed` | built (1.0) | Saved value or the declared default. Throws for an undeclared name. |
 | `setting(string $name, ?int $characterId)` | built (API 1.5, step 2) | For `per_npc` settings: the NPC's override, else the global value. |
-| `log(int $level, string $message): void` | built (1.0) | `Chevo\Lib\Logger::ERROR`, `INFO` or `DEBUG`. Written under `Extension:<id>` in chevo's log. Shown in the extension's Log tab (built, API 1.5) ([ui-pages.md](ui-pages.md#extensions-page)). |
+| `log(int $level, string $message): void` | built (1.0) | `Chevo\Lib\Logger::ERROR`, `INFO` or `DEBUG`. Written under `Extension:<id>` in chevo's log. Read it in the chevo log in WSL; Server Plugins shows only the last error ([author-kit.md](author-kit.md#logs)). |
 
 ### Storage
 
@@ -287,7 +288,7 @@ Migrations:
   must start with `ext_<snake>_`; functions are refused.
 - **Built (API 1.5): any SQL.** The statement allowlist and the prefix rule are removed. Functions,
   triggers, views and other schemas are allowed. The `ext_<snake>_` prefix stays the
-  recommendation, so "Delete data" can find the tables. Objects without the prefix must be dropped
+  recommendation, so uninstall with "also delete its data" can find the tables. Objects without the prefix must be dropped
   by the extension's `.down.sql` files or `uninstall()`.
 - Each migration runs in a transaction. A failure rolls it back and the extension is `failed`
   (`migration_failed`).

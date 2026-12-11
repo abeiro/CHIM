@@ -7,7 +7,7 @@
   "authors": [{"name": "Example Author"}],
   "license": "MIT",
 
-  "api": "^1.6",
+  "api": "^1.9.2",
 
   "requires": {
     "plugins": ["ShrineBlessings.esp"]

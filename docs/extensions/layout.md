@@ -30,7 +30,7 @@ my-mod/
   web/                 optional own pages: static files and PHP (API 1.9, ui-pages.md)
   assets/              images, CSS, JS, prompt files, CSV or JSON content (lore.json, bios.json)
   vendor/              optional Composer packages, mapped in "autoload"
-  README.md            optional, shown on the Extensions page
+  README.md            optional, for people reading the folder (chevo's admin API returns it)
 ```
 
 | Path | Status | Notes |
@@ -41,7 +41,7 @@ my-mod/
 | `ui/` | built (API 1.5, step 2) | Read only for templates named in `pages`. |
 | `web/` | built (API 1.9.0) | Only when the manifest names it in [`web`](manifest.md#web). Served at `/ui/ext/<id>/web/<path>`: static files as they are, `.php` files run ([ui-pages.md](ui-pages.md#custom-web-pages)). Any folder name works; `web/` is the convention. |
 | `assets/` | built (API 1.5, step 2) | Served read-only at `/ui/ext/<id>/assets/<path>`. Also holds the `content` files: lore articles (API 1.8.0) and NPC biographies (API 1.8.1), each a `.json` file of at most 2 MiB ([manifest.md](manifest.md#content)). |
-| `README.md` | built (API 1.5, step 2) | Shown as plain text. |
+| `README.md` | built (API 1.5, step 2) | Returned as plain text by `GET /api/v1/extensions/<id>`. Server Plugins does not show it. |
 
 Any other file or folder is allowed and is uploaded with the rest. PHP may read it through
 `__DIR__`.
@@ -118,5 +118,5 @@ same plugin. MO2 shows this as a file conflict, but the game only sees the merge
 - **Changed files.** The game scans the folder once per game session. A file changed while Skyrim
   runs is seen after a restart.
 - **Removing the mod** disables the extension at the next connect. Data stays until the user
-  presses "Delete data" on the Extensions page. The game half gets `CHIM_ExtensionRemoved` once
+  uninstalls it on Server Plugins with "also delete its data". The game half gets `CHIM_ExtensionRemoved` once
   ([game-api.md](game-api.md#mod-events-built-step-3)).

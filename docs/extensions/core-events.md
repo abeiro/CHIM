@@ -1,7 +1,7 @@
 # Core event catalogue
 
 Status: the 14 core context event types chevo accepts today (`ContextEventType`,
-`EventTypeRegistry::CORE`, extension API 1.9.0; unchanged since 1.5). From this spec on, the types and fields below are a
+`EventTypeRegistry::CORE`, extension API 1.9.2; unchanged since 1.5). From this spec on, the types and fields below are a
 **stable API**: a minor chevo release may add types and optional fields, but never removes or
 renames one.
 
