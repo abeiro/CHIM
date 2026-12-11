@@ -287,7 +287,7 @@ namespace chim {
             if (argEpoch == openEpoch && LoadEpoch::current() == openEpoch && api(prisma)->HasFocus(view) &&
                 !ViewSupport::isGameMenuBlocking()) {
                 close();
-                MasterMenuView::openFromWindow();
+                MasterMenuView::openAfterHandoff();
             }
         } else if (action == "export_voices") {
             if (onExportVoices) {

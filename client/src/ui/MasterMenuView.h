@@ -5,9 +5,13 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
+
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace chim {
@@ -39,11 +43,16 @@ namespace chim {
         // leaves the game running.
         static void openFromWindow();
 
+        // For a CHIM window that owned the keyboard with a pause and has just closed itself: opens the
+        // menu as openFromWindow() does once that pause has lifted, which may take a few frames.
+        static void openAfterHandoff();
+
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
 
         // Closes an open menu and says whether it still owned focus in this game. A child may open only
-        // after a true result, and must still check for another focus owner or game menu.
+        // after a true result, and must still check for another focus owner or game menu. While a
+        // button's handoff runs, the menu is already closed and this answers true once.
         static bool releaseFocus();
 
         // A load or revert retires the menu and its queued commands before the next game is played.
@@ -66,6 +75,18 @@ namespace chim {
         // version for the footer.
         static void sendState();
 
+        // How often, and for how long, a handoff waits for the released pause to lift.
+        static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
+        static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
+        // Runs argOpen on the game thread once the pause of the window that just closed has lifted. A
+        // window that pauses the game hands its pause back only on a later frame, and every window
+        // refuses to open while the game is paused. A newer handoff, an opening or a load ends this one.
+        static void afterPauseLifts(const char* argTo, std::function<void()> argOpen);
+        // One check of a waiting handoff (game thread). Waits while the game is paused or a view has
+        // focus; ends on a game menu, a load or the deadline.
+        static void settleHandoff(std::uint64_t argTicket, const char* argTo, const std::function<void()>& argOpen,
+            const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline);
+
         static inline void*         prisma = nullptr;
         static inline std::uint64_t view = 0;
         // Newest page load PrismaUI reported, counted on PrismaUI's thread, so a command of a replaced
@@ -81,6 +102,10 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
+        // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
+        static inline std::atomic<std::uint64_t> handoffTicket = 0;
+        // True only while a settled button handoff calls its child, so releaseFocus() answers for it.
+        static inline bool handingOver = false;
         // [Menu] ToggleKey as DirectInput code; 0 when no key is set.
     };
 }
