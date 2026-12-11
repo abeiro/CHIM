@@ -329,6 +329,8 @@ final class ServerBuild
                     'distro_assistant' => true,
                     // The assistant's game answer may carry one narrator action the plugin runs (game_actions on assistant/game).
                     'assistant_game_actions' => true,
+                    // The assistant's game answer may carry console commands the plugin runs (console on assistant/game).
+                    'assistant_console' => true,
                     // An action added after F39 is advertised from its ActionDefinitions entry. Keys above win.
                 ] + ActionDefinitions::capabilities(),
                 // The assistant's switches and display name, from a small cache file so health opens no database.

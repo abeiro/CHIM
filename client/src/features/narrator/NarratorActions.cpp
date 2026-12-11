@@ -614,7 +614,7 @@ namespace chim {
             if (!item) {
                 spdlog::info("narrator_action_rejected message_id={} reason=form_invalid", messageId);
                 report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, "form_invalid");
-                notify("The narrator's gift is not an item this game has.");
+                notify("That item is not in this game.");
                 return;
             }
             const auto before = carried(*player, item);
@@ -651,7 +651,7 @@ namespace chim {
         if (!location || !location->As<RE::BGSLocation>() || !mapData || !mapData->mapData) {
             spdlog::info("narrator_action_rejected message_id={} reason=marker_unavailable", messageId);
             report(argConfirmation.receipt, ActionReceipts::Outcome::REFUSED, "marker_unavailable");
-            notify("The narrator cannot find that place.");
+            notify("That place cannot be found.");
             return;
         }
         if (!mapData->mapData->flags.all(RE::MapMarkerData::Flag::kCanTravelTo)) {
