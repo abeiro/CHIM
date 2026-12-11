@@ -9,9 +9,9 @@ The audit log records each change.
 
 | File | Role |
 |---|---|
-| `AssistantService.php` | One turn: a bounded loop (6 rounds) where the model answers one JSON object: `{"tool"}` to read or change something, or `{"answer", "spoken"?}`. Tool data is passed inside `<<< >>>` as data, never instructions. An answer that claims a change when no change tool ran is sent back once. In game, the first `game_action` of the turn is returned with the answer. |
+| `AssistantService.php` | One turn: a bounded loop (6 rounds) where the model answers one JSON object: `{"tool"}` to read or change something, or `{"answer", "spoken"?}`. Tool data is passed inside `<<< >>>` as data, never instructions. An answer that claims a change when no change tool ran is sent back once. In game, the first `game_action` of the turn and every `console` command (at most 20) are returned with the answer. |
 | `AssistantRunner.php` | Accepts a line (switches, rate limits 20 web / 10 game turns per 10 min, one open turn per conversation) and runs it under one installation-wide advisory lock with the assistant connector. |
-| `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM 4 setting with its value, connectors (url and API badge id), server log tools, the page map, `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action`. Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
+| `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM 4 setting with its value, connectors (url and API badge id), server log tools, the page map, `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action` and `console`. Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
 | `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, service changes are unavailable and the widget says No service changes. |
 | `DistroCli.php` | Runs only the any-user `ddistro` reads, without a shell, with a timeout and an output cap, and redacts the result. |
 | `AssistantSettings.php` | `assistant.*` settings (enabled, in_game, name, connector_id, tts_connector_id, voice), not published to the generic settings pages. `cache/assistant-public.json` carries `{enabled, in_game, name}` for `/api/v1/health` without opening the database. |
@@ -33,17 +33,32 @@ Web (`api/v1/assistant/web.php`, before the plugin host): `LocalAccess` on every
 after the response.
 
 Game (`api/v1/assistant/game.php`, plugin contract): `POST assistant/game {playthrough_id, session_id, operation_id,
-text, source, game_actions?}` answers 202 and completes a message of type `assistant` with `{operation_id, outcome,
-name, text, spoken, audio_token, action}`; `POST assistant/audio {token}`; `POST assistant/cancel`;
+text, source, game_actions?, console?}` answers 202 and completes a message of type `assistant` with `{operation_id,
+outcome, name, text, spoken, audio_token, action, console}`; `POST assistant/audio {token}`; `POST assistant/cancel`;
 `POST assistant/transcribe` shares the narrator transcription (private, not open mic). `/api/v1/health` adds
-`server.capabilities.distro_assistant`, `server.capabilities.assistant_game_actions` and
-`server.assistant {enabled, in_game, name}`.
+`server.capabilities.distro_assistant`, `server.capabilities.assistant_game_actions`,
+`server.capabilities.assistant_console` and `server.assistant {enabled, in_game, name}`.
 
 Game actions reuse the narrator action set (`ActionsManager/NarratorActions.php`): give a catalog item, give gold or
 teleport to a discovered place, built in the `NarratorActions::published` shape. The plugin sends `game_actions: true`
 only when health reports `assistant_game_actions`, and runs `action` on the game thread as it presents the answer, with
 no confirmation and no action receipt. It runs only while the turn is still current, so a cell change, a load, a target
 switch or a new turn drops it, as it drops the answer.
+
+Console commands give the in-game assistant full Skyrim console access, by owner decision (2026-12-11: a local mod).
+The `console` tool takes a list of 1 to 20 commands; calls in one turn add up to 20. Any verb is allowed, with no
+block list; each command only has to be one printable line of at most 200 characters
+(`CheatConsoleAction::consoleLine`). The plugin sends `console: true` only when health reports `assistant_console`, and
+runs the `console` list in order, in the same game-thread task that presents the answer and after `action`, through
+the console compiler NPC Cheat Mode uses (`CheatConsole::execute`), with no confirmation. The same cancel rules apply:
+a cancelled or superseded turn runs nothing. Each command is written to the plugin log; console output is not captured.
+NPC Cheat Mode keeps its confirmation and its blocked verbs.
+
+Form IDs for console commands come from data the server already stores, through `sql_read`: `core_item_description`
+(plugin, local `baseid`, item name) joined with `core_game_files` (`formid_prefix` of the current load order) gives
+an item's console ID (`formid_prefix || right(baseid, 6)`, or `right(baseid, 3)` for a light plugin), and
+`core_npc_actor` holds known NPCs in the same local form. Creatures, spells, perks and other base forms have no table;
+the model uses well-known vanilla base IDs and editor IDs where the console accepts them.
 
 ## Model and keys
 
@@ -52,5 +67,5 @@ key comes from the connector's badge (the shared key store); the browser never s
 
 ## Never reachable
 
-Shell commands, server files, DDL (CREATE, ALTER, DROP, TRUNCATE), distro updates, uninstall, repair or `--force`.
+Shell commands on the computer, server files, DDL (CREATE, ALTER, DROP, TRUNCATE), distro updates, uninstall, repair or `--force`.
 Everything else in the CHIM 4 database is reachable through `sql_write`, by owner decision (2026-12-11: a local mod).
