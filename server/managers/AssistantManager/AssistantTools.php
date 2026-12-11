@@ -19,6 +19,7 @@ use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\SttConnector;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Lib\LogRedactor;
+use Chim\Lib\Logger;
 use Chim\Lib\ServerBuild;
 use Chim\Lib\ServerLogTools;
 use Chim\Managers\ActionsManager\CheatConsoleAction;
@@ -27,6 +28,7 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 
 final class AssistantTools
 {
@@ -106,6 +108,91 @@ final class AssistantTools
         }
 
         return $tools;
+    }
+
+    /**
+     * Runs one tool call of a turn within the per-answer limits and records its step in the transcript.
+     *
+     * One answer collects at most one game action and MAX_CONSOLE_COMMANDS console commands. Shared by the local
+     * loop (AssistantService) and DwemerDistro's tool callbacks (AssistantRelay), which keep $collected per turn.
+     *
+     * @param array<mixed> $args
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @param array{game_action: ?array<string, mixed>, console: list<string>, changed: bool} $collected
+     * @param (\Closure(string, array<mixed>, array<string, mixed>): array{summary: string, text: string, game_action?: array<string, mixed>, console?: list<string>})|null $call Replaces call() in tests.
+     * @return array{ok: bool, text: string, collected: array{game_action: ?array<string, mixed>, console: list<string>, changed: bool}}
+     */
+    public static function step(string $conversationId, string $turnId, string $tool, array $args, array $context, array $collected, ?\Closure $call = null): array
+    {
+        $definitions = self::definitions($context);
+        if (!array_key_exists($tool, $definitions) && in_array($tool, ['game_action', 'console'], true)) {
+            return ['ok' => false, 'text' => "Refused: {$tool} works only when the player talks from inside Skyrim, with a game that can run it.", 'collected' => $collected];
+        }
+        if (!array_key_exists($tool, $definitions)) {
+            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Asked for an unknown tool');
+
+            return ['ok' => false, 'text' => 'Unknown tool. Use one of: ' . implode(', ', array_keys($definitions)) . '.', 'collected' => $collected];
+        }
+        if ($tool === 'game_action' && $collected['game_action'] !== null) {
+            return ['ok' => false, 'text' => 'Refused: one game action per answer, and this answer already has one.', 'collected' => $collected];
+        }
+        if ($tool === 'console' && is_array($args['commands'] ?? null)
+            && count($collected['console']) + count($args['commands']) > self::MAX_CONSOLE_COMMANDS) {
+            return ['ok' => false, 'text' => 'Refused: at most ' . self::MAX_CONSOLE_COMMANDS . ' console commands per answer; ' . count($collected['console']) . ' are already sent.', 'collected' => $collected];
+        }
+        try {
+            $result = $call !== null ? $call($tool, $args, $context) : self::call($tool, $args, $context);
+        } catch (InvalidArgumentException $exception) {
+            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Refused: ' . mb_substr($exception->getMessage(), 0, 200, 'UTF-8'));
+
+            return ['ok' => false, 'text' => 'Refused: ' . $exception->getMessage(), 'collected' => $collected];
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'AssistantTools', 'tool_failed (' . $tool . ', ' . $exception::class . ')');
+            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Could not read ' . $tool);
+
+            return ['ok' => false, 'text' => 'The tool could not be read right now.', 'collected' => $collected];
+        }
+        $change = in_array($tool, self::CHANGE_TOOLS, true);
+        $collected['changed'] = $collected['changed'] || $change;
+        if (isset($result['game_action'])) {
+            $collected['game_action'] = $result['game_action'];
+        }
+        if (isset($result['console'])) {
+            $collected['console'] = [...$collected['console'], ...$result['console']];
+        }
+        AssistantStore::addMessage($conversationId, $turnId, 'tool', ($change ? 'Did: ' : 'Checked: ') . mb_substr($result['summary'], 0, 200, 'UTF-8'), ['tool' => $tool]);
+
+        return ['ok' => true, 'text' => $result['text'], 'collected' => $collected];
+    }
+
+    /**
+     * Describes every tool as a JSON object schema for DwemerDistro's tool manifest. game_action and console are
+     * declared too; they refuse outside a game turn that can run them.
+     *
+     * @return list<array{name: string, description: string, inputSchema: array<string, mixed>}>
+     */
+    public static function schemas(): array
+    {
+        $types = [
+            'lines' => ['type' => 'integer'], 'count' => ['type' => 'integer'], 'amount' => ['type' => 'integer'],
+            'commands' => ['type' => 'array', 'items' => ['type' => 'string']], 'args' => ['type' => 'object'],
+            // A setting's value has the setting's own type, or null.
+            'value' => [],
+        ];
+        $schemas = [];
+        foreach (self::definitions(['surface' => 'game', 'game_actions' => true, 'console' => true]) as $tool => $definition) {
+            $properties = [];
+            foreach ($definition['args'] as $arg => $description) {
+                $properties[$arg] = ($types[$arg] ?? ['type' => 'string']) + ['description' => $description];
+            }
+            $schemas[] = [
+                'name' => $tool,
+                'description' => $definition['description'] . (in_array($tool, ['game_action', 'console'], true) ? ' Only when the player talks from inside Skyrim.' : ''),
+                'inputSchema' => ['type' => 'object', 'properties' => $properties === [] ? new \stdClass() : $properties],
+            ];
+        }
+
+        return $schemas;
     }
 
     /**

@@ -113,6 +113,13 @@ with the memory LLM connectors and whether MiniMe answers `/embed` (that call
 also makes MiniMe load its embedding model). Runs that did something or
 failed are logged in `log/WorkerSupervisor.log`; quiet runs are not.
 
+## `assistant`
+
+Moves distro assistant turns through the DwemerDistro assistant (`AssistantRelay`): one unit is one open turn.
+Each run makes one pass (submit queued turns to Core, finish those Core answered) and exits. While Core is still
+working it reports `more_pending` without having produced anything (`WorkerReport::waiting`), so the supervisor
+checks again two seconds later; the web and game routes wake it at once. It calls no LLM: Core runs the model.
+
 ## `plugin-events`
 
 Delivers deferred plugin events (`dialogue.reply.completed`,
@@ -247,7 +254,7 @@ what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
 
 Context memories stored before memories had one owner list everyone who was
-in the window. The migration `Version20261225090000` keeps in their
+in the window. The migration `Version20261226090000` keeps in their
 `character_ids` only the NPCs present at every spoken line of the window.
 
 `memory.summary.enabled` (default true) switches new summaries off when it is

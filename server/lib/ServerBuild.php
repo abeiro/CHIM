@@ -331,6 +331,8 @@ final class ServerBuild
                     'assistant_game_actions' => true,
                     // The assistant's game answer may carry console commands the plugin runs (console on assistant/game).
                     'assistant_console' => true,
+                    // A queued assistant turn may first send a "waiting" message (progress on assistant/game).
+                    'assistant_progress' => true,
                     // An action added after F39 is advertised from its ActionDefinitions entry. Keys above win.
                 ] + ActionDefinitions::capabilities(),
                 // The assistant's switches and display name, from a small cache file so health opens no database.
