@@ -15,8 +15,11 @@
  * 0.7 x vector similarity + 0.3 x full-text rank when both the line and the
  * memory have an embedding, the full-text rank alone otherwise. The hybrid
  * score must reach 0.55 before the reply and 0.65 after it; full-text alone
- * must reach 0.55. Those cutoffs, the bonus weights and the 30-game-day
- * recency half-life are fixed.
+ * must reach 0.55. An older memory must reach more: its cutoff rises by
+ * AGE_TIER_STEP for each Fibonacci number of game days (AGE_TIER_DAYS) its
+ * age has passed, so a weak match from long ago stays out while a strong
+ * one still comes back (see agePenalty()). Those cutoffs, the age tiers, the
+ * bonus weights and the 30-game-day recency half-life are fixed.
  * That score only decides which memories qualify. The ones that do are then
  * ordered by the score plus small weighted bonuses for the scene: how recent
  * the memory is, which NPCs of the scene were in it, whether it happened
@@ -76,6 +79,11 @@ final class MemoryManager implements MemoryManagerInterface
     public const TRIGGER_FLOOR = 0.25;
     // Game days for the recency bonus to halve before importance stretches it.
     public const RECENCY_HALF_LIFE_DAYS = 30;
+    // Ages in game days, Fibonacci numbers; each one a memory's age has passed raises its cutoff by AGE_TIER_STEP.
+    public const AGE_TIER_DAYS = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89];
+    public const AGE_TIER_STEP = 0.015;
+    // No cutoff rises above this, so a near-exact match is always found.
+    private const MAX_THRESHOLD = 0.95;
     // The bonuses that order the memories that passed, each with its fixed weight.
     public const BONUS_WEIGHTS = [
         'recency' => 0.10,
@@ -439,6 +447,10 @@ final class MemoryManager implements MemoryManagerInterface
      * the usual threshold. The NPC's and the player's names are left out of
      * the full-text query, because nearly all of the NPC's memories contain them.
      *
+     * Every threshold rises with the memory's age (agePenalty()), counted from
+     * the scene's game time, or $newestGamets without a scene, up to
+     * MAX_THRESHOLD. When the player asks to remember, age raises nothing.
+     *
      * The order is by rank: the score plus the fixed weighted bonuses of $scene
      * (see withRank()). Without a scene the rank is the score; on equal ranks
      * the newer memory wins. The rank never changes which memories pass.
@@ -448,7 +460,7 @@ final class MemoryManager implements MemoryManagerInterface
      * @param MemoryRecallQuery|null $scene The moment, place, NPCs and mood the memories are ordered for.
      * @return array<int, array{id: int, text: string, gamets: int, similarity: float|null, text_rank: float,
      *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string,
-     *     score: float, threshold: float, passes: bool, bonuses: array<string, float>, rank: float}>
+     *     score: float, age_penalty: float, threshold: float, passes: bool, bonuses: array<string, float>, rank: float}>
      */
     public function scoreCandidates(
         string $playthroughId,
@@ -476,13 +488,15 @@ final class MemoryManager implements MemoryManagerInterface
             self::CANDIDATES_PER_SIGNAL
         );
         $textThreshold = self::FTS_THRESHOLD;
+        $now = $scene?->gamets ?? $newestGamets;
 
-        $scored = array_map(static function (array $candidate) use ($hybridThreshold, $textThreshold): array {
-            $scored = $candidate + ($candidate['similarity'] === null
-                ? ['score' => $candidate['text_rank'], 'threshold' => $textThreshold]
+        $scored = array_map(static function (array $candidate) use ($hybridThreshold, $textThreshold, $now, $triggered): array {
+            $agePenalty = $triggered ? 0.0 : self::agePenalty($now - $candidate['gamets'], $candidate['importance']);
+            $scored = $candidate + ['age_penalty' => $agePenalty] + ($candidate['similarity'] === null
+                ? ['score' => $candidate['text_rank'], 'threshold' => min(self::MAX_THRESHOLD, $textThreshold + $agePenalty)]
                 : [
                     'score' => self::VECTOR_WEIGHT * max(0.0, $candidate['similarity']) + self::TEXT_WEIGHT * $candidate['text_rank'],
-                    'threshold' => $hybridThreshold,
+                    'threshold' => min(self::MAX_THRESHOLD, $hybridThreshold + $agePenalty),
                 ]);
 
             return $scored + ['passes' => $scored['score'] >= $scored['threshold']];
@@ -495,6 +509,23 @@ final class MemoryManager implements MemoryManagerInterface
         usort($scored, static fn (array $a, array $b): int => [$b['rank'], $b['gamets']] <=> [$a['rank'], $a['gamets']]);
 
         return $scored;
+    }
+
+    /**
+     * Returns how much an older memory's threshold rises: AGE_TIER_STEP for each AGE_TIER_DAYS age it has passed.
+     *
+     * The age is in game days, divided by 0.5 + importance like the recency
+     * bonus, so an important memory reaches each tier later and a minor one
+     * sooner; at the default importance (0.5) it is the age itself. The
+     * Fibonacci tiers grow further apart, so the rise is quick in the first
+     * days and slows after, and it stops at the last tier (89 days).
+     */
+    public static function agePenalty(int $ageGamets, float $importance): float
+    {
+        $ageDays = max(0, $ageGamets) / WorldManager::GAMETS_PER_DAY / (0.5 + max(0.0, min(1.0, $importance)));
+        $tiers = count(array_filter(self::AGE_TIER_DAYS, static fn (int $days): bool => $ageDays >= $days));
+
+        return $tiers * self::AGE_TIER_STEP;
     }
 
     /**

@@ -345,9 +345,11 @@ final class MemoryManagerTest extends TestCase
         $pair = array_values(array_filter($scored, static fn (array $memory): bool => in_array($memory['id'], [$older, $newer], true)));
 
         $this->assertSame([$newer, $older], array_column($pair, 'id'));
-        $this->assertSame(
-            [MemoryManager::FTS_THRESHOLD, MemoryManager::FTS_THRESHOLD],
-            array_column($pair, 'threshold')
+        // One and two game days old: one and two age tiers.
+        $this->assertEqualsWithDelta(
+            [MemoryManager::FTS_THRESHOLD + MemoryManager::AGE_TIER_STEP, MemoryManager::FTS_THRESHOLD + 2 * MemoryManager::AGE_TIER_STEP],
+            array_column($pair, 'threshold'),
+            0.0000001
         );
         foreach ($pair as $memory) {
             $this->assertFixedRank($memory);
@@ -381,7 +383,8 @@ final class MemoryManagerTest extends TestCase
         // 300 game days at a half-life of 30 x (0.5 + importance 0) = 15 days, ignoring a stored half-life of 1.
         $this->assertEqualsWithDelta(0.5 ** 20, $byId[$strong]['bonuses']['recency'], 0.0000001);
         $this->assertSame([true, true], [$byId[$strong]['passes'], $byId[$weak]['passes']]);
-        $this->assertSame(MemoryManager::FTS_THRESHOLD, $byId[$strong]['threshold']);
+        // 300 game days old: every age tier, and a strong match still passes.
+        $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 10 * MemoryManager::AGE_TIER_STEP, $byId[$strong]['threshold'], 0.0000001);
         $this->assertSame([$weak, $strong], array_column($scored, 'id'));
         foreach ($scored as $memory) {
             $this->assertFixedRank($memory);
@@ -408,6 +411,32 @@ final class MemoryManagerTest extends TestCase
 
         $this->assertSame($plain, $after(''), "Without a reply mood the prompt's calm mood matches neither memory.");
         $this->assertSame($angry, $after('Irritated'), 'An irritated reply counts as angry.');
+    }
+
+    /**
+     * An older memory needs a stronger match: its threshold rises by Fibonacci game-day tiers, slower when it
+     * mattered more, and not at all when the player asks to remember.
+     */
+    public function testOlderMemoriesNeedAStrongerMatch(): void
+    {
+        $this->assertSame(0.0, MemoryManager::agePenalty(0, 0.5));
+        // 7 days passes the 1, 2, 3 and 5 tiers; 500 days every tier.
+        $this->assertEqualsWithDelta(4 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.5), 0.0000001);
+        $this->assertEqualsWithDelta(10 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(500 * self::DAY, 0.5), 0.0000001);
+        // 30 days at importance 1 count as 20 (6 tiers); 7 days at importance 0 count as 14 (6 tiers).
+        $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(30 * self::DAY, 1.0), 0.0000001);
+        $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.0), 0.0000001);
+
+        $old = $this->database->addMemory(self::NOW - 60 * self::DAY, self::STRONG, [$this->lydia], null, '', ['importance' => 0.5]);
+        $memories = new MemoryManager(null, false);
+        $search = fn (bool $triggered): array => array_column($memories->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, self::TROLL_LINE, null, triggered: $triggered,
+            scene: $this->scene(self::TROLL_LINE)
+        ), null, 'id')[$old];
+
+        $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $search(false)['threshold'], 0.0000001);
+        $this->assertSame(MemoryManager::FTS_THRESHOLD, $search(true)['threshold']);
+        $this->assertSame(0.0, $search(true)['age_penalty']);
     }
 
     /**

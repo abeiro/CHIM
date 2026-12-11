@@ -247,7 +247,7 @@ what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
 
 Context memories stored before memories had one owner list everyone who was
-in the window. The migration `Version20261223100000` keeps in their
+in the window. The migration `Version20261225090000` keeps in their
 `character_ids` only the NPCs present at every spoken line of the window.
 
 `memory.summary.enabled` (default true) switches new summaries off when it is

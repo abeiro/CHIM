@@ -76,11 +76,24 @@ full-text rank. Each gets a score from 0 to 1:
   compared with 0.55 before the LLM call or 0.65 after the reply;
 - with a missing or differently tagged vector: the full-text rank, compared with 0.55.
 
+Older memories are harder to pull. Each cutoff rises by 0.015 for every
+Fibonacci number of game days (1, 2, 3, 5, 8, 13, 21, 34, 55, 89) the
+memory's age has passed, up to +0.15 at 89 days and never above 0.95, so a
+weak match from long ago stays out while a strong one still comes back. The
+tiers grow further apart, so memories fade quickly in the first days and
+slowly after. The age is divided by `0.5 + importance`, like the recency
+bonus: an important memory reaches each tier later, a minor one sooner. Age
+is counted from the scene's game time (`MemoryManager::agePenalty()`).
+
+| Age at importance 0.5 | under 1 day | 1 | 3 | 7 | 14 | 30 | 60 | 89+ |
+|---|---|---|---|---|---|---|---|---|
+| Cutoff before the reply | 0.55 | 0.565 | 0.595 | 0.61 | 0.64 | 0.655 | 0.685 | 0.70 |
+
 When MiniMe's `/memory-trigger` says `TRIGGER` (the player asks the NPC to
 remember), the search before the LLM call trusts the order more than the
 score: a hybrid score passes from 0.25 if it is at least 60% of the best
 hybrid score, and never needs more than 0.55. Full-text-only candidates keep
-0.55.
+0.55. Age raises no cutoff then: the player is reaching back on purpose.
 
 These cutoffs are fixed. Rows still stored under the old
 `memory.recall.threshold`, `memory.recall.post_threshold`,

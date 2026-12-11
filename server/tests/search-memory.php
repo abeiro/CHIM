@@ -8,7 +8,8 @@
  * It asks MiniMe about the terms like the dialogue (memory trigger, action
  * trigger and embedding), runs MemoryManager's own search, and marks which
  * candidates reach their threshold, so the result is what the prompt would
- * get. Each candidate shows its relevance score, the bonuses of the scene
+ * get. Each candidate shows its relevance score, its threshold and how much
+ * the memory's age raised it (Fibonacci game-day tiers), the bonuses of the scene
  * (recency, people, place, emotion, importance, each 0 to 1) and the rank
  * that orders it: the score plus each bonus times its weight.
  * It only reads: nothing is written, and no memory.recall event is made.
@@ -212,7 +213,7 @@ $passing = count(array_filter($scored, static fn (array $memory): bool => $memor
 echo count($scored) . " candidates, {$passing} pass; the best {$show}:\n\n";
 foreach (array_slice($scored, 0, $show) as $rank => $memory) {
     printf(
-        "%2d. %s #%d  rank %.3f  score %.3f / %.2f  sim %s  fts %.3f  gamets %d\n"
+        "%2d. %s #%d  rank %.3f  score %.3f / %.3f (age +%.3f)  sim %s  fts %.3f  gamets %d\n"
             . "    bonuses: %s  (%s, %s, importance %.2f)\n    %s\n",
         $rank + 1,
         $memory['passes'] ? 'PASS' : '    ',
@@ -220,6 +221,7 @@ foreach (array_slice($scored, 0, $show) as $rank => $memory) {
         $memory['rank'],
         $memory['score'],
         $memory['threshold'],
+        $memory['age_penalty'],
         $memory['similarity'] === null ? '  -  ' : sprintf('%.3f', $memory['similarity']),
         $memory['text_rank'],
         $memory['gamets'],
