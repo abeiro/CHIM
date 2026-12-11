@@ -5,7 +5,7 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.9.1) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.9.2) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
@@ -31,8 +31,9 @@ an extension that uses them raises its `api` range.
 | 1.8.0 | The port gaps: `withoutActions()`, `withEmotions()`, `withEnforcedActions()`, `withListener()`, `game()->say()` and `interrupt()` (`ext.say`, `ext.interrupt`), `tts()`, NPC profile fields, later action results, `cooldown_scope`, `withProviderParams()`, `relationship.changed`, `playthrough.copied`, `playthrough.deleted`, interval workers with `wakeWorker()`, services, `content.lore`, the sync answer's `removed` | built |
 | 1.8.1 | `content.bios`; memories owned by the extension that adds them, recalled only while it is enabled | built |
 | 1.8.2 | The author kit: `new`, dev-mode `link` and `unlink` (source `dev`, capability `dev_links`), `ExtensionTestCase` | built |
-| 1.9.1 | Manifest `image` (a picture on Server Plugins, served at `/api/v1/extensions/<id>/image`) | built |
 | 1.9.0 | Custom web pages: the manifest `web` folder served at `/ui/ext/<id>/web/`, page `url` and `frame` (`none`, `nav`, `shell`), reserved page ids `web` and `assets`, `ExtensionWebRequest`, `window.chimExtension`, the `new --with web` part. Capability: `web_pages` | built |
+| 1.9.1 | Manifest `image` (a picture on Server Plugins, served at `/api/v1/extensions/<id>/image`) | built |
+| 1.9.2 | Game problems with plugin folders saved for Server Plugins (`POST extensions/sync/problem`); refused folders remembered by hash, not uploaded every launch; a refused downgrade keeps the newer copy running; the settings form for plugin pages (`components/extension-settings.twig`, `assets/extension-settings.js`); `pack` runs `php -l`; `help`; scaffold `homepage`/`image` stubs, `build.ps1 -Compile`/`-Zip`. Capability: `extension_problems` | built |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
@@ -94,5 +95,7 @@ the data. A version lower than the installed one is a downgrade ([sync.md](sync.
 ## Where the spec lives
 
 This folder is the source of truth for the plugin format. chevo's `extensions/README.md` and
-`extensions/CREATING_AN_EXTENSION.md` stay the detailed reference for built server parts. When a
+`extensions/CREATING_AN_EXTENSION.md` stay the detailed reference for built server parts. Both
+repositories are private for now; anyone with DwemerDistro can read chevo's copies at
+`/opt/chevo/extensions/` inside its WSL distro. When a
 change ships, its PR updates both places and changes the matching "later" marks here to "built".

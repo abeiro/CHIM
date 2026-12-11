@@ -16,7 +16,7 @@ Goal: an NPC may decide to give the player a torch. The game does the giving.
   "id": "torch-bearer",
   "name": "Torch Bearer",
   "version": "1.0.0",
-  "api": "^1.6",
+  "api": "^1.9.2",
   "entry": "TorchBearer\\TorchBearerExtension",
   "autoload": {"psr-4": {"TorchBearer\\": "src/"}},
   "hooks": ["dialogue.context.sections", "extension.action.completed"],
@@ -93,7 +93,7 @@ Add `"confirmation": "prisma_action"` to ask the player first.
 
 ## Variations (API 1.8.0)
 
-- **One torch for the whole party.** Add `"cooldown_scope": "all"` (and raise `api` to `^1.8`). The
+- **One torch for the whole party.** Add `"cooldown_scope": "all"`. The
   300 seconds then count across every NPC, not per NPC.
 - **Hide it in some turns.** Return null from `description()` to hide this action. To hide a core
   action too, return `$payload->withoutActions(['give_item_to'])` from a

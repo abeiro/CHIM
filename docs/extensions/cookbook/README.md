@@ -1,7 +1,7 @@
 # Cookbook
 
 Five recipes for common plugin types. Each one lists the parts it uses and the API version that
-built them. Every part used here is built (chevo extension API 1.9.0). Code is short on purpose; see
+built them. Every part used here is built (chevo extension API 1.9.2). Code is short on purpose; see
 [server-api.md](../server-api.md) for every method.
 
 Start a new plugin with `php bin/extensions.php new <id>` and run it from your folder with `link`

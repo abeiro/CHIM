@@ -17,7 +17,7 @@ Goal: a survival mod tells NPCs how hungry the player is.
   "id": "hunger-notes",
   "name": "Hunger Notes",
   "version": "1.0.0",
-  "api": "^1.4",
+  "api": "^1.9.2",
   "entry": "HungerNotes\\HungerNotesExtension",
   "autoload": {"psr-4": {"HungerNotes\\": "src/"}},
   "hooks": ["game.event.recorded", "dialogue.context.sections"],

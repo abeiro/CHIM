@@ -16,9 +16,9 @@ that came from a mod and is missing from the game is disabled.
 | Mod rolled back to an older version | The newer copy's `.down.sql` files run for the migrations the older copy lacks, then the older copy runs. Missing a `.down.sql`: refused (`cannot_downgrade`). |
 | Mod removed | Disabled at the next connect (reason `absent`). Data kept. |
 | Mod returns | Re-enabled. No data lost. |
-| User disables it on the Extensions page | Stays off. Sync never re-enables it. |
-| chevo auto-disables it (5 failures in 10 minutes) | Stays off, even when a new version arrives. The user re-enables it on the Extensions page. |
-| User presses "Delete data" | `uninstall(true)`, every `.down.sql`, tables with the extension's prefix dropped, store copy deleted, row removed. If the game still has the folder, the next sync installs it fresh. |
+| User disables it on Server Plugins | Stays off. Sync never re-enables it. |
+| chevo auto-disables it (5 failures in 10 minutes) | Stays off, even when a new version arrives. The user re-enables it on Server Plugins. |
+| User uninstalls it on Server Plugins | Row and store copy removed. With "also delete its data": `uninstall(true)`, every `.down.sql`, and tables with the extension's prefix dropped; without it the data stays. Either way, if the game still has the folder, the next sync installs it again, enabled. |
 | chevo redeployed | Untouched: installed copies live outside chevo's code tree. |
 
 ## Overview
@@ -361,12 +361,13 @@ registry to the new copy; enable unless sticky; signal the worker supervisor.
 
 | Situation | Result |
 |---|---|
-| `error` or `missing` in the request | `failed` / `missing_plugin`. Not in `need`. A running copy keeps running. |
+| `error` or `missing` in the request | `failed` / `missing_plugin`. Not in `need`. A running copy keeps running. Saved for Server Plugins (API 1.9.2). |
+| Same `folder_hash` as a copy refused before (API 1.9.2) | No upload. The same status as last time, while the server's extension API and the active copy are unchanged. Not for `missing_extension` or `conflict`, which are asked for again every sync. |
 | `user_disabled` | Stays `user_disabled`. A new version is still uploaded and installed, and stays off. |
 | `auto_disabled` | Stays `failed`, `auto_disabled`. A new version is still uploaded and installed, and stays off. |
 | New id | `need`, then install and enable. |
 | New `folder_hash`, higher or same version | `need`, then install as an upgrade. |
-| New `folder_hash`, lower version | `need`. Then run the active copy's `.down.sql` files for migrations the older copy lacks, newest first, and switch. One missing: `incompatible`, `cannot_downgrade`; the newer copy stays installed but off, and nothing is dropped. |
+| New `folder_hash`, lower version | `need`. Then run the active copy's `.down.sql` files for migrations the older copy lacks, newest first, and switch. One missing: the older copy is refused (`incompatible`, `cannot_downgrade`); the newer copy keeps running as it was, and nothing is dropped. |
 | Same `folder_hash` as the active copy | No upload. Enable it if it was `absent`. |
 | Id not in the request (`source` `mod`) | `disabled`, `absent`. Data kept. |
 | Install or migration fails | The failed migration is rolled back. A previous copy stays active if there is one. The new copy is `failed` with `last_error`. |

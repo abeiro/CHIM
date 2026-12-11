@@ -1,8 +1,8 @@
 # UI pages, assets and settings
 
-Status: built (API 1.5, step 2; custom web pages API 1.9.0). The
-Extensions page (built, labelled **Server Plugins** in the Settings menu,
-`/ui/configuration?tab=serverplugins`) lists extensions and edits their settings.
+Status: built (API 1.5, step 2; custom web pages API 1.9.0; settings form API 1.9.2). The
+**Server Plugins** page (Settings menu, `/ui/configuration?tab=serverplugins`) lists plugins as
+cards. Each plugin's own page is its control panel: settings, logs and data go there.
 
 ## Plugin pages
 
@@ -13,17 +13,20 @@ Declare each page in the manifest [`pages`](manifest.md#pages):
 ```
 
 - The page opens at `/ui/ext/<id>/<page id>`, for example `/ui/ext/shrine-blessings/blessings`.
-- Enabled extensions' pages are listed in a new **Plugins** section of the **Settings** menu, next
-  to the Server Plugins page. A disabled extension's pages answer 404.
-- At most 8 pages per extension.
+- **Open** on the plugin's Server Plugins card shows its **first** page inside Server Plugins
+  (`?tab=serverplugins&plugin=<id>`), in a frame that grows with the page. There is no menu entry
+  per plugin. A disabled extension's pages answer 404.
+- Make one page and use tabs inside it. The manifest allows 8 pages, but only the first opens from
+  the card; link any others from it.
 - A page uses either a Twig `template` (below) or, since API 1.9, a `url` in the extension's own
   web folder ([custom web pages](#custom-web-pages)).
 
 ### Templates
 
 Templates live in the extension's `ui/` folder. chevo adds that folder to Twig under the namespace
-`@ext_<snake>`. A page template extends chevo's shared page shell, as every core page does (see
-chevo `ui/README.md`, "Shared shell contract"):
+`@ext_<snake>`. A page template extends chevo's shared page shell, as every core page does (the
+contract is in chevo's `ui/README.md`, readable at `/opt/chevo/ui/README.md` in the DwemerDistro
+WSL install):
 
 ```twig
 {% extends "herika-shell.twig" %}
@@ -149,7 +152,8 @@ current directory, like a page on a web server.
 - It may instead `return` a PSR-7 `ResponseInterface`, which is sent as it is.
 - The extension registers first, as before a route, so its `src/` classes autoload.
 - An extension that cannot load answers 503 with the error panel. A file that throws answers 500
-  with the error panel and counts as a failure of the extension; the Log tab shows it.
+  with the error panel and counts as a failure of the extension. The chevo log has the details
+  (`[Extensions]` lines naming the id), and the Server Plugins card shows the last error.
 - Plugins are trusted code. A PHP file has the same power as the entry class.
 
 Two variables are set:
@@ -219,38 +223,61 @@ Files in the extension's `assets/` folder are served read-only at `/ui/ext/<id>/
 - `..` and paths outside `assets/` answer 404.
 - PHP reads the same files from disk through `__DIR__`.
 
-## Settings dialog
+## Settings form
 
-Built: the Extensions page has a settings dialog that renders the manifest `settings` and saves
-with `PATCH /api/v1/extensions/<id>/settings`.
+Built (API 1.9.2). There is no settings dialog. A plugin's settings change on its own page, with
+chevo's settings form. Include it once in the page:
 
-Built (API 1.5), fixing that dialog rather than building a new page:
+- Twig page: `{{ include('components/extension-settings.twig') }}`.
+- Web folder page: the element and the script below (`$h` is `htmlspecialchars`, as in the scaffold).
 
-- `llm_connector` and `tts_connector` settings show a picker of the user's connectors, not a number
-  box.
-- `text` settings get a multi-line box; `enum` a select; `boolean` a switch.
-- `per_npc` settings get an "NPC overrides" list: pick an NPC, set its value, remove it.
-- Descriptions show under each field.
+```php
+<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>
+<script src="<?= $h($web->uiBase) ?>/assets/extension-settings.js"></script>
+```
 
-## Extensions page
+The form (chevo's `ui/assets/extension-settings.js`):
 
-Built: list, details, typed settings, enable and disable, and (API 1.5):
+- Lists every setting the manifest declares, with its `label` and `description`.
+- `boolean` is a checkbox, `text` a multi-line box, `enum` a select, and `llm_connector` and
+  `tts_connector` a picker of the user's connectors ("Global default" is `0`). Other types are
+  text or number boxes.
+- **Save settings** sends only the changed values with `PATCH /api/v1/extensions/<id>/settings`.
+- `per_npc` overrides are not in the form. Set them with `PATCH /api/v1/extensions/<id>/npc-settings`
+  from your own page, or leave them out.
+
+The `new` scaffold's `page` and `web` parts already include it. `php bin/extensions.php settings`
+does the same from the command line.
+
+## Server Plugins page
+
+Built (chevo #785–#796). Installed plugins show as cards, up to four per row.
 
 | Part | Shows |
 |---|---|
-| List | Plugin, description, installed version, status, a Plugin Page button and Uninstall |
-| Details | Status with source (`mod`, `bundled`, `manual`, `dev`) and installed version, pages (links), hooks, permissions, actions, event types, workers, tables owned (`ext_<snake>_*`), README |
-| Warning | "This extension turns off line streaming" for extensions that use `dialogue.reply.parsed` or `dialogue.listener.resolved` |
-| Log tab | The extension's log lines (`Extension:<id>`), hook errors, the auto-disable reason and slow handlers over 50 ms. Newest first, filtered by level. |
-| Buttons | Enable, Disable, Delete data. Delete data asks for confirmation and names the tables it drops. |
+| Picture | The manifest [`image`](manifest.md#fields), or the plugin's initial |
+| Version line | `Installed <version>`; `Latest <tag>` and an **Update available** badge when `homepage` is a GitHub repository with releases; the source when it is not `mod` (for example **Dev (linked folder)**) |
+| Notes | The state and its reason, the last error, "Turns off line streaming" for `dialogue.reply.parsed` or `dialogue.listener.resolved`, and any problem the game reported about the mod folder (below) |
+| **Open** | The plugin's first page, inside Server Plugins. Only while enabled. |
+| **Download** | Green button to `https://github.com/<owner>/<repo>/releases`, when `homepage` is a GitHub repository |
+| **Enable** / **Disable** | Switches it. Enable is the only way back for a plugin the user or chevo switched off. |
+| **Uninstall…** | Only while disabled. Asks first, with an option to also delete its data. |
 
-Enable on an `auto_disabled` or `user_disabled` extension is the only way to turn it back on.
-
-The page does not check for updates and has no Upgrade button (chevo #785). It shows only the
-installed version. A plugin updates when the game syncs a newer copy from its mod
-([sync.md](sync.md)). Scan Extensions Folder is only for bundled or hand-copied folders. A changed
-folder stops an enabled extension and shows in its status. The `upgrade` command
-([author-kit.md](author-kit.md#commands)) and the server's upgrade route are unchanged.
+- **Uninstall comes back.** While the plugin's mod is installed, the next Skyrim launch installs
+  it again, switched on. To keep it off, Disable it, or remove the mod in MO2 or Vortex first.
+- **Problems from the game** (API 1.9.2). A bad manifest, a bad layout, a folder that is too big, a
+  missing game plugin or a failed upload shows on the card. A plugin that never installed gets a
+  **Not installed** card of its own ([sync.md](sync.md#54-problem-report-api-192)).
+- **No updates here.** There is no Upgrade button. A plugin updates when the game syncs a newer
+  copy from its mod ([sync.md](sync.md)). A changed folder stops an enabled extension and shows in
+  its status. The `upgrade` command ([author-kit.md](author-kit.md#commands)) and the server's
+  upgrade route are unchanged.
+- **Scan server folder (advanced)…** under the cards reads chevo's own `extensions/` folder, for
+  bundled or hand-copied plugins only.
+- **Plugin browser** below the cards: public GitHub repositories with the topic `chim4-plugin`
+  (the **CHIM 4** tab) or `chim-plugin` (the **CHIM** tab, old CHIM plugins that need porting).
+  See [Publish your plugin](author-kit.md#publish-your-plugin).
+- The cards do not show the README, permissions or logs. Put what users need on your page.
 
 ## In-game page entry
 

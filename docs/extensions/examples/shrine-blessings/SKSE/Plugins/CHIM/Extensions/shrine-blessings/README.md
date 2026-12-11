@@ -8,6 +8,6 @@ themselves.
 - Writes the prompt of the comment a nearby NPC makes after a prayer.
 - Offers NPCs the `GrantBlessing` action. The player confirms it, the game casts the blessing, and
   the NPC says one line afterwards.
-- Shows a Blessings page and a `GET /api/v1/ext/shrine-blessings/blessings` route.
+- Shows a Blessings page, with its settings form, and a `GET /api/v1/ext/shrine-blessings/blessings` route.
 
-Needs `ShrineBlessings.esp` and CHIM 4 with chevo extension API 1.6 or newer.
+Needs `ShrineBlessings.esp` and CHIM 4 with chevo extension API 1.9.2 or newer.

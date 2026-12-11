@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/abeiro/CHIM_4/blob/unstable/docs/extensions/extension.schema.json",
+  "$id": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/extensions/extension.schema.json",
   "title": "CHIM 4 extension manifest (extension.json)",
-  "description": "chevo's extension manifest (extension API 1.9.0). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
+  "description": "chevo's extension manifest (extension API 1.9.2). See docs/extensions/manifest.md. The server's ManifestReader is the final judge; this schema catches typos and shapes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api", "entry", "autoload"],
@@ -32,7 +32,7 @@
       }
     },
     "license": {"type": "string", "maxLength": 100},
-    "homepage": {"type": "string", "maxLength": 500},
+    "homepage": {"description": "Your GitHub repository, https://github.com/<owner>/<repo>: gives Server Plugins a Download button, the latest release and an Update available badge.", "type": "string", "maxLength": 500},
     "image": {"description": "API 1.9.1: a picture shown on Server Plugins; a .png, .jpg, .jpeg, .webp or .gif file under assets/, at most 1 MiB.", "type": "string", "pattern": "^assets/([A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP]|[gG][iI][fF])$"},
     "api": {"$ref": "#/$defs/range"},
     "php": {"$ref": "#/$defs/range"},

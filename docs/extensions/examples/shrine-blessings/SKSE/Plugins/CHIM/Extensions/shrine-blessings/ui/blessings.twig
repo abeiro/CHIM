@@ -1,6 +1,7 @@
 {#
   The Blessings page at /ui/ext/shrine-blessings/blessings: prayers and blessings in the active
-  playthrough, newest first. The page handler in ShrineBlessingsExtension gives "blessings".
+  playthrough, newest first, then the plugin's settings. The page handler in ShrineBlessingsExtension
+  gives "blessings".
 #}
 {% extends 'herika-shell.twig' %}
 {% import 'components/ui.twig' as ui %}
@@ -21,5 +22,7 @@
         {% endfor %}
         </tbody>
     </table>
+    {# The settings form for extension.json's "settings" (API 1.9.2); it saves through chevo's settings route. #}
+    {{ include('components/extension-settings.twig') }}
 </div>
 {% endblock %}
