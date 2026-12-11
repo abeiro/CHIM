@@ -1,11 +1,11 @@
-// Scoped changes to how CHIM treats one NPC during a plugin's scene (docs/extensions/server-api.md, "Overrides"):
+// Scoped changes to how CHIM treats one NPC during a plugin's scene (docs/plugins/server-api.md, "Overrides"):
 // mute, busy, listen_distance and comment_cooldown. A plugin starts one with CHIM_API.BeginOverride, or its server
-// half with game()->beginOverride (RPC ext.override). Every override ends on EndOverride with the same scope, on a
+// half with game()->beginOverride (RPC plugin.override). Every override ends on EndOverride with the same scope, on a
 // game load and when the player moves to another place (interior cell or worldspace), so a scene that ends badly
 // never leaves the NPC changed.
 //
 // This class is also the one place that tells the server what the game began or ended
-// (POST /api/v1/extensions/override): a Papyrus override's begin and end, a busy-mouth mark as scope mouth:<rid> with
+// (POST /api/v1/plugins/override): a Papyrus override's begin and end, a busy-mouth mark as scope mouth:<rid> with
 // key busy, and "clear" on each load and each change of place. Overrides the server sent are already known there.
 
 #pragma once
@@ -20,14 +20,14 @@
 #include <vector>
 
 namespace chim {
-    // The one override registry of the plugin. Public methods are safe from any thread unless noted.
+    // The one override registry of chim.dll. Public methods are safe from any thread unless noted.
     class NpcOverrides {
     public:
         static constexpr auto KEY_MUTE = "mute";
         static constexpr auto KEY_BUSY = "busy";
         static constexpr auto KEY_LISTEN_DISTANCE = "listen_distance";
         static constexpr auto KEY_COMMENT_COOLDOWN = "comment_cooldown";
-        static constexpr auto REPORT_PATH = "/api/v1/extensions/override";
+        static constexpr auto REPORT_PATH = "/api/v1/plugins/override";
         // Busy-mouth marks are reported under this scope prefix and the NPC's rid; Papyrus scopes may not use it.
         static constexpr auto MOUTH_SCOPE_PREFIX = "mouth:";
         static constexpr std::size_t MAX_OVERRIDES = 256;

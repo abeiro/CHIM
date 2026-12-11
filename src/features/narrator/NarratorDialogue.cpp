@@ -116,7 +116,7 @@ namespace chim {
             std::string trigger;
             // For a trigger line, the manualWork count its decision saw; any manual work since retires it.
             std::uint64_t manualSeen = 0;
-            // Extension turn only: hears the server's status and skip reason.
+            // Plugin turn only: hears the server's status and skip reason.
             std::function<void(int, const std::string&)> answer;
             // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
             std::shared_ptr<QuestRelease> questRelease;
@@ -842,9 +842,9 @@ namespace chim {
             }
             const auto kind = field(argTrigger, "kind");
             const bool welcome = kind == "welcome";
-            // An extension turn is automatic like random and bored, but its occurrence is the turn, not the operation.
-            const bool extension = kind == "extension";
-            const bool automatic = kind == "random" || kind == "bored" || extension;
+            // A plugin turn is automatic like random and bored, but its occurrence is the turn, not the operation.
+            const bool plugin = kind == "plugin";
+            const bool automatic = kind == "random" || kind == "bored" || plugin;
             if (!argTrigger.is_null() && ((!welcome && !automatic) || (automatic && !Uuid::isValid(field(argTrigger, "occurrence_id"))))) {
                 return false;
             }
@@ -853,7 +853,7 @@ namespace chim {
             if (smartWait && !Uuid::isValid(argBook->rid)) {
                 return false;
             }
-            const auto id = automatic && !extension ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
+            const auto id = automatic && !plugin ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (!argTurn.addressee.object.is_null()) {
@@ -901,7 +901,7 @@ namespace chim {
                     return false;
                 }
                 pending = reply;
-                if (automatic && !extension) {
+                if (automatic && !plugin) {
                     triggerReceipt = TriggerReceipt{id};
                 }
             }
@@ -3678,11 +3678,11 @@ namespace chim {
         return startTrigger(*witness, manualSeen, *decision.occurrence, "random", Uuid::random());
     }
 
-    bool NarratorDialogue::requestExtensionTurn(const LoadSession& argSession, const std::string& argTurnId,
+    bool NarratorDialogue::requestPluginTurn(const LoadSession& argSession, const std::string& argTurnId,
         std::function<void(int, const std::string&)> argAnswer) {
         // The same quiet narrator and checkpoint steps as a trigger line, without a trigger decision or receipt.
         const auto waiting = [&argTurnId](const char* argReason) {
-            spdlog::info("extension_turn_waiting turn_id={} speaker=narrator reason={}", argTurnId, argReason);
+            spdlog::info("plugin_turn_waiting turn_id={} speaker=narrator reason={}", argTurnId, argReason);
             return false;
         };
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || !Uuid::isValid(argTurnId)) {
@@ -3713,13 +3713,13 @@ namespace chim {
             }
             return waiting("not_idle");
         }
-        Json trigger{{"kind", "extension"}, {"occurrence_id", argTurnId}};
+        Json trigger{{"kind", "plugin"}, {"occurrence_id", argTurnId}};
         if (!generate(NarratorDialogue::Turn{*operation, admission, *addressee}, std::move(scene), false, false, std::move(trigger), std::nullopt,
                 manualSeen, std::move(argAnswer))) {
             NarratorCheckpoint::abandon(*operation);
             return waiting("not_queued");
         }
-        spdlog::info("extension_turn_requested turn_id={} speaker=narrator", argTurnId);
+        spdlog::info("plugin_turn_requested turn_id={} speaker=narrator", argTurnId);
         return true;
     }
 

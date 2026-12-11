@@ -1,12 +1,12 @@
-// The game API for CHIM 4 plugins (docs/extensions/game-api.md): the CHIM_API Papyrus natives this class owns and
-// the mod events plugins listen for. The reference script is papyrus/Source/CHIM_API.psc, a byte copy of
-// docs/extensions/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
-// (SendContextEvent, RequestComment, SetMouthBusy, IsMouthBusy) and PluginActions (the action registry).
+// The game API for CHIM 4 plugins (docs/plugins/game-api.md), game API version 2: the CHIM_API Papyrus natives this
+// class owns and the mod events plugins listen for. The reference script is papyrus/Source/CHIM_API.psc, a byte copy
+// of docs/plugins/CHIM_API.psc. Natives that reuse older implementations are bound by their owners: Papyrus
+// (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).
 //
-// Mod events sent here: CHIM_Ready, CHIM_ExtensionsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
-// CHIM_Ext_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken and ExtensionSync
-// CHIM_ExtensionRemoved, and DialogueRequests CHIM_ExtensionCommentResult, through sendModEvent. CHIM_SpeechStarted
-// and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
+// Mod events sent here: CHIM_Ready, CHIM_PluginsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
+// CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken, PluginSync
+// CHIM_PluginRemoved and PluginTurns CHIM_PluginTurnResult, through sendModEvent. CHIM_SpeechStarted and
+// CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
 #pragma once
@@ -24,28 +24,28 @@
 
 namespace chim {
     // The CHIM_API natives and plugin mod events. Public methods are safe from any thread unless noted.
-    class ExtensionApi {
+    class PluginApi {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
-        // Game API version and the additive level within it (versioning.md).
-        static constexpr std::int32_t API_VERSION = 1;
-        static constexpr std::int32_t API_LEVEL = 2;
+        // Game API version and the additive level within it (versioning.md). Version 2 started at level 0.
+        static constexpr std::int32_t API_VERSION = 2;
+        static constexpr std::int32_t API_LEVEL = 0;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
-        static constexpr auto EXTENSIONS_READY_EVENT = "CHIM_ExtensionsReady";
+        static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
         static constexpr auto SERVER_CONNECTED_EVENT = "CHIM_ServerConnected";
         static constexpr auto SERVER_LOST_EVENT = "CHIM_ServerLost";
         static constexpr auto CONFIRMED_EVENT = "CHIM_Confirmed";
         static constexpr auto LINE_SPOKEN_EVENT = "CHIM_LineSpoken";
         static constexpr auto MENU_OPENED_EVENT = "CHIM_MenuOpened";
         static constexpr auto MENU_CLOSED_EVENT = "CHIM_MenuClosed";
-        static constexpr auto EXTENSION_REMOVED_EVENT = "CHIM_ExtensionRemoved";
-        // Level 2: how an extension comment ended (DialogueRequests sends it).
-        static constexpr auto COMMENT_RESULT_EVENT = "CHIM_ExtensionCommentResult";
+        static constexpr auto PLUGIN_REMOVED_EVENT = "CHIM_PluginRemoved";
+        // How a turn of CHIM_API.RequestTurn ended (PluginTurns sends it).
+        static constexpr auto TURN_RESULT_EVENT = "CHIM_PluginTurnResult";
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
 
-        static constexpr auto ACTOR_STATE_PATH = "/api/v1/extensions/actor-state";
+        static constexpr auto ACTOR_STATE_PATH = "/api/v1/plugins/actor-state";
         static constexpr std::size_t MAX_CONFIRM_TEXT_CHARACTERS = 200;
         static constexpr std::size_t MAX_CONFIRM_TOKEN_BYTES = 128;
         static constexpr auto CONFIRM_TIMEOUT = std::chrono::seconds(30);
@@ -54,7 +54,7 @@ namespace chim {
         static constexpr std::size_t MAX_ACTOR_STATES = 256;
 
         // Returns the shared instance. It lives for the whole process.
-        static ExtensionApi& get();
+        static PluginApi& get();
 
         // SKSE Papyrus callback, from Papyrus::registerFunctions: binds this class's CHIM_API natives.
         static void bind(RE::BSScript::IVirtualMachine* argVm);
@@ -92,7 +92,7 @@ namespace chim {
         // Any thread, when a load begins: a waiting Confirm question is answered as cancelled.
         void onGameEnding();
 
-        // Game thread: asks Allow or Cancel for an extension action with confirmation "prisma_action". argDone hears
+        // Game thread: asks Allow or Cancel for a plugin action with confirmation "prisma_action". argDone hears
         // the answer once on the game thread (1 allowed, 0 cancelled or interrupted, -1 no answer within argTimeout);
         // a load drops the question without an answer. False when the prompt cannot be shown now.
         bool askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone);
@@ -111,7 +111,7 @@ namespace chim {
             std::function<void(int)>              done;
         };
 
-        ExtensionApi() = default;
+        PluginApi() = default;
 
         // Game thread: shows the Allow and Cancel question for CHIM_API.Confirm, or with argDone for an action. False
         // when it cannot be shown.
@@ -136,10 +136,10 @@ namespace chim {
         static bool releaseActor(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argScopeId);
         static bool resumeActor(RE::StaticFunctionTag*, std::string argScopeId);
         static bool confirm(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argText, std::string argToken);
-        static std::int32_t getExtensionStatus(RE::StaticFunctionTag*, std::string argId);
-        static std::string getExtensionVersion(RE::StaticFunctionTag*, std::string argId);
-        static bool isExtensionEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion);
-        static std::string getExtensionSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey);
+        static std::int32_t getPluginStatus(RE::StaticFunctionTag*, std::string argId);
+        static std::string getPluginVersion(RE::StaticFunctionTag*, std::string argId);
+        static bool isPluginEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion);
+        static std::string getPluginSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey);
         static bool setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds);
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
         static bool completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail);

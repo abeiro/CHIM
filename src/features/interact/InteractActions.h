@@ -1,12 +1,10 @@
-// Load-scoped registry of Papyrus plugin actions, and the player entry that can start one of them.
-// The Papyrus names live on CHIMInteractExtensions.psc. InteractView calls beginPlayerAction
+// Load-scoped registry of Papyrus Interact actions, and the player entry that can start one of them. The Papyrus
+// names are CHIM_API.RegisterInteractAction, UnregisterInteractAction, IsInteractActionPending and
+// CompleteInteractAction; the handler event is OnChimInteractAction. These actions are game-only: the player picks
+// them in the Interact chooser, or a free-text Interact plan runs one as a step. InteractView calls beginPlayerAction
 // after validating the player's choice.
-// See docs/design/plugin-actions.md.
 
 #pragma once
-
-#include "features/dialogue/ActionReceipts.h"
-#include "features/dialogue/DialoguePluginAction.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -23,13 +21,10 @@
 namespace chim {
     // One process-wide registry. Registrations belong to the current load and are discarded when
     // that load ends. A handler form owns each action id until it unregisters or the load ends.
-    class PluginActions {
+    class InteractActions {
     public:
-        static constexpr std::int32_t API_VERSION = 1;
-        static constexpr auto SCRIPT_NAME = "CHIMInteractExtensions";
         static constexpr auto READY_EVENT = "CHIM_InteractActionsReady";
-        static constexpr auto ACTION_EVENT = "OnCHIMInteractAction";
-        static constexpr auto DIALOGUE_EVENT = "OnCHIMDialogueAction";
+        static constexpr auto ACTION_EVENT = "OnChimInteractAction";
 
         static constexpr std::uint32_t TARGET_LIVING_ACTOR = 1;
         static constexpr std::uint32_t TARGET_DEAD_ACTOR = 2;
@@ -39,7 +34,7 @@ namespace chim {
         static constexpr std::int32_t ITEM_REQUIRED = 1;
         static constexpr std::int32_t ITEM_FORBIDDEN = 2;
 
-        // RegisterAction results. Positive values are success. The Papyrus script lists the same numbers.
+        // RegisterInteractAction results. Positive values are success. The Papyrus script lists the same numbers.
         static constexpr std::int32_t REGISTERED = 1;
         static constexpr std::int32_t UPDATED = 2;
         static constexpr std::int32_t INVALID_HANDLER = -1;
@@ -70,8 +65,6 @@ namespace chim {
             float maxValue = 0.0f;
             bool wholeNumber = false;
             RE::FormID owner = 0;
-            // Set only by RegisterDialogueAction. RegisterAction clears it on a later update.
-            bool dialogue = false;
             // Moves forward on every stored registration or update. The load epoch is not this number.
             std::uint64_t revision = 0;
         };
@@ -112,29 +105,15 @@ namespace chim {
             std::string requestId;
         };
 
-        // One dialogue start. The ids were copied on the game thread. The receipt is settled by this call.
-        struct DialogueCall {
-            std::string id;
-            std::uint64_t revision = 0;
-            float value = 0.0f;
-            RE::FormID actorId = 0;
-            std::uint32_t actorHandle = 0;
-            std::int64_t characterId = 0;
-            RE::FormID targetId = 0;
-            std::string chainId;
-            LoadSession session;
-            std::optional<ActionReceipt> receipt;
-        };
-
         // The registry. The timer thread starts on the first call to start().
-        static PluginActions& get();
+        static InteractActions& get();
 
         // Called from the plugin entry point, on the game thread. Remembers that thread and starts
         // the deadline timer. The timer waits; it does not poll frames. Shutdown requests a stop,
         // wakes that wait and joins the thread without sitting out an open deadline.
         void start();
 
-        // Binds CHIMInteractExtensions. Called once from Papyrus::registerFunctions when the VM exists.
+        // Binds the CHIM_API Interact natives. Called once from Papyrus::registerFunctions when the VM exists.
         void bind(RE::BSScript::IVirtualMachine* argVm);
 
         // Game thread, after the load epoch has moved. kPreLoadGame and kNewGame call this directly.
@@ -151,13 +130,12 @@ namespace chim {
         // not on a timer.
         std::vector<Descriptor> eligible(RE::TESObjectREFR* argTarget, bool argHasItem);
 
-        // Game thread. Starts one player-only registration from the Interact chooser.
-        // A dialogue opt-in is not started here. argItemBase is read-only context and may be
-        // null; this call does not move inventory. One attempt at a time. The handler gets
+        // Game thread. Starts one registration from the Interact chooser. argItemBase is read-only context and
+        // may be null; this call does not move inventory. One attempt at a time. The handler gets
         // ACTION_EVENT and has DEADLINE_SECONDS to report one result.
         BeginResult beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
-        // Game thread. Starts one player-only registration as step argStep of the free-text Interact run argRequestId.
+        // Game thread. Starts one registration as step argStep of the free-text Interact run argRequestId.
         // The run owns the single slot, so InteractCompositions being busy is expected here. The same owner, target,
         // item and value checks as beginPlayerAction apply, and the registration must still be at argRevision (else UNKNOWN_ACTION).
         // The deadline is the earlier of DEADLINE_SECONDS and argCutoff.
@@ -168,25 +146,8 @@ namespace chim {
         // The completion recorded for this load, if the open attempt has already finished.
         std::optional<Completion> playerCompletion() const;
 
-        // Dialogue rows for the current load, at most MAX_LISTED, in id order. Empty when the load is not ready.
-        std::vector<DialoguePluginAction::ListedAction> dialogueDeclarations();
-
-        // The registration copied under the lock, or found false when this load does not have argId.
-        DialoguePluginAction::Registration registrationOf(const std::string& argId);
-
-        // True while the one attempt is open, whether a player or a dialogue line started it.
+        // True while the one attempt is open, whether the chooser or a plan step started it.
         bool attemptOpen() const;
-
-        // Game thread. Rechecks the actor, the target, the load and the exact owner and revision, then
-        // sends DIALOGUE_EVENT. The receipt is posted or dropped here. A player completion is not written.
-        void beginDialogue(DialogueCall argCall);
-
-        // After the event was sent, a newer line closes the attempt with a cancellation receipt.
-        // The same chain leaves it with the handler. Nothing is reversed.
-        void cancelDialogueChain(const std::string& argChainId, const char* argReason);
-
-        // A disconnect drops a dialogue attempt without posting. A player attempt is left as it is.
-        void dropDialogueAttempt();
 
         // Registers the player view's observer. Reports reach it on the game thread in their own load.
         using CompletionHandler = void (*)(const Completion&);
@@ -207,23 +168,8 @@ namespace chim {
             RE::FormID targetFormId = 0;
             std::chrono::steady_clock::time_point deadline;
             bool claimed = false;
-            bool dialogue = false;
             // A step of a free-text Interact plan. Its completion is routed to that run.
             bool planned = false;
-            std::optional<ActionReceipt> receipt;
-            RE::ObjectRefHandle actor;
-            RE::FormID actorFormId = 0;
-            std::uint32_t actorHandle = 0;
-            std::int64_t characterId = 0;
-            std::string chainId;
-        };
-
-        // One dialogue receipt waiting to be posted after the registry lock is released.
-        struct DialogueSettlement {
-            ActionReceipt receipt;
-            bool discard = false;
-            ActionReceipts::Outcome outcome = ActionReceipts::Outcome::UNKNOWN;
-            const char* reason = nullptr;
         };
 
         // True on the thread that called start(), which is the game thread.
@@ -239,13 +185,13 @@ namespace chim {
         // True when this load's registry still names argOwner for argId. The caller holds stateMutex.
         bool ownsLocked(const std::string& argId, RE::FormID argOwner) const;
 
-        // Posts or drops one dialogue receipt. The registry lock is not held.
-        static void publishSettlement(std::optional<DialogueSettlement> argSettlement);
+        // Writes the one player completion and the log line; a plan step's completion goes to its run instead. The
+        // caller holds stateMutex.
+        void recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome, const std::string& argDetail,
+            ReportSource argSource, bool argValid);
 
-        // Writes the one player completion and the log line. A dialogue attempt returns its receipt
-        // instead, and does not touch the player completion. The caller holds stateMutex.
-        std::optional<DialogueSettlement> recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome,
-            const std::string& argDetail, ReportSource argSource, bool argValid, const DialoguePluginAction::ReceiptWords* argDialogueWords);
+        // The next registration revision for this process. The caller holds stateMutex.
+        std::uint64_t takeRevision();
 
         // Claims argRequestId and records a native close, when that attempt is still open.
         bool failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail);
@@ -254,50 +200,42 @@ namespace chim {
         bool dispatch(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
             RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue);
 
-        // Sends DIALOGUE_EVENT to argOwner. The actor is the speaking NPC. The target is the chosen reference.
-        bool dispatchDialogue(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
-            RE::Actor* argActor, RE::TESObjectREFR* argTarget, float argValue);
-
-        // Papyrus RegisterAction, bound from bind().
+        // Papyrus RegisterInteractAction, bound from bind().
         static std::int32_t registerActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
             std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
 
-        // Papyrus RegisterDialogueAction, bound from bind(). The same arguments, opted into dialogue.
-        static std::int32_t registerDialogueNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
-            std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
-
-        // Papyrus RegisterAction and RegisterDialogueAction body. argDialogue selects the dialogue opt-in.
+        // Papyrus RegisterInteractAction body.
         std::int32_t registerAction(RE::TESForm* argHandler, const std::string& argActionId, const std::string& argDescription, std::int32_t argTargets,
-            std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber, bool argDialogue);
+            std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber);
 
-        // Papyrus UnregisterAction, bound from bind().
+        // Papyrus UnregisterInteractAction, bound from bind().
         static bool unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId);
 
-        // Papyrus UnregisterAction body. Removes this form's id. An attempt already dispatched to
-        // that form stays open for CompleteAction; another form still cannot claim it.
+        // Papyrus UnregisterInteractAction body. Removes this form's id. An attempt already dispatched to
+        // that form stays open for CompleteInteractAction; another form still cannot claim it.
         bool unregisterAction(RE::TESForm* argHandler, const std::string& argActionId);
 
-        // Papyrus IsActionPending, bound from bind().
+        // Papyrus IsInteractActionPending, bound from bind().
         static bool actionPendingNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep);
 
-        // Papyrus IsActionPending body. Live target eligibility and current registration, not the
+        // Papyrus IsInteractActionPending body. Live target eligibility and current registration, not the
         // completion check.
         bool actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep);
 
-        // Papyrus CompleteAction, bound from bind().
+        // Papyrus CompleteInteractAction, bound from bind().
         static bool completeActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep, std::string argStatus,
             std::string argDetail);
 
-        // Papyrus CompleteAction body. True only for the call that claims the captured attempt.
+        // Papyrus CompleteInteractAction body. True only for the call that claims the captured attempt.
         // The target and the registration are not read again.
         bool completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
             const std::string& argDetail);
 
         // One registry. Destruction stops the deadline thread, wakes it and joins it.
-        PluginActions() = default;
+        InteractActions() = default;
 
         // The timer member is destroyed before the mutex it waits on. Stop wakes that wait, then join returns.
-        ~PluginActions() = default;
+        ~InteractActions() = default;
 
         std::thread::id gameThreadId;
         bool timerStarted = false;

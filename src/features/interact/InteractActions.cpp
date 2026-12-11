@@ -1,16 +1,13 @@
-// Papyrus plugin-action registry. See PluginActions.h and docs/design/plugin-actions.md.
+// Papyrus Interact-action registry (CHIM_API.RegisterInteractAction). See InteractActions.h.
 
-#include "features/interact/PluginActions.h"
+#include "features/interact/InteractActions.h"
 #include "skyrim/GameTask.h"
 
 #include "features/interact/InteractCompositions.h"
-#include "features/extensions/ExtensionApi.h"
-#include "skyrim/DeprecatedNatives.h"
+#include "features/plugins/PluginApi.h"
 
-#include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
-#include "features/references/ReferenceResolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,9 +16,35 @@
 
 namespace chim {
     namespace {
-        // Papyrus may hand back a string in another case. Empty means the id is not usable.
+        // True when argSegment is a lowercase id part: 1-31 characters, a letter first, then letters, digits or _.
+        bool validSegment(std::string_view argSegment) {
+            if (argSegment.empty() || argSegment.size() > 31 || argSegment[0] < 'a' || argSegment[0] > 'z') {
+                return false;
+            }
+            return std::all_of(argSegment.begin(), argSegment.end(), [](char argCharacter) {
+                return (argCharacter >= 'a' && argCharacter <= 'z') || (argCharacter >= '0' && argCharacter <= '9') || argCharacter == '_';
+            });
+        }
+
+        // Papyrus may hand back a string in another case. Two colons, or the reserved namespace chim, are refused.
+        // Empty means the id is not usable.
         std::string canonicalActionId(std::string_view argActionId) {
-            return DialoguePluginAction::canonicalId(argActionId);
+            std::string id(argActionId);
+            for (char& character : id) {
+                if (character >= 'A' && character <= 'Z') {
+                    character = static_cast<char>(character - 'A' + 'a');
+                }
+            }
+            const auto colon = id.find(':');
+            if (colon == std::string::npos || id.find(':', colon + 1) != std::string::npos) {
+                return {};
+            }
+            const auto name = std::string_view(id).substr(0, colon);
+            const auto action = std::string_view(id).substr(colon + 1);
+            if (name == "chim" || !validSegment(name) || !validSegment(action)) {
+                return {};
+            }
+            return id;
         }
 
         // Keeps whole UTF-8 sequences, turns control or malformed bytes into "?", and stops at argLimit.
@@ -93,39 +116,21 @@ namespace chim {
         }
 
         // True when argTarget is loaded and its kind is one of the flags on argDescriptor.
-        bool targetEligible(const PluginActions::Descriptor& argDescriptor, RE::TESObjectREFR* argTarget) {
+        bool targetEligible(const InteractActions::Descriptor& argDescriptor, RE::TESObjectREFR* argTarget) {
             if (!argTarget || argTarget->IsDeleted() || argTarget->IsDisabled() || !argTarget->Is3DLoaded()) {
                 return false;
             }
             auto* actor = argTarget->As<RE::Actor>();
-            const auto kind = !actor ? PluginActions::TARGET_OBJECT : (actor->IsDead() ? PluginActions::TARGET_DEAD_ACTOR : PluginActions::TARGET_LIVING_ACTOR);
+            const auto kind = !actor ? InteractActions::TARGET_OBJECT : (actor->IsDead() ? InteractActions::TARGET_DEAD_ACTOR : InteractActions::TARGET_LIVING_ACTOR);
             return (argDescriptor.targets & kind) != 0;
         }
 
         // True when argValue sits inside the declared bounds, and is a whole number when required.
-        bool valueAllowed(const PluginActions::Descriptor& argDescriptor, float argValue) {
+        bool valueAllowed(const InteractActions::Descriptor& argDescriptor, float argValue) {
             if (!std::isfinite(argValue) || argValue < argDescriptor.minValue || argValue > argDescriptor.maxValue) {
                 return false;
             }
             return !argDescriptor.wholeNumber || std::floor(argValue) == argValue;
-        }
-
-        // The receipt word for a dialogue close, or unknown when the name is not one this path produces.
-        ActionReceipts::Outcome outcomeFrom(const char* argName) {
-            const std::string_view name = argName ? argName : "";
-            if (name == "refused") {
-                return ActionReceipts::Outcome::REFUSED;
-            }
-            if (name == "cancelled") {
-                return ActionReceipts::Outcome::CANCELLED;
-            }
-            if (name == "expired") {
-                return ActionReceipts::Outcome::EXPIRED;
-            }
-            if (name == "failed") {
-                return ActionReceipts::Outcome::FAILED;
-            }
-            return ActionReceipts::Outcome::UNKNOWN;
         }
 
         // The four words a handler may report. argValid is false for anything else, which is stored as unknown.
@@ -140,38 +145,20 @@ namespace chim {
         }
 
         // Log word for argSource.
-        const char* sourceName(PluginActions::ReportSource argSource) {
-            return argSource == PluginActions::ReportSource::PLUGIN_REPORTED ? "plugin_reported" : "native";
+        const char* sourceName(InteractActions::ReportSource argSource) {
+            return argSource == InteractActions::ReportSource::PLUGIN_REPORTED ? "plugin_reported" : "native";
         }
 
-        // CHIMInteractExtensions.GetApiVersion().
-        std::int32_t getApiVersion(RE::StaticFunctionTag*) {
-            return PluginActions::API_VERSION;
-        }
-
-        // Old and new names of the action natives, for the CHIMInteractExtensions deprecation warnings.
-        constexpr char OLD_GET_API_VERSION[] = "CHIMInteractExtensions.GetApiVersion";
-        constexpr char NEW_GET_API_VERSION[] = "CHIM_API.GetApiVersion";
-        constexpr char OLD_REGISTER_ACTION[] = "CHIMInteractExtensions.RegisterAction";
-        constexpr char NEW_REGISTER_ACTION[] = "CHIM_API.RegisterAction";
-        constexpr char OLD_REGISTER_DIALOGUE[] = "CHIMInteractExtensions.RegisterDialogueAction";
-        constexpr char NEW_REGISTER_DIALOGUE[] = "CHIM_API.RegisterDialogueAction";
-        constexpr char OLD_UNREGISTER_ACTION[] = "CHIMInteractExtensions.UnregisterAction";
-        constexpr char NEW_UNREGISTER_ACTION[] = "CHIM_API.UnregisterAction";
-        constexpr char OLD_ACTION_PENDING[] = "CHIMInteractExtensions.IsActionPending";
-        constexpr char NEW_ACTION_PENDING[] = "CHIM_API.IsActionPending";
-        constexpr char OLD_COMPLETE_ACTION[] = "CHIMInteractExtensions.CompleteAction";
-        constexpr char NEW_COMPLETE_ACTION[] = "CHIM_API.CompleteAction";
     }
 
-    PluginActions& PluginActions::get() {
+    InteractActions& InteractActions::get() {
         // One registry for the process. At exit its destructor stops the deadline thread, wakes the
         // wait and joins it before the mutex and condition variable are destroyed.
-        static PluginActions actions;
+        static InteractActions actions;
         return actions;
     }
 
-    void PluginActions::start() {
+    void InteractActions::start() {
         // The plugin entry point is the game thread. Later player calls are checked against it.
         // The timer is joined from this object's destructor: stop wakes it, then join returns.
         if (timerStarted) {
@@ -188,39 +175,25 @@ namespace chim {
         spdlog::info("plugin_action_timer_started");
     }
 
-    bool PluginActions::onGameThread() const {
+    bool InteractActions::onGameThread() const {
         // start() records the entry-point thread. Before that, no player call is accepted.
         return timerStarted && std::this_thread::get_id() == gameThreadId;
     }
 
-    void PluginActions::bind(RE::BSScript::IVirtualMachine* argVm) {
+    void InteractActions::bind(RE::BSScript::IVirtualMachine* argVm) {
         // False keeps each native on the game thread, because each one reads forms.
         if (!argVm) {
             spdlog::error("plugin_actions_not_registered reason=no_virtual_machine");
             return;
         }
-        // The same natives are CHIM_API's (game-api.md); the CHIMInteractExtensions names stay as aliases that
-        // warn once per load. CHIM_API.GetApiVersion is ExtensionApi's game API version.
-        argVm->RegisterFunction("RegisterAction", ExtensionApi::SCRIPT_NAME, registerActionNative, false);
-        argVm->RegisterFunction("RegisterDialogueAction", ExtensionApi::SCRIPT_NAME, registerDialogueNative, false);
-        argVm->RegisterFunction("UnregisterAction", ExtensionApi::SCRIPT_NAME, unregisterActionNative, false);
-        argVm->RegisterFunction("IsActionPending", ExtensionApi::SCRIPT_NAME, actionPendingNative, false);
-        argVm->RegisterFunction("CompleteAction", ExtensionApi::SCRIPT_NAME, completeActionNative, false);
-        argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, DeprecatedAlias<&getApiVersion, OLD_GET_API_VERSION, NEW_GET_API_VERSION>::call, false);
-        argVm->RegisterFunction("RegisterAction", SCRIPT_NAME,
-            DeprecatedAlias<&PluginActions::registerActionNative, OLD_REGISTER_ACTION, NEW_REGISTER_ACTION>::call, false);
-        argVm->RegisterFunction("RegisterDialogueAction", SCRIPT_NAME,
-            DeprecatedAlias<&PluginActions::registerDialogueNative, OLD_REGISTER_DIALOGUE, NEW_REGISTER_DIALOGUE>::call, false);
-        argVm->RegisterFunction("UnregisterAction", SCRIPT_NAME,
-            DeprecatedAlias<&PluginActions::unregisterActionNative, OLD_UNREGISTER_ACTION, NEW_UNREGISTER_ACTION>::call, false);
-        argVm->RegisterFunction("IsActionPending", SCRIPT_NAME,
-            DeprecatedAlias<&PluginActions::actionPendingNative, OLD_ACTION_PENDING, NEW_ACTION_PENDING>::call, false);
-        argVm->RegisterFunction("CompleteAction", SCRIPT_NAME,
-            DeprecatedAlias<&PluginActions::completeActionNative, OLD_COMPLETE_ACTION, NEW_COMPLETE_ACTION>::call, false);
-        spdlog::info("plugin_actions_registered script={} alias={}", ExtensionApi::SCRIPT_NAME, SCRIPT_NAME);
+        argVm->RegisterFunction("RegisterInteractAction", PluginApi::SCRIPT_NAME, registerActionNative, false);
+        argVm->RegisterFunction("UnregisterInteractAction", PluginApi::SCRIPT_NAME, unregisterActionNative, false);
+        argVm->RegisterFunction("IsInteractActionPending", PluginApi::SCRIPT_NAME, actionPendingNative, false);
+        argVm->RegisterFunction("CompleteInteractAction", PluginApi::SCRIPT_NAME, completeActionNative, false);
+        spdlog::info("interact_actions_registered script={}", PluginApi::SCRIPT_NAME);
     }
 
-    void PluginActions::runTimer(std::stop_token argStop) {
+    void InteractActions::runTimer(std::stop_token argStop) {
         // One wait per open attempt. The 15 seconds are steady-clock time, including while the game
         // is paused. Recording the timeout does not read the game: the ids were copied when the
         // attempt started. Stop wakes the wait so join does not sit out that deadline.
@@ -241,62 +214,32 @@ namespace chim {
                 continue;
             }
             pending->claimed = true;
-            const auto timeoutWords = pending->dialogue ? DialoguePluginAction::handlerTimeout() : DialoguePluginAction::ReceiptWords{};
-            auto settlement = recordLocked(*pending, "unknown", "unknown", "The plugin handler did not report within 15 seconds; it will not be repeated.",
-                ReportSource::NATIVE, true, pending->dialogue ? &timeoutWords : nullptr);
+            recordLocked(*pending, "unknown", "unknown", "The plugin handler did not report within 15 seconds; it will not be repeated.", ReportSource::NATIVE,
+                true);
             pending.reset();
-            lock.unlock();
-            publishSettlement(std::move(settlement));
-            lock.lock();
         }
     }
 
-    void PluginActions::purgeLocked() {
+    void InteractActions::purgeLocked() {
         // Entries from an earlier load are not revived.
         const auto epoch = LoadEpoch::current();
         std::erase_if(registry, [epoch](const auto& argEntry) { return argEntry.second.generation != epoch; });
     }
 
-    bool PluginActions::ownsLocked(const std::string& argId, RE::FormID argOwner) const {
+    bool InteractActions::ownsLocked(const std::string& argId, RE::FormID argOwner) const {
         // The generation has to be the load being played, not merely the newest epoch number.
         const auto found = registry.find(argId);
         return found != registry.end() && LoadEpoch::isReady(found->second.generation) && found->second.descriptor.owner == argOwner;
     }
 
-    void PluginActions::publishSettlement(std::optional<DialogueSettlement> argSettlement) {
-        // The caller has already released the registry lock. A stale load is not posted.
-        if (!argSettlement) {
-            return;
-        }
-        if (argSettlement->discard || !LoadEpoch::matches(argSettlement->receipt.session)) {
-            ActionReceipts::get().discard(argSettlement->receipt);
-            return;
-        }
-        ActionReceipts::get().report(argSettlement->receipt, argSettlement->outcome, argSettlement->reason);
-    }
-
-    std::optional<PluginActions::DialogueSettlement> PluginActions::recordLocked(const Pending& argPending, const std::string& argRawStatus,
-        const std::string& argOutcome, const std::string& argDetail, ReportSource argSource, bool argValid,
-        const DialoguePluginAction::ReceiptWords* argDialogueWords) {
-        // One player slot. A dialogue attempt keeps that slot empty and returns the receipt to post later.
+    void InteractActions::recordLocked(const Pending& argPending, const std::string& argRawStatus, const std::string& argOutcome,
+        const std::string& argDetail, ReportSource argSource, bool argValid) {
+        // One player slot; a plan step reports to its run instead.
         std::string diagnostic = argRawStatus.substr(0, 24);
         for (char& character : diagnostic) {
             if (character < ' ' || character > '~') {
                 character = '?';
             }
-        }
-        if (argPending.dialogue) {
-            spdlog::info("plugin_action_completed request_id={} step={} action={} handler={:08X} outcome={} source={} valid={} raw={} epoch={}",
-                argPending.requestId, argPending.step, argPending.descriptor.id, argPending.descriptor.owner,
-                argDialogueWords ? argDialogueWords->outcome : argOutcome, sourceName(argSource), argValid, diagnostic, argPending.epoch);
-            if (!argPending.receipt || !argDialogueWords) {
-                return std::nullopt;
-            }
-            DialogueSettlement settlement;
-            settlement.receipt = *argPending.receipt;
-            settlement.outcome = outcomeFrom(argDialogueWords->outcome);
-            settlement.reason = argDialogueWords->reason;
-            return settlement;
         }
         if (argPending.planned) {
             // A plan step never touches the chooser's completion. The run records it on the game thread.
@@ -313,7 +256,7 @@ namespace chim {
                     }
                 });
             }
-            return std::nullopt;
+            return;
         }
         Completion done;
         done.requestId = argPending.requestId;
@@ -335,50 +278,22 @@ namespace chim {
                 }
             });
         }
-        return std::nullopt;
     }
 
-    bool PluginActions::failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail) {
+    bool InteractActions::failAttempt(const std::string& argRequestId, const char* argOutcome, const char* argDetail) {
         // Used when the event was not sent. A handler that already claimed the attempt keeps its report.
-        std::unique_lock lock(stateMutex);
+        std::lock_guard lock(stateMutex);
         if (!pending || pending->requestId != argRequestId || pending->claimed) {
             return false;
         }
         pending->claimed = true;
-        auto settlement = recordLocked(*pending, argOutcome, argOutcome, argDetail, ReportSource::NATIVE, true, nullptr);
+        recordLocked(*pending, argOutcome, argOutcome, argDetail, ReportSource::NATIVE, true);
         pending.reset();
         timerCv.notify_all();
-        lock.unlock();
-        publishSettlement(std::move(settlement));
         return true;
     }
 
-    bool PluginActions::dispatchDialogue(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
-        RE::Actor* argActor, RE::TESObjectREFR* argTarget, float argValue) {
-        // The speaking actor and the chosen target are separate. SendEvent does not say a script was listening.
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
-        auto* handler = RE::TESForm::LookupByID(argOwner);
-        if (!policy || !usableHandler(handler) || !argActor) {
-            return false;
-        }
-        const auto handle = policy->GetHandleForObject(handler->GetFormType(), handler);
-        if (handle == policy->EmptyHandle()) {
-            return false;
-        }
-        std::string requestId = argRequestId;
-        std::int32_t step = argStep;
-        std::string actionId = argActionId;
-        RE::Actor* actor = argActor;
-        RE::TESObjectREFR* target = argTarget;
-        float value = argValue;
-        spdlog::info("plugin_action_dispatched request_id={} step={} action={} handler={:08X} dialogue=true", requestId, step, actionId, argOwner);
-        auto* args = RE::MakeFunctionArguments(std::move(requestId), std::move(step), std::move(actionId), std::move(actor), std::move(target), std::move(value));
-        vm->SendEvent(handle, RE::BSFixedString(DIALOGUE_EVENT), args);
-        return true;
-    }
-
-    bool PluginActions::dispatch(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
+    bool InteractActions::dispatch(const std::string& argRequestId, std::int32_t argStep, const std::string& argActionId, RE::FormID argOwner,
         RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue) {
         // SendEvent does not say whether a script was listening. The deadline covers a silent handler.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -403,30 +318,21 @@ namespace chim {
         return true;
     }
 
-    void PluginActions::onGameEnding() {
+    void InteractActions::onGameEnding() {
         // The epoch has already moved. Drop the open attempt with no completion, so it cannot be replayed
         // or reported after the load it belonged to. A repeat call finds the attempt already gone.
-        std::optional<ActionReceipt> dropped;
-        {
-            std::lock_guard lock(stateMutex);
-            if (pending) {
-                spdlog::info("plugin_action_dropped request_id={} step={} action={} epoch={} reason=load", pending->requestId, pending->step,
-                    pending->descriptor.id, pending->epoch);
-                if (pending->dialogue && pending->receipt) {
-                    dropped = *pending->receipt;
-                }
-                pending.reset();
-            }
-            completion.reset();
-            purgeLocked();
-            timerCv.notify_all();
+        std::lock_guard lock(stateMutex);
+        if (pending) {
+            spdlog::info("plugin_action_dropped request_id={} step={} action={} epoch={} reason=load", pending->requestId, pending->step,
+                pending->descriptor.id, pending->epoch);
+            pending.reset();
         }
-        if (dropped) {
-            ActionReceipts::get().discard(*dropped);
-        }
+        completion.reset();
+        purgeLocked();
+        timerCv.notify_all();
     }
 
-    void PluginActions::onLoadReady() {
+    void InteractActions::onLoadReady() {
         // Once per ready load, including a load where no action is running. Scripts that already
         // subscribed register again from this event.
         if (!onGameThread()) {
@@ -453,12 +359,12 @@ namespace chim {
             spdlog::warn("plugin_action_ready_failed epoch={} reason=no_event_source", epoch);
             return;
         }
-        SKSE::ModCallbackEvent event{RE::BSFixedString(READY_EVENT), RE::BSFixedString(""), static_cast<float>(API_VERSION), nullptr};
+        SKSE::ModCallbackEvent event{RE::BSFixedString(READY_EVENT), RE::BSFixedString(""), static_cast<float>(PluginApi::API_VERSION), nullptr};
         source->SendEvent(&event);
-        spdlog::info("plugin_action_ready epoch={} api={}", epoch, API_VERSION);
+        spdlog::info("plugin_action_ready epoch={} api={}", epoch, PluginApi::API_VERSION);
     }
 
-    std::vector<PluginActions::Descriptor> PluginActions::eligible(RE::TESObjectREFR* argTarget, bool argHasItem) {
+    std::vector<InteractActions::Descriptor> InteractActions::eligible(RE::TESObjectREFR* argTarget, bool argHasItem) {
         // Copy under the lock, then read the target outside it. The player window calls this when the
         // target changes, not every frame.
         if (!onGameThread()) {
@@ -473,7 +379,7 @@ namespace chim {
             std::lock_guard lock(stateMutex);
             purgeLocked();
             for (const auto& entry : registry) {
-                if (LoadEpoch::isReady(entry.second.generation) && !entry.second.descriptor.dialogue) {
+                if (LoadEpoch::isReady(entry.second.generation)) {
                     registered.push_back(entry.second.descriptor);
                 }
             }
@@ -494,8 +400,8 @@ namespace chim {
         return result;
     }
 
-    PluginActions::BeginResult PluginActions::beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue) {
-        // The only way an action starts. Dialogue messages, chat and Background Life do not reach this.
+    InteractActions::BeginResult InteractActions::beginPlayerAction(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase, float argValue) {
+        // The chooser's way to start an action. Chat and Background Life do not reach this.
         auto refuse = [](BeginResult::Code argCode, const char* argReason) {
             spdlog::info("plugin_action_refused reason={}", argReason);
             BeginResult result;
@@ -525,9 +431,6 @@ namespace chim {
                 return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
             }
             descriptor = found->second.descriptor;
-        }
-        if (descriptor.dialogue) {
-            return refuse(BeginResult::Code::UNKNOWN_ACTION, "player_only");
         }
         if (!valueAllowed(descriptor, argValue)) {
             return refuse(BeginResult::Code::VALUE_REJECTED, "value_rejected");
@@ -605,7 +508,7 @@ namespace chim {
         return result;
     }
 
-    PluginActions::BeginResult PluginActions::beginPlanStep(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase,
+    InteractActions::BeginResult InteractActions::beginPlanStep(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase,
         float argValue, std::uint64_t argRevision, const std::string& argRequestId, std::int32_t argStep, std::chrono::steady_clock::time_point argCutoff) {
         // The plan run already holds the Interact slot. Every other check is the chooser's. A refusal here opens nothing.
         auto refuse = [](BeginResult::Code argCode, const char* argReason) {
@@ -633,9 +536,6 @@ namespace chim {
                 return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
             }
             descriptor = found->second.descriptor;
-        }
-        if (descriptor.dialogue) {
-            return refuse(BeginResult::Code::UNKNOWN_ACTION, "player_only");
         }
         if (descriptor.revision != argRevision) {
             return refuse(BeginResult::Code::UNKNOWN_ACTION, "registration_changed");
@@ -694,51 +594,44 @@ namespace chim {
         return result;
     }
 
-    void PluginActions::setCompletionHandler(CompletionHandler argHandler) {
+    void InteractActions::setCompletionHandler(CompletionHandler argHandler) {
         // The Interact chooser receives the one completion on the game thread. Replacing the
         // observer does not close an attempt that was already sent.
         std::lock_guard lock(stateMutex);
         completionHandler = argHandler;
     }
 
-    std::optional<PluginActions::Completion> PluginActions::playerCompletion() const {
+    std::optional<InteractActions::Completion> InteractActions::playerCompletion() const {
         // A copy, so the caller can read it after the lock and from another thread.
         std::lock_guard lock(stateMutex);
         return completion;
     }
 
-    std::int32_t PluginActions::registerActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
+    std::int32_t InteractActions::registerActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
         std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber) {
         // Forwards the Papyrus call onto the registry.
-        return get().registerAction(argHandler, argActionId, argDescription, argTargets, argItem, argMinValue, argMaxValue, argWholeNumber, false);
+        return get().registerAction(argHandler, argActionId, argDescription, argTargets, argItem, argMinValue, argMaxValue, argWholeNumber);
     }
 
-    std::int32_t PluginActions::registerDialogueNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId, std::string argDescription,
-        std::int32_t argTargets, std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber) {
-        // Same declaration as RegisterAction, stored as a dialogue opt-in for this load.
-        return get().registerAction(argHandler, argActionId, argDescription, argTargets, argItem, argMinValue, argMaxValue, argWholeNumber, true);
-    }
-
-    bool PluginActions::unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId) {
+    bool InteractActions::unregisterActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argActionId) {
         // Forwards the Papyrus call onto the registry.
         return get().unregisterAction(argHandler, argActionId);
     }
 
-    bool PluginActions::actionPendingNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep) {
+    bool InteractActions::actionPendingNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep) {
         // Forwards the Papyrus call onto the open attempt.
         return get().actionPending(argHandler, argRequestId, argStep);
     }
 
-    bool PluginActions::completeActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep, std::string argStatus,
+    bool InteractActions::completeActionNative(RE::StaticFunctionTag*, RE::TESForm* argHandler, std::string argRequestId, std::int32_t argStep, std::string argStatus,
         std::string argDetail) {
         // Forwards the Papyrus call onto the open attempt.
         return get().completeAction(argHandler, argRequestId, argStep, argStatus, argDetail);
     }
 
-    std::int32_t PluginActions::registerAction(RE::TESForm* argHandler, const std::string& argActionId, const std::string& argDescription, std::int32_t argTargets,
-        std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber, bool argDialogue) {
+    std::int32_t InteractActions::registerAction(RE::TESForm* argHandler, const std::string& argActionId, const std::string& argDescription, std::int32_t argTargets,
+        std::int32_t argItem, float argMinValue, float argMaxValue, bool argWholeNumber) {
         // Validates the declaration, then stores it for this load only. Registering does not run the action.
-        // A dialogue opt-in cannot require an item. A later RegisterAction from the same owner clears that opt-in.
         if (!usableHandler(argHandler)) {
             spdlog::warn("plugin_action_register_refused code={} handler={:08X}", INVALID_HANDLER, argHandler ? argHandler->GetFormID() : 0);
             return INVALID_HANDLER;
@@ -761,7 +654,7 @@ namespace chim {
             spdlog::warn("plugin_action_register_refused code={} handler={:08X} action={}", INVALID_TARGETS, argHandler->GetFormID(), id);
             return INVALID_TARGETS;
         }
-        if (argItem < ITEM_OPTIONAL || argItem > ITEM_FORBIDDEN || (argDialogue && !DialoguePluginAction::dialogueItemAllowed(argItem))) {
+        if (argItem < ITEM_OPTIONAL || argItem > ITEM_FORBIDDEN) {
             spdlog::warn("plugin_action_register_refused code={} handler={:08X} action={}", INVALID_ITEM, argHandler->GetFormID(), id);
             return INVALID_ITEM;
         }
@@ -772,7 +665,6 @@ namespace chim {
             return INVALID_BOUNDS;
         }
         Descriptor descriptor{id, text, static_cast<std::uint32_t>(argTargets), argItem, argMinValue, argMaxValue, argWholeNumber, argHandler->GetFormID()};
-        descriptor.dialogue = argDialogue;
         std::lock_guard lock(stateMutex);
         purgeLocked();
         const auto existing = registry.find(id);
@@ -781,9 +673,9 @@ namespace chim {
                 spdlog::warn("plugin_action_register_refused code={} handler={:08X} action={}", OWNED_BY_ANOTHER, descriptor.owner, id);
                 return OWNED_BY_ANOTHER;
             }
-            descriptor.revision = DialoguePluginAction::takeRevision(nextRevision);
+            descriptor.revision = takeRevision();
             existing->second.descriptor = descriptor;
-            spdlog::info("plugin_action_updated action={} handler={:08X} rev={} dialogue={}", id, descriptor.owner, descriptor.revision, descriptor.dialogue);
+            spdlog::info("plugin_action_updated action={} handler={:08X} rev={}", id, descriptor.owner, descriptor.revision);
             return UPDATED;
         }
         const auto owned = std::count_if(registry.begin(), registry.end(), [&](const auto& argEntry) { return argEntry.second.descriptor.owner == descriptor.owner; });
@@ -791,17 +683,16 @@ namespace chim {
             spdlog::warn("plugin_action_register_refused code={} handler={:08X} action={}", REGISTRY_FULL, descriptor.owner, id);
             return REGISTRY_FULL;
         }
-        descriptor.revision = DialoguePluginAction::takeRevision(nextRevision);
+        descriptor.revision = takeRevision();
         registry.insert_or_assign(id, Entry{descriptor, LoadEpoch::current()});
-        spdlog::info("plugin_action_registered action={} handler={:08X} epoch={} rev={} dialogue={}", id, descriptor.owner, LoadEpoch::current(),
-            descriptor.revision, descriptor.dialogue);
+        spdlog::info("plugin_action_registered action={} handler={:08X} epoch={} rev={}", id, descriptor.owner, LoadEpoch::current(), descriptor.revision);
         return REGISTERED;
     }
 
-    bool PluginActions::unregisterAction(RE::TESForm* argHandler, const std::string& argActionId) {
+    bool InteractActions::unregisterAction(RE::TESForm* argHandler, const std::string& argActionId) {
         // Only the owning form can remove its id. Another form, or a bad id, leaves the registry as it was.
         // This does not claim an attempt already dispatched to this form. That form may still
-        // CompleteAction. IsActionPending becomes false because the id is no longer registered.
+        // CompleteInteractAction. IsInteractActionPending becomes false because the id is no longer registered.
         // Another form may register the id afterwards, but it cannot complete the open attempt.
         const auto id = canonicalActionId(argActionId);
         if (!argHandler || id.empty()) {
@@ -818,10 +709,10 @@ namespace chim {
         return true;
     }
 
-    bool PluginActions::actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep) {
+    bool InteractActions::actionPending(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep) {
         // Live check for the player and the handler. False once the attempt is claimed, past its
         // real-time deadline, owned by someone else, unregistered, or aimed at a target that no longer
-        // qualifies. CompleteAction does not repeat the target or registration test.
+        // qualifies. CompleteInteractAction does not repeat the target or registration test.
         if (!argHandler) {
             return false;
         }
@@ -838,7 +729,7 @@ namespace chim {
         return targetEligible(pending->descriptor, resolveTarget(pending->target, pending->targetFormId));
     }
 
-    bool PluginActions::completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
+    bool InteractActions::completeAction(RE::TESForm* argHandler, const std::string& argRequestId, std::int32_t argStep, const std::string& argStatus,
         const std::string& argDetail) {
         // The call that claims the captured attempt returns true. Checked here: request id, step,
         // the owner form captured at dispatch, the ready load and the real-time deadline. A second
@@ -857,7 +748,7 @@ namespace chim {
         auto outcome = canonicalOutcome(argStatus, valid);
         std::string storedDetail = valid ? detail : "Execution returned an unrecognized outcome; result is uncertain.";
         auto source = ReportSource::PLUGIN_REPORTED;
-        std::unique_lock lock(stateMutex);
+        std::lock_guard lock(stateMutex);
         if (!pending || pending->claimed || pending->requestId != argRequestId || pending->step != argStep) {
             return false;
         }
@@ -870,289 +761,25 @@ namespace chim {
         // The claim and the record happen together, before this call returns, so the attempt cannot
         // lapse between them.
         pending->claimed = true;
-        const auto reported = pending->dialogue ? DialoguePluginAction::pluginReport(outcome) : DialoguePluginAction::ReceiptWords{};
-        auto settlement = recordLocked(*pending, rawStatus, outcome, storedDetail, source, valid, pending->dialogue ? &reported : nullptr);
+        recordLocked(*pending, rawStatus, outcome, storedDetail, source, valid);
         pending.reset();
         timerCv.notify_all();
-        lock.unlock();
-        publishSettlement(std::move(settlement));
         return true;
     }
 
-    std::vector<DialoguePluginAction::ListedAction> PluginActions::dialogueDeclarations() {
-        // Copies the dialogue opt-ins for this load. The request builder does not read forms here.
-        std::vector<DialoguePluginAction::ListedAction> listed;
-        if (LoadEpoch::ready() == 0) {
-            return listed;
-        }
-        std::lock_guard lock(stateMutex);
-        purgeLocked();
-        for (const auto& entry : registry) {
-            if (!LoadEpoch::isReady(entry.second.generation) || !entry.second.descriptor.dialogue) {
-                continue;
-            }
-            const auto& descriptor = entry.second.descriptor;
-            listed.push_back(DialoguePluginAction::ListedAction{descriptor.id, descriptor.description, (descriptor.targets & TARGET_LIVING_ACTOR) != 0, descriptor.item,
-                descriptor.minValue, descriptor.maxValue, descriptor.wholeNumber, true, descriptor.revision});
-            if (listed.size() == MAX_LISTED) {
-                break;
-            }
-        }
-        return listed;
-    }
-
-    DialoguePluginAction::Registration PluginActions::registrationOf(const std::string& argId) {
-        // A copy of the current declaration. An id from another load is not found.
-        DialoguePluginAction::Registration registration;
-        std::lock_guard lock(stateMutex);
-        purgeLocked();
-        const auto found = registry.find(argId);
-        if (found == registry.end() || !LoadEpoch::isReady(found->second.generation)) {
-            return registration;
-        }
-        registration.found = true;
-        registration.dialogue = found->second.descriptor.dialogue;
-        registration.revision = found->second.descriptor.revision;
-        registration.item = found->second.descriptor.item;
-        registration.minValue = found->second.descriptor.minValue;
-        registration.maxValue = found->second.descriptor.maxValue;
-        registration.wholeNumber = found->second.descriptor.wholeNumber;
-        return registration;
-    }
-
-    bool PluginActions::attemptOpen() const {
+    bool InteractActions::attemptOpen() const {
         // The single slot. A claimed attempt has already been cleared.
         std::lock_guard lock(stateMutex);
         return pending.has_value() && !pending->claimed;
     }
 
-    void PluginActions::beginDialogue(DialogueCall argCall) {
-        // The game thread rechecks the captured actor and target, then the registration copied for this send.
-        auto settle = [&](const DialoguePluginAction::ReceiptWords& argWords, bool argDiscard) {
-            if (!argCall.receipt) {
-                return;
-            }
-            if (argDiscard || !LoadEpoch::matches(argCall.session)) {
-                ActionReceipts::get().discard(*argCall.receipt);
-                return;
-            }
-            ActionReceipts::get().report(*argCall.receipt, outcomeFrom(argWords.outcome), argWords.reason);
-        };
-        if (!onGameThread()) {
-            spdlog::info("plugin_action_refused reason=not_game_thread");
-            settle({"refused", "actors_unavailable"}, false);
-            return;
+    std::uint64_t InteractActions::takeRevision() {
+        // The same load can update a declaration without moving the load epoch, so the epoch alone cannot tell a plan
+        // step's revision from the declaration that replaced it. Zero is never issued. The caller holds stateMutex.
+        const auto issued = nextRevision == 0 ? 1 : nextRevision;
+        if (nextRevision != UINT64_MAX) {
+            nextRevision = issued + 1;
         }
-        if (!LoadEpoch::matches(argCall.session)) {
-            spdlog::info("plugin_action_dropped action={} reason=load", argCall.id);
-            settle({}, true);
-            return;
-        }
-        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argCall.actorId);
-        auto* target = RE::TESForm::LookupByID<RE::TESObjectREFR>(argCall.targetId);
-        const auto actorRid = ReferenceResolver::toRid(argCall.actorId);
-        const auto agent = AgentRegistry::get().find(actorRid);
-        const bool actorLive = actor && !actor->IsPlayerRef() && !actor->IsDeleted() && !actor->IsDisabled() && actor->Is3DLoaded() &&
-            actor->GetHandle().native_handle() == argCall.actorHandle && agent && agent->state == Agent::State::MANAGED &&
-            agent->characterId == argCall.characterId && agent->sessionId == argCall.session.sessionId &&
-            (agent->actorHandle == 0 || agent->actorHandle == argCall.actorHandle);
-        if (!actorLive) {
-            spdlog::info("plugin_action_refused action={} reason=actors_unavailable", argCall.id);
-            settle({"refused", "actors_unavailable"}, false);
-            return;
-        }
-        if (InteractCompositions::get().busy()) {
-            spdlog::info("plugin_action_refused action={} reason=busy", argCall.id);
-            settle({"refused", "busy"}, false);
-            return;
-        }
-        Descriptor descriptor;
-        const char* lockedReason = nullptr;
-        {
-            std::lock_guard lock(stateMutex);
-            purgeLocked();
-            if (pending) {
-                lockedReason = "busy";
-            } else {
-                const auto found = registry.find(argCall.id);
-                if (found == registry.end() || !LoadEpoch::isReady(found->second.generation) || !found->second.descriptor.dialogue ||
-                    found->second.descriptor.revision != argCall.revision) {
-                    lockedReason = "registration_changed";
-                } else {
-                    descriptor = found->second.descriptor;
-                }
-            }
-        }
-        if (lockedReason) {
-            spdlog::info("plugin_action_refused action={} reason={}", argCall.id, lockedReason);
-            if (std::string_view(lockedReason) == "busy") {
-                settle({"refused", "busy"}, false);
-            } else {
-                settle(DialoguePluginAction::registrationChanged(), false);
-            }
-            return;
-        }
-        if (!DialoguePluginAction::valueFits(descriptor.minValue, descriptor.maxValue, descriptor.wholeNumber, argCall.value) ||
-            !DialoguePluginAction::dialogueItemAllowed(descriptor.item)) {
-            spdlog::info("plugin_action_refused action={} reason=binding_mismatch", argCall.id);
-            settle({"refused", "binding_mismatch"}, false);
-            return;
-        }
-        if (!target || !targetEligible(descriptor, target)) {
-            const char* reason = target ? "actor_not_eligible" : "actors_unavailable";
-            spdlog::info("plugin_action_refused action={} reason={}", argCall.id, reason);
-            settle({"refused", reason}, false);
-            return;
-        }
-        const RE::ObjectRefHandle targetHandle(target);
-        const RE::ObjectRefHandle actorHandle(actor);
-        if (!targetHandle.get() || targetHandle.get()->GetFormID() != target->GetFormID() || !actorHandle.get()) {
-            spdlog::info("plugin_action_refused action={} reason=actors_unavailable", argCall.id);
-            settle({"refused", "actors_unavailable"}, false);
-            return;
-        }
-        const auto requestId = Uuid::random();
-        const char* reserveReason = nullptr;
-        {
-            std::lock_guard lock(stateMutex);
-            if (pending) {
-                reserveReason = "busy";
-            } else if (!ownsLocked(descriptor.id, descriptor.owner)) {
-                reserveReason = "registration_changed";
-            } else {
-                const auto found = registry.find(descriptor.id);
-                if (found == registry.end() || found->second.descriptor.revision != argCall.revision || !found->second.descriptor.dialogue) {
-                    reserveReason = "registration_changed";
-                } else {
-                    Pending next;
-                    next.requestId = requestId;
-                    next.step = 0;
-                    next.epoch = argCall.session.localEpoch;
-                    next.descriptor = descriptor;
-                    next.target = targetHandle;
-                    next.targetFormId = target->GetFormID();
-                    next.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(DEADLINE_SECONDS);
-                    next.dialogue = true;
-                    next.receipt = std::move(argCall.receipt);
-                    next.actor = actorHandle;
-                    next.actorFormId = actor->GetFormID();
-                    next.actorHandle = argCall.actorHandle;
-                    next.characterId = argCall.characterId;
-                    next.chainId = argCall.chainId;
-                    pending = std::move(next);
-                    timerCv.notify_all();
-                }
-            }
-        }
-        if (reserveReason) {
-            spdlog::info("plugin_action_refused action={} reason={}", argCall.id, reserveReason);
-            if (std::string_view(reserveReason) == "busy") {
-                settle({"refused", "busy"}, false);
-            } else {
-                settle(DialoguePluginAction::registrationChanged(), false);
-            }
-            return;
-        }
-        auto* liveTarget = resolveTarget(targetHandle, target->GetFormID());
-        auto* liveActor = actorHandle.get() ? actorHandle.get()->As<RE::Actor>() : nullptr;
-        const bool stillActor = liveActor && liveActor->GetFormID() == argCall.actorId && liveActor->GetHandle().native_handle() == argCall.actorHandle;
-        if (!stillActor || !targetEligible(descriptor, liveTarget)) {
-            std::optional<DialogueSettlement> settlement;
-            {
-                std::lock_guard lock(stateMutex);
-                if (pending && pending->requestId == requestId && !pending->claimed) {
-                    pending->claimed = true;
-                    const auto words = DialoguePluginAction::ReceiptWords{stillActor ? "refused" : "refused", stillActor ? "actor_not_eligible" : "actors_unavailable"};
-                    settlement = recordLocked(*pending, "skipped", "skipped", "The captured target no longer matches this plugin action.",
-                        ReportSource::NATIVE, true, &words);
-                    pending.reset();
-                    timerCv.notify_all();
-                }
-            }
-            publishSettlement(std::move(settlement));
-            return;
-        }
-        bool stillOwned = false;
-        {
-            std::lock_guard lock(stateMutex);
-            const auto found = registry.find(descriptor.id);
-            stillOwned = found != registry.end() && ownsLocked(descriptor.id, descriptor.owner) && found->second.descriptor.revision == argCall.revision &&
-                found->second.descriptor.dialogue;
-        }
-        if (!stillOwned) {
-            std::optional<DialogueSettlement> settlement;
-            {
-                std::lock_guard lock(stateMutex);
-                if (pending && pending->requestId == requestId && !pending->claimed) {
-                    pending->claimed = true;
-                    const auto words = DialoguePluginAction::registrationChanged();
-                    settlement = recordLocked(*pending, "skipped", "skipped", "The plugin handler is no longer registered; nothing was dispatched.",
-                        ReportSource::NATIVE, true, &words);
-                    pending.reset();
-                    timerCv.notify_all();
-                }
-            }
-            publishSettlement(std::move(settlement));
-            return;
-        }
-        if (!dispatchDialogue(requestId, 0, descriptor.id, descriptor.owner, liveActor, liveTarget, argCall.value)) {
-            std::optional<DialogueSettlement> settlement;
-            {
-                std::lock_guard lock(stateMutex);
-                if (pending && pending->requestId == requestId && !pending->claimed) {
-                    pending->claimed = true;
-                    const auto words = DialoguePluginAction::handlerUnavailable();
-                    settlement = recordLocked(*pending, "failed", "failed", "The plugin handler could not be reached; nothing was dispatched.",
-                        ReportSource::NATIVE, true, &words);
-                    pending.reset();
-                    timerCv.notify_all();
-                }
-            }
-            publishSettlement(std::move(settlement));
-        }
-    }
-
-    void PluginActions::cancelDialogueChain(const std::string& argChainId, const char* argReason) {
-        // The handler event is left where it is. The receipt says the line moved on, not that the effect was undone.
-        std::optional<ActionReceipt> receipt;
-        {
-            std::lock_guard lock(stateMutex);
-            if (!pending || !pending->dialogue || pending->claimed || !pending->receipt || pending->chainId == argChainId) {
-                return;
-            }
-            pending->claimed = true;
-            receipt = *pending->receipt;
-            spdlog::info("plugin_action_dropped request_id={} step={} action={} epoch={} reason={}", pending->requestId, pending->step,
-                pending->descriptor.id, pending->epoch, argReason ? argReason : "superseded");
-            pending.reset();
-            timerCv.notify_all();
-        }
-        if (!receipt) {
-            return;
-        }
-        if (!LoadEpoch::matches(receipt->session)) {
-            ActionReceipts::get().discard(*receipt);
-            return;
-        }
-        ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::CANCELLED, argReason ? argReason : "superseded");
-    }
-
-    void PluginActions::dropDialogueAttempt() {
-        // The link or the load already ended the attempt. Posting it later would resume a finished line.
-        std::optional<ActionReceipt> receipt;
-        {
-            std::lock_guard lock(stateMutex);
-            if (!pending || !pending->dialogue || !pending->receipt) {
-                return;
-            }
-            receipt = *pending->receipt;
-            spdlog::info("plugin_action_dropped request_id={} step={} action={} epoch={} reason=disconnect", pending->requestId, pending->step,
-                pending->descriptor.id, pending->epoch);
-            pending.reset();
-            timerCv.notify_all();
-        }
-        if (receipt) {
-            ActionReceipts::get().discard(*receipt);
-        }
+        return issued;
     }
 }

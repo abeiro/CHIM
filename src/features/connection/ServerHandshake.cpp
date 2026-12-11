@@ -6,9 +6,8 @@
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
-#include "features/dialogue/DialoguePluginAction.h"
 #include "features/dialogue/OpenMic.h"
-#include "features/extensions/ExtensionSync.h"
+#include "features/plugins/PluginSync.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
 #include "features/interact/InteractRun.h"
@@ -156,9 +155,9 @@ namespace chim {
             // Game event comments go only to a server that says it takes dialogue.event_comment.
             const auto eventComments = capabilities->find("event_comments");
             result.eventComments = eventComments != capabilities->end() && eventComments->is_boolean() && eventComments->get<bool>();
-            const auto extensionComments = capabilities->find("extension_comments");
-            result.extensionComments = extensionComments != capabilities->end() && extensionComments->is_boolean() &&
-                extensionComments->get<bool>();
+            const auto pluginTurnRequests = capabilities->find("plugin_turn_requests");
+            result.pluginTurnRequests = pluginTurnRequests != capabilities->end() && pluginTurnRequests->is_boolean() &&
+                pluginTurnRequests->get<bool>();
             const auto candidates = capabilities->find("event_comment_candidates");
             result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
                 candidates->get<bool>();
@@ -172,8 +171,8 @@ namespace chim {
                     }
                 }
             }
-            const auto extensionSync = capabilities->find("extension_sync");
-            result.extensionSync = extensionSync != capabilities->end() && extensionSync->is_boolean() && extensionSync->get<bool>();
+            const auto pluginSync = capabilities->find("plugin_sync");
+            result.pluginSync = pluginSync != capabilities->end() && pluginSync->is_boolean() && pluginSync->get<bool>();
             const auto openMic = capabilities->find("open_mic");
             result.openMic = openMic != capabilities->end() && openMic->is_boolean() && openMic->get<bool>();
             // An older server refuses smart_wait on a time.skip with 400, which would lose the skip itself.
@@ -267,7 +266,6 @@ namespace chim {
             result.useSoulGaze = soulGaze != capabilities->end() && soulGaze->is_boolean() && soulGaze->get<bool>();
             const auto timeSkipNearby = capabilities->find("time_skip_nearby");
             result.timeSkipNearby = timeSkipNearby != capabilities->end() && timeSkipNearby->is_boolean() && timeSkipNearby->get<bool>();
-            result.dialoguePluginActions = DialoguePluginAction::capabilityOn(*capabilities);
             result.interactCompositions = InteractRun::capabilityOn(*capabilities);
             result.interactPlan = InteractRun::planCapabilityOn(*capabilities);
             const auto authored = capabilities->find("narrator_sync_authored");
@@ -534,7 +532,7 @@ namespace chim {
         }
         // The lock is released first. A dropped connection does not post an Interact receipt.
         InteractCompositions::get().onConnectionLost();
-        ExtensionSync::get().onConnectionLost();
+        PluginSync::get().onConnectionLost();
     }
 
     std::uint64_t ServerHandshake::connectionGeneration() const {
@@ -583,14 +581,14 @@ namespace chim {
         }
         // Open mic reads its settings from a server that reports them, and stops for any other answer.
         OpenMic::get().refreshSettings("connect");
-        // Extension sync runs once per connection that offers it; a compatible or legacy server without it is too old.
-        auto support = ExtensionSync::ServerSupport::Unknown;
+        // Plugin sync runs once per connection that offers it; a compatible or legacy server without it is too old.
+        auto support = PluginSync::ServerSupport::Unknown;
         if (result.state == State::Compatible) {
-            support = result.extensionSync ? ExtensionSync::ServerSupport::Available : ExtensionSync::ServerSupport::Missing;
+            support = result.pluginSync ? PluginSync::ServerSupport::Available : PluginSync::ServerSupport::Missing;
         } else if (result.state == State::Legacy) {
-            support = ExtensionSync::ServerSupport::Missing;
+            support = PluginSync::ServerSupport::Missing;
         }
-        ExtensionSync::get().onHandshake(toldGeneration, support);
+        PluginSync::get().onHandshake(toldGeneration, support);
     }
 
     std::string ServerHandshake::serverVersion() const {
@@ -771,10 +769,10 @@ namespace chim {
         return offered ? current.assistantName : std::string();
     }
 
-    std::optional<std::uint64_t> ServerHandshake::extensionSyncGeneration() const {
-        // The same rule as nearbyEquippedItemsGeneration(), for the extension_sync capability.
+    std::optional<std::uint64_t> ServerHandshake::pluginSyncGeneration() const {
+        // The same rule as nearbyEquippedItemsGeneration(), for the plugin_sync capability.
         std::lock_guard lock(stateMutex);
-        if (!socketOpen || apiDown || current.state != State::Compatible || !current.extensionSync) {
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.pluginSync) {
             return std::nullopt;
         }
         return generation;
@@ -791,9 +789,9 @@ namespace chim {
         return socketOpen && !apiDown && current.state == State::Compatible && current.eventComments;
     }
 
-    bool ServerHandshake::extensionComments() const {
+    bool ServerHandshake::pluginTurnRequests() const {
         std::lock_guard lock(stateMutex);
-        return socketOpen && !apiDown && current.state == State::Compatible && current.extensionComments;
+        return socketOpen && !apiDown && current.state == State::Compatible && current.pluginTurnRequests;
     }
 
     bool ServerHandshake::eventCommentCandidates() const {
@@ -933,15 +931,6 @@ namespace chim {
         // The same connection rule as actionReceiptsGeneration(), for sheathe_weapon alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.sheatheWeapon) {
-            return std::nullopt;
-        }
-        return generation;
-    }
-
-    std::optional<std::uint64_t> ServerHandshake::dialoguePluginActionsGeneration() const {
-        // The same connection rule as actionReceiptsGeneration(), for dialogue_plugin_actions alone.
-        std::lock_guard lock(stateMutex);
-        if (!socketOpen || apiDown || current.state != State::Compatible || !current.dialoguePluginActions) {
             return std::nullopt;
         }
         return generation;
@@ -1328,7 +1317,6 @@ namespace chim {
             && logged.training == argResult.training
             && logged.useSoulGaze == argResult.useSoulGaze
             && logged.timeSkipNearby == argResult.timeSkipNearby
-            && logged.dialoguePluginActions == argResult.dialoguePluginActions
             && logged.interactCompositions == argResult.interactCompositions
             && logged.interactPlan == argResult.interactPlan
             && logged.narratorSyncAuthored == argResult.narratorSyncAuthored
@@ -1349,7 +1337,7 @@ namespace chim {
                 spdlog::info("server_handshake state=compatible version={} protocol={} min_client_protocol={} actor_power_observation={} "
                              "nearby_equipped_items={} nearby_actor_factions={} combat_bark={} dialogue_target_equipment={} inline_narration_parts={} "
                              "inline_narration_part_receipts={} inspect_surroundings={} check_inventory={} check_inventory_detail={} end_conversation={} "
-                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} dialogue_plugin_actions={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
+                             "sheathe_weapon={} come_closer={} equip_gear={} consume={} toast={} forgive_crime={} add_bounty={} pay_bounty={} give_gold_to={} give_item_to={} npc_tasks={} follow_actor={} cast_spell={} take_gold_from_player={} rent_room={} hire_carriage={} hire_ferry={} make_follower={} arrest_player={} open_inventory={} accept_gift={} training={} use_soulgaze={} time_skip_nearby={} interact_compositions={} interact_plan={} narrator_sync_authored={} "
                              "narrator_cancel={} narrator_retire={} narrator_triggers={} narrator_books={} narrator_prompt_texts={} narrator_actions={} "
                              "distro_assistant={} assistant_named={}",
                     argResult.version, argResult.protocol, argResult.minClientProtocol, argResult.actorPowerObservation,
@@ -1360,7 +1348,7 @@ namespace chim {
                     argResult.payBounty, argResult.giveGoldTo, argResult.giveItemTo, argResult.npcTasks, argResult.followActor, argResult.castSpell, argResult.takeGoldFromPlayer, argResult.rentRoom,
                     argResult.hireCarriage, argResult.hireFerry, argResult.makeFollower, argResult.arrestPlayer, argResult.openInventory,
                     argResult.acceptGift, argResult.training,
-                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.dialoguePluginActions, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
+                    argResult.useSoulGaze, argResult.timeSkipNearby, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
                     argResult.narratorPromptTexts, argResult.narratorActions, argResult.distroAssistant, !argResult.assistantName.empty());
                 spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,

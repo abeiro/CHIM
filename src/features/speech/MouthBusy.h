@@ -1,6 +1,6 @@
 // Actors whose mouth another mod is using now, such as an animation framework during a kiss. Their AI
 // lines wait (up to [Audio] MouthBusyWaitSeconds) before they start, so the voice and the lip sync do
-// not play over the animation. Other mods mark and clear an actor through CHIM_Functions.setMouthBusy.
+// not play over the animation. Other mods mark and clear an actor through CHIM_API.SetMouthBusy.
 
 #pragma once
 

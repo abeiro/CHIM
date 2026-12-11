@@ -91,7 +91,7 @@
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
-        extension: {
+        plugin: {
             title: 'Allow?',
             closeLabel: 'Do not allow',
             dismiss: 'cancel',
@@ -141,7 +141,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "extension", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;

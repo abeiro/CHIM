@@ -1,15 +1,16 @@
-// Installs the server halves of CHIM plugins from the mod folders. At kDataLoaded the extension folders
-// are scanned on a background thread (ExtensionScan). Each time a compatible server reports
-// capabilities.extension_sync, the scan is sent (POST extensions/sync); the folders the server asks for
-// are uploaded in 1 MiB chunks and installed, one extension at a time, on this class's own worker, never
+// Installs the server halves of CHIM plugins from the mod folders. At kDataLoaded the plugin folders
+// are scanned on a background thread (PluginScan). Each time a compatible server reports
+// capabilities.plugin_sync, the scan is sent (POST plugins/sync); the folders the server asks for
+// are uploaded in 1 MiB chunks and installed, one plugin at a time, on this class's own worker, never
 // on the ordered request queue. The outcome fills a status cache, is logged and shown as plain HUD lines.
 // A reconnect or a lost link cancels the running upload; the next sync resumes it. The protocol is
-// docs/extensions/sync.md. The answer's removed list becomes CHIM_ExtensionRemoved, sent once per removal.
-// A failed upload is reported to POST extensions/sync/problem (extension API 1.9.2), so Server Plugins shows it.
+// docs/plugins/sync.md. The answer's removed list becomes CHIM_PluginRemoved, sent once per removal.
+// A failed upload is reported to POST plugins/sync/problem, so Server Plugins shows it. The game's own state files
+// (installed versions, announced removals, the hash cache) live in the SKSE log folder, out of the mod folders.
 
 #pragma once
 
-#include "features/extensions/ExtensionScan.h"
+#include "features/plugins/PluginScan.h"
 #include "net/ApiClient.h"
 
 #include <nlohmann/json.hpp>
@@ -27,43 +28,40 @@
 #include <vector>
 
 namespace chim {
-    // The one extension sync of the plugin. Public methods are safe from any thread unless noted.
-    class ExtensionSync {
+    // The one plugin sync of chim.dll. Public methods are safe from any thread unless noted.
+    class PluginSync {
     public:
         static constexpr int  SYNC_PROTOCOL = 1;
-        static constexpr auto CAPABILITY = "extension_sync";
-        static constexpr auto EXTENSIONS_FOLDER = "Data/SKSE/Plugins/CHIM/Extensions";
-        static constexpr auto HASH_CACHE_FILE = "chim_extension_hashes.json";
+        static constexpr auto CAPABILITY = "plugin_sync";
+        static constexpr auto PLUGINS_FOLDER = "Data/CHIM/Plugins";
+        static constexpr auto HASH_CACHE_FILE = "chim_plugin_hashes.json";
         static constexpr std::size_t CHUNK_BYTES = 1024 * 1024;
         // Most plugin HUD lines (installed, updated or a problem) after the summary; the rest become one "more" line.
         static constexpr std::size_t MAX_DETAIL_LINES = 5;
         // Most HUD lines kept while no game is on screen; the oldest are dropped first.
         static constexpr std::size_t MAX_PENDING_LINES = 2 * (MAX_DETAIL_LINES + 2);
-        // The extension API that saves game problems (POST extensions/sync/problem).
-        static constexpr int PROBLEMS_API_MAJOR = 1;
-        static constexpr int PROBLEMS_API_MINOR = 9;
-        static constexpr int PROBLEMS_API_PATCH = 2;
-        // The last version this game saw running for each mod extension, so a new install can say "updated to".
-        static constexpr auto INSTALLED_VERSIONS_FILE = "Data/SKSE/Plugins/chim_extensions_installed.json";
-        // Removals already announced, next to chim.ini, so each is sent once across game sessions.
-        static constexpr auto REMOVED_SENT_FILE = "Data/SKSE/Plugins/chim_extensions_removed.json";
+        // The last version this game saw running for each mod plugin, so a new install can say "updated to". In the SKSE
+        // log folder.
+        static constexpr auto INSTALLED_VERSIONS_FILE = "chim_plugins_installed.json";
+        // Removals already announced, so each is sent once across game sessions. In the SKSE log folder.
+        static constexpr auto REMOVED_SENT_FILE = "chim_plugins_removed.json";
         static constexpr std::size_t MAX_REMOVED = 256;
         // Status codes of the sync.md state table.
         static constexpr int STATUS_PENDING = 1;
         static constexpr int STATUS_INCOMPATIBLE = 4;
         static constexpr int STATUS_FAILED = 5;
 
-        // What the current connection's health answer said about extension sync.
+        // What the current connection's health answer said about plugin sync.
         enum class ServerSupport {
             // No usable answer: offline, malformed or not compatible. Nothing is sent or shown.
             Unknown,
-            // A compatible or legacy server without the capability: every scanned extension is server_too_old.
+            // A compatible or legacy server without the capability: every scanned plugin is server_too_old.
             Missing,
             Available,
         };
 
         // Returns the shared instance. It lives for the whole process and is never destroyed.
-        static ExtensionSync& get();
+        static PluginSync& get();
 
         // Plugin load, main thread: keeps the SKSE load interface, which answers whether an SKSE plugin is loaded.
         void install(const SKSE::LoadInterface* argSkse);
@@ -82,7 +80,7 @@ namespace chim {
         // Game thread: the loading menu closed. HUD lines kept while no game was shown are shown now.
         void onLoadingFinished();
 
-        // The cached GetExtensionStatus code of argId: 0 when unknown, else the sync.md state code.
+        // The cached GetPluginStatus code of argId: 0 when unknown, else the sync.md state code.
         int statusCode(const std::string& argId) const;
 
         // The version the status cache holds for argId, or "".
@@ -91,27 +89,27 @@ namespace chim {
         // The value of setting argKey of argId from the last sync answer or status push, or nothing.
         std::optional<nlohmann::json> setting(const std::string& argId, const std::string& argKey) const;
 
-        // Socket thread: a status push ({"type": "extensions.status", "status": {...}, "settings": {...}}) from the
-        // server. Merges it into the caches, shows a HUD line for each extension that turned failed and sends
-        // CHIM_ExtensionsReady.
+        // Socket thread: a status push ({"type": "plugins.status", "status": {...}, "settings": {...}}) from the
+        // server. Merges it into the caches, shows a HUD line for each plugin that turned failed and sends
+        // CHIM_PluginsReady.
         void onStatusPush(const nlohmann::json& argData);
 
-        // Any thread: while a game is loaded, sends CHIM_ExtensionRemoved (strArg = extension id) for each removal of the
+        // Any thread: while a game is loaded, sends CHIM_PluginRemoved (strArg = plugin id) for each removal of the
         // last sync answer not sent before, and remembers it in REMOVED_SENT_FILE. Does nothing without a loaded game.
         void sendRemovedEvents();
 
     private:
-        // Why one extension's upload stopped, or nothing when it finished.
+        // Why one plugin's upload stopped, or nothing when it finished.
         struct UploadOutcome {
             bool        cancelled = false;
             std::string failure;
             nlohmann::json status;
         };
 
-        ExtensionSync() = default;
+        PluginSync() = default;
 
         // Worker: scans once, then runs one sync for each new generation until the process ends.
-        void run(ExtensionScanInput argInput);
+        void run(PluginScanInput argInput);
 
         // Worker: one whole sync for argGeneration: request, uploads, installs and the report.
         void runSync(std::uint64_t argGeneration, std::stop_token argStop);
@@ -121,11 +119,11 @@ namespace chim {
         std::optional<ApiResponse> sendSyncRequest(std::uint64_t argGeneration, std::stop_token argStop);
 
         // Worker: the generated list, every file the server asks for, then the install request.
-        UploadOutcome uploadExtension(const ScannedExtension& argExtension, std::uint64_t argGeneration, std::stop_token argStop);
+        UploadOutcome uploadPlugin(const ScannedPlugin& argPlugin, std::uint64_t argGeneration, std::stop_token argStop);
 
         // Worker: one file in chunks from offset 0, resuming from the server's received count on 409 and
         // sending the whole file once more after a 422. Empty on success, "cancelled", or a failure detail.
-        std::string uploadFile(const std::string& argBasePath, const ExtensionFile& argFile, std::uint64_t argGeneration, std::stop_token argStop);
+        std::string uploadFile(const std::string& argBasePath, const PluginFile& argFile, std::uint64_t argGeneration, std::stop_token argStop);
 
         // Worker: sends one request with the retry rule for 5xx and no answer (after 1, 2 and 4 seconds). The
         // answer of the last attempt is returned; status 0 with error "cancelled" when stopped.
@@ -134,8 +132,8 @@ namespace chim {
         // True while argGeneration is still the current handshake generation with the capability.
         bool isCurrent(std::uint64_t argGeneration, std::stop_token argStop) const;
 
-        // Worker: sends one problem report for argExtension (reason upload_failed) and logs the answer. One attempt.
-        void sendProblem(const ScannedExtension& argExtension, const std::string& argDetail, std::stop_token argStop);
+        // Worker: sends one problem report for argPlugin (reason upload_failed) and logs the answer. One attempt.
+        void sendProblem(const ScannedPlugin& argPlugin, const std::string& argDetail, std::stop_token argStop);
 
         // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines. argInstalled
         // holds the ids this sync uploaded and installed, which get an "installed" or "updated to" line.
@@ -150,11 +148,11 @@ namespace chim {
         // Under mutex: writes installedVersions to INSTALLED_VERSIONS_FILE, or logs why it could not.
         void saveInstalledVersions() const;
 
-        // Replaces the settings of each extension in argSettings ({"<id>": {"<key>": value}}). Locks mutex itself.
+        // Replaces the settings of each plugin in argSettings ({"<id>": {"<key>": value}}). Locks mutex itself.
         void mergeSettings(const nlohmann::json& argSettings);
 
         // Worker: keeps the answer's removed list ([{id, version, since}]) and forgets sent removals it no longer lists,
-        // so a later removal of the same extension (a new since) is announced again.
+        // so a later removal of the same plugin (a new since) is announced again.
         void noteRemoved(const nlohmann::json& argRemoved);
 
         // Under mutex: reads REMOVED_SENT_FILE the first time it is needed.
@@ -163,7 +161,7 @@ namespace chim {
         // Under mutex: writes removedSent to REMOVED_SENT_FILE, or logs why it could not.
         void saveRemovedSent() const;
 
-        // Sends CHIM_ExtensionsReady with the number of enabled extensions in the status cache.
+        // Sends CHIM_PluginsReady with the number of enabled plugins in the status cache.
         void announceReady();
 
         // Shows argLines on the HUD now when a game is on screen, else keeps them for onLoadingFinished().
@@ -175,7 +173,7 @@ namespace chim {
         std::condition_variable wakeUp;
         std::thread             worker;
         bool                    started = false;
-        std::vector<ScannedExtension> extensions;
+        std::vector<ScannedPlugin> plugins;
         // Under mutex: the newest handshake generation and what it said; handledGeneration is the last one acted on.
         std::uint64_t           requestedGeneration = 0;
         ServerSupport           requestedSupport = ServerSupport::Unknown;

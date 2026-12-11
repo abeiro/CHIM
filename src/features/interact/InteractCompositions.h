@@ -150,7 +150,7 @@ namespace chim {
         bool claimReaction(const std::string& argRunId, const std::string& argSpeakerRid, std::uint64_t argEpoch, const std::string& argSessionId,
             std::int64_t argAfterMessageId);
 
-        // Game thread, from PluginActions. The one completion of plan step argStep of argRequestId: the handler's word
+        // Game thread, from InteractActions. The one completion of plan step argStep of argRequestId: the handler's word
         // (argNative false) or the registry's own close. Recorded once, only while that step is the one in flight.
         void onPluginStep(const std::string& argRequestId, std::int32_t argStep, const std::string& argOutcome, bool argNative, bool argTimedOut,
             const std::string& argDetail);
@@ -222,7 +222,7 @@ namespace chim {
             // Cancels the plan request still waiting on the server.
             std::shared_ptr<std::stop_source> planStop;
             // The plugin actions this plan request offered, with the owner and revision they had then.
-            std::vector<InteractRun::Extension> extensions;
+            std::vector<InteractRun::PluginAction> pluginActions;
             // Names for the per-step notices.
             std::string targetName;
             std::string itemName;
@@ -360,7 +360,7 @@ namespace chim {
         void runPlannedStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
             std::chrono::steady_clock::time_point argNow, InteractExecutors::Request argRequest);
 
-        // Game thread. Dispatches one plugin action step through PluginActions, or records why it was not dispatched.
+        // Game thread. Dispatches one plugin action step through InteractActions, or records why it was not dispatched.
         void runPluginStep(std::uint64_t argGate, const std::string& argRequestId, const InteractRun::Sequence::Next& argDecision,
             std::chrono::steady_clock::time_point argNow, const InteractExecutors::Request& argRequest,
             std::optional<std::chrono::steady_clock::time_point> argCutoff);

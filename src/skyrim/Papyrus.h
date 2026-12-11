@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace chim {
-    struct ExtensionCommentOptions;
+    struct PluginTurnOptions;
 
     // Registers the CHIM_Functions native functions with the Papyrus virtual machine and holds
     // their implementations. New functions are added here and to CHIM_Functions.psc together.
@@ -313,9 +313,9 @@ namespace chim {
         // CHIM_Functions.getConfigTextDefault(setting): the built-in value of an editable text setting.
         static std::string getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting);
 
-        // CHIM_Functions.getPluginVersion(): "version (commit)" of the running chim.dll. Scripts read an
+        // CHIM_Functions.getChimVersion(): "version (commit)" of the running chim.dll. Scripts read an
         // empty result as chim.dll not being loaded, because a missing native function returns "".
-        static std::string getPluginVersion(RE::StaticFunctionTag*);
+        static std::string getChimVersion(RE::StaticFunctionTag*);
 
         // CHIM_Functions.isServerConnected(): true while the server socket is open and its welcome
         // message arrived (ServerSocket::clientId is set). Safe from any thread.
@@ -337,47 +337,41 @@ namespace chim {
         // CHIM_Functions.getFactionExportMessage(): the progress line, or the final summary once it ended. Game thread.
         static std::string getFactionExportMessage(RE::StaticFunctionTag*);
 
-        // Most actors and longest payload CHIM_Functions.sendContextEvent accepts.
+        // Most actors and longest payload CHIM_API.SendContextEvent accepts.
         static constexpr std::size_t MAX_EVENT_ACTORS = 16;
         static constexpr std::size_t MAX_EVENT_PAYLOAD_BYTES = 16 * 1024;
 
-        // CHIM_Functions.sendContextEvent(eventType, actors, roles, payloadJson): lets another mod report what
-        // happens in the game as a context event of a server extension. eventType must be
-        // ext.<extension id>.<name>; actors[i] takes roles[i]; payloadJson is a JSON object with the
-        // fields the extension declares (payload.text at least). NPCs near the player are added as
+        // CHIM_API.SendContextEvent(eventType, actors, roles, payloadJson): lets another mod report what
+        // happens in the game as a context event of a server plugin. eventType must be
+        // plugin.<plugin id>.<name>; actors[i] takes roles[i]; payloadJson is a JSON object with the
+        // fields the plugin declares (payload.text at least). NPCs near the player are added as
         // witnesses (ContextEvents::sendExternal). True when the event was queued; false, and logged, when
         // an argument is invalid or no game is ready. The server may still refuse it.
         static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
             std::vector<std::string> argRoles, std::string argPayloadJson);
 
-        // Longest details CHIM_Functions.requestExtensionComment accepts; the server takes at most 2 KiB.
-        static constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
+        // Longest details CHIM_API.RequestTurn accepts; the server takes at most 2 KiB.
+        static constexpr std::size_t MAX_TURN_DETAILS_BYTES = 2048;
 
-        // CHIM_Functions.requestExtensionComment(eventType, speaker, detailsJson): asks speaker for one unprompted
-        // line about a server extension's event (dialogue.extension_comment). eventType is ext.<extension id>.<name>;
-        // detailsJson is a small JSON object ("" for none) the extension reads to write the prompt. The line follows
-        // the automatic comment rules (DialogueRequests::requestExtensionComment) on the game thread. True when the
-        // attempt was queued for the game thread; false, and logged, when an argument is invalid or no game is
-        // ready. The attempt can still be skipped there or by the server.
-        static bool requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson);
+        // CHIM_API.RequestTurn(speaker, eventType, detailsJson, inCombat): asks speaker to take one turn for a server
+        // plugin's event (dialogue.plugin_turn_request). eventType is plugin.<plugin id>.<name>; detailsJson is a small
+        // JSON object ("" for none) the owner plugin reads in plugin.turn.requested. inCombat lets the turn be asked for
+        // and played while the player or the speaker fights. The turn follows the automatic comment rules
+        // (DialogueRequests::requestPluginTurn) on the game thread. True when the attempt was queued for the game
+        // thread; every true return ends with one CHIM_PluginTurnResult. False, and logged, when an argument is
+        // invalid or no game is ready.
+        static bool requestTurn(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson, bool argInCombat);
 
-        // CHIM_API.RequestComment(speaker, eventType, detailsJson): requestExtensionComment with the spec's argument order.
-        static bool requestComment(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson);
+        // The checks and game task of every requested plugin turn (Papyrus and C++). argOptions goes with the turn; true
+        // means a result will be reported.
+        static bool queuePluginTurn(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, PluginTurnOptions argOptions);
 
-        // CHIM_API.RequestCommentInCombat(speaker, eventType, detailsJson) (level 2): RequestComment whose line may be
-        // asked for and played while the player or the speaker fights.
-        static bool requestCommentInCombat(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson);
-
-        // The checks and game task of every extension comment request. argOptions goes with the comment; true means
-        // a result will be reported (DialogueRequests::requestExtensionComment).
-        static bool queueExtensionComment(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, ExtensionCommentOptions argOptions);
-
-        // CHIM_API.SetMouthBusy(npc, busy), alias CHIM_Functions.setMouthBusy: another mod says npc's mouth is in use
+        // CHIM_API.SetMouthBusy(npc, busy): another mod says npc's mouth is in use
         // (or free again), so its AI lines wait for it (MouthBusy), and the server is told (NpcOverrides::reportActor),
         // so it does not pick the NPC to answer. Marks end with the load. Safe from any thread.
         static void setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy);
 
-        // CHIM_Functions.isMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
+        // CHIM_API.IsMouthBusy(npc): true while npc is marked mouth-busy in this load. Safe from any thread.
         static bool isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc);
 
         // CHIM_Functions.headTrackingCurrent(npc, token): true while token is the look-at chim.dll wants on

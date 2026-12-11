@@ -24,7 +24,7 @@
 
 namespace chim {
     namespace {
-        // The result may carry only these fields. A model argument or an extension flag is refused.
+        // The result may carry only these fields. A model argument or a plugin flag is refused.
         constexpr std::array<std::string_view, 6> RESULT_KEYS = {
             "kind", "action", "owner_rid", "character_id", "make_follower", "closing_message_id"};
 

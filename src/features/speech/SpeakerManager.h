@@ -204,7 +204,7 @@ namespace chim {
         // being prepared is reported skipped. Companion comment and combat bark lines are left alone.
         void dropWaitingLines();
 
-        // An extension interrupted argSpeakerId (an NPC, or NARRATOR_ID for narration lines; any thread): its waiting lines
+        // A plugin interrupted argSpeakerId (an NPC, or NARRATOR_ID for narration lines; any thread): its waiting lines
         // are dropped and reported skipped, and its line being prepared or spoken stops. Other speakers are left alone.
         void stopSpeaker(RE::FormID argSpeakerId);
 

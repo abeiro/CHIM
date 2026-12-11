@@ -12,12 +12,12 @@
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglMapTiles.h"
 #include "features/bgl/BglRoster.h"
-#include "features/extensions/ExtensionActions.h"
-#include "features/extensions/ChimCppApi.h"
-#include "features/extensions/ExtensionApi.h"
-#include "features/extensions/ExtensionSync.h"
-#include "features/extensions/ExtensionTurns.h"
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/PluginActions.h"
+#include "features/plugins/ChimCppApi.h"
+#include "features/plugins/PluginApi.h"
+#include "features/plugins/PluginSync.h"
+#include "features/plugins/PluginTurns.h"
+#include "features/plugins/NpcOverrides.h"
 #include "features/books/BookReads.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ActionEvents.h"
@@ -50,7 +50,6 @@
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/SheatheWeapon.h"
-#include "features/dialogue/PluginDialogue.h"
 #include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
@@ -58,7 +57,7 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
-#include "features/interact/PluginActions.h"
+#include "features/interact/InteractActions.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
 #include "features/locations/LocationExport.h"
@@ -220,9 +219,9 @@ namespace chim {
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
-            ExtensionApi::get().onPlayerUpdate();
-            // A waiting extension turn is asked for here once the floor is free. Returns at once when none waits.
-            ExtensionTurns::get().poll();
+            PluginApi::get().onPlayerUpdate();
+            // A waiting plugin turn is asked for here once the floor is free. Returns at once when none waits.
+            PluginTurns::get().poll();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
             GiveGoldTo::get().onPlayerUpdate();
             // A trade menu waiting for its open expires here even when no later menu event arrives.
@@ -497,18 +496,18 @@ namespace chim {
     }
 
     void GameEvents::onServerConnected() {
-        // TESDataHandler is engine data, so the manifest is built on the game thread. NPCs are
-        // resent in the same task, after the manifest, so the server knows the load order first. The
+        // TESDataHandler is engine data, so the load order is built on the game thread. NPCs are
+        // resent in the same task, after the load order, so the server knows the load order first. The
         // on-screen notice learns first that the link is back.
         ConnectionNotice::get().onSocketConnected();
-        ExtensionApi::get().onServerConnected();
+        PluginApi::get().onServerConnected();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            spdlog::error("plugin_manifest_skipped reason=no_task_interface");
+            spdlog::error("load_order_skipped reason=no_task_interface");
             return;
         }
         GameTask::add(tasks, []() {
-            ReferenceResolver::sendPluginManifestIfDataLoaded();
+            ReferenceResolver::sendLoadOrderIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
             BglRoster::synchronize();
@@ -521,7 +520,6 @@ namespace chim {
         CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
             CompanionOrders::get().onDisconnected();
-            PluginDialogue::get().onDisconnected();
             FollowActor::get().clear();
             CombatActions::get().clear();
             FollowPace::get().clear();
@@ -544,7 +542,7 @@ namespace chim {
         }
         ConnectionNotice::get().onSocketDisconnected(argWasOpen);
         if (argWasOpen) {
-            ExtensionApi::get().onServerLost();
+            PluginApi::get().onServerLost();
         }
     }
 
@@ -580,14 +578,14 @@ namespace chim {
         const auto type = data->value("type", nlohmann::json());
         if (type == "npc.add.result") {
             NpcRegistration::onResult(*data);
-        } else if (type == "extensions.status") {
+        } else if (type == "plugins.status") {
             // A plugin's state changed outside a sync (sync.md, "Report"); CHIM_API's status cache follows it.
-            ExtensionSync::get().onStatusPush(*data);
+            PluginSync::get().onStatusPush(*data);
         }
     }
 
     void GameEvents::onSkseMessage(SKSE::MessagingInterface::Message* argMessage) {
-        // The plugin manifest is sent when the load order is known and again when each new game or
+        // The load order is sent when the load order is known and again when each new game or
         // loaded save starts its session, so a restarted server learns it before the session sends any
         // rid. Known NPCs are forgotten before each game starts, and the actors already loaded are
         // scanned once its session started.
@@ -603,8 +601,8 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
-                // Extension folders are scanned and hashed on a background thread; the sync waits for that scan.
-                ExtensionSync::get().startScan();
+                // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
+                PluginSync::get().startScan();
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();
@@ -678,18 +676,18 @@ namespace chim {
                 StatusHudView::init();
                 ConfirmationView::init();
                 InteractView::init();
-                PluginActions::get().setCompletionHandler(InteractView::notifyCompletion);
+                InteractActions::get().setCompletionHandler(InteractView::notifyCompletion);
                 SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
                     // Every epoch move reaches here, including revert and reactivate. Those two do not
                     // pass the pre-load or new-game action cleanup. Drop the open plugin attempt on
                     // this thread. The view cleanup stays deferred and is unchanged.
-                    PluginActions::get().onGameEnding();
+                    InteractActions::get().onGameEnding();
                     InteractCompositions::get().onGameEnding();
-                    // Extension actions still open are reported expired; a Confirm question of the old game is dropped.
-                    ExtensionActions::get().onGameEnding();
-                    ExtensionApi::get().onGameEnding();
+                    // Plugin actions still open are reported expired; a Confirm question of the old game is dropped.
+                    PluginActions::get().onGameEnding();
+                    PluginApi::get().onGameEnding();
                     // An assistant turn of the ended game is cancelled on the server and never plays.
                     AssistantDialogue::onGameEnding();
                     RoomRental::get().onGameEnding();
@@ -713,9 +711,9 @@ namespace chim {
                         }
                     });
                 });
-                ReferenceResolver::sendPluginManifest();
+                ReferenceResolver::sendLoadOrder();
                 // Runs once per session, on the game thread, after save/created or save/loaded was
-                // queued: the manifest first, so the server knows the load order before any rid, then the
+                // queued: the load order first, so the server knows the load order before any rid, then the
                 // NPCs of the loaded game.
                 SaveState::setReadyHandler([]() {
                     // Read once: SaveState changes the ready session only on this thread, so it holds
@@ -724,8 +722,8 @@ namespace chim {
                     if (session) {
                         NarratorDialogue::onLoad(*session, NarratorDialogue::LoadOrigin::LoadReady);
                     }
-                    // Once this load's manifest is accepted, the location and faction catalogs are checked against it.
-                    ReferenceResolver::sendPluginManifest([epoch = LoadEpoch::ready()]() {
+                    // Once this load's load order is accepted, the location and faction catalogs are checked against it.
+                    ReferenceResolver::sendLoadOrder([epoch = LoadEpoch::ready()]() {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                     });
@@ -733,16 +731,16 @@ namespace chim {
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
                     BglRoster::synchronize();
-                    // The policy read is queued after the manifest and the NPCs. Until it answers,
+                    // The policy read is queued after the load order and the NPCs. Until it answers,
                     // every named pickup is reported as before.
                     if (session) {
                         ActionEvents::onLoadReady(*session);
                     }
                     Reanimations::get().onLoadReady();
                     // Handlers that subscribed before this load was ready register again from this event.
-                    PluginActions::get().onLoadReady();
+                    InteractActions::get().onLoadReady();
                     // CHIM_API accepts calls for this load: plugins hear CHIM_Ready.
-                    ExtensionApi::get().onLoadReady();
+                    PluginApi::get().onLoadReady();
                     // The server's overrides of this load start empty, and the player's place is known for cell changes.
                     NpcOverrides::get().onLoadReady();
                     // The Interact power follows the server's interact.config for this load.
@@ -759,7 +757,7 @@ namespace chim {
                 // name is noted first for save/loaded and for the playthrough ID of a save without one.
                 SaveState::noteLoadFile(argMessage->data, argMessage->dataLen);
                 SaveState::invalidate("pre_load");
-                PluginActions::get().onGameEnding();
+                InteractActions::get().onGameEnding();
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("load");
@@ -776,7 +774,6 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
-                PluginDialogue::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
@@ -809,10 +806,10 @@ namespace chim {
                 HeadTracking::forgetAll("pre_load");
                 break;
             case SKSE::MessagingInterface::kNewGame:
-                // The old game ends first; the plugin manifest and NPCs follow as soon as the new game's
+                // The old game ends first; the load order and NPCs follow as soon as the new game's
                 // session started (SaveState's ready handler).
                 SaveState::invalidate("new_game");
-                PluginActions::get().onGameEnding();
+                InteractActions::get().onGameEnding();
                 InteractCompositions::get().onGameEnding();
                 DialogueRequests::invalidateCompanionComment();
                 CombatBark::get().invalidate("new_game");
@@ -829,7 +826,6 @@ namespace chim {
                 DialogueActions::get().clear();
                 EndConversation::get().clear();
                 SheatheWeapon::get().clear();
-                PluginDialogue::get().clear();
                 ComeCloser::get().clear();
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
@@ -1129,7 +1125,7 @@ namespace chim {
                     OpenMic::get().onGameMenuOpened();
                 }
                 // Plugins hear every menu as CHIM_MenuOpened or CHIM_MenuClosed with its name.
-                ExtensionApi::get().onMenuChanged(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                PluginApi::get().onMenuChanged(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 ConfirmationView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 InteractView::onGameMenuChanged(argEvent.menuName, argEvent.opening);
                 ChatView::onNarratorMenu(argEvent.menuName, argEvent.opening);
@@ -1175,7 +1171,7 @@ namespace chim {
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
-                    ExtensionSync::get().onLoadingFinished();
+                    PluginSync::get().onLoadingFinished();
                 }
                 if (argEvent.opening) {
                     Soulgaze::get().onMenuOpened();

@@ -80,17 +80,17 @@ namespace {
             {"expires_at", "2026-12-02T12:00:00Z"}, {"failure_narration", "Nothing happened."}};
     }
 
-    InteractRun::Extension waveExtension() {
-        InteractRun::Extension extension;
-        extension.id = "mymod:wave";
-        extension.description = "Wave at the target.";
-        extension.targets = InteractRun::TARGET_LIVING | InteractRun::TARGET_OBJECT;
-        extension.item = "optional";
-        extension.minValue = 1;
-        extension.maxValue = 3;
-        extension.whole = true;
-        extension.revision = 7;
-        return extension;
+    InteractRun::PluginAction wavePluginAction() {
+        InteractRun::PluginAction pluginAction;
+        pluginAction.id = "mymod:wave";
+        pluginAction.description = "Wave at the target.";
+        pluginAction.targets = InteractRun::TARGET_LIVING | InteractRun::TARGET_OBJECT;
+        pluginAction.item = "optional";
+        pluginAction.minValue = 1;
+        pluginAction.maxValue = 3;
+        pluginAction.whole = true;
+        pluginAction.revision = 7;
+        return pluginAction;
     }
 
     std::string reasonOf(const char* argReason) {
@@ -99,68 +99,68 @@ namespace {
 
     // ---- Built-in checks ----
 
-    void checkExtensions() {
-        auto wave = waveExtension();
+    void checkPluginActions() {
+        auto wave = wavePluginAction();
         auto bad = wave;
         bad.id = "NoColon";
-        std::vector<InteractRun::Extension> list = {wave, bad};
-        const auto json = InteractRun::extensionsJson(list);
-        expect(json.is_array() && json.size() == 1, "extensions: a bad id is left out");
+        std::vector<InteractRun::PluginAction> list = {wave, bad};
+        const auto json = InteractRun::pluginsJson(list);
+        expect(json.is_array() && json.size() == 1, "pluginActions: a bad id is left out");
         if (json.size() == 1) {
-            expect(keysAre(json[0], {"id", "description", "targets", "item", "min", "max", "whole", "rev"}), "extensions: chevo descriptor keys");
+            expect(keysAre(json[0], {"id", "description", "targets", "item", "min", "max", "whole", "rev"}), "pluginActions: chevo descriptor keys");
             expect(json[0]["rev"] == 7 && json[0]["id"] == "mymod:wave" && json[0]["targets"] == nlohmann::json::array({"living", "object"}) &&
                     json[0]["item"] == "optional" && json[0]["min"] == 1 && json[0]["max"] == 3 && json[0]["whole"] == true,
-                "extensions: descriptor values");
+                "pluginActions: descriptor values");
         }
         {
-            auto noDescription = waveExtension();
+            auto noDescription = wavePluginAction();
             noDescription.description.clear();
-            auto noRevision = waveExtension();
+            auto noRevision = wavePluginAction();
             noRevision.revision = 0;
-            auto reserved = waveExtension();
+            auto reserved = wavePluginAction();
             reserved.id = "chim:wave";
-            auto badBounds = waveExtension();
+            auto badBounds = wavePluginAction();
             badBounds.minValue = 1.2;
             badBounds.maxValue = 1.8;
-            expect(InteractRun::extensionsJson({noDescription, noRevision, reserved, badBounds}).empty(),
-                "extensions: descriptors chevo would drop are not sent");
+            expect(InteractRun::pluginsJson({noDescription, noRevision, reserved, badBounds}).empty(),
+                "pluginActions: descriptors chevo would drop are not sent");
         }
-        std::vector<InteractRun::Extension> many(20, wave);
-        expect(InteractRun::extensionsJson(many).size() == InteractRun::MAX_EXTENSIONS, "extensions: capped at 16");
-        expect(InteractRun::extensionsJson({}).is_array() && InteractRun::extensionsJson({}).empty(), "extensions: none is []");
-        expect(InteractRun::extensionId("mymod:wave") && InteractRun::extensionId("a_1:b_2"), "extension id accepted");
-        expect(!InteractRun::extensionId("heal") && !InteractRun::extensionId(":x") && !InteractRun::extensionId("x:") && !InteractRun::extensionId("a:b:c") &&
-                !InteractRun::extensionId("Mod:wave") && !InteractRun::extensionId("mod:wa ve") && !InteractRun::extensionId("chim:wave") &&
-                !InteractRun::extensionId("recipe:mend") && !InteractRun::extensionId("1mod:wave") && !InteractRun::extensionId("mod:_wave"),
-            "extension id refused");
+        std::vector<InteractRun::PluginAction> many(20, wave);
+        expect(InteractRun::pluginsJson(many).size() == InteractRun::MAX_PLUGIN_ACTIONS, "pluginActions: capped at 16");
+        expect(InteractRun::pluginsJson({}).is_array() && InteractRun::pluginsJson({}).empty(), "pluginActions: none is []");
+        expect(InteractRun::pluginActionId("mymod:wave") && InteractRun::pluginActionId("a_1:b_2"), "pluginAction id accepted");
+        expect(!InteractRun::pluginActionId("heal") && !InteractRun::pluginActionId(":x") && !InteractRun::pluginActionId("x:") && !InteractRun::pluginActionId("a:b:c") &&
+                !InteractRun::pluginActionId("Mod:wave") && !InteractRun::pluginActionId("mod:wa ve") && !InteractRun::pluginActionId("chim:wave") &&
+                !InteractRun::pluginActionId("recipe:mend") && !InteractRun::pluginActionId("1mod:wave") && !InteractRun::pluginActionId("mod:_wave"),
+            "pluginAction id refused");
     }
 
-    void checkPlanWithExtensions() {
-        const std::vector<InteractRun::Extension> offered = {waveExtension()};
+    void checkPlanWithPluginActions() {
+        const std::vector<InteractRun::PluginAction> offered = {wavePluginAction()};
         auto steps = nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 0, 0, false), planStepJson(1, "mymod:wave", 9, 0, 0, false),
             planStepJson(2, "other:thing", 1, 0, 0, false), planStepJson(3, "heal", 10, 1, 100, false)});
         const auto plan = InteractRun::parsePlanAdmission(planBody(steps), InteractRun::TARGET_LIVING, false, false, offered);
-        expect(plan.has_value() && plan->steps.size() == 4, "plan with extensions parses");
+        expect(plan.has_value() && plan->steps.size() == 4, "plan with pluginActions parses");
         if (plan && plan->steps.size() == 4) {
-            expect(plan->steps[0].extension && !plan->steps[0].rejected && plan->steps[0].minValue == 1 && plan->steps[0].maxValue == 3 && plan->steps[0].whole,
+            expect(plan->steps[0].plugin && !plan->steps[0].rejected && plan->steps[0].minValue == 1 && plan->steps[0].maxValue == 3 && plan->steps[0].whole,
                 "an offered plugin action takes its own descriptor bounds");
-            expect(plan->steps[1].extension && reasonOf(plan->steps[1].rejected) == InteractRun::REASON_OUT_OF_BOUNDS,
+            expect(plan->steps[1].plugin && reasonOf(plan->steps[1].rejected) == InteractRun::REASON_OUT_OF_BOUNDS,
                 "a plugin value past its descriptor is refused");
-            expect(plan->steps[2].extension && reasonOf(plan->steps[2].rejected) == InteractRun::REASON_UNSUPPORTED,
+            expect(plan->steps[2].plugin && reasonOf(plan->steps[2].rejected) == InteractRun::REASON_UNSUPPORTED,
                 "a plugin action this request did not offer is refused");
-            expect(!plan->steps[3].extension && !plan->steps[3].rejected, "a built-in step beside them is unchanged");
+            expect(!plan->steps[3].plugin && !plan->steps[3].rejected, "a built-in step beside them is unchanged");
         }
         const auto onSelf = InteractRun::parsePlanAdmission(planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 1, 3, true)})),
             InteractRun::TARGET_SELF, false, false, offered);
         expect(onSelf && reasonOf(onSelf->steps[0].rejected) == InteractRun::REASON_WRONG_TARGET, "a plugin action never targets the player");
-        auto needsItem = waveExtension();
+        auto needsItem = wavePluginAction();
         needsItem.item = "required";
         const auto noItem = InteractRun::parsePlanAdmission(planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 1, 3, true)})),
             InteractRun::TARGET_LIVING, false, false, {needsItem});
         expect(noItem && reasonOf(noItem->steps[0].rejected) == InteractRun::REASON_NO_ITEM, "a required item must be chosen");
         const auto none = InteractRun::parsePlanAdmission(planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 1, 3, true)})),
             InteractRun::TARGET_LIVING, false, false);
-        expect(none && reasonOf(none->steps[0].rejected) == InteractRun::REASON_UNSUPPORTED, "without extensions a plugin step is unsupported");
+        expect(none && reasonOf(none->steps[0].rejected) == InteractRun::REASON_UNSUPPORTED, "without pluginActions a plugin step is unsupported");
         auto otherRev = planStepJson(0, "mymod:wave", 2, 1, 3, true);
         otherRev["plugin_rev"] = 8;
         const auto moved = InteractRun::parsePlanAdmission(planBody(nlohmann::json::array({otherRev})), InteractRun::TARGET_LIVING, false, false, offered);
@@ -190,7 +190,7 @@ namespace {
 
     void checkPluginSequence() {
         const auto now = std::chrono::steady_clock::now();
-        const std::vector<InteractRun::Extension> offered = {waveExtension()};
+        const std::vector<InteractRun::PluginAction> offered = {wavePluginAction()};
         const auto plan = InteractRun::parsePlanAdmission(
             planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 0, 0, false), planStepJson(1, "heal", 10, 1, 100, false, 0, "", "", {0}),
                 planStepJson(2, "observe", 0, 0, 0, false)})),
@@ -669,12 +669,12 @@ namespace {
     }
 
     nlohmann::json clientReceiptCase(const std::string& argName, const nlohmann::json& argPlan, std::uint8_t argTarget, bool argItem, bool argMagic,
-        const std::vector<InteractRun::Extension>& argExtensions, const std::vector<std::optional<InteractRun::Witness>>& argWitnesses,
+        const std::vector<InteractRun::PluginAction>& argPluginActions, const std::vector<std::optional<InteractRun::Witness>>& argWitnesses,
         const std::vector<InteractRun::Outcome>& argOutcomes, const std::vector<const char*>& argReasons, const std::vector<const char*>& argSources,
         bool& argOk) {
         argOk = false;
         const auto now = std::chrono::steady_clock::now();
-        const auto admission = InteractRun::parsePlanAdmission(argPlan, argTarget, argItem, argMagic, argExtensions);
+        const auto admission = InteractRun::parsePlanAdmission(argPlan, argTarget, argItem, argMagic, argPluginActions);
         if (!admission) {
             std::cerr << "receipt " << argName << ": plan did not parse\n";
             return {};
@@ -689,7 +689,7 @@ namespace {
             }
             if (admission->steps[index].rejected) {
                 sequence.settle(now, decision, InteractRun::Outcome::Refused, admission->steps[index].rejected, std::nullopt,
-                    admission->steps[index].extension ? InteractRun::SOURCE_NATIVE : nullptr);
+                    admission->steps[index].plugin ? InteractRun::SOURCE_NATIVE : nullptr);
                 continue;
             }
             sequence.settle(now, decision, argOutcomes[index], argReasons[index], argWitnesses[index], argSources[index]);
@@ -707,7 +707,7 @@ namespace {
         }
         argOk = expected;
         return {{"case", argName}, {"plan_answer", argPlan}, {"target_kind", InteractRun::targetKindWire(argTarget)},
-            {"extensions", InteractRun::extensionsJson(argExtensions)}, {"receipt", *receipt}};
+            {"plugins", InteractRun::pluginsJson(argPluginActions)}, {"receipt", *receipt}};
     }
 
     int writeClientReceipts(const fs::path& argFolder) {
@@ -760,7 +760,7 @@ namespace {
             health.before = 20;
             health.after = 30;
             const auto plan = planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 1, 3, true), planStepJson(1, "heal", 10, 1, 100, false, 0, "", "", {0})}));
-            const auto body = clientReceiptCase("plugin_action", plan, InteractRun::TARGET_LIVING, false, false, {waveExtension()}, {std::nullopt, health},
+            const auto body = clientReceiptCase("plugin_action", plan, InteractRun::TARGET_LIVING, false, false, {wavePluginAction()}, {std::nullopt, health},
                 {InteractRun::Outcome::Unknown, InteractRun::Outcome::Applied}, {InteractRun::REASON_PLUGIN_SUCCEEDED, nullptr},
                 {InteractRun::SOURCE_PLUGIN_REPORTED, nullptr}, ok);
             expect(ok, "plugin_action receipt");
@@ -772,7 +772,7 @@ namespace {
             const auto timeout = planBody(nlohmann::json::array({planStepJson(0, "mymod:wave", 2, 1, 3, true), planStepJson(1, "observe", 0, 0, 0, false)}));
             InteractRun::Witness none;
             none.kind = "none";
-            const auto timeoutBody = clientReceiptCase("plugin_timeout", timeout, InteractRun::TARGET_LIVING, false, false, {waveExtension()},
+            const auto timeoutBody = clientReceiptCase("plugin_timeout", timeout, InteractRun::TARGET_LIVING, false, false, {wavePluginAction()},
                 {std::nullopt, none}, {InteractRun::Outcome::Expired, InteractRun::Outcome::Skipped}, {InteractRun::REASON_HANDLER_TIMEOUT, nullptr},
                 {InteractRun::SOURCE_NATIVE, nullptr}, ok);
             if (!timeoutBody.is_null()) {
@@ -818,7 +818,7 @@ namespace {
         std::uint8_t targetBit = InteractRun::TARGET_LIVING;
         bool item = false;
         bool magic = false;
-        std::vector<InteractRun::Extension> extensions;
+        std::vector<InteractRun::PluginAction> pluginActions;
         nlohmann::json request;
         fs::path out;
         std::string stem;
@@ -837,38 +837,38 @@ namespace {
         return InteractRun::TARGET_LIVING;
     }
 
-    // The request's own extensions read back, so a plan answer can be checked against what was offered.
-    std::vector<InteractRun::Extension> extensionsFrom(const nlohmann::json& argList, std::vector<std::string>& argProblems) {
-        std::vector<InteractRun::Extension> list;
+    // The request's own pluginActions read back, so a plan answer can be checked against what was offered.
+    std::vector<InteractRun::PluginAction> pluginActionsFrom(const nlohmann::json& argList, std::vector<std::string>& argProblems) {
+        std::vector<InteractRun::PluginAction> list;
         if (!argList.is_array()) {
             return list;
         }
         for (const auto& row : argList) {
             if (!keysAre(row, {"id", "description", "targets", "item", "min", "max", "whole", "rev"})) {
-                argProblems.push_back("extension keys differ from the client shape: " + row.dump());
+                argProblems.push_back("pluginAction keys differ from the client shape: " + row.dump());
             }
-            InteractRun::Extension extension;
+            InteractRun::PluginAction pluginAction;
             if (row.contains("rev") && row["rev"].is_number_integer()) {
-                extension.revision = row["rev"].get<std::uint64_t>();
+                pluginAction.revision = row["rev"].get<std::uint64_t>();
             }
-            extension.id = row.value("id", std::string());
-            extension.description = row.value("description", std::string());
-            extension.item = row.value("item", std::string("optional"));
-            extension.minValue = row.contains("min") && row["min"].is_number() ? row["min"].get<double>() : 0.0;
-            extension.maxValue = row.contains("max") && row["max"].is_number() ? row["max"].get<double>() : 0.0;
-            extension.whole = row.contains("whole") && row["whole"].is_boolean() && row["whole"].get<bool>();
+            pluginAction.id = row.value("id", std::string());
+            pluginAction.description = row.value("description", std::string());
+            pluginAction.item = row.value("item", std::string("optional"));
+            pluginAction.minValue = row.contains("min") && row["min"].is_number() ? row["min"].get<double>() : 0.0;
+            pluginAction.maxValue = row.contains("max") && row["max"].is_number() ? row["max"].get<double>() : 0.0;
+            pluginAction.whole = row.contains("whole") && row["whole"].is_boolean() && row["whole"].get<bool>();
             if (row.contains("targets") && row["targets"].is_array()) {
                 for (const auto& target : row["targets"]) {
                     if (target == "living" || target == "living_actor") {
-                        extension.targets |= InteractRun::TARGET_LIVING;
+                        pluginAction.targets |= InteractRun::TARGET_LIVING;
                     } else if (target == "dead" || target == "dead_actor") {
-                        extension.targets |= InteractRun::TARGET_DEAD;
+                        pluginAction.targets |= InteractRun::TARGET_DEAD;
                     } else if (target == "object") {
-                        extension.targets |= InteractRun::TARGET_OBJECT;
+                        pluginAction.targets |= InteractRun::TARGET_OBJECT;
                     }
                 }
             }
-            list.push_back(std::move(extension));
+            list.push_back(std::move(pluginAction));
         }
         return list;
     }
@@ -910,10 +910,10 @@ namespace {
                 continue;
             }
             if (step.rejected) {
-                sequence.settle(now, decision, InteractRun::Outcome::Refused, step.rejected, std::nullopt, step.extension ? InteractRun::SOURCE_NATIVE : nullptr);
+                sequence.settle(now, decision, InteractRun::Outcome::Refused, step.rejected, std::nullopt, step.plugin ? InteractRun::SOURCE_NATIVE : nullptr);
                 continue;
             }
-            if (step.extension) {
+            if (step.plugin) {
                 sequence.settle(now, decision, InteractRun::Outcome::Unknown, InteractRun::REASON_PLUGIN_SUCCEEDED, std::nullopt,
                     InteractRun::SOURCE_PLUGIN_REPORTED);
                 continue;
@@ -992,31 +992,31 @@ namespace {
         if (argObject.contains("intent") && argObject.contains("effects_supported")) {
             std::vector<std::string> problems;
             const bool keys = keysAre(argObject, {"request_id", "playthrough_id", "session_id", "target_rid", "target_kind", "intent", "item", "magic",
-                "snapshot", "effects_supported", "extensions"});
+                "snapshot", "effects_supported", "plugins"});
             argContext.targetBit = targetBitOf(argObject.value("target_kind", std::string("living")));
             argContext.item = argObject.contains("item") && argObject["item"].is_object();
             argContext.magic = argObject.contains("magic") && argObject["magic"].is_object();
-            argContext.extensions = extensionsFrom(argObject.value("extensions", nlohmann::json::array()), problems);
+            argContext.pluginActions = pluginActionsFrom(argObject.value("plugins", nlohmann::json::array()), problems);
             argContext.request = argObject;
             const auto intent = argObject["intent"].is_string() ? argObject["intent"].get<std::string>() : std::string();
             const bool intentOk = !intent.empty() && intent.size() <= InteractRun::MAX_INTENT_BYTES;
             // A request is the server test's input, sometimes broken on purpose: reported, never a client failure.
             verdict << "plan request (input; " << (keys && intentOk && problems.empty() ? "a shape the client sends" : "NOT a shape the client sends")
                     << ") keys=" << (keys ? "client-shape" : "different") << " intent_bytes=" << intent.size()
-                    << " extensions=" << argContext.extensions.size();
+                    << " pluginActions=" << argContext.pluginActions.size();
             for (const auto& problem : problems) {
                 verdict << " [" << problem << "]";
             }
             return verdict.str();
         }
         if (type == "interact.plan_run") {
-            const auto plan = InteractRun::parsePlanAdmission(argObject, argContext.targetBit, argContext.item, argContext.magic, argContext.extensions);
+            const auto plan = InteractRun::parsePlanAdmission(argObject, argContext.targetBit, argContext.item, argContext.magic, argContext.pluginActions);
             argBad = !plan;
             verdict << "plan answer parse=" << (plan ? "ok" : "REFUSED");
             if (plan) {
                 verdict << " status=" << plan->status << " steps=" << plan->steps.size();
                 for (const auto& step : plan->steps) {
-                    verdict << " [" << step.index << ":" << step.effect << (step.extension ? "(plugin)" : "") << " v=" << step.value
+                    verdict << " [" << step.index << ":" << step.effect << (step.plugin ? "(plugin)" : "") << " v=" << step.value
                             << (step.rejected ? std::string(" refused=") + step.rejected : std::string(" run")) << "]";
                 }
                 if (argContext.request.is_object() && !argContext.out.empty()) {
@@ -1132,14 +1132,14 @@ namespace {
     int runFixtures(const fs::path& argFolder, nlohmann::json& argReport) {
         std::vector<fs::path> files;
         for (const auto& entry : fs::directory_iterator(argFolder)) {
-            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            if (entry.is_regular_file() && entry.path().plugin() == ".json") {
                 files.push_back(entry.path());
             }
         }
         std::sort(files.begin(), files.end());
         int bad = 0;
         for (const auto& file : files) {
-            // The request in a file gives the answer in that same file its target kind, item, magic and extensions.
+            // The request in a file gives the answer in that same file its target kind, item, magic and pluginActions.
             FixtureContext context;
             context.out = argFolder / "client-receipts";
             context.stem = file.stem().string();
@@ -1175,8 +1175,8 @@ namespace {
 }
 
 int main(int argc, char** argv) {
-    checkExtensions();
-    checkPlanWithExtensions();
+    checkPluginActions();
+    checkPlanWithPluginActions();
     checkPluginSequence();
     checkEvidenceRules();
     checkReactionGate();

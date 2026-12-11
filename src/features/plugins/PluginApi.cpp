@@ -1,14 +1,14 @@
-// ExtensionApi implementation. Natives copy their arguments and check them on the calling Papyrus thread; anything
+// PluginApi implementation. Natives copy their arguments and check them on the calling Papyrus thread; anything
 // that touches the game or a view runs on the game thread. Names and keys are lowered first, because Papyrus may hand
 // back a string in another case.
 
-#include "features/extensions/ExtensionApi.h"
+#include "features/plugins/PluginApi.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
-#include "features/extensions/ExtensionActions.h"
-#include "features/extensions/ExtensionSync.h"
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/PluginActions.h"
+#include "features/plugins/PluginSync.h"
+#include "features/plugins/NpcOverrides.h"
 #include "features/npcs/NpcControl.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -69,12 +69,12 @@ namespace chim {
         }
     }
 
-    ExtensionApi& ExtensionApi::get() {
-        static ExtensionApi instance;
+    PluginApi& PluginApi::get() {
+        static PluginApi instance;
         return instance;
     }
 
-    void ExtensionApi::bind(RE::BSScript::IVirtualMachine* argVm) {
+    void PluginApi::bind(RE::BSScript::IVirtualMachine* argVm) {
         // true: callable from any Papyrus thread; these only read caches or copy their arguments. false: the native
         // reads game objects or opens a view, so it keeps normal VM scheduling and checks the thread itself.
         argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, getApiVersion, true);
@@ -84,10 +84,10 @@ namespace chim {
         argVm->RegisterFunction("ReleaseActor", SCRIPT_NAME, releaseActor, true);
         argVm->RegisterFunction("ResumeActor", SCRIPT_NAME, resumeActor, true);
         argVm->RegisterFunction("Confirm", SCRIPT_NAME, confirm, false);
-        argVm->RegisterFunction("GetExtensionStatus", SCRIPT_NAME, getExtensionStatus, true);
-        argVm->RegisterFunction("GetExtensionVersion", SCRIPT_NAME, getExtensionVersion, true);
-        argVm->RegisterFunction("IsExtensionEnabled", SCRIPT_NAME, isExtensionEnabled, true);
-        argVm->RegisterFunction("GetExtensionSetting", SCRIPT_NAME, getExtensionSetting, true);
+        argVm->RegisterFunction("GetPluginStatus", SCRIPT_NAME, getPluginStatus, true);
+        argVm->RegisterFunction("GetPluginVersion", SCRIPT_NAME, getPluginVersion, true);
+        argVm->RegisterFunction("IsPluginEnabled", SCRIPT_NAME, isPluginEnabled, true);
+        argVm->RegisterFunction("GetPluginSetting", SCRIPT_NAME, getPluginSetting, true);
         argVm->RegisterFunction("SetActorState", SCRIPT_NAME, setActorState, true);
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
         argVm->RegisterFunction("CompleteRequest", SCRIPT_NAME, completeRequest, true);
@@ -96,7 +96,7 @@ namespace chim {
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
 
-    void ExtensionApi::sendModEvent(const std::string& argName, const std::string& argText, float argNumber, std::uint32_t argSender) {
+    void PluginApi::sendModEvent(const std::string& argName, const std::string& argText, float argNumber, std::uint32_t argSender) {
         // The event source is engine state, so the event always leaves from a game task.
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
@@ -115,7 +115,7 @@ namespace chim {
         });
     }
 
-    void ExtensionApi::onLoadReady() {
+    void PluginApi::onLoadReady() {
         // Facts of the old load are forgotten; the server drops them with its session.
         {
             std::lock_guard lock(mutex);
@@ -124,10 +124,10 @@ namespace chim {
         spdlog::info("chim_api_ready epoch={}", LoadEpoch::ready());
         sendModEvent(READY_EVENT, "", static_cast<float>(API_VERSION));
         // Removals the last sync listed and this game has not heard yet, after CHIM_Ready.
-        ExtensionSync::get().sendRemovedEvents();
+        PluginSync::get().sendRemovedEvents();
     }
 
-    void ExtensionApi::onMenuChanged(const std::string& argMenuName, bool argOpening) {
+    void PluginApi::onMenuChanged(const std::string& argMenuName, bool argOpening) {
         // The main menu and loading screens before a game come with no script listening, so they are not sent.
         if (!LoadEpoch::isReady(LoadEpoch::ready())) {
             return;
@@ -135,7 +135,7 @@ namespace chim {
         sendModEvent(argOpening ? MENU_OPENED_EVENT : MENU_CLOSED_EVENT, argMenuName, 0.0f);
     }
 
-    std::int32_t ExtensionApi::hostilesNearPlayer(float argRadius) {
+    std::int32_t PluginApi::hostilesNearPlayer(float argRadius) {
         // Loaded actors live in the high process list; walking the cell grid with TES::ForEachReference crashes in
         // interiors on 1.6.1170, so it is not used.
         if (!ActorCondition::onMainThread() || !std::isfinite(argRadius) || argRadius < 1.0f || argRadius > MAX_HOSTILE_RADIUS ||
@@ -162,22 +162,22 @@ namespace chim {
         return count;
     }
 
-    bool ExtensionApi::inputCaptured() {
+    bool PluginApi::inputCaptured() {
         // Each of these windows takes the keyboard while it is open.
         return ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || MasterMenuView::isVisible() ||
             SettingsView::isVisible() || ConfigManagerView::isVisible() || HistoryView::isVisible() || BrowserView::isVisible() ||
             BackgroundLifeView::isVisible() || UtilitiesView::isVisible();
     }
 
-    void ExtensionApi::onServerConnected() {
+    void PluginApi::onServerConnected() {
         sendModEvent(SERVER_CONNECTED_EVENT, "", 0.0f);
     }
 
-    void ExtensionApi::onServerLost() {
+    void PluginApi::onServerLost() {
         sendModEvent(SERVER_LOST_EVENT, "", 0.0f);
     }
 
-    void ExtensionApi::onPlayerUpdate() {
+    void PluginApi::onPlayerUpdate() {
         // Ends the open question on its timeout (-1), or as cancelled when a menu, a pause or a load took it away.
         std::uint64_t dialogToken = 0;
         int           answer = 0;
@@ -193,17 +193,17 @@ namespace chim {
             } else if (std::chrono::steady_clock::now() >= question->deadline) {
                 answer = -1;
                 reason = "timeout";
-            } else if (!ConfirmationView::isAnswerable(dialogToken, ConfirmationView::Kind::EXTENSION)) {
+            } else if (!ConfirmationView::isAnswerable(dialogToken, ConfirmationView::Kind::PLUGIN)) {
                 reason = "interrupted";
             }
         }
         if (reason) {
-            ConfirmationView::close(dialogToken, ConfirmationView::Kind::EXTENSION);
+            ConfirmationView::close(dialogToken, ConfirmationView::Kind::PLUGIN);
             finishQuestion(dialogToken, answer, reason);
         }
     }
 
-    void ExtensionApi::onGameEnding() {
+    void PluginApi::onGameEnding() {
         // The scripts that asked belong to the old game, so nothing is sent; ConfirmationView closes its own dialog.
         std::lock_guard lock(mutex);
         if (question) {
@@ -212,11 +212,11 @@ namespace chim {
         }
     }
 
-    bool ExtensionApi::askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone) {
+    bool PluginApi::askAction(std::uint32_t argNpc, const std::string& argText, std::chrono::seconds argTimeout, std::function<void(int)> argDone) {
         return openQuestion(argNpc, argText, "action", argTimeout, std::move(argDone));
     }
 
-    bool ExtensionApi::openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken, std::chrono::seconds argTimeout,
+    bool PluginApi::openQuestion(std::uint32_t argNpc, const std::string& argText, const std::string& argToken, std::chrono::seconds argTimeout,
         std::function<void(int)> argDone) {
         // One question at a time; ConfirmationView refuses while any other dialog or menu owns the screen.
         const auto epoch = LoadEpoch::ready();
@@ -232,7 +232,7 @@ namespace chim {
             }
             dialogToken = nextDialogToken++;
         }
-        if (!ConfirmationView::openExtension(dialogToken, epoch, argText, &ExtensionApi::onQuestionAnswered)) {
+        if (!ConfirmationView::openPlugin(dialogToken, epoch, argText, &PluginApi::onQuestionAnswered)) {
             spdlog::info("chim_api_confirm_refused token={} reason=view_unavailable", argToken);
             return false;
         }
@@ -242,7 +242,7 @@ namespace chim {
         return true;
     }
 
-    void ExtensionApi::finishQuestion(std::uint64_t argDialogToken, int argAnswer, const char* argReason) {
+    void PluginApi::finishQuestion(std::uint64_t argDialogToken, int argAnswer, const char* argReason) {
         // Only the open question's own token ends it, so a late answer of an older one changes nothing.
         Question ended;
         {
@@ -261,11 +261,11 @@ namespace chim {
         sendModEvent(CONFIRMED_EVENT, ended.token, static_cast<float>(argAnswer), ended.npc);
     }
 
-    void ExtensionApi::onQuestionAnswered(std::uint64_t argDialogToken, std::uint64_t, bool argAccepted) {
+    void PluginApi::onQuestionAnswered(std::uint64_t argDialogToken, std::uint64_t, bool argAccepted) {
         get().finishQuestion(argDialogToken, argAccepted ? 1 : 0, "answered");
     }
 
-    bool ExtensionApi::postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds) {
+    bool PluginApi::postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds) {
         // Tied to the ready load and its session, like every other game post.
         const auto epoch = LoadEpoch::ready();
         const auto session = LoadEpoch::sessionOf(epoch);
@@ -281,15 +281,15 @@ namespace chim {
         }, epoch);
     }
 
-    std::int32_t ExtensionApi::getApiVersion(RE::StaticFunctionTag*) {
+    std::int32_t PluginApi::getApiVersion(RE::StaticFunctionTag*) {
         return API_VERSION;
     }
 
-    std::int32_t ExtensionApi::getApiLevel(RE::StaticFunctionTag*) {
+    std::int32_t PluginApi::getApiLevel(RE::StaticFunctionTag*) {
         return API_LEVEL;
     }
 
-    bool ExtensionApi::beginOverride(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argValue, std::string argScopeId) {
+    bool PluginApi::beginOverride(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argValue, std::string argScopeId) {
         // The scope id keeps its case: it is the plugin's own name.
         if (!argNpc || argNpc->IsPlayerRef()) {
             spdlog::warn("npc_override_refused source=papyrus reason=actor");
@@ -298,23 +298,23 @@ namespace chim {
         return NpcOverrides::get().begin(argNpc->GetFormID(), Text::folded(argKey), Text::folded(argValue), argScopeId, NpcOverrides::Source::Papyrus);
     }
 
-    bool ExtensionApi::endOverride(RE::StaticFunctionTag*, std::string argScopeId) {
+    bool PluginApi::endOverride(RE::StaticFunctionTag*, std::string argScopeId) {
         return NpcOverrides::get().end(argScopeId, NpcOverrides::Source::Papyrus);
     }
 
-    bool ExtensionApi::releaseActor(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argScopeId) {
+    bool PluginApi::releaseActor(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argScopeId) {
         return NpcControl::get().release(argNpc, argScopeId);
     }
 
-    bool ExtensionApi::resumeActor(RE::StaticFunctionTag*, std::string argScopeId) {
+    bool PluginApi::resumeActor(RE::StaticFunctionTag*, std::string argScopeId) {
         return NpcControl::get().resume(argScopeId);
     }
 
-    bool ExtensionApi::confirm(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argText, std::string argToken) {
+    bool PluginApi::confirm(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argText, std::string argToken) {
         return get().confirmQuestion(argNpc, std::move(argText), std::move(argToken), {});
     }
 
-    bool ExtensionApi::confirmQuestion(RE::Actor* argNpc, std::string argText, std::string argToken, std::function<void(int)> argDone) {
+    bool PluginApi::confirmQuestion(RE::Actor* argNpc, std::string argText, std::string argToken, std::function<void(int)> argDone) {
         // Off the game thread the question is opened by a game task: True then means "asked", and a refusal arrives
         // as CHIM_Confirmed (or argDone) with 0, which plugins already treat as cancelled.
         const auto characters = characterCount(argText);
@@ -341,32 +341,32 @@ namespace chim {
         return true;
     }
 
-    std::int32_t ExtensionApi::getExtensionStatus(RE::StaticFunctionTag*, std::string argId) {
-        return ExtensionSync::get().statusCode(Text::folded(argId));
+    std::int32_t PluginApi::getPluginStatus(RE::StaticFunctionTag*, std::string argId) {
+        return PluginSync::get().statusCode(Text::folded(argId));
     }
 
-    std::string ExtensionApi::getExtensionVersion(RE::StaticFunctionTag*, std::string argId) {
-        return ExtensionSync::get().version(Text::folded(argId));
+    std::string PluginApi::getPluginVersion(RE::StaticFunctionTag*, std::string argId) {
+        return PluginSync::get().version(Text::folded(argId));
     }
 
-    bool ExtensionApi::isExtensionEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion) {
+    bool PluginApi::isPluginEnabled(RE::StaticFunctionTag*, std::string argId, std::string argMinVersion) {
         // Code 2 is enabled; "" accepts any version.
         constexpr int ENABLED = 2;
         const auto id = Text::folded(argId);
-        auto& sync = ExtensionSync::get();
+        auto& sync = PluginSync::get();
         return sync.statusCode(id) == ENABLED && (argMinVersion.empty() || versionAtLeast(sync.version(id), argMinVersion));
     }
 
-    std::string ExtensionApi::getExtensionSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey) {
+    std::string PluginApi::getPluginSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey) {
         // Strings as they are; booleans, numbers and anything else as JSON text.
-        const auto value = ExtensionSync::get().setting(Text::folded(argId), Text::folded(argKey));
+        const auto value = PluginSync::get().setting(Text::folded(argId), Text::folded(argKey));
         if (!value || value->is_null()) {
             return {};
         }
         return value->is_string() ? value->get<std::string>() : value->dump();
     }
 
-    bool ExtensionApi::setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds) {
+    bool PluginApi::setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds) {
         // The fact is remembered until it expires, so ClearActorState can answer whether it was set.
         static const std::regex KEY(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         const auto key = Text::folded(argKey);
@@ -398,7 +398,7 @@ namespace chim {
         return true;
     }
 
-    bool ExtensionApi::clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey) {
+    bool PluginApi::clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey) {
         // Only a fact this load set and that has not expired is removed on the server.
         if (!argNpc) {
             return false;
@@ -421,16 +421,16 @@ namespace chim {
         return self.postActorState(actorId, key, "", 0);
     }
 
-    bool ExtensionApi::completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail) {
-        return ExtensionActions::get().complete(argRequestId, Text::folded(argStatus), argDetail);
+    bool PluginApi::completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail) {
+        return PluginActions::get().complete(argRequestId, Text::folded(argStatus), argDetail);
     }
 
-    std::int32_t ExtensionApi::getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius) {
+    std::int32_t PluginApi::getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius) {
         // Registered for the game thread, where the process list may be read.
         return hostilesNearPlayer(argRadius);
     }
 
-    bool ExtensionApi::isInputCaptured(RE::StaticFunctionTag*) {
+    bool PluginApi::isInputCaptured(RE::StaticFunctionTag*) {
         // Registered for the game thread, where the views change their state.
         return inputCaptured();
     }

@@ -310,21 +310,21 @@ namespace chim {
             64 * 1024);
     }
 
-    ApiResponse ApiClient::putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const {
+    ApiResponse ApiClient::putPluginChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const {
         // A chunk is at most 1 MiB; the answer is a short JSON object.
-        return postBinary(argPath, argBytes, "application/octet-stream", argStop, {}, std::chrono::seconds(EXTENSION_CHUNK_TIMEOUT_SECONDS),
+        return postBinary(argPath, argBytes, "application/octet-stream", argStop, {}, std::chrono::seconds(PLUGIN_CHUNK_TIMEOUT_SECONDS),
             64 * 1024, true);
     }
 
-    ApiResponse ApiClient::postExtensionInstall(const std::string& argPath, std::stop_token argStop) const {
+    ApiResponse ApiClient::postPluginInstall(const std::string& argPath, std::stop_token argStop) const {
         // The install answer is one status object.
-        return postBinary(argPath, {}, "application/json", argStop, {}, std::chrono::seconds(EXTENSION_INSTALL_TIMEOUT_SECONDS), 64 * 1024);
+        return postBinary(argPath, {}, "application/json", argStop, {}, std::chrono::seconds(PLUGIN_INSTALL_TIMEOUT_SECONDS), 64 * 1024);
     }
 
-    ApiResponse ApiClient::postExtensionProblem(const std::string& argBody, std::stop_token argStop) const {
+    ApiResponse ApiClient::postPluginProblem(const std::string& argBody, std::stop_token argStop) const {
         // The answer is one short status object.
-        return postBinary("/api/v1/extensions/sync/problem", argBody, "application/json", argStop, {},
-            std::chrono::seconds(EXTENSION_PROBLEM_TIMEOUT_SECONDS), 64 * 1024);
+        return postBinary("/api/v1/plugins/sync/problem", argBody, "application/json", argStop, {},
+            std::chrono::seconds(PLUGIN_PROBLEM_TIMEOUT_SECONDS), 64 * 1024);
     }
 
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,

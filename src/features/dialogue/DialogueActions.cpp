@@ -35,8 +35,6 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
-#include "features/dialogue/DialoguePluginAction.h"
-#include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/dialogue/CombatActions.h"
@@ -524,16 +522,6 @@ namespace chim {
         if (action == MakeFollower::ACTION) {
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 MakeFollower::get().onAction(argMessageId, *session, argPayload, receipt);
-            } else if (receipt) {
-                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
-            }
-            return;
-        }
-        if (action == DialoguePluginAction::ACTION) {
-            const auto pluginAction = result.find(DialoguePluginAction::RESULT_FIELD);
-            if (receipt && pluginAction != result.end() && pluginAction->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
-                // The actor, target, load and registration revision are checked again before the handler event.
-                PluginDialogue::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

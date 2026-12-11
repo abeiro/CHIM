@@ -149,21 +149,21 @@ namespace chim {
         ApiResponse postInteractPlan(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int INTERACT_PLAN_TIMEOUT_SECONDS = 60;
 
-        // Sends one chunk of an extension file (PUT, application/octet-stream) outside the ordered queue, so
-        // dialogue never waits behind an upload. Blocks up to EXTENSION_CHUNK_TIMEOUT_SECONDS; call it from a
+        // Sends one chunk of a plugin file (PUT, application/octet-stream) outside the ordered queue, so
+        // dialogue never waits behind an upload. Blocks up to PLUGIN_CHUNK_TIMEOUT_SECONDS; call it from a
         // worker thread. argStop cancels it as for postWav().
-        ApiResponse putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const;
-        static constexpr int EXTENSION_CHUNK_TIMEOUT_SECONDS = 60;
+        ApiResponse putPluginChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const;
+        static constexpr int PLUGIN_CHUNK_TIMEOUT_SECONDS = 60;
 
-        // Asks the server to install an uploaded extension (POST without a body) outside the ordered queue. The
-        // server runs migrations inside this request, so it blocks up to EXTENSION_INSTALL_TIMEOUT_SECONDS.
-        ApiResponse postExtensionInstall(const std::string& argPath, std::stop_token argStop) const;
-        static constexpr int EXTENSION_INSTALL_TIMEOUT_SECONDS = 120;
+        // Asks the server to install an uploaded plugin (POST without a body) outside the ordered queue. The
+        // server runs migrations inside this request, so it blocks up to PLUGIN_INSTALL_TIMEOUT_SECONDS.
+        ApiResponse postPluginInstall(const std::string& argPath, std::stop_token argStop) const;
+        static constexpr int PLUGIN_INSTALL_TIMEOUT_SECONDS = 120;
 
-        // Reports one extension problem the game found after the sync (POST /api/v1/extensions/sync/problem)
-        // outside the ordered queue. Sent once, never retried. Blocks up to EXTENSION_PROBLEM_TIMEOUT_SECONDS.
-        ApiResponse postExtensionProblem(const std::string& argBody, std::stop_token argStop) const;
-        static constexpr int EXTENSION_PROBLEM_TIMEOUT_SECONDS = 10;
+        // Reports one plugin problem the game found after the sync (POST /api/v1/plugins/sync/problem)
+        // outside the ordered queue. Sent once, never retried. Blocks up to PLUGIN_PROBLEM_TIMEOUT_SECONDS.
+        ApiResponse postPluginProblem(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int PLUGIN_PROBLEM_TIMEOUT_SECONDS = 10;
 
     private:
         // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).

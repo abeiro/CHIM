@@ -744,7 +744,7 @@ namespace chim {
             return RpcOutcome::failure("commanded", "The actor is a summon or a commanded actor.");
         }
         if (NpcControl::get().isReleased(actor->GetFormID())) {
-            return RpcOutcome::failure("extension_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
+            return RpcOutcome::failure("plugin_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
         }
         if (PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");

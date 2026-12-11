@@ -1052,7 +1052,7 @@ namespace chim {
                 continue;
             }
             ++touched;
-            endSlotForPlayer(slot, argQuiet ? "extension_release" : "player_reset", argFormId);
+            endSlotForPlayer(slot, argQuiet ? "plugin_release" : "player_reset", argFormId);
         }
         if (actor && actor->Is3DLoaded() && actor->GetActorRuntimeData().currentProcess) {
             actor->EvaluatePackage(true, false);
@@ -1184,7 +1184,7 @@ namespace chim {
             return;
         } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && NpcControl::get().isReleased(argCommand.formId)) {
             // A plugin holds this NPC for a scene (CHIM_API.ReleaseActor) until it resumes it.
-            refusal = "extension_released";
+            refusal = "plugin_released";
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
         } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {

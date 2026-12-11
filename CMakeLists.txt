@@ -239,8 +239,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/DialogueActions.cpp src/features/dialogue/DialogueActions.h
 		src/features/dialogue/EndConversation.cpp src/features/dialogue/EndConversation.h
 		src/features/dialogue/SheatheWeapon.cpp src/features/dialogue/SheatheWeapon.h
-		src/features/dialogue/DialoguePluginAction.cpp src/features/dialogue/DialoguePluginAction.h
-		src/features/dialogue/PluginDialogue.cpp src/features/dialogue/PluginDialogue.h
 		src/features/dialogue/OpenInventory.cpp src/features/dialogue/OpenInventory.h
 		src/features/dialogue/Training.cpp src/features/dialogue/Training.h
 		src/features/dialogue/ComeCloser.cpp src/features/dialogue/ComeCloser.h
@@ -266,7 +264,7 @@ add_commonlibsse_plugin(
 		src/features/actions/CastSpellCapture.cpp src/features/actions/CastSpellCapture.h
 		src/features/actions/CastSpellReceipt.cpp src/features/actions/CastSpellReceipt.h
 		src/features/actions/CastSpellExecute.cpp src/features/actions/CastSpellExecute.h
-		src/features/interact/PluginActions.cpp src/features/interact/PluginActions.h
+		src/features/interact/InteractActions.cpp src/features/interact/InteractActions.h
 		src/features/interact/InteractRun.cpp src/features/interact/InteractRun.h
 		src/features/interact/InteractEffects.cpp src/features/interact/InteractEffects.h
 		src/features/interact/InteractCompositions.cpp src/features/interact/InteractCompositions.h
@@ -327,16 +325,15 @@ target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/featu
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
 target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
-target_sources(chim PRIVATE src/features/extensions/ExtensionScan.cpp src/features/extensions/ExtensionScan.h
-	src/features/extensions/ExtensionSync.cpp src/features/extensions/ExtensionSync.h
-	src/features/extensions/ExtensionApi.cpp src/features/extensions/ExtensionApi.h
-	src/features/extensions/ExtensionActions.cpp src/features/extensions/ExtensionActions.h
-	src/features/extensions/ExtensionRpc.cpp src/features/extensions/ExtensionRpc.h
-	src/features/extensions/ExtensionTurns.cpp src/features/extensions/ExtensionTurns.h
-	src/features/extensions/NpcOverrides.cpp src/features/extensions/NpcOverrides.h
-	src/features/extensions/ChimCppApi.cpp src/features/extensions/ChimCppApi.h src/features/extensions/CHIM_API.h
-	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
-	src/skyrim/DeprecatedNatives.h)
+target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plugins/PluginScan.h
+	src/features/plugins/PluginSync.cpp src/features/plugins/PluginSync.h
+	src/features/plugins/PluginApi.cpp src/features/plugins/PluginApi.h
+	src/features/plugins/PluginActions.cpp src/features/plugins/PluginActions.h
+	src/features/plugins/PluginRpc.cpp src/features/plugins/PluginRpc.h
+	src/features/plugins/PluginTurns.cpp src/features/plugins/PluginTurns.h
+	src/features/plugins/NpcOverrides.cpp src/features/plugins/NpcOverrides.h
+	src/features/plugins/ChimCppApi.cpp src/features/plugins/ChimCppApi.h src/features/plugins/CHIM_API.h
+	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
@@ -374,17 +371,6 @@ target_include_directories(chim_bgl_assignment_accept PRIVATE src)
 target_link_libraries(chim_bgl_assignment_accept PRIVATE nlohmann_json::nlohmann_json)
 target_compile_definitions(chim_bgl_assignment_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(chim_bgl_assignment_accept PRIVATE /utf-8 /permissive- /W4)
-
-# Checks dialogue plugin-action offer, parse and receipt words without the game or chim.dll. Not deployed.
-add_executable(chim_plugin_dialogue_accept EXCLUDE_FROM_ALL
-	tools/plugin_dialogue_accept.cpp
-	src/features/dialogue/DialoguePluginAction.cpp
-	src/features/dialogue/DialoguePluginAction.h)
-target_compile_features(chim_plugin_dialogue_accept PRIVATE cxx_std_23)
-target_include_directories(chim_plugin_dialogue_accept PRIVATE src)
-target_link_libraries(chim_plugin_dialogue_accept PRIVATE nlohmann_json::nlohmann_json)
-target_compile_definitions(chim_plugin_dialogue_accept PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_compile_options(chim_plugin_dialogue_accept PRIVATE /utf-8 /permissive- /W4)
 
 # Checks Interact composition sequencing and receipt shape without the game or chim.dll. Not deployed.
 add_executable(chim_interact_run_accept EXCLUDE_FROM_ALL

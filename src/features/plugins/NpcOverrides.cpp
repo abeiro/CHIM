@@ -1,7 +1,7 @@
 // NpcOverrides implementation. Entries carry the load epoch they began in, so a load ends them without a hook. Reports
 // carry the ready load's ids and are posted on the ordered queue; the server keeps them per load session.
 
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/NpcOverrides.h"
 
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
