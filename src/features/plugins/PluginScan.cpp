@@ -229,10 +229,17 @@ namespace chim {
                 spdlog::warn("plugin_ignored folder={} reason=name_mismatch", argPlugin.id);
                 return false;
             }
+            // chevo refuses the whole sync request when one entry's version is not SemVer, so such a manifest is
+            // refused here and only its own plugin fails.
+            static const std::regex VERSION_PATTERN(R"(^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$)");
             const auto version = manifest.find("version");
-            if (version != manifest.end() && version->is_string() && version->get_ref<const std::string&>().size() <= 64) {
-                argPlugin.version = version->get<std::string>();
+            if (version == manifest.end() || !version->is_string() || version->get_ref<const std::string&>().size() > 64 ||
+                !std::regex_match(version->get_ref<const std::string&>(), VERSION_PATTERN)) {
+                spdlog::warn("plugin_manifest_refused id={} reason=bad_version", argPlugin.id);
+                argPlugin.error = "bad_manifest";
+                return true;
             }
+            argPlugin.version = version->get<std::string>();
             const auto name = manifest.find("name");
             if (name != manifest.end() && name->is_string() && name->get_ref<const std::string&>().size() <= MAX_NAME_BYTES) {
                 argPlugin.name = name->get<std::string>();
