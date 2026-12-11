@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <functional>
+#include <source_location>
 #include <utility>
 
 namespace chim {
@@ -72,10 +73,16 @@ namespace chim {
         static void initUtilities();
 
         // Subscribes argCallback to EventType. The sink lives for the whole process, because the
-        // game keeps a pointer to it and the plugin is never unloaded.
+        // game keeps a pointer to it and the plugin is never unloaded. A runtime without that event
+        // (Skyrim VR has no fast travel end event) is skipped and logged.
         template <class EventType>
         static void listen(typename CallbackEventSink<EventType>::Callback argCallback) {
-            RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<EventType>(new CallbackEventSink<EventType>(std::move(argCallback)));
+            auto* source = RE::ScriptEventSourceHolder::GetSingleton()->GetEventSource<EventType>();
+            if (!source) {
+                spdlog::warn("script_event_unavailable listener={}", std::source_location::current().function_name());
+                return;
+            }
+            source->AddEventSink(new CallbackEventSink<EventType>(std::move(argCallback)));
         }
     };
 }
