@@ -636,6 +636,8 @@ $renderPluginWeb = static function (
         'config_tab' => null,
         'nav_current' => $navCurrent,
         'nav_menu' => $navMenuOf($navCurrent, false),
+        // Server Plugins → Open frames the page under its own menus (chim_embed=1): the shell then draws no menus.
+        'embedded' => ($request->getQueryParams()['chim_embed'] ?? null) === '1',
     ];
 
     if (!PluginWebFolder::isPhp($found['file'])) {
