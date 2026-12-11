@@ -8,6 +8,9 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/CombatBark.h"
+#include "features/dialogue/DialogueResults.h"
+#include "features/extensions/ExtensionApi.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -19,9 +22,11 @@
 #include "net/ServerSocket.h"
 #include "skyrim/ActorCondition.h"
 #include <algorithm>
+#include "skyrim/GameTask.h"
 #include "skyrim/SpeakerEligibility.h"
 #include <cmath>
 #include <map>
+#include <regex>
 #include <thread>
 
 namespace chim {
@@ -52,6 +57,7 @@ namespace chim {
         constexpr auto OVERHEARD_REPEAT = std::chrono::seconds(120);
         constexpr std::size_t MAX_AMBIENT_LINES = 16;
         constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
+        constexpr auto COMMENT_RESULT_PATH = "/api/v1/extensions/comment-result";
 
         // Only the guarded game-thread update reads and writes these encounter fields.
         struct Encounter {
@@ -103,6 +109,14 @@ namespace chim {
             // Extension turn only: ext.turn's request id, sent as turn_id, and who hears the server's answer.
             std::string turn;
             std::function<void(const ApiResponse&)> answer;
+            // Extension comment only: its options, the speaker's form, whether the server answered 202, the outcome
+            // of its bound line (a SpeechOutcome, or -1) and whether its one result was reported.
+            bool extension = false;
+            ExtensionCommentOptions options;
+            RE::FormID speakerId = 0;
+            std::atomic_bool accepted{false};
+            std::atomic_int lineOutcome{-1};
+            std::atomic_bool reported{false};
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
             std::uint64_t input = 0;
@@ -169,6 +183,57 @@ namespace chim {
                 actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kSearchingInCombat));
         }
 
+        // Reports how one extension comment ended: POST extensions/comment-result when the speaker has a character,
+        // the mod event CHIM_ExtensionCommentResult with the speaker as sender, and argOptions.done on the game thread.
+        // argResult is 1 spoken, 0 skipped or -1 failed. Any thread.
+        void reportExtensionComment(const LoadSession& argSession, const std::string& argEvent, std::int64_t argCharacter, RE::FormID argSpeaker,
+            const std::string& argChain, const ExtensionCommentOptions& argOptions, int argResult, std::string argReason) {
+            static const std::regex REASON(R"(^[a-z][a-z0-9_]{0,39}$)");
+            if (!std::regex_match(argReason, REASON)) {
+                argReason.clear();
+            }
+            const char* status = argResult > 0 ? "spoken" : (argResult == 0 ? "skipped" : "failed");
+            // ext.<id>.<name>: the id is the part between the first two dots.
+            const auto idEnd = argEvent.find('.', 4);
+            const auto extensionId = argEvent.size() > 4 && idEnd != std::string::npos ? argEvent.substr(4, idEnd - 4) : std::string();
+            if (argCharacter > 0) {
+                nlohmann::json body = {{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}, {"event", argEvent},
+                    {"speaker_character_id", argCharacter}, {"status", status}, {"in_combat", argOptions.inCombat}};
+                if (!argReason.empty()) {
+                    body["reason"] = argReason;
+                }
+                if (Uuid::isValid(argOptions.requestId)) {
+                    body["request_id"] = argOptions.requestId;
+                }
+                if (Uuid::isValid(argChain)) {
+                    body["chain_id"] = argChain;
+                }
+                ApiClient::get().post(COMMENT_RESULT_PATH, std::move(body), [argEvent](const ApiResponse& argResponse) {
+                    if (!argResponse.withdrawn && argResponse.status != 200) {
+                        spdlog::info("extension_comment_result_not_recorded event={} status={}", argEvent, argResponse.status);
+                    }
+                }, argSession.localEpoch);
+            }
+            const nlohmann::json text = {{"extension_id", extensionId}, {"event", argEvent}, {"speaker_character_id", argCharacter},
+                {"status", status}, {"reason", argReason}, {"request_id", argOptions.requestId}, {"chain_id", argChain},
+                {"in_combat", argOptions.inCombat}};
+            ExtensionApi::sendModEvent(ExtensionApi::COMMENT_RESULT_EVENT, text.dump(), static_cast<float>(argResult), argSpeaker);
+            if (argOptions.done) {
+                GameTask::add(SKSE::GetTaskInterface(), [done = argOptions.done, argResult, argReason]() { done(argResult, argReason); });
+            }
+            spdlog::info("extension_comment_result event={} status={} reason={} chain_id={}", argEvent, status, argReason.empty() ? "-" : argReason,
+                argChain.empty() ? "-" : argChain);
+        }
+
+        // Reports comment's result once, from whichever thread ends it first.
+        void reportExtensionComment(Comment& comment, int argResult, std::string argReason) {
+            if (!comment.extension || comment.reported.exchange(true)) {
+                return;
+            }
+            reportExtensionComment(comment.session, comment.event, comment.character, comment.speakerId, comment.chain, comment.options, argResult,
+                std::move(argReason));
+        }
+
         // Companions that leave the player or cannot be resolved are never eligible to speak.
         bool nearbyCompanion(const RE::PlayerCharacter& player, const RE::Actor& actor) {
             const float distance = Config::get().listenDistance;
@@ -215,7 +280,8 @@ namespace chim {
         // A rostered comment (quest, or event with candidates) has no speaker until the server chooses one; until then
         // only the fights are checked.
         bool actorsCurrent(const Comment& comment, RE::PlayerCharacter& player) {
-            if (fighting(player)) {
+            // A comment asked with in_combat plays through the fight; only its speaker's own rules still hold.
+            if (!comment.options.inCombat && fighting(player)) {
                 return false;
             }
             const auto chosen = questSpeaker(comment);
@@ -225,9 +291,12 @@ namespace chim {
                 const auto actor = (chosen ? chosen->handle : comment.speaker).get();
                 const auto speaker = actor && ReferenceResolver::toRid(actor->GetFormID()) == rid ?
                     DialogueRequests::idleSpeaker(actor.get(), comment.session) : std::nullopt;
-                if (!speaker || fighting(*actor) || speaker->characterId != (chosen ? chosen->character : comment.character) ||
+                if (!speaker || (!comment.options.inCombat && fighting(*actor)) || speaker->characterId != (chosen ? chosen->character : comment.character) ||
                     speaker->registration != (chosen ? chosen->registration : comment.registration)) {
                     return false;
+                }
+                if (comment.options.inCombat) {
+                    return true;
                 }
             } else if (comment.roster.empty()) {
                 const auto actor = comment.speaker.get();
@@ -264,6 +333,21 @@ namespace chim {
             auto expected = comment;
             if (!pending.compare_exchange_strong(expected, nullptr)) {
                 return false;
+            }
+            // An extension comment the server accepted ends here: spoken when its line was delivered, else failed.
+            if (comment->extension && comment->accepted.load()) {
+                if (comment->delivered.load()) {
+                    reportExtensionComment(*comment, 1, {});
+                } else {
+                    const auto outcome = comment->lineOutcome.load();
+                    const char* reason = "retired";
+                    if (outcome == static_cast<int>(SpeechOutcome::INTERRUPTED)) {
+                        reason = "interrupted";
+                    } else if (outcome == static_cast<int>(SpeechOutcome::SKIPPED)) {
+                        reason = "not_played";
+                    }
+                    reportExtensionComment(*comment, -1, reason);
+                }
             }
             SpeakerManager::get().stopObsoleteCompanionComment();
             // The quest request's sender owns its server cancel; the companion-only cancel targets another scope.
@@ -305,6 +389,14 @@ namespace chim {
             if (!comment->turn.empty()) {
                 body["turn_id"] = comment->turn;
             }
+            // Sent only when the game let the line through while somebody fights.
+            if (comment->options.inCombat) {
+                const auto speaker = comment->speaker.get();
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                if ((player && fighting(*player)) || (speaker && fighting(*speaker))) {
+                    body["in_combat"] = true;
+                }
+            }
             // What the speaker can see from its own eyes, for the comment it is about to make.
             if (const auto speaker = comment->speaker.get()) {
                 if (auto perception = NpcPerception::get().forReply(speaker.get()); perception && (*perception)["owner_rid"] == comment->rid) {
@@ -333,6 +425,21 @@ namespace chim {
                 body["details"] = comment->details;
             }
             if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
+                    if (comment->extension) {
+                        if (response.status == 202) {
+                            // Retired before the answer came: no line of it will be bound.
+                            comment->accepted.store(true);
+                            if (pending.load() != comment) {
+                                reportExtensionComment(*comment, -1, "retired");
+                            }
+                        } else {
+                            std::string reason = response.withdrawn ? "withdrawn" : (response.status == 0 ? "no_answer" : "refused");
+                            if (response.status == 200 && response.body.is_object()) {
+                                reason = response.body.value("reason", std::string("server_skipped"));
+                            }
+                            reportExtensionComment(*comment, 0, std::move(reason));
+                        }
+                    }
                     if (response.status != 202) {
                         retire(comment, !response.withdrawn && response.status == 0);
                     }
@@ -673,7 +780,7 @@ namespace chim {
         };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
-            if ((playerBusy && !finishing(*comment)) || !current(comment)) {
+            if ((playerBusy && !comment->options.inCombat && !finishing(*comment)) || !current(comment)) {
                 retire(comment, true);
             } else if (request != comment->validationPassed.load()) {
                 // The speech worker asks this qualified update, not a generic SKSE task, to read live actors.
@@ -978,53 +1085,98 @@ namespace chim {
     }
 
     bool DialogueRequests::requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
-        nlohmann::json argDetails) {
-        return requestExtensionLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {});
+        nlohmann::json argDetails, ExtensionCommentOptions argOptions) {
+        return requestExtensionLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {}, std::move(argOptions));
+    }
+
+    void DialogueRequests::skipExtensionComment(const LoadSession& argSession, RE::FormID argSpeakerId, const std::string& argEvent,
+        const ExtensionCommentOptions& argOptions, const char* argReason) {
+        // The character is the registered one, when the speaker has any; without it only the server report is left out.
+        spdlog::info("extension_comment_skipped event={} reason={}", argEvent, argReason);
+        const auto agent = argSpeakerId ? AgentRegistry::get().find(ReferenceResolver::toRid(argSpeakerId)) : std::nullopt;
+        reportExtensionComment(argSession, argEvent, agent ? agent->characterId : 0, argSpeakerId, {}, argOptions, 0, argReason);
     }
 
     bool DialogueRequests::requestExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
         const std::string& argTurnId, std::function<void(const ApiResponse&)> argAnswer) {
-        return requestExtensionLine(argSession, argSpeaker, {}, nlohmann::json::object(), argTurnId, argCharacterId, std::move(argAnswer));
+        return requestExtensionLine(argSession, argSpeaker, {}, nlohmann::json::object(), argTurnId, argCharacterId, std::move(argAnswer), {});
     }
 
-    bool DialogueRequests::requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
-        nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer) {
-        const bool turn = !argTurnId.empty();
-        const auto skip = [&](const char* reason) {
-            if (turn) {
-                spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurnId, reason);
-            } else {
-                spdlog::info("extension_comment_skipped event={} reason={}", argEvent, reason);
-            }
-            return false;
-        };
+    const char* DialogueRequests::unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat) {
+        // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ActorCondition::onMainThread() || !player) {
-            return skip("not_game_thread");
+            return "not_game_thread";
         }
         const auto epoch = LoadEpoch::ready();
         if (!epoch || argSession.localEpoch != epoch || !LoadEpoch::matches(argSession)) {
-            return skip("session_changed");
+            return "session_changed";
         }
-        if (!ServerHandshake::get().extensionComments()) {
-            return skip("not_supported");
-        }
-        // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
         auto& ptt = PushToTalk::get();
         {
             std::lock_guard lock(ptt.mutex);
             if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
-                return skip("push_to_talk");
+                return "push_to_talk";
             }
         }
-        if (pending.load() || encounter.tracking) {
-            return skip("comment_owned");
+        // A fight's own post-combat comment is still being observed; a line asked with in_combat does not wait for it.
+        if (pending.load() || (!argInCombat && encounter.tracking)) {
+            return "comment_owned";
         }
-        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
+        if ((!argInCombat && fighting(*player)) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
             NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
-            return skip("busy");
+            return "busy";
         }
-        auto speaker = argSpeaker && !fighting(*argSpeaker) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
+        return nullptr;
+    }
+
+    bool DialogueRequests::requestFullExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, ExtensionTurnLine argTurn) {
+        // Same floor and speaker rules as a short turn; the request itself is the typed line's (sendTo).
+        const auto skip = [&argTurn](const char* argReason) {
+            spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurn.turnId, argReason);
+            return false;
+        };
+        if (const auto* busy = unpromptedFloorBusy(argSession)) {
+            return skip(busy);
+        }
+        const auto speaker = argSpeaker && !fighting(*argSpeaker) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
+        if (!speaker) {
+            return skip("no_speaker");
+        }
+        if (speaker->characterId != argTurn.characterId) {
+            return skip("character_mismatch");
+        }
+        // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
+        CombatBark::get().invalidate("extension_turn");
+        DialogueResults::resetRechat(true);
+        if (!sendTo(argSpeaker, "extension", argTurn.line, "standard", argSession, 0, 0, {}, true, std::nullopt, std::nullopt, false, false, &argTurn)) {
+            return skip("not_queued");
+        }
+        spdlog::info("extension_turn_requested turn_id={} rid={} character_id={} full=true shown={} rechat={}", argTurn.turnId,
+            ReferenceResolver::toRid(speaker->formId), speaker->characterId, argTurn.showLine, argTurn.rechat);
+        return true;
+    }
+
+    bool DialogueRequests::requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+        nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer,
+        ExtensionCommentOptions argOptions) {
+        const bool turn = !argTurnId.empty();
+        const bool inCombat = !turn && argOptions.inCombat;
+        const auto skip = [&](const char* reason) {
+            if (turn) {
+                spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurnId, reason);
+            } else {
+                skipExtensionComment(argSession, argSpeaker ? argSpeaker->GetFormID() : 0, argEvent, argOptions, reason);
+            }
+            return false;
+        };
+        if (const auto* busy = unpromptedFloorBusy(argSession, inCombat)) {
+            return skip(busy);
+        }
+        if (!ServerHandshake::get().extensionComments()) {
+            return skip("not_supported");
+        }
+        auto speaker = argSpeaker && (inCombat || !fighting(*argSpeaker)) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
         if (!speaker) {
             return skip("no_speaker");
         }
@@ -1045,6 +1197,11 @@ namespace chim {
         comment->details = std::move(argDetails);
         comment->turn = argTurnId;
         comment->answer = std::move(argAnswer);
+        comment->extension = !turn;
+        comment->speakerId = speaker->formId;
+        if (!turn) {
+            comment->options = argOptions;
+        }
         comment->gamets = SaveState::currentGamets();
         comment->gametm = ContextEvents::currentGametm();
         comment->input = inputGeneration.load();
@@ -1053,8 +1210,8 @@ namespace chim {
         if (!dispatch(comment, turn ? "dialogue.extension_turn" : "dialogue.extension_comment")) {
             return skip("not_queued");
         }
-        spdlog::info("extension_line_requested event={} turn_id={} chain_id={} rid={} character_id={}", argEvent, argTurnId, comment->chain,
-            comment->rid, comment->character);
+        spdlog::info("extension_line_requested event={} turn_id={} chain_id={} rid={} character_id={} in_combat={}", argEvent, argTurnId,
+            comment->chain, comment->rid, comment->character, inCombat);
         return true;
     }
 
@@ -1227,6 +1384,7 @@ namespace chim {
                 outcome == SpeechOutcome::TEXT_COMPLETED) {
                 comment->delivered.store(true);
             }
+            comment->lineOutcome.store(static_cast<int>(outcome));
             retire(comment, false);
             if (report) {
                 report(outcome);

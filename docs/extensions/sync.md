@@ -133,6 +133,11 @@ Body at most 64 KiB.
 | `extension_api` | chevo's `ExtensionApi::VERSION` |
 | `removed` | API 1.8: `[{id, version, since}]` for every `mod` extension disabled as `absent`, repeated on every sync. The game sends `CHIM_ExtensionRemoved` once per `(id, since)` ([game-api.md](game-api.md#mod-events-built-step-3)). |
 
+Game API level 2 needs no sync change. Its server halves come with `extension_api`: 1.12 (letters, route calls,
+the player's state, combat comments, comment results), 1.13 (full turns, extension Director scenes) and 1.15
+(`isEssential` from `npc.add`). An older server never sends the new pushes, answers `comment-result` and `route`
+with 404 (logged, and a route call's callback gets 404), and ignores `is_essential`.
+
 Errors: `400` malformed, `413` over 64 KiB, `500` server fault. Body
 `{"type": "error", "error": "<code>", "message": "<text>"}`. On an error the game keeps every
 extension at status 1, logs `extension_sync_failed`, shows one HUD line and retries on the next

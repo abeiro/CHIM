@@ -5,7 +5,8 @@
 //
 // Mod events sent here: CHIM_Ready, CHIM_ExtensionsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
 // CHIM_Ext_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken and ExtensionSync
-// CHIM_ExtensionRemoved through sendModEvent. CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
+// CHIM_ExtensionRemoved, and DialogueRequests CHIM_ExtensionCommentResult, through sendModEvent. CHIM_SpeechStarted
+// and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
 #pragma once
@@ -28,7 +29,7 @@ namespace chim {
         static constexpr auto SCRIPT_NAME = "CHIM_API";
         // Game API version and the additive level within it (versioning.md).
         static constexpr std::int32_t API_VERSION = 1;
-        static constexpr std::int32_t API_LEVEL = 1;
+        static constexpr std::int32_t API_LEVEL = 2;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto EXTENSIONS_READY_EVENT = "CHIM_ExtensionsReady";
@@ -39,6 +40,8 @@ namespace chim {
         static constexpr auto MENU_OPENED_EVENT = "CHIM_MenuOpened";
         static constexpr auto MENU_CLOSED_EVENT = "CHIM_MenuClosed";
         static constexpr auto EXTENSION_REMOVED_EVENT = "CHIM_ExtensionRemoved";
+        // Level 2: how an extension comment ended (DialogueRequests sends it).
+        static constexpr auto COMMENT_RESULT_EVENT = "CHIM_ExtensionCommentResult";
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
 

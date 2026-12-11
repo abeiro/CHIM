@@ -62,6 +62,8 @@ namespace chim {
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
         static constexpr auto FACTIONS_FIELD = "factions";
+        // npc.add boolean: whether the actor is essential now. Name agreed with CHEVO (extension API 1.15).
+        static constexpr auto ESSENTIAL_FIELD = "is_essential";
         // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHEVO.
         static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
         static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";

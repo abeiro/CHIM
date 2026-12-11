@@ -9,6 +9,8 @@
 #include <vector>
 
 namespace chim {
+    struct ExtensionCommentOptions;
+
     // Registers the CHIM_Functions native functions with the Papyrus virtual machine and holds
     // their implementations. New functions are added here and to CHIM_Functions.psc together.
     class Papyrus {
@@ -349,6 +351,14 @@ namespace chim {
 
         // CHIM_API.RequestComment(speaker, eventType, detailsJson): requestExtensionComment with the spec's argument order.
         static bool requestComment(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson);
+
+        // CHIM_API.RequestCommentInCombat(speaker, eventType, detailsJson) (level 2): RequestComment whose line may be
+        // asked for and played while the player or the speaker fights.
+        static bool requestCommentInCombat(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson);
+
+        // The checks and game task of every extension comment request. argOptions goes with the comment; true means
+        // a result will be reported (DialogueRequests::requestExtensionComment).
+        static bool queueExtensionComment(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, ExtensionCommentOptions argOptions);
 
         // CHIM_API.SetMouthBusy(npc, busy), alias CHIM_Functions.setMouthBusy: another mod says npc's mouth is in use
         // (or free again), so its AI lines wait for it (MouthBusy), and the server is told (NpcOverrides::reportActor),

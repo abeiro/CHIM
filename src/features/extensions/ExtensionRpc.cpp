@@ -4,7 +4,9 @@
 
 #include "features/extensions/ExtensionRpc.h"
 
+#include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglLetterNotes.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/extensions/ChimCppApi.h"
 #include "features/extensions/ExtensionActions.h"
@@ -15,6 +17,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/speech/SpeakerManager.h"
+#include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
 #include <algorithm>
@@ -27,6 +30,11 @@ namespace chim {
         constexpr std::size_t MAX_COMMENT_DETAILS_BYTES = 2048;
         constexpr std::size_t MAX_MOD_EVENT_JSON_BYTES = 4096;
         constexpr std::size_t MAX_SAY_CHARACTERS = 500;
+        // The server's letter limits: a one-line title of 1-120 characters and a body of 1-4,000.
+        constexpr std::size_t MAX_LETTER_TITLE_CHARACTERS = 120;
+        constexpr std::size_t MAX_LETTER_BODY_CHARACTERS = 4000;
+        // A letter handed over by its writer needs the writer this close to the player, in game units.
+        constexpr float LETTER_HAND_DISTANCE = 1024.0f;
 
         using PushHandler = RpcOutcome (*)(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush);
 
@@ -85,12 +93,14 @@ namespace chim {
             return accepted();
         }
 
-        // ext.comment {speaker: {actor, character_id}, event, details}: the same path as CHIM_API.RequestComment.
+        // ext.comment {speaker: {actor, character_id}, event, details, in_combat}: the same path as CHIM_API.RequestComment.
+        // Its result goes back with the push's request_id.
         RpcOutcome comment(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
             static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
             const auto eventType = argParams.value("event", nlohmann::json());
             const auto details = argParams.value("details", nlohmann::json::object());
-            if (!eventType.is_string() || !std::regex_match(eventType.get_ref<const std::string&>(), EVENT_TYPE) ||
+            const auto inCombat = argParams.value("in_combat", nlohmann::json(false));
+            if (!eventType.is_string() || !std::regex_match(eventType.get_ref<const std::string&>(), EVENT_TYPE) || !inCombat.is_boolean() ||
                 !eventType.get_ref<const std::string&>().starts_with("ext." + argPush.extensionId + ".") || !details.is_object() ||
                 details.dump().size() > MAX_COMMENT_DETAILS_BYTES) {
                 return RpcOutcome::failure("bad_params", "event must be ext.<extension>.<name> of this extension and details an object up to 2 KiB.");
@@ -100,8 +110,61 @@ namespace chim {
             if (!speaker || speaker->IsPlayerRef()) {
                 return RpcOutcome::failure("actor_not_found", "speaker.actor must name a loaded NPC.");
             }
-            // Busy, fighting or ineligible speakers are skipped and logged there; the push itself was taken.
-            DialogueRequests::requestExtensionComment(argPush.session, speaker, eventType.get<std::string>(), details);
+            // Busy, fighting or ineligible speakers are skipped, logged and reported there; the push itself was taken.
+            ExtensionCommentOptions options;
+            options.inCombat = inCombat.get<bool>();
+            options.requestId = argPush.requestId;
+            DialogueRequests::requestExtensionComment(argPush.session, speaker, eventType.get<std::string>(), details, std::move(options));
+            return accepted();
+        }
+
+        // ext.director {moment_id, roster, expires_in_seconds}: kept until the floor is free (ExtensionTurns).
+        RpcOutcome director(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
+            return ExtensionTurns::get().acceptDirector(argParams, argPush);
+        }
+
+        // ext.letter {from, recipient: {player: true}, title, body, delivery}: a readable note named title, as a
+        // Background Life letter. "courier" gives it to the vanilla courier; "hand" puts it in the player's inventory
+        // when from.actor is loaded near the player, else it goes by courier too. chevo expects no receipt.
+        RpcOutcome letter(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
+            const auto title = argParams.value("title", nlohmann::json());
+            const auto body = argParams.value("body", nlohmann::json());
+            const auto delivery = argParams.value("delivery", nlohmann::json("courier"));
+            const auto recipient = argParams.value("recipient", nlohmann::json());
+            const auto from = argParams.value("from", nlohmann::json::object());
+            const auto titleCharacters = title.is_string() ? characterCount(title.get_ref<const std::string&>()) : 0;
+            const auto bodyCharacters = body.is_string() ? characterCount(body.get_ref<const std::string&>()) : 0;
+            if (titleCharacters == 0 || titleCharacters > MAX_LETTER_TITLE_CHARACTERS || title.get_ref<const std::string&>().find_first_of("\r\n") != std::string::npos ||
+                Text::folded(title.get<std::string>()).empty() || bodyCharacters == 0 || bodyCharacters > MAX_LETTER_BODY_CHARACTERS ||
+                (delivery != "courier" && delivery != "hand") || !recipient.is_object() || recipient.value("player", nlohmann::json(false)) != true ||
+                !from.is_object()) {
+                return RpcOutcome::failure("bad_params", "title (one line, 1-120 characters), body (1-4,000), recipient.player and delivery courier or hand are required.");
+            }
+            const auto& titleText = title.get_ref<const std::string&>();
+            auto*       note = RE::TESDataHandler::GetSingleton() ?
+                RE::TESDataHandler::GetSingleton()->LookupForm<RE::TESObjectBOOK>(BglLetterNotes::NOTE_BOOK, "Skyrim.esm") : nullptr;
+            // The note shows the text stored under its title, so the text is stored before the note exists.
+            if (!note || !BglLetterNotes::storeText(titleText, body.get<std::string>())) {
+                return RpcOutcome::failure("storage_failed", "The letter could not be stored.");
+            }
+            const auto fromName = from.value("name", nlohmann::json(""));
+            auto*      writer = delivery == "hand" ? ExtensionRpc::actorOf(from.value("actor", nlohmann::json())) : nullptr;
+            auto*      player = RE::PlayerCharacter::GetSingleton();
+            const bool near = writer && player && !writer->IsPlayerRef() && !writer->IsDead() && writer->Is3DLoaded() &&
+                writer->GetParentCell() == player->GetParentCell() &&
+                writer->GetPosition().GetSquaredDistance(player->GetPosition()) <= LETTER_HAND_DISTANCE * LETTER_HAND_DISTANCE;
+            if (near && Papyrus::questAssetGive(note, 1, titleText)) {
+                const auto name = fromName.is_string() && !fromName.get_ref<const std::string&>().empty() ?
+                    Text::limit(fromName.get<std::string>(), 80) : Text::from(writer->GetDisplayFullName());
+                RE::DebugNotification((name + " handed you a letter.").c_str(), nullptr, false);
+                spdlog::info("extension_letter extension={} request_id={} delivery=hand", argPush.extensionId, argPush.requestId);
+                return accepted();
+            }
+            if (!Papyrus::letterNoteToCourier(note, titleText, "ext-letter-" + argPush.requestId)) {
+                return RpcOutcome::failure("not_delivered", "The courier could not take the letter.");
+            }
+            spdlog::info("extension_letter extension={} request_id={} delivery=courier asked={}", argPush.extensionId, argPush.requestId,
+                delivery.get<std::string>());
             return accepted();
         }
 
@@ -265,5 +328,7 @@ namespace chim {
         add<action>(ACTION_METHOD);
         add<say>(SAY_METHOD);
         add<interrupt>(INTERRUPT_METHOD);
+        add<director>(DIRECTOR_METHOD);
+        add<letter>(LETTER_METHOD);
     }
 }

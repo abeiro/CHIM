@@ -4,7 +4,10 @@
 
 #include "features/extensions/ChimCppApi.h"
 
+#include "core/LoadEpoch.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/extensions/ExtensionApi.h"
+#include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Papyrus.h"
@@ -62,6 +65,8 @@ namespace chim {
         table.completeRequest = &ChimCppApi::completeRequest;
         table.hostilesNearPlayer = &ChimCppApi::hostilesNearPlayer;
         table.isInputCaptured = &ChimCppApi::isInputCaptured;
+        table.requestCommentEx = &ChimCppApi::requestCommentEx;
+        table.callRoute = &ChimCppApi::callRoute;
     }
 
     void ChimCppApi::announce() {
@@ -263,5 +268,104 @@ namespace chim {
     bool ChimCppApi::isInputCaptured() {
         // The views change their state on the game thread, so another thread gets false.
         return ActorCondition::onMainThread() && ExtensionApi::inputCaptured();
+    }
+
+    bool ChimCppApi::requestCommentEx(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+        ChimApi::CommentResultCallback argCallback, void* argContext) {
+        // Same bounded queue and checks as requestComment; the result reaches the callback on the game thread.
+        auto& self = get();
+        if (!self.reserveCall()) {
+            spdlog::warn("chim_cpp_api_refused call=requestCommentEx reason=queue_full");
+            return false;
+        }
+        ExtensionCommentOptions options;
+        options.inCombat = argInCombat;
+        if (argCallback) {
+            options.done = [argCallback, argContext](int argResult, const std::string& argReason) {
+                argCallback(argResult, argReason.c_str(), argContext);
+            };
+        }
+        const bool queued = Papyrus::queueExtensionComment(textOf(argEventType), argSpeaker, textOf(argDetailsJson), std::move(options));
+        self.finishCall(queued);
+        return queued;
+    }
+
+    bool ChimCppApi::callRoute(const char* argExtensionId, const char* argMethod, const char* argPath, const char* argQueryJson,
+        const char* argBodyJson, ChimApi::RouteCallback argCallback, void* argContext) {
+        // The server checks the same rules again; these refuse a call that could never succeed before it is sent.
+        static const std::regex EXTENSION_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+        const auto id = textOf(argExtensionId);
+        const auto method = textOf(argMethod);
+        const auto path = textOf(argPath);
+        const auto queryText = textOf(argQueryJson);
+        const auto bodyText = textOf(argBodyJson);
+        const auto refuse = [&id](const char* argReason) {
+            spdlog::warn("chim_cpp_api_refused call=callRoute reason={} extension={}", argReason, id.substr(0, 64));
+            return false;
+        };
+        if (id.size() > 64 || !std::regex_match(id, EXTENSION_ID)) {
+            return refuse("extension_id");
+        }
+        if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE") {
+            return refuse("method");
+        }
+        if (path.size() > MAX_ROUTE_PATH_BYTES || path.find('?') != std::string::npos) {
+            return refuse("path");
+        }
+        if (queryText.size() + bodyText.size() + path.size() > MAX_ROUTE_BYTES) {
+            return refuse("too_large");
+        }
+        auto query = queryText.empty() ? nlohmann::json::object() : nlohmann::json::parse(queryText, nullptr, false);
+        if (query.is_discarded() || !query.is_object() ||
+            std::any_of(query.begin(), query.end(), [](const nlohmann::json& argValue) { return !argValue.is_string(); })) {
+            return refuse("query");
+        }
+        auto body = bodyText.empty() ? nlohmann::json() : nlohmann::json::parse(bodyText, nullptr, false);
+        if (body.is_discarded()) {
+            return refuse("body");
+        }
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        if (!session) {
+            return refuse("not_in_game");
+        }
+        auto& self = get();
+        if (self.routeCalls.fetch_add(1) >= MAX_ROUTE_CALLS) {
+            self.routeCalls.fetch_sub(1);
+            return refuse("busy");
+        }
+        nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"extension_id", id},
+            {"method", method}, {"path", path}};
+        if (!query.empty()) {
+            request["query"] = std::move(query);
+        }
+        if (!bodyText.empty()) {
+            request["body"] = std::move(body);
+        }
+        // Answered on the API worker; the plugin hears it on the game thread, like the other C++ callbacks.
+        const auto answered = [argCallback, argContext, id](const ApiResponse& argResponse) {
+            get().routeCalls.fetch_sub(1);
+            int         httpStatus = argResponse.withdrawn ? 0 : argResponse.status;
+            int         routeStatus = 0;
+            std::string json = "null";
+            if (httpStatus == 200 && argResponse.body.is_object() && argResponse.body.value("status", nlohmann::json()).is_number_integer()) {
+                routeStatus = argResponse.body["status"].get<int>();
+                json = argResponse.body.value("body", nlohmann::json()).dump();
+            } else if (httpStatus != 0 && !argResponse.body.is_null()) {
+                json = argResponse.body.dump();
+            }
+            spdlog::info("chim_cpp_api_route_answered extension={} http_status={} route_status={}", id, httpStatus, routeStatus);
+            if (argCallback) {
+                GameTask::add(SKSE::GetTaskInterface(), [argCallback, argContext, httpStatus, routeStatus, json]() {
+                    argCallback(httpStatus, routeStatus, json.c_str(), argContext);
+                });
+            }
+        };
+        if (!ApiClient::get().post(ROUTE_PATH, std::move(request), answered, epoch)) {
+            self.routeCalls.fetch_sub(1);
+            return refuse("not_queued");
+        }
+        spdlog::info("chim_cpp_api_route_called extension={} method={} path_bytes={}", id, method, path.size());
+        return true;
     }
 }

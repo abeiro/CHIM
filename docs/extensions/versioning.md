@@ -6,8 +6,8 @@
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
 | chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.10.0) |
-| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
-| C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
+| Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.2) |
+| C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 2) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
 | `CHIMInteractExtensions` | integer | `GetApiVersion()` (1) | built |
 
@@ -49,6 +49,7 @@ manifest that has them gets a clear error naming the key.
 |---|---|---|
 | 1.0 | Step 3: `CHIM_API`, its mod events and the step 3 pushes | built |
 | 1.1 | `GetHostilesNearPlayer`, `IsInputCaptured`, `CHIM_LineSpoken`, `CHIM_MenuOpened`, `CHIM_MenuClosed`, `CHIM_ExtensionRemoved`, the C++ API `ChimApiV1`, and handling of the chevo API 1.8 pushes `ext.say` and `ext.interrupt` | built |
+| 1.2 | The game halves of chevo API 1.12 to 1.15: `RequestCommentInCombat`, comment results (`CHIM_ExtensionCommentResult`, `extensions/comment-result`), the player in `SetActorState`, `ChimApiV1::requestCommentEx` and `callRoute`, the pushes `ext.letter` and `ext.director`, full `ext.turn` turns, `in_combat` on `ext.comment`, and `is_essential` in `npc.add` | built |
 
 ## Ranges
 

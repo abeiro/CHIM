@@ -22,6 +22,11 @@ namespace chim {
         // Most listeners at once, and most context events and comments queued for the game thread at once.
         static constexpr std::size_t MAX_LISTENERS = 64;
         static constexpr std::size_t MAX_QUEUED_CALLS = 64;
+        // Most route calls waiting for the server at once, and the largest call body.
+        static constexpr std::size_t MAX_ROUTE_CALLS = 16;
+        static constexpr std::size_t MAX_ROUTE_BYTES = 64 * 1024;
+        static constexpr std::size_t MAX_ROUTE_PATH_BYTES = 512;
+        static constexpr auto ROUTE_PATH = "/api/v1/extensions/route";
 
         // Returns the shared instance. It lives for the whole process, so the table pointer handed out stays valid.
         static ChimCppApi& get();
@@ -74,6 +79,10 @@ namespace chim {
         static bool completeRequest(const char* argRequestId, const char* argStatus, const char* argDetail);
         static int hostilesNearPlayer(float argRadius);
         static bool isInputCaptured();
+        static bool requestCommentEx(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+            ChimApi::CommentResultCallback argCallback, void* argContext);
+        static bool callRoute(const char* argExtensionId, const char* argMethod, const char* argPath, const char* argQueryJson,
+            const char* argBodyJson, ChimApi::RouteCallback argCallback, void* argContext);
 
         ChimApi::ChimApiV1         table{};
         bool                       announced = false;
@@ -83,5 +92,7 @@ namespace chim {
         std::uint64_t              nextHandle = 1;
         // Context events and comments queued for the game thread and not run yet.
         std::atomic<std::size_t>   queuedCalls{0};
+        // Route calls sent and not answered yet.
+        std::atomic<std::size_t>   routeCalls{0};
     };
 }

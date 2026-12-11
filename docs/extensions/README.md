@@ -1,6 +1,6 @@
 # CHIM 4 plugins (extensions)
 
-Status: **all four steps are built** (chevo extension API 1.10.0, game API level 1). It follows the
+Status: **all four steps are built** (chevo extension API 1.10.0, game API level 2). It follows the
 owner's CHIM 4 plugin plan of 2026-12-09. Each feature is marked **built** (with the chevo
 extension API version that has it) or **later** (not in version 1).
 
@@ -46,7 +46,7 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | LLM and TTS calls | `llm()->chat()` and `tts()->synthesize()` with the user's connectors | built (`llm()` API 1.5, `tts()` API 1.8.0) |
 | Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions, fixed voiced lines, interrupts | built (API 1.6, step 3); `say()` and `interrupt()` (API 1.8.0) |
 | Unprompted speech | Claim or skip idle lines, Rechat, narration and core comments | built (API 1.6, step 3) |
-| Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API, `ext.say`/`ext.interrupt` and the level 1 events built (game API level 1) |
+| Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API, `ext.say`/`ext.interrupt` and the level 1 events built (game API level 1); comment results, combat comments, route calls, letters, extension Director scenes and full turns (game API level 2) |
 | Author kit | Scaffold, dev mode, PHPUnit base class, a full sample, `build.ps1` with Papyrus compile and release zip | built (API 1.8.2); scaffold `--with web` (API 1.9.0); `pack` runs `php -l`, `help`, `build.ps1 -Compile`/`-Zip` (API 1.9.2); `pack`/`link` hook warnings, a one-page scaffold (API 1.10) |
 
 ## Version numbers
@@ -57,7 +57,7 @@ Three numbers matter to a plugin author:
 |---|---|---|---|
 | Plugin `version` | Your own release, such as `1.2.0` | Your manifest `version` | Raise it for every release. Match your GitHub tag. |
 | chevo extension API | What the server offers (now 1.10.0) | `ExtensionApi::VERSION`; health `extension_api.version` | The manifest `api` range, such as `^1.10.0`: the lowest version whose features you use. A server outside the range does not load the plugin. |
-| Game API level | What `chim.dll` offers (now level 1) | `CHIM_API.GetApiLevel()` in Papyrus | Nothing in the manifest. Check it in your Papyrus before you call a newer function. |
+| Game API level | What `chim.dll` offers (now level 2) | `CHIM_API.GetApiLevel()` in Papyrus | Nothing in the manifest. Check it in your Papyrus before you call a newer function. |
 
 `CHIM_API.GetApiVersion()` is the game API major (1). It changes only with a new script name. The
 `CHIMInteractExtensions` script has its own `GetApiVersion()` (also 1). Details:
@@ -158,7 +158,7 @@ is a full two-half plugin.
 | [server-api.md](server-api.md) | Hooks, payloads and every `ExtensionContext` service | authors, chevo |
 | [core-events.md](core-events.md) | Core event types and payloads | authors, chevo |
 | [game-api.md](game-api.md) | `CHIM_API` Papyrus, mod events, C++ API, aliases | authors, CHIM_4 |
-| [CHIM_API.psc](CHIM_API.psc), [CHIM_API.h](CHIM_API.h) | Reference script (built, step 3) and header (built, game API level 1) | authors, CHIM_4 |
+| [CHIM_API.psc](CHIM_API.psc), [CHIM_API.h](CHIM_API.h) | Reference script (built, step 3) and header (built, game API level 2) | authors, CHIM_4 |
 | [ui-pages.md](ui-pages.md) | Plugin pages, custom web pages, assets, the settings form, the Server Plugins page | authors, chevo |
 | [sync.md](sync.md) | Install lifecycle and wire protocol | CHIM_4, chevo |
 | [versioning.md](versioning.md) | Versions, ranges, deprecation | everyone |
