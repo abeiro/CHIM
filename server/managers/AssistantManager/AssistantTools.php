@@ -87,7 +87,7 @@ final class AssistantTools
                     'item' => 'for give_item, one of: ' . implode(', ', array_column(NarratorActions::ITEM_CATALOG, 'name')),
                     'count' => 'for give_item, 1-' . NarratorActions::MAX_COUNT,
                     'amount' => 'for give_gold, 1-' . NarratorActions::MAX_AMOUNT,
-                    'place' => 'for teleport, a place name such as Whiterun or Riverwood',
+                    'place' => 'for teleport, the name of a discovered place; when it is not known, use the console tool with coc instead',
                 ],
             ];
         }
@@ -95,8 +95,8 @@ final class AssistantTools
             $tools['console'] = [
                 'description' => 'CHANGE: runs Skyrim console commands, any command at all, in order as your answer is shown, exactly as if typed in the'
                     . ' game console with nothing selected. Name the reference explicitly (player.additem, player.placeatme). Calls add up to '
-                    . self::MAX_CONSOLE_COMMANDS . ' commands per answer. Form IDs: well-known vanilla base IDs and editor IDs work where the'
-                    . ' console accepts them; for items of the loaded game, core_item_description has (plugin, baseid, name) and core_game_files'
+                    . self::MAX_CONSOLE_COMMANDS . ' commands per answer. Form IDs: look items up first; for items of the loaded game,'
+                    . ' core_item_description has (plugin, baseid, name) and core_game_files'
                     . ' has (canonical_name, is_light, formid_prefix), so the console ID is formid_prefix || right(baseid, 6), or'
                     . ' formid_prefix || right(baseid, 3) when is_light (sql_read, join on plugin = canonical_name, formid_prefix not empty);'
                     . ' core_npc_actor has known NPCs (plugin, refid, base_plugin, base_formid) in the same local form (an empty plugin'
