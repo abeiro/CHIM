@@ -1,0 +1,292 @@
+# Layout and plugin.json
+
+What the mod holds, what the plugin folder holds, and every field of `plugin.json`. The
+machine-readable form is [plugin.schema.json](plugin.schema.json). chevo's manifest reader is the final
+judge: `pack` runs it.
+
+## The mod
+
+```text
+Data/
+  MyMod.esp                       game half (optional)
+  Scripts/MyModChim.pex           Papyrus (optional)
+  Scripts/Source/MyModChim.psc    Papyrus source (optional)
+  SKSE/Plugins/MyMod.dll          own SKSE DLL (optional)
+  CHIM/Plugins/my-mod/            server half: one plugin folder
+```
+
+- A mod may ship more than one plugin folder. Each folder is one plugin.
+- A mod with no game half is fine.
+- Do **not** ship `CHIM_API.pex`. The CHIM 4 mod ships it.
+- Install the plugin as one MO2 or Vortex mod. Do not split a plugin folder across mods. Loose files
+  directly in `CHIM/Plugins/` are ignored.
+
+## The plugin folder
+
+```text
+my-mod/
+  plugin.json        required: the manifest (below)
+  src/               PHP classes, PSR-4, named in "autoload"
+  migrations/        NNNN_name.sql, with optional NNNN_name.down.sql
+  web/               the plugin's page and its files, served at /ui/plugin/<id>/web/
+  assets/            images and content files, served read-only at /ui/plugin/<id>/assets/
+  vendor/            optional Composer packages, mapped in "autoload"
+  README.md          optional; chevo's admin API returns it
+```
+
+- Any other file or folder is allowed and uploaded with the rest. PHP may read it through `__DIR__`.
+- The server runs on Linux, so paths are case-sensitive there. Write `require` paths exactly as the
+  files are named.
+
+### What the game skips
+
+The game does not hash or upload:
+
+- any path with a segment that starts with `.`, such as `.git/`;
+- Windows links and junctions;
+- files packed in a BSA (only loose files are seen);
+- `checksums.sha256` at the folder root. That name is reserved for the file list the game makes.
+
+### Limits
+
+| Limit | Value | Over the limit |
+|---|---|---|
+| Plugins per game | 128 folders, in ASCII order | The rest are ignored and logged `plugin_ignored reason=too_many` |
+| Files per plugin | 5,000 | `failed`, reason `too_large` |
+| One file | 16 MiB | `failed`, reason `too_large` |
+| Whole folder | 64 MiB | `failed`, reason `too_large` |
+| `plugin.json` | 64 KiB | `failed`, reason `bad_manifest` |
+| Path | 240 bytes, relative, `/` separators, UTF-8, no `..` | `failed`, reason `bad_layout` |
+| Case | Two paths that differ only in letter case | `failed`, reason `bad_layout` |
+
+### The id and the folder name
+
+- The folder name must equal `id` in `plugin.json`. A folder that does not match is ignored and
+  logged `plugin_ignored reason=name_mismatch`.
+- The id never changes. A new id is a new plugin, with new data.
+
+### File list and folder hash
+
+You ship no checksum file. When Skyrim loads, the game hashes every file and builds a file list:
+
+```text
+3f0c…64 hex…  README.md
+9b1d…64 hex…  plugin.json
+c4e2…64 hex…  migrations/0001_create_log.sql
+```
+
+- One line per file: 64 lowercase hex digits, two spaces, the path with `/` separators.
+- Sorted by path in byte order. LF line ends. UTF-8 without a byte-order mark.
+- This is the `sha256sum` format. The SHA-256 of the whole list is the **folder hash**. Any change to
+  any file gives a new folder hash, and the changed files are uploaded on the next connect.
+
+`php bin/plugins.php pack <folder>` prints the list and the hash ([author-kit.md](author-kit.md#pack)).
+
+### Two mods in one folder
+
+Loose files from several mods merge into one `Data` folder. If two mods write into the same
+`CHIM/Plugins/<id>/`, the game hashes and uploads the merged folder as one plugin. MO2's conflict
+view is where the user sees it. A patch for someone else's plugin should be its own plugin, with
+`requires` on the first.
+
+## plugin.json
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/plugins/plugin.schema.json",
+  "id": "my-mod",
+  "name": "My Mod",
+  "version": "1.0.0",
+  "description": "One sentence about what it does.",
+  "api": "^2.0",
+  "entry": "MyMod\\MyModPlugin",
+  "autoload": {"psr-4": {"MyMod\\": "src/"}},
+  "hooks": ["dialogue.context.sections"],
+  "settings": {"prompt_line": {"type": "string", "default": "", "label": "Line added to NPC prompts"}},
+  "page": {"title": "My Mod", "url": "web/index.php"}
+}
+```
+
+General rules:
+
+- One UTF-8 JSON object, at most 64 KiB.
+- **Unknown fields are refused** at every level with a fixed field list. Every problem is reported
+  together, so one pass fixes them all.
+- A refused manifest shows as `failed`, reason `bad_manifest` ([sync.md](sync.md#states-and-reasons)).
+
+| Field | Required | Rule |
+|---|---|---|
+| `$schema` | no | Ignored by chevo. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
+| `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 64 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog` and `releases` are reserved. |
+| `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
+| `version` | yes | SemVer, such as `1.2.0`. |
+| `description` | no | At most 500 characters. |
+| `authors` | no | A list, by convention of `{"name", "email", "url"}`. |
+| `license` | no | At most 100 characters. |
+| `homepage` | no | Your GitHub repository, exactly `https://github.com/<owner>/<repo>` ([publishing](author-kit.md#publish)). |
+| `image` | no | A `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` under `assets/`, at most 1 MiB, shown on Server Plugins. |
+| `api` | yes | A version range of plugin API versions, such as `^2.0`. |
+| `php` | no | A version range of the server's PHP version. |
+| `entry` | yes | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. |
+| `autoload` | yes | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist in the plugin. |
+| `hooks` | no | Every hook the entry class uses ([server-api.md](server-api.md#hooks)). |
+| `requires`, `suggests`, `conflicts` | no | [Below](#requires-suggests-and-conflicts). |
+| `settings` | no | [Below](#settings). |
+| `event_types` | no | [Below](#event_types). |
+| `actions` | no | [Below](#actions). |
+| `workers` | no | [Below](#workers). |
+| `page` | no | [Below](#page). |
+| `content` | no | [Below](#content). |
+
+Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
+with `||`.
+
+### Names derived from the id
+
+| Name | Rule | `shrine-blessings` gives |
+|---|---|---|
+| Snake form | Hyphens become underscores | `shrine_blessings` |
+| Own tables | `plugin_<snake>_<name>` | `plugin_shrine_blessings_log` |
+| Event type | `plugin.<id>.<name>` | `plugin.shrine-blessings.prayed` |
+| Route | `/api/v1/plugin/<id>/<path>` | `/api/v1/plugin/shrine-blessings/blessings` |
+| Page | `/ui/plugin/<id>/web/<path>` | `/ui/plugin/shrine-blessings/web/index.php` |
+| Mod event | `CHIM_Plugin_<snake>_<name>` | `CHIM_Plugin_shrine_blessings_blessed` |
+| Log channel | `Plugin:<id>` | `Plugin:shrine-blessings` |
+
+### hooks
+
+List every hook the entry class registers, and only those:
+
+- A hook the code uses but the manifest leaves out stops the plugin when it loads.
+- A hook listed but never used makes chevo prepare its value for nothing. `pack` and `link` warn.
+- `promptSection()` and `action()` use `dialogue.context.sections`.
+
+### requires, suggests and conflicts
+
+| Key | Rule |
+|---|---|
+| `requires.<id>` | Another plugin that must be enabled at a version in the range. It loads first. Needed to use its services. |
+| `requires.game_files` | Game files that must be loaded, such as `"SomeMod.esp"`. Each ends in `.esp`, `.esm` or `.esl`; matched without case. At most 32. |
+| `requires.skse` | SKSE plugin names as SKSE reports them, not DLL file names. At most 16. |
+| `requires.game_api_level` | The lowest `CHIM_API.GetApiLevel()` the game must have, 0 to 1000. |
+| `suggests.<id>` | An optional plugin. Missing, off or out of range never blocks this one. When present, it loads first. An id may not be in both `requires` and `suggests`. |
+| `conflicts.<id>` | While that plugin is enabled at a version in the range, this one cannot be enabled. |
+
+The game checks `game_files`, `skse` and `game_api_level` when it scans. A miss is state
+`missing_game_file` or reason `needs_newer_game_api`, and the folder is not uploaded.
+
+### settings
+
+Each key is a setting name, lowercase snake_case, at most 64 characters.
+
+| Field | Rule |
+|---|---|
+| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `tts_connector` or `secret` |
+| `default` | Required, of that type. A connector setting takes a connector id, `0` for none. An `enum` default is one of its `options`. |
+| `label`, `description` | Shown in the settings form. |
+| `options` | For `enum`: the allowed values. |
+
+Users change settings on the plugin's page, in chevo's settings form
+([server-api.md](server-api.md#pages)). PHP reads them with `$context->setting($name)`. The game reads
+them with `CHIM_API.GetPluginSetting`.
+
+A `secret` setting, such as an API key, needs `"default": ""`. It never leaves the server: the admin
+API shows only whether it is set, the game reads `""`, and the form shows a password field where an
+empty field keeps the saved value.
+
+### event_types
+
+Context event types the game may send as `plugin.<id>.<name>`.
+
+```json
+"event_types": {
+  "prayed": {
+    "description": "The player prayed at a shrine.",
+    "fields": {"deity": {"type": "string", "description": "The god of the shrine."}},
+    "roles": ["worshipper"],
+    "visible_to_npcs": true,
+    "lifetime_hours": 48
+  }
+}
+```
+
+| Rule | Value |
+|---|---|
+| Name | Lowercase snake_case, at most 32 characters. At most 16 types. |
+| `description` | Required, at most 500 characters. |
+| `fields` | At most 16. Each `{type, required, description, options}`; types `string`, `integer`, `number`, `boolean`, `enum` (needs `options`, 1 to 32 values). `text` is always there and is not declared. |
+| `roles` | At most 8 lowercase words, such as `witness`. |
+| `visible_to_npcs` | Default `true`. |
+| `lifetime_hours` | Above 0, at most 744. |
+
+chevo adds a boolean setting `include_<name>` (on by default) for each type: the user's switch for
+showing it in prompts. Declare it yourself only to change its label; it must stay a boolean.
+
+### actions
+
+Every action registered with `$registrar->action()` needs an entry, keyed by its wire name. `{}` keeps
+every default. At most 64.
+
+```json
+"actions": {
+  "GrantBlessing": {
+    "cooldown_seconds": 1800,
+    "cooldown_scope": "actor",
+    "available_to": ["npc", "follower"],
+    "confirmation": "prisma_action",
+    "game": {"script": "ShrineBlessingsChim"}
+  }
+}
+```
+
+| Field | Default | Rule |
+|---|---|---|
+| `cooldown_seconds` | 0 | 0 to 86,400 real seconds. The action is not offered during it. |
+| `cooldown_scope` | `actor` | `actor`: per acting NPC. `all`: one use hides it from everyone. |
+| `available_to` | `["npc", "follower"]` | Who may be offered it: `npc`, `follower`, `narrator`. |
+| `confirmation` | `none` | `prisma_action`: the player sees Allow and Cancel in game first. |
+| `game.script` | none | A Papyrus script with a global `OnChimAction` ([game-api.md](game-api.md#actions-run-in-game)). The action then runs in game after its server handler. |
+
+### workers
+
+Every worker registered with `$registrar->worker()` needs an entry, keyed by its name (lowercase words
+joined by hyphens). `{}` keeps the defaults.
+
+| Field | Rule |
+|---|---|
+| `interval_seconds` | 5 to 86,400. The worker runs on this interval, whatever its last run found. |
+| `kind` | `scheduled` (default: short runs) or `persistent` (one long process the supervisor keeps running; no `interval_seconds`). |
+
+### page
+
+The plugin's one page. Server Plugins opens it with **Open**.
+
+| Field | Rule |
+|---|---|
+| `title` | Required, 1 to 60 characters. |
+| `url` | A file or folder in `web/`, such as `web/index.php`. Default `web/` (its index file). |
+| `icon` | One emoji. Default 🧩. |
+| `frame` | `shell` (default): inside chevo's page shell, under its page head. `none`: your page is the whole document. |
+
+How to write the page: [server-api.md](server-api.md#pages).
+
+### content
+
+Data files under `assets/` that chevo uses while the plugin is enabled. No PHP needed.
+
+```json
+"content": {"lore": "assets/lore.json", "bios": "assets/bios.json"}
+```
+
+Each is a `.json` file under `assets/`, at most 2 MiB.
+
+- **`lore`:** Oghma articles,
+  `{"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}]}`, at most
+  500. A topic of a stock article adds to it; any other topic is its own article. A topic the user or
+  another plugin already added to is skipped. Disabling the plugin removes them.
+- **`bios`:** NPC biographies,
+  `{"npcs": [{"plugin": "Skyrim.esm", "formid": "0001A694", "core": "…", "occupation": "…"}]}`, at most
+  2,000. `plugin` is the game file and `formid` the local FormID of the base NPC record. Text fields
+  (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
+  `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
+  Nothing is written into the profile.
