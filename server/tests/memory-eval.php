@@ -1,0 +1,391 @@
+<?php
+
+/**
+ * Scores how well NPC memory recall finds the right memory, on a fixed year of play.
+ *
+ * It builds the dataset (default tests/MemoryEval/year-one.json) in a
+ * throwaway schema of the PostgreSQL test database: the subject NPC's anchor
+ * memories, look-alike decoys, generated routine filler and other NPCs'
+ * private memories. It embeds every memory and question with the real
+ * MiniMe, then asks each question as a dialogue line on the dataset's last
+ * day, through MemoryManager's own search, scoring and thresholds. A question
+ * counts as answered when a gold memory is among the memories the prompt
+ * would get (the passing ones, best first, up to memory.recall.limit).
+ * MiniMe's memory trigger decides, as in dialogue, whether a line searches at
+ * all and whether the trigger floor applies.
+ *
+ * Outcomes of a question with gold memories:
+ *   hit      a gold memory is returned (top when it is returned first)
+ *   wrong    memories are returned, but none is gold or related
+ *   miss     nothing is returned (or MiniMe said the line needs no memory)
+ * Outcomes of a question without gold memories (negative, leak):
+ *   clean    nothing unrelated is returned
+ *   false    an unrelated memory is returned
+ *   leak     another NPC's private memory is returned
+ * "related" memories are acceptable answers that are not the best one.
+ *
+ * It only reads the live configuration for memory.recall.limit and writes
+ * only to its own schema, which it drops at the end. Embeddings are cached in
+ * a file, so a second run makes no MiniMe calls for unchanged texts.
+ *
+ * Run from the project directory, with the PostgreSQL test database of tests/README.md:
+ *
+ *   CHIM_TEST_DATABASE_URL=... php tests/memory-eval.php [--minime=<url>] [--dataset=<file>]
+ *       [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]
+ *
+ * --minime   MiniMe base URL (default: CHIM_MINIME_URL, else http://127.0.0.1:8082)
+ * --cache    embedding cache (default: chim-memory-eval-cache.json in the temp directory)
+ * --json     writes this run's results, for a later --compare
+ * --compare  prints what changed against the results of an earlier run
+ * --show     which questions to print in detail (default: failures)
+ */
+declare(strict_types=1);
+
+use Chim\Core\Entities\System\Memory;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+
+require __DIR__ . '/bootstrap.php';
+
+const EVAL_USAGE = "Usage: CHIM_TEST_DATABASE_URL=... php tests/memory-eval.php [--minime=<url>] [--dataset=<file>]"
+    . " [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]\n";
+// Memories and questions happen at midday, so day boundaries never fall between them.
+const MIDDAY = 5000000;
+const POSITIVE = ['hit', 'wrong', 'miss'];
+
+$options = [];
+foreach (array_slice($argv, 1) as $argument) {
+    if (preg_match('/^--([a-z-]+)(?:=(.*))?$/', $argument, $match) !== 1) {
+        fwrite(STDERR, EVAL_USAGE);
+        exit(2);
+    }
+    $options[$match[1]] = $match[2] ?? true;
+}
+$dataset = json_decode((string) file_get_contents($options['dataset'] ?? __DIR__ . '/MemoryEval/year-one.json'), true, 32, JSON_THROW_ON_ERROR);
+$minimeUrl = (string) ($options['minime'] ?? (getenv('CHIM_MINIME_URL') ?: 'http://127.0.0.1:8082'));
+$cacheFile = (string) ($options['cache'] ?? sys_get_temp_dir() . '/chim-memory-eval-cache.json');
+$show = (string) ($options['show'] ?? 'failures');
+
+try {
+    $database = WorkerDatabase::create();
+} catch (Throwable $exception) {
+    fwrite(STDERR, "No PostgreSQL test database: {$exception->getMessage()}\n" . EVAL_USAGE);
+    exit(1);
+}
+if (!$database->hasMemorySearch) {
+    $database->drop();
+    fwrite(STDERR, "The test database has no pgvector extension.\n");
+    exit(1);
+}
+
+try {
+    $cache = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : [];
+    $cache = is_array($cache) ? $cache : [];
+    $client = new MiniMeClient($minimeUrl, 10000);
+    $now = $dataset['now_day'] * WorldManager::GAMETS_PER_DAY + MIDDAY;
+
+    $npcIds = [];
+    foreach ($dataset['npcs'] as $name) {
+        $npcIds[$name] = $database->addNpc($name);
+    }
+    $subject = $npcIds[$dataset['subject']];
+
+    // Every memory of the subject is its own, as the memory-context worker now stores them.
+    $keys = [];
+    foreach ([...$dataset['anchors'], ...$dataset['decoys']] as $memory) {
+        $with = array_map(static fn (string $name): int => $npcIds[$name], $memory['with']);
+        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$subject, ...$with], $subject, $memory['key'], [
+            'importance' => $memory['importance'], 'emotion' => $memory['emotion'], 'memory_type' => $memory['type'],
+        ]);
+        $keys[$id] = $memory['key'];
+    }
+    foreach ($dataset['private'] as $memory) {
+        $owner = $npcIds[$memory['owner']];
+        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$owner], $owner, $memory['key'], [
+            'importance' => $memory['importance'],
+        ]);
+        $keys[$id] = $memory['key'];
+    }
+    foreach (fillerMemories($dataset['filler'], $dataset['now_day']) as $index => $memory) {
+        $key = sprintf('f%03d', $index + 1);
+        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$subject], $subject, $key, [
+            'importance' => $memory['importance'], 'memory_type' => 'routine',
+        ]);
+        $keys[$id] = $key;
+    }
+
+    $texts = $database->connection->fetchAllKeyValue('SELECT id, text FROM core_memory');
+    foreach ($texts as $id => $text) {
+        $vector = cachedEmbedding($cache, $client, (string) $text);
+        Memory::saveEmbedding((int) $id, Memory::EMBEDDING_DIMENSIONS, $vector, Memory::EMBEDDING_MODEL);
+    }
+
+    $manager = new MemoryManager(null, false);
+    $limit = ConfigManager::getMemoryRecallLimit();
+    $results = [];
+    foreach ($dataset['questions'] as $question) {
+        $intent = cachedIntent($cache, $client, $question['text']);
+        $scored = [];
+        if ($intent->searchesMemories()) {
+            $scene = new MemoryRecallQuery(WorkerDatabase::PLAYTHROUGH, $now, 0, $question['text'], $intent, $now);
+            $scored = $manager->scoreCandidates(
+                WorkerDatabase::PLAYTHROUGH, $subject, $now, $question['text'], $intent->embedding,
+                MemoryManager::HYBRID_THRESHOLD, [], $intent->memoryTrigger === true, $scene
+            );
+        }
+        $results[$question['id']] = grade($question, $scored, $keys, $limit, $intent);
+    }
+    file_put_contents($cacheFile, json_encode($cache));
+
+    $summary = summarize($dataset['questions'], $results);
+    printReport($dataset, $summary, $results, $show, count($texts), $limit);
+    if (is_string($options['json'] ?? null)) {
+        file_put_contents($options['json'], json_encode(['summary' => $summary, 'questions' => $results], JSON_PRETTY_PRINT));
+        echo "\nResults written to {$options['json']}\n";
+    }
+    if (is_string($options['compare'] ?? null)) {
+        printComparison(json_decode((string) file_get_contents($options['compare']), true, 32, JSON_THROW_ON_ERROR), $summary, $results);
+    }
+} finally {
+    $database->drop();
+}
+
+/**
+ * Generates the routine filler memories, the same ones for the same seed.
+ *
+ * @param array<string, mixed> $filler
+ * @return list<array{day: int, text: string, importance: float}>
+ */
+function fillerMemories(array $filler, int $nowDay): array
+{
+    mt_srand((int) $filler['seed']);
+    $pick = static fn (array $list): string => $list[mt_rand(0, count($list) - 1)];
+    $memories = [];
+    for ($index = 0; $index < (int) $filler['count']; $index++) {
+        $place = $pick($filler['places']);
+        do {
+            $place2 = $pick($filler['places']);
+        } while ($place2 === $place);
+        $text = strtr($pick($filler['templates']), [
+            '{place}' => $place, '{place2}' => $place2, '{item}' => $pick($filler['items']), '{foe}' => $pick($filler['foes']),
+            '{weather}' => $pick($filler['weathers']), '{food}' => $pick($filler['foods']),
+        ]);
+        $memories[] = ['day' => mt_rand(0, $nowDay - 1), 'text' => $text, 'importance' => mt_rand(10, 35) / 100];
+    }
+
+    return $memories;
+}
+
+/**
+ * Returns the MiniMe embedding of a memory's text, from the cache when it is there.
+ *
+ * @param array<string, mixed> $cache
+ * @return array<int, float>
+ */
+function cachedEmbedding(array &$cache, MiniMeClient $client, string $text): array
+{
+    $key = 'embed:' . sha1($text);
+    if (!isset($cache[$key])) {
+        $vector = $client->embed($text);
+        if ($vector === null) {
+            throw new RuntimeException("MiniMe gave no embedding for: {$text}");
+        }
+        $cache[$key] = $vector;
+    }
+
+    return $cache[$key];
+}
+
+/**
+ * Returns MiniMe's reading of a question as a dialogue line (memory trigger and embedding), from the cache when it is there.
+ *
+ * @param array<string, mixed> $cache
+ */
+function cachedIntent(array &$cache, MiniMeClient $client, string $text): DialogueIntent
+{
+    $key = 'intent:' . sha1($text);
+    if (!isset($cache[$key])) {
+        $intent = $client->analyze($text);
+        if ($intent->embedding === null) {
+            throw new RuntimeException("MiniMe gave no embedding for the question: {$text}");
+        }
+        $cache[$key] = ['trigger' => $intent->memoryTrigger, 'embedding' => $intent->embedding];
+    }
+
+    return new DialogueIntent($cache[$key]['trigger'], null, $cache[$key]['embedding']);
+}
+
+/**
+ * Grades one question from its scored candidates: what the prompt would get, and where the gold memory ranked.
+ *
+ * @param array<string, mixed> $question
+ * @param array<int, array<string, mixed>> $scored
+ * @param array<int, string> $keys Dataset key of each memory ID.
+ * @return array<string, mixed>
+ */
+function grade(array $question, array $scored, array $keys, int $limit, DialogueIntent $intent): array
+{
+    $gold = $question['gold'];
+    $acceptable = [...$gold, ...($question['related'] ?? [])];
+    $returned = array_slice(array_values(array_filter($scored, static fn (array $memory): bool => $memory['passes'])), 0, $limit);
+    $returnedKeys = array_map(static fn (array $memory): string => $keys[$memory['id']] ?? '?', $returned);
+    $unrelated = array_values(array_diff($returnedKeys, $acceptable));
+    $leaked = array_values(array_intersect($returnedKeys, $question['forbidden'] ?? []));
+
+    if ($gold === []) {
+        $outcome = $leaked !== [] ? 'leak' : ($unrelated !== [] ? 'false' : 'clean');
+    } elseif (array_intersect($returnedKeys, $gold) !== []) {
+        $outcome = 'hit';
+    } else {
+        $outcome = $returnedKeys === [] ? 'miss' : 'wrong';
+    }
+
+    // Where the best gold memory stood among all candidates, passing or not, to tell ranking from threshold problems.
+    $goldRank = null;
+    $goldDetail = null;
+    foreach (array_values($scored) as $position => $memory) {
+        if (in_array($keys[$memory['id']] ?? '', $gold, true)) {
+            $goldRank = $position + 1;
+            $goldDetail = ['score' => round($memory['score'], 3), 'threshold' => round($memory['threshold'], 3), 'passes' => $memory['passes']];
+            break;
+        }
+    }
+
+    return [
+        'outcome' => $outcome,
+        'top' => $outcome === 'hit' && in_array($returnedKeys[0], $gold, true),
+        'trigger' => $intent->memoryTrigger,
+        'searched' => $intent->searchesMemories(),
+        'returned' => array_map(static fn (array $memory, string $key): array => [
+            'key' => $key, 'score' => round($memory['score'], 3), 'threshold' => round($memory['threshold'], 3),
+        ], $returned, $returnedKeys),
+        'unrelated' => count($unrelated),
+        'gold_rank' => $goldRank,
+        'gold' => $goldDetail,
+    ];
+}
+
+/**
+ * Adds up the outcomes overall and by category.
+ *
+ * @param list<array<string, mixed>> $questions
+ * @param array<string, array<string, mixed>> $results
+ * @return array<string, array<string, int|float>>
+ */
+function summarize(array $questions, array $results): array
+{
+    $groups = [];
+    foreach ($questions as $question) {
+        $result = $results[$question['id']];
+        foreach (['all', $question['category']] as $group) {
+            $groups[$group] ??= ['questions' => 0, 'hit' => 0, 'top' => 0, 'wrong' => 0, 'miss' => 0, 'clean' => 0, 'false' => 0, 'leak' => 0,
+                'returned' => 0, 'unrelated' => 0, 'reciprocal' => 0.0, 'ranked' => 0];
+            $groups[$group]['questions']++;
+            $groups[$group][$result['outcome']]++;
+            $groups[$group]['top'] += $result['top'] ? 1 : 0;
+            $groups[$group]['returned'] += count($result['returned']);
+            $groups[$group]['unrelated'] += $result['unrelated'];
+            if ($question['gold'] !== []) {
+                $groups[$group]['ranked']++;
+                $groups[$group]['reciprocal'] += $result['gold_rank'] === null ? 0.0 : 1 / $result['gold_rank'];
+            }
+        }
+    }
+
+    return $groups;
+}
+
+/**
+ * Prints the totals, the table by category and the questions asked for.
+ *
+ * @param array<string, mixed> $dataset
+ * @param array<string, array<string, int|float>> $summary
+ * @param array<string, array<string, mixed>> $results
+ */
+function printReport(array $dataset, array $summary, array $results, string $show, int $memoryCount, int $limit): void
+{
+    $all = $summary['all'];
+    $positives = $all['hit'] + $all['wrong'] + $all['miss'];
+    $negatives = $all['clean'] + $all['false'] + $all['leak'];
+    printf("Memory recall on %d memories of %d game days, %d questions, up to %d memories a line.\n\n",
+        $memoryCount, $dataset['now_day'], $all['questions'], $limit);
+    printf("Answered       %s  (best answer first: %s)\n", ratio($all['hit'], $positives), ratio($all['top'], $positives));
+    printf("Wrong memory   %s\n", ratio($all['wrong'], $positives));
+    printf("Nothing found  %s\n", ratio($all['miss'], $positives));
+    printf("Clean when nothing fits  %s   leaks %d\n", ratio($all['clean'], $negatives), $all['leak']);
+    printf("Unrelated share of everything returned  %s\n", ratio($all['unrelated'], $all['returned']));
+    printf("Gold ranking (mean reciprocal rank, ignoring thresholds)  %.3f\n\n", $all['ranked'] === 0 ? 0 : $all['reciprocal'] / $all['ranked']);
+
+    printf("%-11s %4s  %-9s %-9s %-9s %-9s  %s\n", 'category', 'n', 'answered', 'top', 'wrong', 'nothing', 'clean/false/leak');
+    foreach ($summary as $category => $row) {
+        if ($category === 'all') {
+            continue;
+        }
+        $positive = $row['hit'] + $row['wrong'] + $row['miss'];
+        printf("%-11s %4d  %-9s %-9s %-9s %-9s  %d/%d/%d\n", $category, $row['questions'],
+            percent($row['hit'], $positive), percent($row['top'], $positive), percent($row['wrong'], $positive),
+            percent($row['miss'], $positive), $row['clean'], $row['false'], $row['leak']);
+    }
+
+    if ($show === 'none') {
+        return;
+    }
+    echo "\n";
+    foreach ($dataset['questions'] as $question) {
+        $result = $results[$question['id']];
+        if ($show !== 'all' && in_array($result['outcome'], ['hit', 'clean'], true)) {
+            continue;
+        }
+        printf("%s %-5s %s  \"%s\"\n", $question['id'], $result['outcome'], $question['category'], $question['text']);
+        $returned = array_map(static fn (array $memory): string => sprintf('%s %.3f/%.3f', $memory['key'], $memory['score'], $memory['threshold']), $result['returned']);
+        printf("      returned: %s%s\n", $returned === [] ? '-' : implode(', ', $returned), $result['searched'] ? '' : '  (MiniMe: no memory needed)');
+        if ($question['gold'] !== []) {
+            printf("      gold %s: %s\n", implode(',', $question['gold']), $result['gold'] === null
+                ? 'not among the candidates'
+                : sprintf('rank %d, score %.3f / %.3f', $result['gold_rank'], $result['gold']['score'], $result['gold']['threshold']));
+        }
+    }
+}
+
+/**
+ * Prints the change of each total against an earlier run, and the questions whose outcome changed.
+ *
+ * @param array<string, mixed> $previous
+ * @param array<string, array<string, int|float>> $summary
+ * @param array<string, array<string, mixed>> $results
+ */
+function printComparison(array $previous, array $summary, array $results): void
+{
+    echo "\nAgainst the earlier run:\n";
+    foreach (['hit' => 'answered', 'top' => 'best first', 'wrong' => 'wrong', 'miss' => 'nothing', 'clean' => 'clean', 'false' => 'false', 'leak' => 'leak'] as $field => $label) {
+        $before = (int) ($previous['summary']['all'][$field] ?? 0);
+        printf("  %-11s %3d -> %3d  (%+d)\n", $label, $before, $summary['all'][$field], $summary['all'][$field] - $before);
+    }
+    foreach ($results as $id => $result) {
+        $before = $previous['questions'][$id]['outcome'] ?? null;
+        if ($before !== null && $before !== $result['outcome']) {
+            echo "  {$id}: {$before} -> {$result['outcome']}\n";
+        }
+    }
+}
+
+/**
+ * Formats a count out of a total as "n/total (p%)".
+ */
+function ratio(int $count, int $total): string
+{
+    return sprintf('%d/%d (%s)', $count, $total, percent($count, $total));
+}
+
+/**
+ * Formats a share as a whole percentage, or "-" when there is nothing to share.
+ */
+function percent(int $count, int $total): string
+{
+    return $total === 0 ? '-' : sprintf('%d%%', (int) round(100 * $count / $total));
+}
