@@ -1,0 +1,36 @@
+{
+    "require": {
+        "doctrine/orm": "^3.7",
+        "doctrine/migrations": "^3.9",
+        "symfony/cache": "^8.1",
+        "slim/slim": "^4.15",
+        "slim/psr7": "^1.7",
+        "slim/twig-view": "^3.4",
+        "twig/twig": "^3.22"
+    },
+    "autoload": {
+        "psr-4": {
+            "Chevo\\Core\\Entities\\": "core/entities/",
+            "Chevo\\Core\\Entities\\Base\\": "core/entities/base/",
+            "Chevo\\Core\\Entities\\System\\": "core/entities/system/",
+            "Chevo\\Core\\DbManager\\": "core/dbmanager/",
+            "Chevo\\Core\\DbManager\\Dao\\": "core/dbmanager/dao/",
+            "Chevo\\Lib\\": "lib/",
+            "Chevo\\Managers\\": "managers/",
+            "Chevo\\Drivers\\Llm\\": "drivers/llm/",
+            "Chevo\\Drivers\\Tts\\": "drivers/tts/",
+            "Chevo\\Drivers\\Stt\\": "drivers/stt/",
+            "Chevo\\Drivers\\Itt\\": "drivers/itt/",
+            "Chevo\\Workers\\": "workers/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Chevo\\Testing\\": "testing/",
+            "Chevo\\Tests\\": "tests/"
+        }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.4"
+    }
+}

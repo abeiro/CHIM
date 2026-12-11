@@ -1,0 +1,196 @@
+# Server releases and updates
+
+chevo starts at product version 0.1.0. The base health route reports
+`server.product_version` for release identification and keeps `server.version`
+for the running build stamp. Plugin compatibility still uses the two protocol
+numbers. CHIM 4 can read the same build and protocol fields it already uses.
+
+## Official release feed
+
+The stable channel uses published, non-prerelease versions from the GitHub
+Releases feed for `abeiro/chevo`. It selects the highest newer stable SemVer
+and requires an immutable release with one `chevo-server.tar.gz` asset and
+GitHub SHA-256 metadata. Apply also verifies the GitHub release attestation.
+A branch, loose tag or prerelease is never an update candidate. The private
+repository requires a GitHub CLI login with read
+access. The host operator account owns that credential.
+
+Before stable discovery can offer a release, the release owner must enable
+release immutability, publish a `vMAJOR.MINOR.PATCH` release and attach the
+server archive before publishing. Start with 0.1.0. Package the reviewed commit
+from a clean checkout with the archive contents at its root, excluding local
+state and dependencies. Include `build-info.json` with a `version` of
+`git-` followed by the full commit SHA. The updater checks that stamp against
+the official tag. The product version in `lib/ServerBuild.php` must match the
+tag. From the reviewed commit
+on Linux, prepare a local artifact with:
+
+```sh
+stage=$(mktemp -d)
+git archive HEAD | tar -x -C "$stage"
+printf '{"version":"git-%s"}\n' "$(git rev-parse HEAD)" > "$stage/build-info.json"
+tar -czf chevo-server.tar.gz -C "$stage" .
+```
+
+## Managed host layout
+
+Keep a directory owned by the update operator outside the public document
+root. Point the Apache alias at its `current` symlink and let workers use that
+same stable path. The active tree is a sibling of the symlink. Provision the
+first version and move persistent files into an operator-managed shared area
+before enabling updates. Keep the old tree, database backups and local config
+out of HTTP reach. The existing standalone install in [install.txt](install.txt)
+can still be used. Its checkout or manually copied directory must be converted
+by the host operator before using `apply`.
+
+For a new installation, verify the official archive first. Extract it into a
+sibling directory such as `/srv/chevo/releases-0.1.0` and keep its packaged
+build stamp. Follow the dependency, config, migration and verification steps in
+`install.txt`. Put local config, secrets and persistent data in a separate
+shared directory and attach them to the release. Create the `current` symlink
+to that release, then verify that the web application, notification process
+and workers use that stable path. For an existing manual install, fence traffic
+and stop the writers before converting the layout.
+
+Copy the reviewed updater to an operator-owned path outside the live tree.
+Check or apply explicitly with Python 3.12+ (or a
+Python 3.11 with the tar extraction filter security backport) and the
+authenticated GitHub CLI with `gh release verify-asset`:
+
+```sh
+python3 /usr/local/libexec/chevo-server-update.py check --channel stable --current /srv/chevo/current
+python3 /usr/local/libexec/chevo-server-update.py apply --channel stable --current /srv/chevo/current \
+  --lifecycle /usr/local/libexec/chevo-lifecycle
+```
+
+Apply checks protocol compatibility before changing the host. Both client protocol
+options default to 1, matching the current native handshake.
+
+Run the managed chevo updater separately from DwemerDistro's `update_gws`.
+The distro's existing updater follows the HerikaServer branch. chevo uses
+its immutable release feed and dedicated service units.
+
+## Lifecycle executable
+
+Install `bin/chevo-lifecycle` from reviewed source as
+`/usr/local/libexec/chevo-lifecycle`, owned by root and executable. Run the
+updater as root with an explicit GitHub credential. The lifecycle runs Composer,
+Doctrine and application probes as the configured nonprivileged account.
+Keep the managed root owned by root and traversable by that account. The
+release must be readable and shared files must retain their existing ownership
+and permissions.
+
+Set up dedicated chevo services. DwemerDistro's SysV `service` command is
+the default. SysV scripts must implement `start`, `stop` and `status`,
+returning 0 while running and 3 when stopped. Sites using systemd can select
+`systemd`. Private processes may share one service if it manages and checks
+all of them. Keep public ingress separate. The ingress service must be the only
+public path to chevo, including HTTP and WebSocket traffic. It forwards to
+the private app and notification listeners. Keep those listeners loopback-only
+or firewalled. Start the notification server with
+`--ws-address=tcp://127.0.0.1:8090` when using the standard proxy port.
+The app, notify and worker services must start from `current` and stop all
+their child processes. Disable other auto-start, socket, timer, or dependency
+activation for these services. The app service must own the chevo PHP
+listener. Keep it independent of ingress
+so it can serve loopback health checks while fenced. Use the same runtime
+account and writable shared cache and log paths for the chevo processes.
+The lifecycle never stops the distro's shared Apache or PostgreSQL service.
+
+The managed prepare hook provisions the diagnostic journal at
+`/var/log/chevo-diagnostics` with owner root, the configured runtime group
+and mode 2770. Check an existing directory for those settings. For an initial
+standalone setup, follow the journal instructions in [install.txt](install.txt).
+Keep the journal outside the HTTP alias. Use direct loopback or server-side
+authentication for Server Logs. A forwarding header alone does not grant access.
+
+Create root-owned `/etc/chevo/lifecycle.json` with the site's dedicated unit
+names and PostgreSQL socket. These values illustrate the layout.
+
+```json
+{
+  "service_manager": "sysv",
+  "runtime_user": "www-data",
+  "database": "chevo",
+  "postgres_socket": "/var/run/postgresql",
+  "postgres_port": 5432,
+  "ingress_unit": "chevo-ingress",
+  "app_unit": "chevo-app",
+  "notify_unit": "chevo-notify",
+  "worker_unit": "chevo-worker",
+  "health_url": "http://127.0.0.1:8081/chevo"
+}
+```
+
+To list each verified pre-update dump in Control Panel › Database, add
+`"backup_directory"` (the same folder as `database_backup_directory` in
+`config/config.inc.php`) and optionally `"backup_keep_pre_update"` (default 5).
+The dump is hard-linked there, readable by the runtime group, so a person can
+download or restore it from the page. The updater's own snapshot and rollback
+are unchanged, and a failure to list it only prints a warning.
+
+The local PostgreSQL cluster needs peer authentication for the OS `postgres`
+account and the dedicated `chevo` database or `chevo_...` database. Set the app
+connection to the same cluster over loopback. The hook compares the live
+database identity through PHP and the configured socket before dumping or
+migrating. Stop other writers to this database before updating. The hook
+checks for remaining sessions and never terminates them.
+
+Under `/srv/chevo/shared`, keep `config/config.inc.php`, `cache/audio`,
+`cache/voices` and `log`. Additional files in `shared/config`, custom
+directories in `shared/plugins` and an optional `shared/.env` are linked
+into each candidate. Keep custom names distinct from packaged files.
+
+The updater passes the action, active symlink, previous release, candidate,
+private snapshot directory and expected release to the lifecycle executable.
+
+| Action | Host responsibility |
+| --- | --- |
+| `prepare` | Install dependencies in the candidate from its lockfile. Attach existing local config, secrets, cache, voices, logs and custom plugins from the shared paths. Preserve ownership and permissions. Keep this phase read-only for live services and database. |
+| `stop` | Fence incoming requests and stop the notification and worker processes. Wait for database writers to exit. This must be safe to repeat. |
+| `backup` | Take a consistent PostgreSQL backup of the chevo database in the private snapshot directory. Verify it is readable before returning. |
+| `migrate` | Run the candidate's Doctrine migration command from the candidate directory with its local config and `--no-interaction`. |
+| `start` | Start the notification and worker processes using the active symlink and reload PHP if needed. Keep public traffic fenced. This must be safe to repeat. |
+| `verify` | Check the active symlink and running build/product against the expected release. Check the application, database, notification and workers with a bounded startup timeout while traffic is fenced. |
+| `resume` | Reopen traffic only for the verified expected release. This must be safe to repeat. |
+| `restore` | Validate the archive and cluster identity, preserve the migrated database under a quarantine name, and restore the original database name from the archive with its owner and access settings. |
+
+The lifecycle runs the existing migration command from the candidate:
+
+```sh
+php vendor/bin/doctrine-migrations migrate \
+  --configuration=core/dbmanager/migrations.php \
+  --db-configuration=core/dbmanager/migrations-db.php --no-interaction
+```
+
+A new release can require a newer schema even when the game protocol remains
+compatible. The updater keeps a database snapshot before migration and restores
+it along with the previous code if migration or startup fails. Keep other
+writers stopped until verification succeeds. The private snapshot contains a
+custom-format dump and metadata. On restore, retain the quarantine database
+until an operator has verified recovery and approved its removal. Allow disk
+space for both the dump and a restored database. If restore is interrupted
+after creating a replacement, keep writers stopped and retry restore with the
+same snapshot. The hook retains the unverified replacement under a separate
+quarantine name and recreates the original database from the verified archive.
+An incomplete restore blocks startup and public ingress. If the cluster or
+recorded database identity changes, inspect the archive and retained databases
+before continuing recovery.
+The preceding release and candidate share runtime files. Keep application
+changes to those files compatible with rollback.
+
+An interrupted apply or failed rollback leaves `.chevo-update-recovery` with
+the release paths, the current phase, and whether the snapshot is ready.
+For phase `resume`, verify the recorded expected release and finish reopening
+traffic. Data may already have been written after reopening. For earlier
+phases, keep traffic fenced and stop all chevo writers. Restore the verified
+snapshot if the record marks it ready, switch back to the previous release,
+then start, verify and reopen traffic. Remove the recovery record after
+verifying service and database state. Successful updates keep the previous tree
+and the private snapshot for operator-managed retention.
+
+The release publisher is trusted to build the archive from the tagged commit.
+The release attestation authenticates the published asset, and the build stamp
+is checked against the tag. For a later downgrade after traffic has resumed,
+make a fresh backup and plan for writes made after the upgrade before restoring
+any old snapshot.

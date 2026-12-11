@@ -1,0 +1,157 @@
+scope,section,field,native_check,native_key_or_column,native_type,native_nullable,evidence
+global,Prompt & Rechat,PROMPT_HEAD,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,EMOTEMOODS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,RECHAT_MODE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,ENFORCE_STRICT_RECHAT_RESPONSE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,COMPACT_CHAT_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,PROMPT_HEAD_MARKDOWN_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Prompt & Rechat,RELATIONSHIP_UPDATE_CHANCE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,OGHMA_INFINIUM,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,OGHMA_AMOUNT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,OGHMA_RESULT_LIMIT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,RACIAL_OGHMA,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,LOCATION_OGHMA,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,CORE_CONNECTOR_OGHMA_CUSTOM,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,OGHMA_EXTRACTOR_FALLBACK,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Oghma,OGHMA_EXTRACTOR_TIMEOUT_MS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,FEATURES@MEMORY_EMBEDDING@ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,FEATURES@MEMORY_EMBEDDING@TXTAI_URL,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,PLAYER_WORST_MEMORY_GAME_DAYS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,SHORT_TERM_MEMORY_IN_COMPACT_CHAT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Memory,NEVER_CLEAR_RELATIONSHIP_DATA,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,AUTO_LOCK_PROFILE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,AUTOFILL_CUSTOM_PROFILES,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,AUTOFILL_CUSTOM_PROFILES_TRIGGER,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,BGL_TRIGGER_HOURS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,END_CONVERSATION_COOLDOWN,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,BOOK_READ_LINES_PER_BATCH,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Misc,BOOK_READING_VOICE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Quests,CHIM_AI_QUEST_PROGRESSION,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Quests,CHIM_PLAYER_ONLY_QUEST_ADVANCEMENT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_PLAYER,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,PLAYER_RESPEECH,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_SUMMARY,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_SUMMARY_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_MEDIUMTERM,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_MEDIUMTERM_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_SCENECLASSIFIER,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,SCENE_CLASSIFIER_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_PROFILES,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_PROFILES_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_DIRECTOR,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_DIRECTOR_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_BGL,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,CORE_CONNECTOR_BGL_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,RELLLM_CONNECTOR,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Global Connectors,RELATIONSHIP_SYSTEM_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,DETECT_MAGIC_EVENT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,GROUND_ITEMS_DESCRIPTIONS_ONLY,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,INVENTORY_ITEMS_DESCRIPTIONS_ONLY,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,HIDE_AMBIENT_COMBAT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,DISABLE_REANIMATION_TRACKING,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,TRANSFORMATION_DETECTION,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,POWER_AWARENESS_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,CHIM_ITEM_PICKUP_EVENTLOG_MIN_VALUE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context,PROMPT_TIMESTAMP,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context Selections,MAGIC_EVENT_BLACKLIST,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context Selections,LOCATION_BLACKLIST,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context Selections,ITEM_BLACKLIST,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Context Selections,EVENT_TYPE_FILTER,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION_FUNCTION,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@settings@translate_audio,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@settings@translate_text,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@settings@save_translated_text,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@settings@translate_player_audio,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@settings@save_translated_player_text,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@DeepL@source_language,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@DeepL@target_language,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@DeepL@url,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@DeepL@player_source_language,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+global,Translation,TRANSLATION@DeepL@player_target_language,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,DYNAMIC_PROFILE_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,DYNAMIC_PROFILE_FIELDS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,MIDDLE_TERM_MEMORY_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,SHORT_TERM_MEMORY_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,SHORT_TERM_MEMORY_MAX,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,CONTEXT_HISTORY_DYNAMIC_PROFILE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,RPG_COMMENTS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Profiles & Memories,RPG_COMMENTS_CHANCE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,AUTO_DIARY_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,AUTO_DIARY_WAIT_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,MATERIALIZE_DIARY_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,LATEST_DIARY_CONTEXT_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,DIARY_PROMPT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,DIARY_COOLDOWN,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Diary,CONTEXT_HISTORY_DIARY,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,LLM,LLM_RANDOMIZER_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,LLM,LLM_FALLBACK_ENABLED,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,LLM,CORE_LANG,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,LLM,LANG_LLM_XTTS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,LLM,MAX_WORDS_LIMIT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Rechat,RECHAT_H,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Rechat,RECHAT_P,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Rechat,RECHAT_ALLOW_ACTIONS,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Bored Event,BORED_EVENT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Context,CONTEXT_HISTORY,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Combat,COMBAT_BARK_COOLDOWN,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Quest,QUEST_COMMENT,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-metadata,Quest,QUEST_COMMENT_CHANCE,legacy-key-not-accepted,,,,settings-native-crosswalk.md
+profile-connector,Response Connectors,llm_primary_id,native-active-connector-column,llm_primary_id,integer,true,settings-native-crosswalk.md
+profile-connector,Response Connectors,llm_secondary_id,native-active-connector-column,llm_secondary_id,integer,true,settings-native-crosswalk.md
+profile-connector,Response Connectors,llm_tertiary_id,native-active-connector-column,llm_tertiary_id,integer,true,settings-native-crosswalk.md
+profile-connector,Response Connectors,llm_quaternary_id,native-active-connector-column,llm_quaternary_id,integer,true,settings-native-crosswalk.md
+profile-connector,Other Connectors,tts_connector_id,native-active-connector-column,tts_connector_id,integer,true,settings-native-crosswalk.md
+profile-connector,Other Connectors,diary_connector_id,editable-profile-diary-route,diary_connector_id,integer,true,settings-native-crosswalk.md
+profile-connector,Other Connectors,llm_formatter_id,stored-inactive-in-dialogue,llm_formatter_id,integer,true,settings-native-crosswalk.md
+profile-connector,Other Connectors,llm_fallback_id,stored-inactive-in-dialogue,llm_fallback_id,integer,true,settings-native-crosswalk.md
+prompt-context-option,enabled_sections,roleplay_instructions,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,world,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,knowledge,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,available_actions_list,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,nearby_actors,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,group_descriptions,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,nearby_items,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,adventuring_party,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,points_of_interest,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,scene_notes,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_sections,paralinguistic_tags,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,basic_summary,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,groups,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,personality,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,relationships,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,occupation,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,skills,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,rpg_skills,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,speech_style,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,goals,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,middle_term_memory,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,group,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,storyline_starring,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_character_subsections,quest_topics,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,appearance,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,equipment,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,target_equipment,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,inventory,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,current_activity,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,current_condition,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,spells,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_appearance_subsections,reanimation_status,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_general_subsections,active_quests,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_general_subsections,current_plans,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,basic_summary,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,appearance,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,equipment,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,equipment_descriptions,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,current_activity,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,power_awareness,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,factions,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_actor_subsections,custom_state,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_item_subsections,group_duplicates,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+prompt-context-option,enabled_nearby_item_subsections,item_descriptions,context-option-owner-contract-required,,,,settings-context-option-semantics.md
+profile-core,core,id,native-local-identity,id,integer,false,settings-native-crosswalk.md
+profile-core,core,label,native-column-shape-differs,label,string,true,settings-native-crosswalk.md
+profile-core,core,slot,native-slot-gameplay-unverified,slot,integer,true,settings-native-crosswalk.md
+profile-core,core,default_npc,stored-flag-not-runtime-default,default_npc,string,true,settings-native-crosswalk.md
+profile-core,core,prompt,native-column-shape-differs,prompt,string,true,settings-native-crosswalk.md

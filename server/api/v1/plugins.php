@@ -1,0 +1,459 @@
+<?php
+
+/**
+ * Serves /api/v1/plugins: what the configuration UI needs to manage server plugins.
+ *
+ * Routes ($pluginPath holds the segments after /plugins, already URL-decoded):
+ * - GET   /plugins                     describes every installed plugin, plus "problems": what the game
+ *                                         reported about plugin mod folders (API 1.9.2), each {id, version,
+ *                                         reason, message, at}.
+ * - POST  /plugins/scan                reads the plugins folder; new plugins are installed disabled.
+ * - GET   /plugins/catalog?topic=      lists public GitHub repositories tagged chim4-plugin (topic=chim4, the
+ *                                         default) or chim-plugin (topic=chim, the old CHIM plugin browser source),
+ *                                         each cached for six hours; nothing is downloaded or installed. Each entry
+ *                                         has "latest": its newest GitHub release tag, or null.
+ * - GET   /plugins/releases            {"releases": {"owner/repo": tag or null}}: the newest GitHub release tag of
+ *                                         each installed plugin whose manifest homepage is a GitHub repository.
+ * - GET   /plugins/{id}                describes one plugin, with the chat and voice connectors its
+ *                                         llm_connector and tts_connector settings may pick ("connectors").
+ * - GET   /plugins/{id}/image          the picture its manifest "image" names (API 1.9.1), or 404.
+ * - PATCH /plugins/{id}/settings       changes settings from a JSON object of name => value.
+
+ * - POST  /plugins/{id}/enable         switches it on.
+ * - POST  /plugins/{id}/disable        switches it off.
+ * - POST  /plugins/{id}/upgrade        runs a waiting upgrade; it stays disabled.
+ * - POST  /plugins/{id}/uninstall      removes a disabled one; body {"delete_data": true} also deletes its data.
+ *
+ * Every answer describes the plugin as it is afterwards, except scan
+ * (one outcome per plugin) and uninstall ({"uninstalled": id}). Like the
+ * rest of this local API, there is no authentication.
+ */
+declare(strict_types=1);
+
+use Chevo\Core\DbManager\Database;
+use Chevo\Core\DbManager\Editor\EntityEditor;
+use Chevo\Lib\Logger;
+use Chevo\Lib\RequestBody;
+use Chevo\Managers\PluginManager\PluginManager;
+
+require_once __DIR__ . '/../../vendor/autoload.php';
+
+const PLUGINS_MAX_BODY_BYTES = 65536;
+const PLUGINS_ACTIONS = ['enable', 'disable', 'upgrade', 'uninstall'];
+// Plugin browser lists by ?topic= value => GitHub topic; each has its own cache file, plugin-catalog-<key>.json.
+const PLUGINS_CATALOG_TOPICS = ['chim4' => 'chim4-plugin', 'chim' => 'chim-plugin'];
+const PLUGINS_CATALOG_DIR = __DIR__ . '/../../cache';
+const PLUGINS_CATALOG_TTL = 21600;
+const PLUGINS_CATALOG_RETRY = 300;
+
+/** @var list<string> $pluginPath */
+$pluginMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$pluginId = $pluginPath[0] ?? null;
+$pluginAction = $pluginPath[1] ?? null;
+
+try {
+    Database::boot();
+    $manager = PluginManager::createDefault();
+
+    if ($pluginId === null) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            sendJsonResponse(200, ['plugins' => $manager->describeAll(), 'problems' => $manager->problems()->gameProblems()]);
+        }
+    } elseif ($pluginId === 'scan' && $pluginAction === null) {
+        if (allowsPluginsMethod($pluginMethod, ['POST'])) {
+            sendJsonResponse(200, ['scanned' => (object) $manager->scan()]);
+        }
+    } elseif ($pluginId === 'catalog' && $pluginAction === null) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            $topic = $_GET['topic'] ?? 'chim4';
+            if (!is_string($topic) || !isset(PLUGINS_CATALOG_TOPICS[$topic])) {
+                throw new InvalidArgumentException('"topic" must be ' . implode(' or ', array_keys(PLUGINS_CATALOG_TOPICS)) . '.');
+            }
+            sendJsonResponse(200, pluginsCatalog($topic));
+        }
+    } elseif ($pluginId === 'releases' && $pluginAction === null) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            $repos = [];
+            foreach ($manager->describeAll() as $item) {
+                $homepage = is_string($item['homepage'] ?? null) ? trim($item['homepage']) : '';
+                if (preg_match('#^https://github\.com/([A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}?)(?:\.git)?/?(?:[?\#].*)?$#i', $homepage, $match) === 1) {
+                    $repos[] = $match[1];
+                }
+            }
+            sendJsonResponse(200, ['releases' => (object) pluginsLatestReleases($repos)]);
+        }
+    } elseif ($pluginAction === 'image' && count($pluginPath) === 2) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            sendPluginImage($manager, $pluginId);
+        }
+    } elseif ($pluginAction === null && count($pluginPath) === 1) {
+        if (allowsPluginsMethod($pluginMethod, ['GET'])) {
+            sendJsonResponse(200, ['plugin' => $manager->describe($pluginId), 'connectors' => pluginConnectorChoices()]);
+        }
+    } elseif ($pluginAction === 'settings' && count($pluginPath) === 2) {
+        if (allowsPluginsMethod($pluginMethod, ['PATCH'])) {
+            $manager->changeSettings($pluginId, readPluginsBody(true));
+            sendJsonResponse(200, ['plugin' => $manager->describe($pluginId)]);
+        }
+    } elseif (in_array($pluginAction, PLUGINS_ACTIONS, true) && count($pluginPath) === 2) {
+        if (!allowsPluginsMethod($pluginMethod, ['POST'])) {
+            return;
+        }
+        if ($pluginAction === 'uninstall') {
+            $deleteData = readPluginsBody(false)['delete_data'] ?? false;
+            if (!is_bool($deleteData)) {
+                throw new InvalidArgumentException('"delete_data" must be true or false.');
+            }
+            $manager->uninstall($pluginId, $deleteData);
+            sendJsonResponse(200, ['uninstalled' => $pluginId, 'data_deleted' => $deleteData]);
+        } else {
+            $manager->{$pluginAction}($pluginId);
+            sendJsonResponse(200, ['plugin' => $manager->describe($pluginId)]);
+        }
+    } else {
+        sendJsonResponse(404, ['error' => 'Route not found']);
+    }
+} catch (JsonException $exception) {
+    sendJsonResponse(400, ['error' => 'The request body is not valid JSON: ' . $exception->getMessage()]);
+} catch (InvalidArgumentException $exception) {
+    $status = str_starts_with($exception->getMessage(), 'Unknown plugin') ? 404 : 400;
+    sendJsonResponse($status, ['error' => $exception->getMessage()]);
+} catch (Throwable $exception) {
+    Logger::log(Logger::ERROR, 'PluginsApi', $exception->getMessage());
+    sendJsonResponse(500, ['error' => $exception->getMessage()]);
+}
+
+/**
+ * Tells whether the route answers the method; otherwise answers 405 and returns false.
+ *
+ * @param list<string> $allowed
+ */
+function allowsPluginsMethod(string $method, array $allowed): bool
+{
+    if (in_array($method, $allowed, true)) {
+        return true;
+    }
+    header('Allow: ' . implode(', ', $allowed));
+    sendJsonResponse(405, ['error' => 'Method not allowed; use ' . implode(' or ', $allowed) . '.']);
+
+    return false;
+}
+
+/**
+ * Reads the request body as a JSON object; an empty body is an empty object unless one is required.
+ *
+ * @return array<string, mixed>
+ * @throws InvalidArgumentException When the body is missing, too large or not an object.
+ * @throws JsonException When the body is not JSON.
+ */
+function readPluginsBody(bool $required): array
+{
+    $body = RequestBody::read();
+    if ($body === false || trim($body) === '') {
+        if ($required) {
+            throw new InvalidArgumentException('The request body must be a JSON object.');
+        }
+        return [];
+    }
+    if (strlen($body) > PLUGINS_MAX_BODY_BYTES) {
+        throw new InvalidArgumentException('The request body is larger than ' . PLUGINS_MAX_BODY_BYTES . ' bytes.');
+    }
+    $values = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($values) || !str_starts_with(ltrim($body), '{')) {
+        throw new InvalidArgumentException('The request body must be a JSON object.');
+    }
+
+    return $values;
+}
+
+/**
+ * Sends the picture a plugin's manifest "image" names (API 1.9.1), whatever its state, or a 404.
+ *
+ * The manifest reader already checked the path: an image file under assets/ inside the folder, at most 1 MiB. The
+ * ETag is the file's SHA-256, so the browser fetches it again only after it changed.
+ */
+function sendPluginImage(PluginManager $manager, string $id): void
+{
+    $manifest = $manager->manifest($id);
+    $root = $manifest === null || $manifest->image === null ? false : realpath($manifest->directory);
+    $file = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . $manifest->image);
+    if ($file === false || !str_starts_with($file, $root . DIRECTORY_SEPARATOR) || !is_file($file)) {
+        sendJsonResponse(404, ['error' => 'This plugin has no image.']);
+        return;
+    }
+    $types = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'gif' => 'image/gif'];
+    $etag = '"' . hash_file('sha256', $file) . '"';
+    header('ETag: ' . $etag);
+    header('Cache-Control: no-cache');
+    header('X-Content-Type-Options: nosniff');
+    if (in_array($etag, array_map('trim', explode(',', (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''))), true)) {
+        http_response_code(304);
+        return;
+    }
+    http_response_code(200);
+    header('Content-Type: ' . ($types[strtolower(pathinfo($file, PATHINFO_EXTENSION))] ?? 'application/octet-stream'));
+    readfile($file);
+}
+
+/**
+ * Returns one plugin browser list: public, unarchived GitHub repositories with the topic of $topic
+ * (PLUGINS_CATALOG_TOPICS), as old CHIM listed chim-plugin.
+ *
+ * Each entry has "image": the repository's own GitHub social preview picture, or null when it has none (GitHub's
+ * generated cards are not used). Each list is cached in cache/plugin-catalog-<topic>.json for six hours. A failed
+ * GitHub search keeps the last list and is retried after five minutes, so opening the page never waits on GitHub
+ * more than once per retry window. Every answer adds "latest" to each entry from pluginsLatestReleases(), which
+ * keeps its own six-hour cache per repository.
+ *
+ * @return array{plugins: list<array{repo: string, name: string, description: string, url: string, image: ?string, latest: ?string}>, fetched_at: int, error: ?string}
+ */
+function pluginsCatalog(string $topic): array
+{
+    $cacheFile = PLUGINS_CATALOG_DIR . '/plugin-catalog-' . $topic . '.json';
+    $cached = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
+    $cache = is_array($cached) && is_array($cached['plugins'] ?? null)
+        ? $cached + ['fetched_at' => 0, 'attempted_at' => 0, 'error' => null]
+        : ['plugins' => [], 'fetched_at' => 0, 'attempted_at' => 0, 'error' => null];
+    $now = time();
+    if ($now - (int) $cache['fetched_at'] < PLUGINS_CATALOG_TTL || $now - (int) $cache['attempted_at'] < PLUGINS_CATALOG_RETRY) {
+        return ['plugins' => withLatestReleases($cache['plugins']), 'fetched_at' => (int) $cache['fetched_at'], 'error' => $cache['error']];
+    }
+
+    $cache['attempted_at'] = $now;
+    $handle = curl_init('https://api.github.com/search/repositories?' . http_build_query(
+        ['q' => 'topic:' . PLUGINS_CATALOG_TOPICS[$topic] . ' archived:false fork:false', 'sort' => 'updated', 'order' => 'desc', 'per_page' => 100],
+        '',
+        '&',
+        PHP_QUERY_RFC3986
+    ));
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_TIMEOUT => 6,
+        CURLOPT_MAXFILESIZE => 2097152,
+        CURLOPT_USERAGENT => 'CHIM-Server Plugin Browser',
+        CURLOPT_HTTPHEADER => ['Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28'],
+    ]);
+    $body = curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($handle);
+    curl_close($handle);
+    $data = is_string($body) ? json_decode($body, true) : null;
+
+    if ($status !== 200 || !is_array($data) || !is_array($data['items'] ?? null)) {
+        Logger::log(Logger::WARN, 'PluginsApi', 'Plugin catalog search failed: HTTP ' . $status . ($curlError !== '' ? ' ' . $curlError : ''));
+        $cache['error'] = 'GitHub could not be reached.';
+    } else {
+        $plugins = [];
+        foreach ($data['items'] as $item) {
+            $repo = is_array($item) ? ($item['full_name'] ?? null) : null;
+            if (!is_string($repo) || preg_match('#^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$#', $repo) !== 1 || !empty($item['private'])) {
+                continue;
+            }
+            $plugins[] = [
+                'repo' => $repo,
+                'name' => (string) ($item['name'] ?? $repo),
+                'description' => mb_substr(trim((string) ($item['description'] ?? '')), 0, 300),
+                'url' => 'https://github.com/' . $repo,
+            ];
+        }
+        // A repository page that could not be read keeps the picture it had in the last list.
+        $previous = array_column(array_filter($cache['plugins'], 'is_array'), 'image', 'repo');
+        $images = pluginsCatalogImages(array_column($plugins, 'repo'));
+        foreach ($plugins as &$plugin) {
+            $repo = $plugin['repo'];
+            if (isset($images[$repo])) {
+                $plugin['image'] = $images[$repo] !== '' ? $images[$repo] : null;
+            } else {
+                $plugin['image'] = is_string($previous[$repo] ?? null) ? $previous[$repo] : null;
+            }
+        }
+        unset($plugin);
+        $cache = ['plugins' => $plugins, 'fetched_at' => $now, 'attempted_at' => $now, 'error' => null];
+    }
+    @file_put_contents($cacheFile, json_encode($cache, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
+    return ['plugins' => withLatestReleases($cache['plugins']), 'fetched_at' => (int) $cache['fetched_at'], 'error' => $cache['error']];
+}
+
+/**
+ * Adds "latest" (the newest GitHub release tag, or null) to each plugin browser entry.
+ *
+ * @param list<array<string, mixed>> $plugins
+ * @return list<array<string, mixed>>
+ */
+function withLatestReleases(array $plugins): array
+{
+    $plugins = array_values(array_filter($plugins, 'is_array'));
+    $latest = pluginsLatestReleases(array_map(static fn (array $plugin): string => (string) ($plugin['repo'] ?? ''), $plugins));
+    foreach ($plugins as &$plugin) {
+        $plugin['latest'] = $latest[strtolower((string) ($plugin['repo'] ?? ''))] ?? null;
+    }
+    unset($plugin);
+
+    return $plugins;
+}
+
+/**
+ * Returns each repository's newest GitHub release tag, from where github.com/<repo>/releases/latest redirects.
+ *
+ * That page redirects to releases/tag/<tag> for the newest full release (drafts and pre-releases excluded) and to
+ * releases when there is none. These are page requests, not API calls, so they do not count against the 60
+ * unauthenticated API requests an hour. Each repository is cached in cache/plugin-catalog-releases.json for six
+ * hours; one that could not be read keeps its last tag and is retried after five minutes. Only repositories whose
+ * cached answer is due are asked, eight at a time, within eight seconds in all.
+ *
+ * @param list<string> $repos "owner/name" values.
+ * @return array<string, ?string> Lowercase "owner/name" => newest release tag, or null when it has none or is unknown.
+ */
+function pluginsLatestReleases(array $repos): array
+{
+    $cacheFile = PLUGINS_CATALOG_DIR . '/plugin-catalog-releases.json';
+    $cached = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
+    $cache = is_array($cached) ? $cached : [];
+    $now = time();
+    $due = [];
+    foreach ($repos as $repo) {
+        $key = strtolower($repo);
+        if (preg_match('#^[a-z0-9_.-]{1,39}/[a-z0-9_.-]{1,100}$#', $key) !== 1 || isset($due[$key])) {
+            continue;
+        }
+        $entry = is_array($cache[$key] ?? null) ? $cache[$key] : [];
+        if ($now - (int) ($entry['fetched_at'] ?? 0) >= PLUGINS_CATALOG_TTL && $now - (int) ($entry['attempted_at'] ?? 0) >= PLUGINS_CATALOG_RETRY) {
+            $due[$key] = $repo;
+        }
+    }
+
+    if ($due !== []) {
+        $multi = curl_multi_init();
+        curl_multi_setopt($multi, CURLMOPT_MAX_TOTAL_CONNECTIONS, 8);
+        $handles = [];
+        foreach ($due as $key => $repo) {
+            $handle = curl_init('https://github.com/' . $repo . '/releases/latest');
+            curl_setopt_array($handle, [
+                CURLOPT_NOBODY => true,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_CONNECTTIMEOUT => 3,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_USERAGENT => 'CHIM-Server Plugin Browser',
+            ]);
+            curl_multi_add_handle($multi, $handle);
+            $handles[$key] = $handle;
+        }
+        $deadline = microtime(true) + 8;
+        do {
+            curl_multi_exec($multi, $running);
+            if ($running > 0) {
+                curl_multi_select($multi, 0.25);
+            }
+        } while ($running > 0 && microtime(true) < $deadline);
+
+        foreach ($handles as $key => $handle) {
+            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            $location = (string) curl_getinfo($handle, CURLINFO_REDIRECT_URL);
+            $tag = $status === 302 && preg_match('#/releases/tag/([^/?\#]+)$#', $location, $match) === 1 ? rawurldecode($match[1]) : '';
+            if (preg_match('/^[^\x00-\x20\x7F]{1,100}$/u', $tag) === 1) {
+                $cache[$key] = ['latest' => $tag, 'fetched_at' => $now, 'attempted_at' => $now];
+            } elseif (($status === 302 && strtolower((string) parse_url($location, PHP_URL_PATH)) === '/' . $key . '/releases') || $status === 404) {
+                // No full release yet, or the repository is gone or private.
+                $cache[$key] = ['latest' => null, 'fetched_at' => $now, 'attempted_at' => $now];
+            } else {
+                // Not read: keep the last tag.
+                $cache[$key] = ['attempted_at' => $now] + (is_array($cache[$key] ?? null) ? $cache[$key] : ['latest' => null, 'fetched_at' => 0]);
+            }
+            curl_multi_remove_handle($multi, $handle);
+            curl_close($handle);
+        }
+        curl_multi_close($multi);
+        @file_put_contents($cacheFile, json_encode($cache, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), LOCK_EX);
+    }
+
+    $latest = [];
+    foreach ($repos as $repo) {
+        $key = strtolower($repo);
+        $tag = is_array($cache[$key] ?? null) ? ($cache[$key]['latest'] ?? null) : null;
+        $latest[$key] = is_string($tag) ? $tag : null;
+    }
+
+    return $latest;
+}
+
+/**
+ * Finds each repository's own social preview picture from the og:image tag of its GitHub page.
+ *
+ * Without a token GitHub's APIs do not say whether a repository has one, but its page does: an uploaded picture is
+ * served from repository-images.githubusercontent.com, a generated card from opengraph.githubassets.com. Pages are
+ * read eight at a time, only up to the end of their head (at most 64 KiB), within eight seconds in all. These are
+ * page requests, not API calls, so they do not count against the 60 unauthenticated API requests an hour.
+ *
+ * @param list<string> $repos "owner/name" values.
+ * @return array<string, string> Repo => picture URL, "" when the page has none; missing when the page was not read.
+ */
+function pluginsCatalogImages(array $repos): array
+{
+    $multi = curl_multi_init();
+    curl_multi_setopt($multi, CURLMOPT_MAX_TOTAL_CONNECTIONS, 8);
+    $handles = [];
+    $bodies = [];
+    foreach ($repos as $repo) {
+        $bodies[$repo] = '';
+        $handle = curl_init('https://github.com/' . $repo);
+        curl_setopt_array($handle, [
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_USERAGENT => 'CHIM-Server Plugin Browser',
+            CURLOPT_HTTPHEADER => ['Accept: text/html'],
+            // Stops reading once the head has arrived; the aborted transfer keeps what was read.
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$bodies, $repo): int {
+                $bodies[$repo] .= $chunk;
+                return strlen($bodies[$repo]) >= 65536 || str_contains($bodies[$repo], '</head>') ? 0 : strlen($chunk);
+            },
+        ]);
+        curl_multi_add_handle($multi, $handle);
+        $handles[$repo] = $handle;
+    }
+    $deadline = microtime(true) + 8;
+    do {
+        curl_multi_exec($multi, $running);
+        if ($running > 0) {
+            curl_multi_select($multi, 0.25);
+        }
+    } while ($running > 0 && microtime(true) < $deadline);
+
+    $images = [];
+    foreach ($handles as $repo => $handle) {
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        if ($status === 200 && preg_match('#<meta\s[^>]*property="og:image"[^>]*\scontent="([^"]+)"#', $bodies[$repo], $match) === 1) {
+            $images[$repo] = preg_match('#^https://repository-images\.githubusercontent\.com/\d+/[A-Za-z0-9-]+$#D', $match[1]) === 1 ? $match[1] : '';
+        }
+        curl_multi_remove_handle($multi, $handle);
+        curl_close($handle);
+    }
+    curl_multi_close($multi);
+
+    return $images;
+}
+
+/**
+ * Returns the connectors a plugin's connector settings may pick: chat connectors that can write dialogue, and voice connectors.
+ *
+ * @return array{llm: list<array{id: int, label: string}>, tts: list<array{id: int, label: string}>}
+ */
+function pluginConnectorChoices(): array
+{
+    $choices = EntityEditor::createDefault()->globalConnectorChoices();
+    $pick = static fn (array $rows): array => array_values(array_map(
+        static fn (array $row): array => ['id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? '')],
+        $rows
+    ));
+
+    return [
+        'llm' => $pick(array_filter($choices['llm'] ?? [], static fn (array $row): bool => ($row['decision_only'] ?? false) !== true)),
+        'tts' => $pick($choices['player.tts_connector_id'] ?? []),
+    ];
+}

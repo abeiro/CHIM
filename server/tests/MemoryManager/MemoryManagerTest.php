@@ -1,0 +1,544 @@
+<?php
+
+/**
+ * Tests recalling long-term memories for a dialogue prompt, against PostgreSQL with pgvector and a fake MiniMe.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Tests\MemoryManager;
+
+use Chevo\Core\Entities\System\ContextEvent;
+use Chevo\Core\Entities\System\Memory;
+use Chevo\Managers\ConfigManager\ConfigManager;
+use Chevo\Managers\ContextManager\ContextEventType;
+use Chevo\Managers\ContextManager\ContextManager;
+use Chevo\Managers\ContextManager\DialogueContextRequest;
+use Chevo\Managers\MemoryManager\DialogueIntent;
+use Chevo\Managers\MemoryManager\MemoryManager;
+use Chevo\Managers\MemoryManager\MemoryRecallQuery;
+use Chevo\Tests\Workers\Support\FakeMiniMe;
+use Chevo\Tests\Workers\Support\WorkerDatabase;
+use DateTimeImmutable;
+use PHPUnit\Framework\TestCase;
+
+final class MemoryManagerTest extends TestCase
+{
+    private const DRAGON = 'Lydia and the player fought a dragon at Western Watchtower';
+    private const SWEETROLL = 'The player bought a sweetroll in Whiterun';
+    private const DIARY = 'Private diary about the dragon';
+    // A line whose three meaningful words are all in STRONG, and two of them in WEAK.
+    private const TROLL_LINE = 'What about the troll and the caravan by the bridge?';
+    private const STRONG = 'A troll ambushed the caravan at the bridge';
+    private const WEAK = 'A troll was seen near a caravan';
+    private const DAY = 10000000;
+    private const NOW = 400 * self::DAY;
+    private const HERE = 501;
+    private const SAME_HOLD = 502;
+    private const HOLD = 500;
+
+    private ?WorkerDatabase $database = null;
+    private int $lydia;
+    private int $faendal;
+    private int $dragon;
+    private int $sweetroll;
+
+    /**
+     * Creates the tables with Lydia, Faendal and three memories, or skips without PostgreSQL or pgvector.
+     */
+    protected function setUp(): void
+    {
+        $this->database = WorkerDatabase::create();
+        if ($this->database === null) {
+            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+        }
+        if (!$this->database->hasMemorySearch) {
+            $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');
+        }
+        $this->lydia = $this->database->addNpc('Lydia');
+        $this->faendal = $this->database->addNpc('Faendal');
+        $this->dragon = $this->database->addMemory(1000, self::DRAGON, [$this->lydia]);
+        $this->sweetroll = $this->database->addMemory(2000, self::SWEETROLL, [$this->lydia]);
+        // Faendal's own diary mentions the dragon, but Lydia never remembers it.
+        $this->database->addMemory(1500, self::DIARY, [$this->faendal], $this->faendal);
+    }
+
+    /**
+     * Drops the temporary schema.
+     */
+    protected function tearDown(): void
+    {
+        $this->database?->drop();
+    }
+
+    /**
+     * Without MiniMe the full-text search alone finds the memory sharing two words with the line.
+     */
+    public function testFullTextSearchWithoutMiniMe(): void
+    {
+        $memories = new MemoryManager(null, false);
+
+        $found = $memories->memoriesFor($this->lydia, 5000, $this->query('Do you remember the dragon at the watchtower?'));
+
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $found);
+    }
+
+    /**
+     * One shared word is below the full-text threshold, and a line without the query never searches.
+     */
+    public function testWeakMatchesAndNoQueryFindNothing(): void
+    {
+        $memories = new MemoryManager(null, false);
+
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Any news about a sweetroll?')));
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000));
+    }
+
+    /**
+     * Another NPC's private memory is never found, even when it matches.
+     */
+    public function testPrivateMemoriesOfOthersAreLeftOut(): void
+    {
+        $memories = new MemoryManager(null, false);
+
+        $found = $memories->memoriesFor($this->faendal, 5000, $this->query('That dragon at the watchtower, with Lydia'));
+
+        $this->assertSame([], $found, 'Faendal does not remember the fight, and his diary shares a single word.');
+    }
+
+    /**
+     * A memory with no vector stays on full-text rank, and a different model's vector is not compared.
+     */
+    public function testUnembeddedAndOtherModelMemoriesAreNotVectorMatches(): void
+    {
+        $this->embedAll();
+        $this->database->connection->executeStatement(
+            'UPDATE core_memory SET embedding_384 = NULL, embedding_model = NULL, embedded_at = NULL WHERE id = :id',
+            ['id' => $this->dragon]
+        );
+        $decoy = $this->database->addMemory(3000, 'Nothing like the asked line', [$this->lydia]);
+        $literal = '[' . implode(',', array_map(
+            static fn (float $value): string => sprintf('%.8g', $value),
+            FakeMiniMe::vector('Remember the dragon at the watchtower')
+        )) . ']';
+        $this->database->connection->executeStatement(
+            "UPDATE core_memory SET embedding_384 = CAST(:vector AS vector), embedding_model = 'other-384' WHERE id = :id",
+            ['vector' => $literal, 'id' => $decoy]
+        );
+        $memories = new MemoryManager(null, false);
+        $scored = $memories->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH,
+            $this->lydia,
+            5000,
+            'Remember the dragon at the watchtower',
+            FakeMiniMe::vector('Remember the dragon at the watchtower')
+        );
+        $byId = [];
+        foreach ($scored as $row) {
+            $byId[$row['id']] = $row;
+        }
+
+        $this->assertArrayHasKey($this->dragon, $byId);
+        $this->assertNull($byId[$this->dragon]['similarity']);
+        $this->assertSame($byId[$this->dragon]['text_rank'], $byId[$this->dragon]['score']);
+        $this->assertArrayNotHasKey($decoy, $byId);
+        $this->assertSame('other-384', $this->database->connection->fetchOne(
+            'SELECT embedding_model FROM core_memory WHERE id = :id',
+            ['id' => $decoy]
+        ));
+    }
+
+    /**
+     * With MiniMe the hybrid score finds a memory by its embedding even when only one word is shared.
+     */
+    public function testHybridSearchUsesTheEmbedding(): void
+    {
+        $this->embedAll();
+        $miniMe = new FakeMiniMe();
+        $memories = new MemoryManager($miniMe);
+        $intent = $memories->intentFor('Remember the dragon?');
+
+        $found = $memories->memoriesFor($this->lydia, 5000, $this->query('Remember the dragon?', $intent));
+
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $found);
+    }
+
+    /**
+     * When the player asks to remember, a weak but best hybrid match passes from the trigger floor; otherwise it needs the threshold.
+     */
+    public function testTriggerTrustsTheOrderAboveTheFloor(): void
+    {
+        $this->embedAll();
+        $memories = new MemoryManager(null, false);
+        // Similarity 0.4 with the dragon memory and 0 with the sweetroll; no word for the full-text search.
+        $embedding = array_fill(0, 384, 0.0);
+        $embedding[0] = 0.4;
+        $embedding[383] = sqrt(1 - 0.16);
+
+        $asked = $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', new DialogueIntent(true, null, $embedding)));
+        $unsure = $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', new DialogueIntent(null, null, $embedding)));
+
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $asked);
+        $this->assertSame([], $unsure);
+    }
+
+    /**
+     * The full-text query drops common words, words about remembering and the given names, and matches longer forms.
+     */
+    public function testTextQueryLeavesOutNamesAndMatchesLongerWords(): void
+    {
+        $this->assertSame('farm:*', MemoryManager::textQuery('Do you remember my farm? Nodie Softstep', ['Nodie Softstep', 'Varek']));
+        $this->assertSame('dragon:* | watchtower:* | axe', MemoryManager::textQuery('The dragon at the watchtower, recuerdas? Axe!'));
+    }
+
+    /**
+     * When MiniMe says the line needs no memory, none is searched.
+     */
+    public function testNoTriggerSkipsTheSearch(): void
+    {
+        $this->embedAll();
+        $memories = new MemoryManager(new FakeMiniMe(memoryTrigger: false));
+        $intent = $memories->intentFor('Remember the dragon at the watchtower?');
+
+        $this->assertFalse($intent->searchesMemories());
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Remember the dragon at the watchtower?', $intent)));
+    }
+
+    /**
+     * MiniMe's action answer is kept for every NPC, including one with a stored minime.action_trigger row.
+     * No answer still offers actions. A disabled client and a blank line make no call.
+     */
+    public function testActionTriggerAnswerIsKept(): void
+    {
+        $miniMe = new FakeMiniMe(memoryTrigger: false, actionTrigger: false);
+        $memories = new MemoryManager($miniMe);
+        $this->database->setNpcSetting($this->lydia, 'minime.action_trigger', false);
+        $intent = $memories->intentFor('take a seat meanwhile');
+
+        $this->assertFalse($intent->offersActions(), 'NO_TRIGGER is kept.');
+        $this->assertFalse($intent->searchesMemories(), 'The memory trigger still applies.');
+        $this->assertNotNull($intent->embedding, 'The embedding is kept.');
+        $this->assertSame(['take a seat meanwhile'], $miniMe->embedded);
+
+        $open = new MemoryManager(new FakeMiniMe(memoryTrigger: true, actionTrigger: null));
+        $this->assertTrue($open->intentFor('take a seat meanwhile')->offersActions(), 'No answer still offers actions.');
+
+        $idle = new FakeMiniMe();
+        $off = new MemoryManager(null, false);
+        $quiet = $off->intentFor('take a seat meanwhile');
+        $blank = (new MemoryManager($idle))->intentFor('   ');
+        $this->assertTrue($quiet->offersActions());
+        $this->assertTrue($quiet->searchesMemories());
+        $this->assertNull($quiet->embedding);
+        $this->assertTrue($blank->offersActions());
+        $this->assertSame([], $idle->embedded, 'A blank line does not call MiniMe.');
+
+        // With the global action filter off, NO_TRIGGER no longer removes the actions; the rest is kept.
+        (new ConfigManager())->set(ConfigManager::MINIME_ACTION_TRIGGER, false);
+        $unfiltered = (new MemoryManager(new FakeMiniMe(memoryTrigger: false, actionTrigger: false)))->intentFor('take a seat meanwhile');
+        $this->assertTrue($unfiltered->offersActions());
+        $this->assertFalse($unfiltered->searchesMemories());
+        $this->assertNotNull($unfiltered->embedding);
+    }
+
+    /**
+     * Memories after the newest allowed game time, such as those already told by the history, are left out.
+     */
+    public function testMemoriesCoveredByTheHistoryAreLeftOut(): void
+    {
+        $memories = new MemoryManager(null, false);
+
+        $found = $memories->memoriesFor($this->lydia, 5000, $this->query('Do you remember the dragon at the watchtower?', newestGamets: 999));
+
+        $this->assertSame([], $found);
+    }
+
+    /**
+     * After the reply the best memory is stored for that NPC only, and the next prompt shows only the latest recall.
+     */
+    public function testRecallAfterReplyIsCarriedToTheNextLineOfThatNpc(): void
+    {
+        $this->embedAll();
+        $memories = new MemoryManager(new FakeMiniMe());
+
+        $recalled = $memories->recallAfterReply(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, 3000, 0, 'I am hungry.', 'Have a sweetroll from Whiterun.', 'req-1', 'chain-1'
+        );
+        $this->assertSame($this->sweetroll, $recalled);
+        $memories->recallAfterReply(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, 3100, 0, 'What a day.', 'Like that dragon at the watchtower.', 'req-2', 'chain-1'
+        );
+        $this->assertSame(2, $this->database->count('core_context_event', 'event_type = :type', ['type' => 'memory.recall']));
+
+        $quiet = new DialogueIntent(memoryTrigger: false);
+        $next = (new MemoryManager(null, false))->memoriesFor($this->lydia, 3200, $this->query('Let us go.', $quiet, 3200));
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $next, 'Only the latest recall is used.');
+        $this->assertSame([], (new MemoryManager(null, false))->memoriesFor($this->faendal, 3200, $this->query('Let us go.', $quiet, 3200)));
+        $this->assertSame([], (new MemoryManager(null, false))->memoriesFor($this->lydia, 2999, $this->query('Let us go.', $quiet, 2999)));
+    }
+
+    /**
+     * A memory the worker has not embedded yet is still found by its full-text rank while MiniMe is on.
+     */
+    public function testUnembeddedMemoriesFallBackToFullText(): void
+    {
+        $memories = new MemoryManager(new FakeMiniMe());
+        $intent = $memories->intentFor('Do you remember the dragon at the watchtower?');
+
+        $found = $memories->memoriesFor($this->lydia, 5000, $this->query('Do you remember the dragon at the watchtower?', $intent));
+
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $found);
+    }
+
+    /**
+     * A memory the prompt already had is not recalled again after the reply.
+     */
+    public function testRecallAfterReplySkipsMemoriesAlreadyInThePrompt(): void
+    {
+        $this->embedAll();
+        $memories = new MemoryManager(new FakeMiniMe());
+        $memories->memoriesFor($this->lydia, 5000, $this->query('Do you remember the dragon at the watchtower?', $memories->intentFor('dragon')));
+
+        $recalled = $memories->recallAfterReply(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, 5000, 0, 'Do you remember the dragon at the watchtower?', 'The dragon, yes.', 'req-1', null
+        );
+
+        $this->assertNull($recalled);
+    }
+
+    /**
+     * A recalled memory is not a line of the history, so the context leaves it out there.
+     */
+    public function testRecallEventsAreNotHistory(): void
+    {
+        $this->embedAll();
+        $this->database->addLine(2900, $this->lydia, 'Hello there.');
+        (new MemoryManager(new FakeMiniMe()))->recallAfterReply(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, 3000, 0, 'I am hungry.', 'Have a sweetroll from Whiterun.', 'req-1', null
+        );
+
+        $context = ContextManager::createDefault(new MemoryManager(null, false))->buildContext(
+            new DialogueContextRequest(WorkerDatabase::PLAYTHROUGH, 3100, 0)
+        );
+
+        $this->assertSame(['dialogue'], array_map(static fn (ContextEvent $event): string => $event->getEventType(), $context->recentEvents));
+        $this->assertSame(ContextEventType::MemoryRecall->value, ContextEvent::findHappened(
+            WorkerDatabase::PLAYTHROUGH, 3100, 0, null, 1, [ContextEventType::MemoryRecall->value], $this->lydia
+        )[0]->getEventType());
+    }
+
+    /**
+     * Two memories with the same text and scene keep the newer one first. Stored tuning overrides do not change that.
+     */
+    public function testEqualTextKeepsTheNewerMemoryFirstDespiteStaleOverrides(): void
+    {
+        $this->addLocations();
+        $this->storeStaleRecallOverrides();
+        $fields = ['location_id' => self::HERE, 'emotion' => 'angry', 'importance' => 0.5];
+        $older = $this->database->addMemory(self::NOW - 2 * self::DAY, self::STRONG, [$this->lydia], null, '', $fields);
+        $newer = $this->database->addMemory(self::NOW - self::DAY, self::STRONG, [$this->lydia], null, '', $fields);
+        (new ConfigManager())->set(ConfigManager::MEMORY_RECALL_LIMIT, 1);
+        $memories = new MemoryManager(null, false);
+
+        $scored = $memories->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, self::TROLL_LINE, null, scene: $this->scene(self::TROLL_LINE)
+        );
+        $pair = array_values(array_filter($scored, static fn (array $memory): bool => in_array($memory['id'], [$older, $newer], true)));
+
+        $this->assertSame([$newer, $older], array_column($pair, 'id'));
+        $this->assertSame(
+            [MemoryManager::FTS_THRESHOLD, MemoryManager::FTS_THRESHOLD],
+            array_column($pair, 'threshold')
+        );
+        foreach ($pair as $memory) {
+            $this->assertFixedRank($memory);
+            $this->assertTrue($memory['passes']);
+        }
+        $this->assertSame(
+            [self::STRONG],
+            array_column($memories->memoriesFor($this->lydia, self::NOW, $this->scene(self::TROLL_LINE)), 'text')
+        );
+    }
+
+    /**
+     * Fixed bonuses describe the scene, including half credit for the same hold, and only reorder memories that passed.
+     */
+    public function testFixedBonusesKeepTheHalfHoldAndTheThreshold(): void
+    {
+        [$strong, $weak] = $this->addTrollMemories();
+        $this->storeStaleRecallOverrides();
+        $memories = new MemoryManager(null, false);
+
+        $scored = $memories->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, self::TROLL_LINE, null, scene: $this->scene(self::TROLL_LINE)
+        );
+        $byId = array_column($scored, null, 'id');
+
+        $this->assertSame(['recency' => 1.0, 'people' => 0.5, 'place' => 1.0, 'emotion' => 1.0, 'importance' => 1.0], $byId[$weak]['bonuses']);
+        $this->assertSame(0.5, $byId[$strong]['bonuses']['place']);
+        $this->assertSame(0.0, $byId[$strong]['bonuses']['people']);
+        $this->assertSame(0.0, $byId[$strong]['bonuses']['emotion']);
+        $this->assertSame(0.0, $byId[$strong]['bonuses']['importance']);
+        // 300 game days at a half-life of 30 x (0.5 + importance 0) = 15 days, ignoring a stored half-life of 1.
+        $this->assertEqualsWithDelta(0.5 ** 20, $byId[$strong]['bonuses']['recency'], 0.0000001);
+        $this->assertSame([true, true], [$byId[$strong]['passes'], $byId[$weak]['passes']]);
+        $this->assertSame(MemoryManager::FTS_THRESHOLD, $byId[$strong]['threshold']);
+        $this->assertSame([$weak, $strong], array_column($scored, 'id'));
+        foreach ($scored as $memory) {
+            $this->assertFixedRank($memory);
+        }
+    }
+
+    /**
+     * The memory carried after a reply is ordered for the prompt's scene with the reply's own mood, mapped onto the list.
+     */
+    public function testRecallAfterReplyUsesTheMoodOfTheReply(): void
+    {
+        $angry = $this->database->addMemory(self::NOW - 1000, self::STRONG, [$this->lydia], null, '', [
+            'emotion' => 'angry', 'importance' => 0.5,
+        ]);
+        $plain = $this->database->addMemory(self::NOW, self::STRONG, [$this->lydia], null, '', [
+            'emotion' => '', 'importance' => 0.5,
+        ]);
+        $memories = new MemoryManager(null, false);
+        // The prompt was built while Lydia was calm, and searched nothing, so no memory is left out after the reply.
+        $memories->memoriesFor($this->lydia, self::NOW, $this->scene(self::TROLL_LINE, 'calm', new DialogueIntent(memoryTrigger: false)));
+        $after = fn (string $mood): ?int => $memories->recallAfterReply(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 0, self::TROLL_LINE, 'Hm.', null, null, $mood
+        );
+
+        $this->assertSame($plain, $after(''), "Without a reply mood the prompt's calm mood matches neither memory.");
+        $this->assertSame($angry, $after('Irritated'), 'An irritated reply counts as angry.');
+    }
+
+    /**
+     * A memory below its threshold stays out, however recent, important and fitting the scene it is.
+     */
+    public function testBonusesNeverLetInAMemoryBelowTheThreshold(): void
+    {
+        $this->addLocations();
+        $stolen = $this->database->addMemory(self::NOW, 'A sweetroll was stolen', [$this->lydia, $this->faendal], null, '', [
+            'location_id' => self::HERE, 'emotion' => 'angry', 'importance' => 1.0,
+        ]);
+        $this->storeStaleRecallOverrides();
+        $memories = new MemoryManager(null, false);
+        $line = 'Any news about a sweetroll?';
+
+        $scored = $memories->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line, null, scene: $this->scene($line));
+
+        $this->assertSame($stolen, $scored[0]['id']);
+        $this->assertFalse($scored[0]['passes']);
+        $this->assertSame(MemoryManager::FTS_THRESHOLD, $scored[0]['threshold']);
+        $this->assertGreaterThan($scored[0]['threshold'], $scored[0]['rank'], 'Its rank alone would have been enough.');
+        $this->assertSame([], $memories->memoriesFor($this->lydia, self::NOW, $this->scene($line)));
+    }
+
+    /**
+     * Stores the better match long ago in the same hold, and the weaker one now, here, with Faendal, angry and important.
+     *
+     * @return array{0: int, 1: int} The IDs of the better and of the weaker match.
+     */
+    private function addTrollMemories(): array
+    {
+        $this->addLocations();
+
+        return [
+            $this->database->addMemory(self::NOW - 300 * self::DAY, self::STRONG, [$this->lydia], null, '', [
+                'location_id' => self::SAME_HOLD, 'importance' => 0.0,
+            ]),
+            $this->database->addMemory(self::NOW, self::WEAK, [$this->lydia, $this->faendal], null, '', [
+                'location_id' => self::HERE, 'emotion' => 'angry', 'importance' => 1.0,
+            ]),
+        ];
+    }
+
+    /**
+     * Adds a hold and two places in it to the location catalog.
+     */
+    private function addLocations(): void
+    {
+        $now = (new DateTimeImmutable())->format('Y-m-d H:i:s.uP');
+        foreach ([self::HOLD => 'Whiterun Hold', self::HERE => 'The Bannered Mare', self::SAME_HOLD => 'Riverwood'] as $id => $name) {
+            $this->database->connection->insert('core_location', [
+                'location_id' => $id, 'kind' => 'game', 'name' => $name, 'hold_location_id' => self::HOLD,
+                'source' => 'test', 'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
+    }
+
+    /**
+     * Stores extreme values under the retired recall keys. Scoring must ignore them.
+     */
+    private function storeStaleRecallOverrides(): void
+    {
+        foreach ([
+            'memory.recall.threshold' => 0.99,
+            'memory.recall.post_threshold' => 0.01,
+            'memory.fts.threshold' => 0.01,
+            'memory.recall.trigger_floor' => 0.99,
+            'memory.recall.weight.recency' => 1.0,
+            'memory.recall.weight.people' => 0.0,
+            'memory.recall.weight.place' => 0.0,
+            'memory.recall.weight.emotion' => 0.0,
+            'memory.recall.weight.importance' => 0.0,
+            'memory.recall.recency_half_life_days' => 1,
+            'memory.recall.time_labels' => false,
+            'MEMORY_RECALL_THRESHOLD' => 0.01,
+        ] as $key => $value) {
+            $this->database->connection->insert('core_config_setting', [
+                'config_key' => $key,
+                'config_value' => json_encode($value),
+                'updated_at' => '2026-11-26 00:00:00.000000',
+            ]);
+        }
+    }
+
+    /**
+     * Checks that a scored memory's rank uses the fixed bonus weights.
+     *
+     * @param array<string, mixed> $memory
+     */
+    private function assertFixedRank(array $memory): void
+    {
+        $rank = $memory['score'];
+        foreach (MemoryManager::BONUS_WEIGHTS as $bonus => $weight) {
+            $rank += $weight * $memory['bonuses'][$bonus];
+        }
+        $this->assertEqualsWithDelta($rank, $memory['rank'], 0.000001);
+        $this->assertSame(MemoryManager::RECENCY_HALF_LIFE_DAYS, 30);
+        $this->assertSame(MemoryManager::BONUS_WEIGHTS, [
+            'recency' => 0.10,
+            'people' => 0.10,
+            'place' => 0.05,
+            'emotion' => 0.05,
+            'importance' => 0.10,
+        ]);
+    }
+
+    /**
+     * Builds the recall query of a line said now at The Bannered Mare, with Faendal there and Lydia angry unless told otherwise.
+     */
+    private function scene(string $text, string $mood = 'Angry', ?DialogueIntent $intent = null): MemoryRecallQuery
+    {
+        return new MemoryRecallQuery(
+            WorkerDatabase::PLAYTHROUGH, self::NOW, 0, $text, $intent ?? new DialogueIntent(), self::NOW, self::HERE, [$this->faendal], $mood
+        );
+    }
+
+    /**
+     * Builds the recall query of a player's line at a game time; $newestGamets defaults to that time.
+     */
+    private function query(string $text, ?DialogueIntent $intent = null, int $gamets = 5000, ?int $newestGamets = null): MemoryRecallQuery
+    {
+        return new MemoryRecallQuery(WorkerDatabase::PLAYTHROUGH, $gamets, 0, $text, $intent ?? new DialogueIntent(), $newestGamets ?? $gamets);
+    }
+
+    /**
+     * Gives every memory its fake keyword embedding, as the memory-embedding worker would.
+     */
+    private function embedAll(): void
+    {
+        foreach ([$this->dragon => self::DRAGON, $this->sweetroll => self::SWEETROLL] as $id => $text) {
+            Memory::saveEmbedding($id, 384, FakeMiniMe::vector($text), 'minime-384');
+        }
+    }
+}

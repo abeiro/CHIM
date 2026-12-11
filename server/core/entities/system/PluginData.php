@@ -1,0 +1,181 @@
+<?php
+
+/**
+ * Gives application code access to what plugins keep, without touching the DAO.
+ *
+ * Covers the key/value store, the plugins_data entry of NPCs, the
+ * migrations run on plugin_ tables, and SQL on those tables. Values cross this
+ * class as JSON text; PluginManager's host services decode them.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Core\Entities\System;
+
+use Chevo\Core\DbManager\Dao\PluginDataDAO;
+use DateTimeImmutable;
+
+final class PluginData
+{
+    /**
+     * Returns a stored value as JSON text, or null when the key is not stored.
+     */
+    public static function storeGet(string $pluginId, string $key): ?string
+    {
+        return PluginDataDAO::storeGet($pluginId, $key);
+    }
+
+    /**
+     * Stores a value, given as JSON text.
+     */
+    public static function storeSet(string $pluginId, string $key, string $json, DateTimeImmutable $now): void
+    {
+        PluginDataDAO::storeSet($pluginId, $key, $json, $now);
+    }
+
+    /**
+     * Removes a key; returns whether it was stored.
+     */
+    public static function storeDelete(string $pluginId, string $key): bool
+    {
+        return PluginDataDAO::storeDelete($pluginId, $key);
+    }
+
+    /**
+     * Returns the stored keys starting with a prefix.
+     *
+     * @return list<string>
+     */
+    public static function storeKeys(string $pluginId, string $prefix): array
+    {
+        return PluginDataDAO::storeKeys($pluginId, $prefix);
+    }
+
+    /**
+     * Returns the plugin's entry of an NPC's plugins_data as JSON text, or null.
+     */
+    public static function npcData(int $characterId, string $pluginId): ?string
+    {
+        return PluginDataDAO::npcData($characterId, $pluginId);
+    }
+
+    /**
+     * Replaces or, with null, removes the plugin's entry. A missing NPC or stale timeline returns false.
+     */
+    public static function setNpcData(int $characterId, string $pluginId, ?string $json, ?int $expectedRevision = null): bool
+    {
+        return PluginDataDAO::setNpcData($characterId, $pluginId, $json, $expectedRevision);
+    }
+
+    /**
+     * Returns the names of the migration files already run for a plugin.
+     *
+     * @return list<string>
+     */
+    public static function appliedMigrations(string $pluginId): array
+    {
+        return PluginDataDAO::appliedMigrations($pluginId);
+    }
+
+    /**
+     * Runs one migration file and records it.
+     */
+    public static function applyMigration(string $pluginId, string $name, string $sql, DateTimeImmutable $now): void
+    {
+        PluginDataDAO::applyMigration($pluginId, $name, $sql, $now);
+    }
+
+    /**
+     * Runs a migration's undo file, if any, and forgets the migration.
+     */
+    public static function revertMigration(string $pluginId, string $name, ?string $sql): void
+    {
+        PluginDataDAO::revertMigration($pluginId, $name, $sql);
+    }
+
+    /**
+     * Returns a save-aware store value of the active playthrough as JSON text, or null when the key holds nothing.
+     */
+    public static function saveStoreGet(string $pluginId, string $key): ?string
+    {
+        return PluginDataDAO::saveStoreGet($pluginId, $key);
+    }
+
+    /**
+     * Stores a save-aware value as JSON text, or with null deletes the key; false when no playthrough is active.
+     */
+    public static function saveStoreSet(string $pluginId, string $key, ?string $json, DateTimeImmutable $now): bool
+    {
+        return PluginDataDAO::saveStoreSet($pluginId, $key, $json, $now);
+    }
+
+    /**
+     * Returns the keys of the active playthrough's save-aware store that hold a value and start with a prefix.
+     *
+     * @return list<string>
+     */
+    public static function saveStoreKeys(string $pluginId, string $prefix): array
+    {
+        return PluginDataDAO::saveStoreKeys($pluginId, $prefix);
+    }
+
+    /**
+     * Returns the tables whose names start with a prefix, such as a plugin's plugin_<id>_.
+     *
+     * @return list<string>
+     */
+    public static function prefixedTables(string $prefix): array
+    {
+        return PluginDataDAO::prefixedTables($prefix);
+    }
+
+    /**
+     * Drops the named tables.
+     *
+     * @param list<string> $tables
+     */
+    public static function dropTables(array $tables): void
+    {
+        PluginDataDAO::dropTables($tables);
+    }
+
+    /**
+     * Deletes everything chevo keeps for a plugin outside its own tables.
+     */
+    public static function purge(string $pluginId): void
+    {
+        PluginDataDAO::purge($pluginId);
+    }
+
+    /**
+     * Runs a query and returns every row.
+     *
+     * @param array<int|string, mixed> $parameters
+     * @return list<array<string, mixed>>
+     */
+    public static function fetchAll(string $sql, array $parameters): array
+    {
+        return PluginDataDAO::fetchAll($sql, $parameters);
+    }
+
+    /**
+     * Runs a statement and returns the number of rows changed.
+     *
+     * @param array<int|string, mixed> $parameters
+     */
+    public static function execute(string $sql, array $parameters): int
+    {
+        return PluginDataDAO::execute($sql, $parameters);
+    }
+
+    /**
+     * Runs a callable in one transaction and returns its result.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    public static function transactional(callable $work): mixed
+    {
+        return PluginDataDAO::transactional($work);
+    }
+}

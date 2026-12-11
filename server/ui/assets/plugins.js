@@ -1,0 +1,393 @@
+/** Manages installed server plugins through their existing lifecycle owner. */
+ChimUi.page('plugins', ctx => {
+    'use strict';
+    const root = ctx.root;
+    const list = document.querySelector('#plugin-list');
+    const catalogList = document.querySelector('#plugin-catalog');
+    const notice = root.querySelector('[data-plugins-notice]');
+    const refreshButton = root.querySelector('[data-plugins-refresh]');
+    const scanButton = root.querySelector('[data-plugins-scan]');
+    const selected = document.querySelector('.config-navigation [data-entity="plugin"]');
+    selected?.classList.add('active');
+    selected?.closest('.tab-group')?.classList.add('active');
+    selected?.setAttribute('aria-current','page');
+    const escape = ctx.escape;
+    const STATES = {enabled:'Enabled',disabled:'Disabled',auto_disabled:'Disabled after errors',needs_upgrade:'Stopped: folder changed',invalid:'Invalid',incompatible:'Incompatible',missing:'Folder missing'};
+    // busy: a write or a list read is running. unknown: a write may have completed; only a successful Refresh clears it.
+    // listOk: the latest list read succeeded, so rows describe the saved state.
+    let disposed = false, listSequence = 0, busy = false, unknown = false, listOk = false;
+    // Plugins by ID from the last list read, so a re-rendered row still finds its record.
+    let plugins = new Map();
+    // Problems the game reported about plugin mod folders (API 1.9.2), by ID, from the same read.
+    let problems = new Map();
+    // The plugin browser answers from /plugins/catalog by topic (chim4 or chim); a topic is missing until it arrives.
+    const catalogs = {};
+    // Newest GitHub release tag of each installed plugin by lowercase "owner/repo" (/plugins/releases), read once.
+    let releases = {};
+    const TOPICS = {chim4:'chim4-plugin',chim:'chim-plugin'};
+    // The list this viewer picked last, remembered in this browser only; CHIM 4 by default.
+    const TOPIC_KEY = 'chevo.serverPlugins.topic';
+    let topic = 'chim4';
+    try { if (TOPICS[localStorage.getItem(TOPIC_KEY)]) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
+    ctx.guard(() => busy);
+    // A connection failure arrives from ChimUi.api.send as 'The server could not be reached.' with status 0.
+    const api = async (path,method = 'GET',body) => {
+        const reply = await ctx.api.send(ctx.url.root('/plugins' + path),{method,body});
+        if (!reply.readable) throw Object.assign(new Error('The server returned an unreadable response.'),{status:reply.status >= 400 && reply.status < 500 ? reply.status : 0});
+        if (!reply.ok) throw Object.assign(new Error(reply.data?.error || 'The plugin operation failed.'),{status:reply.status});
+        return reply.data;
+    };
+    // A readable 4xx is the server's own answer; anything else may have completed on the server.
+    const outcomeUnknown = error => !(error.status >= 400 && error.status < 500);
+    const buttonFor = (id,kind) => [...list.querySelectorAll('[data-plugin-id]')].find(button => button.dataset.pluginId === id && button.dataset.kind === kind);
+    const say = (text,alert = false) => { ctx.status(notice,text,alert ? 'error' : 'status'); };
+    const syncControls = () => {
+        const locked = busy || unknown || !listOk;
+        scanButton.disabled = locked;
+        // Refresh stays focusable while it works; clicks are ignored until the read ends.
+        refreshButton.setAttribute('aria-disabled',String(busy));
+        list.setAttribute('aria-busy',String(busy));
+        for (const button of list.querySelectorAll('[data-plugin-id]')) {
+            const item = plugins.get(button.dataset.pluginId);
+            button.disabled = locked || !item || (button.dataset.kind === 'uninstall' && item.state === 'enabled');
+        }
+    };
+
+    // A native modal confirmation; Cancel has focus, Escape cancels, and focus returns to the opener.
+    const confirmAction = ({title,body,confirm,danger = false,option = null},opener) => new Promise(resolve => {
+        const box = document.createElement('dialog');
+        box.className = 'plugins-confirm';
+        box.setAttribute('aria-labelledby','plugins-confirm-title');
+        box.setAttribute('aria-describedby','plugins-confirm-body');
+        box.innerHTML = '<h2 id="plugins-confirm-title"></h2><div id="plugins-confirm-body"></div>'
+            + (option ? '<label class="plugins-option"><input type="checkbox" data-option> <span></span></label>' : '')
+            + '<div class="plugins-dialog-actions"><button type="button" class="btn-base btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-base" data-confirm></button></div>';
+        box.querySelector('h2').textContent = title;
+        box.querySelector('#plugins-confirm-body').innerHTML = body;
+        if (option) box.querySelector('.plugins-option span').textContent = option;
+        const yes = box.querySelector('[data-confirm]');
+        yes.textContent = confirm;
+        yes.classList.add(danger ? 'btn-danger' : 'btn-primary');
+        let answer = null;
+        box.querySelector('[data-cancel]').addEventListener('click',() => box.close());
+        yes.addEventListener('click',() => { answer = {deleteData: Boolean(box.querySelector('[data-option]')?.checked)}; box.close(); });
+        box.addEventListener('close',() => {
+            box.remove();
+            if (!disposed && opener?.isConnected && !answer) opener.focus();
+            resolve(answer);
+        },{once:true});
+        root.append(box);
+        box.showModal();
+        box.querySelector('[data-cancel]').focus();
+    });
+
+    // Runs one lifecycle write, then re-reads the list before anything else may change; focus returns to the row (or the page notice when the row is gone).
+    const lifecycle = async (opener,path,body,success,focusKind) => {
+        if (busy || unknown || !listOk) return;
+        busy = true; syncControls();
+        say('Working…');
+        let message, alert = false;
+        try {
+            message = success(await api(path,'POST',body));
+        } catch (error) {
+            alert = true;
+            if (outcomeUnknown(error)) {
+                unknown = true;
+                message = 'Outcome unknown: ' + error.message + ' Refresh Plugins to check the saved state. Scan and Uninstall are paused until then.';
+            } else message = error.message;
+        }
+        if (disposed) return;
+        const read = await load();
+        if (disposed) return;
+        busy = false; syncControls();
+        if (!read.ok) { alert = true; message += ' The installed list could not be read again: ' + read.error + ' Refresh Plugins before another change.'; }
+        else if (alert && !unknown) message += ' The list below shows the saved state.';
+        say(message,alert);
+        const id = opener.dataset.pluginId;
+        const target = (id && (buttonFor(id,focusKind) || buttonFor(id,'toggle'))) || null;
+        (target && !target.disabled ? target : notice).focus();
+    };
+
+    // Labels of the wire sources (core_plugins.source) and state reasons, as the list shows them.
+    const SOURCES = {mod:'Game mod',bundled:'Bundled',manual:'Manual',linked:'Linked',dev:'Dev (linked folder)'};
+    const REASONS = {user:'Switched off by you',auto_disabled:'Switched off after errors',absent:'Mod not installed',bad_manifest:'Bad manifest',
+        migration_failed:'Migration failed',install_failed:'Install failed',needs_newer_server_api:'Needs a newer server',built_for_older_plugin_api:'Built for an older plugin API: update the plugin',
+        missing_plugin:'Needs another plugin',conflict:'Conflicts with another plugin',cannot_downgrade:'Cannot go back to an older version',
+        unlinked:'Unlinked; waiting for the game mod',bad_layout:'Bad folder layout',too_large:'Too large',missing_game_file:'Needs a game file',
+        upload_failed:'Upload failed'};
+    // What a problem the game found means and what to do, in plain words; its own message follows.
+    const PROBLEMS = {bad_manifest:'Skyrim could not read this plugin\'s plugin.json. Tell the plugin author.',
+        bad_layout:'This plugin\'s mod folder has files Skyrim cannot send to the server. Tell the plugin author.',
+        too_large:'This plugin\'s folder is over the size limit (64 MiB, 5,000 files, 16 MiB per file). Tell the plugin author.',
+        missing_game_file:'A game file (ESP) it needs is not enabled in your mod manager.',
+        upload_failed:'Skyrim could not send this plugin to the server. Restart Skyrim to try again.'};
+    const problemNote = problem => '<small class="plugin-error">' + escape(PROBLEMS[problem.reason] || ('Skyrim reported: ' + (problem.reason || 'a problem') + '.'))
+        + (problem.message ? ' ' + escape(problem.message) : '') + '</small>';
+    const reasonText = item => item.state_reason ? (REASONS[item.state_reason] || item.state_reason) : '';
+
+    // "owner/repo" in lowercase when a link points at a GitHub repository; the plugin browser and Download links use it.
+    const githubRepo = url => {
+        const match = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?(?:[?#].*)?$/i.exec(String(url || '').trim());
+        return match ? (match[1] + '/' + match[2]).toLowerCase() : '';
+    };
+    const downloadLink = (repo,label) => '<a class="btn-base btn-secondary plugin-download" href="https://github.com/' + escape(repo) + '/releases" target="_blank" rel="noopener" aria-label="Download ' + escape(label) + ' from its GitHub releases page (opens a new tab)">Download ↗</a>';
+    // Numeric parts of a version or release tag ("v3.1.6" -> [3, 1, 6]); null when it is not plain numbers.
+    const versionParts = value => {
+        const match = /^[vV]?(\d+(?:\.\d+)*)(?:\+[0-9A-Za-z.-]+)?$/.exec(String(value ?? '').trim());
+        return match ? match[1].split('.').map(Number) : null;
+    };
+    // True only when both are plain numeric versions and latest is higher; a missing part counts as 0.
+    const isNewer = (latest,installed) => {
+        const a = versionParts(latest), b = versionParts(installed);
+        if (!a || !b) return false;
+        for (let i = 0; i < Math.max(a.length,b.length); i++) {
+            if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+        }
+        return false;
+    };
+    // "Latest 3.1.6" (a leading v dropped from a numeric tag; any other tag shown as it is), or '' when unknown.
+    const latestText = tag => tag ? 'Latest ' + escape(versionParts(tag) ? String(tag).trim().replace(/^[vV]/,'') : tag) : '';
+    const updateBadge = (latest,installed) => isNewer(latest,installed) ? ' <span class="plugin-update">Update available</span>' : '';
+    // An installed card's version line: Installed and Latest versions, any non-mod source, and the update badge.
+    const installedMeta = item => {
+        const latest = releases[githubRepo(item.homepage)] || '';
+        return 'Installed ' + escape(item.version || '—') + (latest ? ' · ' + latestText(latest) : '')
+            + (item.source && item.source !== 'mod' ? ' · ' + escape(SOURCES[item.source] || item.source) : '') + updateBadge(latest,item.version);
+    };
+    // The card's picture area: the whole picture, or the plugin's initial when it has none. A picture that fails to
+    // load is removed (see the error listener below), which uncovers the initial underneath.
+    const picture = (src,name) => '<div class="plugin-picture" aria-hidden="true"><span class="plugin-initial">' + escape(([...String(name || '').trim()][0] || '?').toUpperCase()) + '</span>'
+        + (src ? '<img class="plugin-thumb" src="' + escape(src) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '') + '</div>';
+    // Status only when the plugin is not simply enabled, plus anything that needs attention.
+    const notes = item => {
+        let html = '';
+        if (item.state !== 'enabled') html += '<span class="plugin-state-label" data-state="' + escape(item.state) + '" data-state-cell>' + escape(STATES[item.state] || item.state) + '</span>';
+        if (reasonText(item) && item.state_reason !== 'user') html += '<small>' + escape(reasonText(item)) + '</small>';
+        if (item.last_error) html += '<small class="plugin-error">' + escape(item.last_error) + '</small>';
+        if (problems.has(item.id)) html += problemNote(problems.get(item.id));
+        const failed = Number(item.events?.failed || 0), waiting = Number(item.events?.waiting || 0);
+        if (failed || waiting) html += '<small>' + (failed ? escape(failed) + ' failed event' + (failed === 1 ? '' : 's') : '') + (failed && waiting ? ' · ' : '') + (waiting ? escape(waiting) + ' waiting' : '') + '</small>';
+        return html ? '<div class="plugin-notes">' + html + '</div>' : '';
+    };
+    // Donor Plugin Menu and Delete Plugin: Open (the plugin's own page), Download, Enable/Disable and Uninstall, so
+    // Disable sits next to Uninstall. Updates come from the game mod sync, so none are offered here.
+    const actions = item => {
+        const label = escape(item.name || item.id);
+        const repo = githubRepo(item.homepage);
+        return (item.state === 'enabled' && item.page ? '<a class="btn-base btn-primary" href="' + escape(ctx.url.ui('/configuration',{tab:'serverplugins',plugin:item.id})) + '" aria-label="Open ' + label + '">Open</a>' : '')
+            + (repo ? downloadLink(repo,item.name || item.id) : '')
+            + (['enabled','disabled','auto_disabled'].includes(item.state) ? '<button type="button" class="btn-base btn-secondary" data-kind="toggle" data-plugin-id="' + escape(item.id) + '" aria-label="' + (item.state === 'enabled' ? 'Disable ' : 'Enable ') + label + '">' + (item.state === 'enabled' ? 'Disable' : 'Enable') + '</button>' : '')
+            + '<button type="button" class="btn-base btn-danger" data-kind="uninstall" data-plugin-id="' + escape(item.id) + '" aria-label="Uninstall ' + label + '"' + (item.state === 'enabled' ? ' title="Disable it first"' : '') + '>Uninstall…</button>';
+    };
+    // One plugin card: its picture area, name, a muted version or repository line, the whole description and
+    // notes, then the buttons at the bottom.
+    const card = (image,name,meta,description,extra,buttons,metaFor = '') => '<li class="plugin-card">' + picture(image,name) + '<div class="plugin-text"><div class="plugin-name">' + escape(name) + '</div>'
+        + (meta ? '<div class="plugin-meta"' + (metaFor ? ' data-meta-for="' + escape(metaFor) + '"' : '') + '>' + meta + '</div>' : '')
+        + (description ? '<div class="plugin-description">' + escape(description) + '</div>' : '') + extra + '</div>'
+        + '<div class="plugin-actions">' + buttons + '</div></li>';
+    const grid = (label,cards) => '<ul class="plugins-grid" aria-label="' + label + '">' + cards + '</ul>';
+
+    // The selected plugin browser list; entries already installed (matched by their manifest homepage) show the
+    // installed version. GitHub pictures are only the repository's own social preview (null otherwise).
+    const renderCatalog = () => {
+        if (!catalogList) return;
+        // The selected list's button uses the primary look.
+        for (const button of root.querySelectorAll('[data-topic]')) {
+            button.setAttribute('aria-pressed',String(button.dataset.topic === topic));
+            button.classList.toggle('btn-primary',button.dataset.topic === topic);
+            button.classList.toggle('btn-secondary',button.dataset.topic !== topic);
+        }
+        const topicName = root.querySelector('[data-plugins-topic]');
+        if (topicName) topicName.textContent = TOPICS[topic];
+        const catalog = catalogs[topic];
+        if (!catalog) {
+            catalogList.innerHTML = '<p class="plugin-discovery-status" role="status">Loading the plugin list…</p>';
+            return;
+        }
+        const installed = new Map([...plugins.values()].filter(item => githubRepo(item.homepage)).map(item => [githubRepo(item.homepage),item]));
+        const listed = Array.isArray(catalog.plugins) ? catalog.plugins : [];
+        if (!listed.length) {
+            let empty = 'No plugins are listed on GitHub yet.';
+            if (catalog.error) empty = 'The plugin list could not be loaded from GitHub. Try again later.';
+            else if (topic === 'chim4') empty = 'No CHIM 4 plugins tagged yet — authors tag their repo chim4-plugin.';
+            catalogList.innerHTML = '<p class="plugin-discovery-status">' + empty + '</p>';
+            return;
+        }
+        catalogList.innerHTML = (catalog.error ? '<p class="plugins-lead">GitHub could not be reached; showing the last saved list.</p>' : '')
+            + (topic === 'chim' ? '<p class="plugins-lead">These are old CHIM (HerikaServer) plugins. They may not work on CHIM 4 until their authors port them.</p>' : '')
+            + grid('Plugins on GitHub',listed.map(plugin => {
+                const mine = installed.get(String(plugin.repo).toLowerCase());
+                const meta = escape(plugin.repo) + (plugin.latest ? ' · ' + latestText(plugin.latest) : '')
+                    + (mine ? ' · <span class="plugin-installed">Installed ' + escape(mine.version || '') + '</span>' + updateBadge(plugin.latest,mine.version) : '');
+                return card(plugin.image,plugin.name || plugin.repo,meta,plugin.description || '','',downloadLink(plugin.repo,plugin.name || plugin.repo));
+            }).join(''));
+    };
+    // Reads one list once per page view; the server caches each for six hours.
+    const loadCatalog = wanted => {
+        if (catalogs[wanted]) return;
+        ctx.api.send(ctx.url.root('/plugins/catalog?topic=' + wanted)).then(reply => {
+            catalogs[wanted] = reply.ok && reply.readable && Array.isArray(reply.data?.plugins) ? reply.data : {plugins:[],error:'unavailable'};
+        }).catch(() => {
+            catalogs[wanted] = {plugins:[],error:'unavailable'};
+        }).finally(() => {
+            if (!disposed && wanted === topic) renderCatalog();
+        });
+    };
+    // Reads the installed plugins' newest releases once per page view (the server caches them for six hours), then
+    // fills in their version lines without redrawing the cards.
+    const loadReleases = () => {
+        ctx.api.send(ctx.url.root('/plugins/releases')).then(reply => {
+            if (disposed || !reply.ok || !reply.readable || !reply.data?.releases || typeof reply.data.releases !== 'object') return;
+            releases = reply.data.releases;
+            for (const meta of list.querySelectorAll('[data-meta-for]')) {
+                const item = plugins.get(meta.dataset.metaFor);
+                if (item) meta.innerHTML = installedMeta(item);
+            }
+        }).catch(() => { /* versions stay without Latest */ });
+    };
+    for (const button of root.querySelectorAll('[data-topic]')) button.addEventListener('click',() => {
+        if (!TOPICS[button.dataset.topic] || button.dataset.topic === topic) return;
+        topic = button.dataset.topic;
+        try { localStorage.setItem(TOPIC_KEY,topic); } catch { /* storage unavailable */ }
+        renderCatalog();
+        loadCatalog(topic);
+    });
+    // A picture that cannot be loaded leaves the plugin's initial in its place.
+    for (const container of [list,catalogList]) container?.addEventListener('error',event => { if (event.target.matches?.('img.plugin-thumb')) event.target.remove(); },true);
+
+    // Reads the installed list and says whether it succeeded; earlier reads that answer late are ignored.
+    // A failed read clears the rows, so nothing is offered from a stale list.
+    async function load() {
+        const read = ++listSequence;
+        try {
+            const data = await api('');
+            if (disposed || read !== listSequence) return {ok:false,error:'A newer read replaced this one.'};
+            if (!Array.isArray(data?.plugins)) throw new Error('The server returned an unreadable list.');
+            listOk = true;
+            plugins = new Map(data.plugins.map(item => [item.id,item]));
+            problems = new Map((Array.isArray(data.problems) ? data.problems : []).map(problem => [problem.id,problem]));
+            // A plugin the game found but could not install gets a card of its own, so its problem is visible.
+            const notInstalled = [...problems.values()].filter(problem => !plugins.has(problem.id));
+            const cards = data.plugins.map(item => card(item.image ? ctx.url.root('/plugins/' + encodeURIComponent(item.id) + '/image') : '',item.name || item.id,
+                    installedMeta(item),item.description || '',notes(item),actions(item),item.id))
+                .concat(notInstalled.map(problem => card('',problem.id,'Not installed' + (problem.version ? ' · ' + escape(problem.version) : ''),'',
+                    '<div class="plugin-notes">' + problemNote(problem) + '</div>','')));
+            list.innerHTML = cards.length ? grid('Installed server plugins',cards.join(''))
+                :'<p class="plugin-discovery-status">No plugins are installed yet. Launch Skyrim with a plugin\'s mod enabled and it installs automatically.</p>';
+            renderCatalog();
+            syncControls();
+            return {ok:true};
+        } catch (error) {
+            if (disposed || read !== listSequence) return {ok:false,error:error.message};
+            listOk = false;
+            plugins = new Map();
+            problems = new Map();
+            // The list container is already a polite live region; an alert role here would announce twice.
+            const message = document.createElement('p');
+            message.className = 'plugin-discovery-status';
+            message.textContent = error.message + ' Use Refresh Plugins to retry.';
+            list.replaceChildren(message);
+            renderCatalog();
+            syncControls();
+            return {ok:false,error:error.message};
+        }
+    }
+
+    list.addEventListener('click',async event => {
+        const button = event.target.closest('button[data-plugin-id]');
+        if (!button || button.disabled) return;
+        const item = plugins.get(button.dataset.pluginId);
+        if (!item) return;
+        const name = '<strong>' + escape(item.name || item.id) + '</strong>';
+        if (button.dataset.kind === 'toggle') {
+            const enabling = item.state !== 'enabled';
+            lifecycle(button,'/' + encodeURIComponent(item.id) + (enabling ? '/enable' : '/disable'),undefined,() => (item.name || item.id) + (enabling ? ' enabled.' : ' disabled.'),'toggle');
+            return;
+        }
+        if (button.dataset.kind === 'uninstall') {
+            // A game mod plugin (or a dev link of one) installs again from its mod on the next launch, switched on.
+            const fromMod = item.source === 'mod' || item.source === 'dev';
+            const comesBack = fromMod
+                ? '<p>Uninstall ' + name + ' (' + escape(item.id) + '). While its mod is installed, it comes back on the next Skyrim launch, switched on. To keep it off, leave it disabled instead, or remove its mod in your mod manager first.</p>'
+                : '<p>Uninstall ' + name + ' (' + escape(item.id) + '). It is removed from the installed list. Its folder stays on the server, so a later scan installs it again, disabled and with default settings.</p>';
+            const answer = await confirmAction({title:'Uninstall ' + (item.name || item.id),
+                body:comesBack + '<p>Its saved settings are removed with it. Its stored data, tables, queued events and NPC data, including the copies in save points, are kept unless you choose to delete them below. Deleted data cannot be recovered from this page.</p>',
+                confirm:'Uninstall Plugin',danger:true,option:'Also delete its stored data, tables, queued events and NPC data, including save points'},button);
+            if (answer) lifecycle(button,'/' + encodeURIComponent(item.id) + '/uninstall',{delete_data:answer.deleteData},result => (item.name || result.uninstalled) + ' uninstalled. ' + 'Its settings were removed; ' + (result.data_deleted ? 'its stored data was deleted.' : 'its stored data was kept.'),'toggle');
+        }
+    });
+
+    // Only a successful read clears an unknown write outcome; a failed one keeps writes paused and says why.
+    const refresh = async (initial = false) => {
+        busy = true; syncControls();
+        if (!initial) say('Reading the installed list…');
+        const read = await load();
+        if (disposed) return;
+        busy = false;
+        if (read.ok) { unknown = false; if (!initial) say('Installed list refreshed.'); }
+        else say('Refresh failed: ' + read.error + (unknown ? ' The last change still has an unknown outcome.' : '') + ' Scan and Uninstall stay paused until the list is read.',true);
+        syncControls();
+    };
+    refreshButton.addEventListener('click',() => { if (!busy) refresh(); });
+
+    scanButton.addEventListener('click',async () => {
+        if (busy || unknown || !listOk) return;
+        const answer = await confirmAction({title:'Scan Server Folder (Advanced)',
+            body:'<p>Read the plugins folder on this server and update the installed list. Nothing is downloaded. Plugins from Skyrim mods do not need this: they install when you launch Skyrim.</p><ul>'
+                + '<li>A new folder is installed disabled; its install steps and database migrations run now.</li>'
+                + '<li>A changed folder version, a removed folder, or an invalid or incompatible folder stops an enabled plugin and is shown in its Status.</li>'
+                + '<li>A plugin whose folder problem is gone returns disabled. Others keep their state.</li></ul>',
+            confirm:'Scan Folder'},scanButton);
+        if (!answer || busy || unknown || !listOk) return;
+        busy = true; syncControls(); say('Scanning the plugins folder…');
+        let message, alert = false;
+        try {
+            const outcomes = Object.entries((await api('/scan','POST')).scanned || {});
+            message = outcomes.length ? 'Scan finished. ' + outcomes.map(([id,outcome]) => id + ': ' + outcome).join('; ') + '.' : 'Scan finished. The plugins folder is empty.';
+        } catch (error) {
+            // A scan writes folder by folder, so any failure may follow some completed changes.
+            alert = true; unknown = true;
+            message = 'Scan outcome unknown: ' + error.message + ' Some folders may already be processed. Refresh Plugins to check the installed list.';
+        }
+        if (disposed) return;
+        const read = await load();
+        if (disposed) return;
+        busy = false; syncControls();
+        if (!read.ok) { alert = true; message += ' The installed list could not be read again: ' + read.error + ' Refresh Plugins before another change.'; }
+        say(message,alert);
+        (scanButton.disabled ? refreshButton : scanButton).focus();
+    });
+
+    // Open: ?plugin=<id> shows that plugin's own page inside this page, under the CHIM menu. The page keeps its own
+    // look in a same-origin frame that grows with its content; All Plugins returns to the list.
+    const embedded = new URLSearchParams(location.search).get('plugin');
+    const showPlugin = item => {
+        const view = document.createElement('section');
+        view.className = 'plugin-embed';
+        view.innerHTML = '<div class="plugins-toolbar"><a class="btn-base btn-secondary" href="' + escape(ctx.url.ui('/configuration',{tab:'serverplugins'})) + '">← All Plugins</a>'
+            + '<span class="plugins-toolbar-note"><strong>' + escape(item.name || item.id) + '</strong> ' + escape(item.version || '') + '</span></div>'
+            + '<iframe class="plugin-embed-frame" title="' + escape(item.name || item.id) + '" src="' + escape(ctx.url.ui('/' + item.page.path)) + '"></iframe>';
+        const frame = view.querySelector('iframe');
+        // Shrinks the frame first, so a page sized in vh units measures its content instead of the frame it already got.
+        const fit = () => { try { frame.style.height = '0'; frame.style.height = frame.contentDocument.documentElement.scrollHeight + 'px'; } catch { /* a page on another origin keeps the default height */ } };
+        frame.addEventListener('load',() => {
+            fit();
+            try { new ResizeObserver(fit).observe(frame.contentDocument.body); } catch { /* see fit() */ }
+        });
+        for (const part of root.querySelectorAll('[data-plugins-actions], [data-plugins-installed], [data-plugins-browser]')) part.hidden = true;
+        root.append(view);
+    };
+    if (embedded) {
+        refresh(true).then(() => {
+            const item = plugins.get(embedded);
+            if (item?.state === 'enabled' && item?.page) showPlugin(item);
+            else say((item?.name || embedded) + ' has no page to open while it is ' + (item ? (STATES[item.state] || item.state).toLowerCase() : 'not installed') + '.',true);
+        });
+    } else {
+        refresh(true).then(loadReleases);
+        // The browser is read-only and independent of the installed list; a failure is one short line.
+        renderCatalog();
+        loadCatalog(topic);
+    }
+    return () => { disposed = true; };
+}, {root: '.plugins-page'});

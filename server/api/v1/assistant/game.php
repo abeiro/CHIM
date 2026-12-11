@@ -1,0 +1,238 @@
+<?php
+
+/**
+ * Serves the in-game distro assistant for the CHIM 4 plugin: assistant/game, assistant/audio and assistant/cancel.
+ *
+ * Like the private narrator, these plugin routes have no login (CHIM runs on the player's machine) and
+ * are answered before the plugin host, so no plugin sees the player's words or the answer. Each
+ * request must name the active playthrough and its current load session.
+ *
+ *   POST game   {playthrough_id, session_id, operation_id, text, source: typed|ptt}
+ *               202 {"status":"accepted"}; later a message of type "assistant" carries
+ *               {operation_id, outcome, name, text, spoken, audio_token, pending_proposal}.
+ *               An exact retry of an operation answers 202 again without a second turn.
+ *   POST audio  {token} -> {audio: base64 WAV | null}
+ *   POST cancel {playthrough_id, session_id, operation_id} -> {cancelled: bool}
+ * 400 malformed, 409 {reason: busy|disabled|session|no_connector}, 429 rate limited, 503.
+ */
+declare(strict_types=1);
+
+use Chevo\Core\DbManager\Database;
+use Chevo\Core\Entities\System\AssistantStore;
+use Chevo\Core\Entities\System\Playthrough;
+use Chevo\Lib\Logger;
+use Chevo\Lib\RequestBody;
+use Chevo\Managers\AssistantManager\AssistantAudio;
+use Chevo\Managers\AssistantManager\AssistantRunner;
+use Chevo\Managers\AssistantManager\AssistantSettings;
+use Chevo\Managers\MessageHandler\MessageHandler;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+
+const ASSISTANT_GAME_MAX_BODY = 16384;
+const ASSISTANT_GAME_UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+
+/**
+ * Answers one plugin request. Every outcome is sent here; this does not throw.
+ */
+function handleAssistantGame(string $method, string $route): void
+{
+    header('Cache-Control: no-store');
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        sendJsonResponse(405, ['error' => 'Method not allowed']);
+        return;
+    }
+    RequestBody::limit(ASSISTANT_GAME_MAX_BODY);
+    $raw = RequestBody::read();
+    $input = is_string($raw) && strlen($raw) <= ASSISTANT_GAME_MAX_BODY ? json_decode($raw, true, 4) : null;
+    if (!is_array($input) || array_is_list($input)) {
+        sendJsonResponse(400, ['error' => 'Invalid assistant request']);
+        return;
+    }
+    try {
+        Database::boot();
+        match ($route) {
+            'assistant/game' => assistantGameTurn($input),
+            'assistant/audio' => assistantGameAudio($input),
+            'assistant/cancel' => assistantGameCancel($input),
+            default => sendJsonResponse(404, ['error' => 'Not found']),
+        };
+    } catch (InvalidArgumentException) {
+        sendJsonResponse(400, ['error' => 'Invalid assistant request']);
+    } catch (DomainException $exception) {
+        $reason = $exception->getMessage();
+        sendJsonResponse($reason === 'rate_limited' ? 429 : 409, ['error' => 'Assistant unavailable', 'reason' => $reason]);
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'AssistantApi', 'game_request_failed (' . $exception::class . ')');
+        sendJsonResponse(503, ['error' => 'Service unavailable']);
+    }
+}
+
+/**
+ * Accepts a game turn, answers 202, runs it and completes the "assistant" message.
+ *
+ * @param array<mixed> $input
+ */
+function assistantGameTurn(array $input): void
+{
+    $keys = ['playthrough_id', 'session_id', 'operation_id', 'text', 'source'];
+    if (array_diff(array_keys($input), $keys) !== [] || array_diff($keys, array_keys($input)) !== []) {
+        throw new InvalidArgumentException();
+    }
+    [$playthrough, $session, $operation] = assistantGameIds($input);
+    if (!in_array($input['source'], ['typed', 'ptt'], true) || !is_string($input['text'])) {
+        throw new InvalidArgumentException();
+    }
+    if (!Playthrough::companionCommentSessionMatches($playthrough, $session)) {
+        throw new DomainException('session');
+    }
+    // An exact retry of the same operation is acknowledged again while its turn is alive or done; its message is
+    // completed once. A retry of a turn that failed or was cancelled gets a definite refusal instead of a silent wait.
+    $existing = AssistantStore::turnByOperation($operation);
+    if ($existing !== null) {
+        assistantGameRetry($existing);
+        return;
+    }
+    // The result message is queued first, so a turn is never accepted without a message to deliver it.
+    $messages = MessageHandler::createDefault();
+    $messageId = $messages->enqueue(
+        $messages->createRequest('assistant:' . $playthrough),
+        'assistant',
+        new DateTimeImmutable('+600 seconds')
+    )->id;
+    try {
+        $conversation = AssistantStore::gameConversation($playthrough);
+        $turnId = AssistantRunner::accept((string) $conversation['id'], 'game', $input['text'], (string) $input['source'], $operation, $session);
+    } catch (UniqueConstraintViolationException) {
+        // The same operation arrived twice at once; the other request owns the turn.
+        assistantGameCancelMessage($messages, $messageId);
+        sendJsonResponse(202, ['status' => 'accepted']);
+        return;
+    } catch (Throwable $exception) {
+        assistantGameCancelMessage($messages, $messageId);
+        throw $exception;
+    }
+    $acknowledgement = '{"status":"accepted"}';
+    if (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Connection: close');
+    header('Content-Length: ' . strlen($acknowledgement));
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(202);
+    ignore_user_abort(true);
+    echo $acknowledgement;
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } else {
+        flush();
+    }
+
+    $payload = ['operation_id' => $operation, 'outcome' => 'failed', 'name' => AssistantSettings::all()['name'],
+        'text' => '', 'spoken' => '', 'audio_token' => null, 'pending_proposal' => false];
+    try {
+        $result = AssistantRunner::execute($turnId, ['surface' => 'game']);
+        $payload['outcome'] = match ($result['state']) {
+            'completed' => 'ready',
+            'cancelled' => 'cancelled',
+            default => 'failed',
+        };
+        $payload['text'] = $result['text'];
+        $payload['spoken'] = $result['spoken'];
+        $payload['pending_proposal'] = $result['proposal'] !== null;
+        if ($payload['outcome'] !== 'cancelled' && $result['spoken'] !== '') {
+            try {
+                $payload['audio_token'] = AssistantAudio::prepare($result['spoken']);
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'AssistantApi', 'game_audio_failed (' . $exception::class . ')');
+            }
+        }
+        if ((AssistantStore::turn($turnId)['state'] ?? null) === 'cancelled') {
+            $payload = ['outcome' => 'cancelled', 'text' => '', 'spoken' => '', 'audio_token' => null, 'pending_proposal' => false] + $payload;
+        }
+    } finally {
+        try {
+            $messages->complete($messageId, $payload);
+        } catch (Throwable) {
+            Logger::log(Logger::ERROR, 'AssistantApi', 'game_result_notification_failed');
+        }
+    }
+}
+
+/**
+ * Answers a retried operation by the state of its turn.
+ *
+ * @param array<string, mixed> $turn
+ */
+function assistantGameRetry(array $turn): void
+{
+    if (in_array($turn['state'], ['queued', 'running', 'completed'], true)) {
+        sendJsonResponse(202, ['status' => 'accepted']);
+        return;
+    }
+    sendJsonResponse(409, ['error' => 'Assistant unavailable', 'reason' => $turn['state'] === 'cancelled' ? 'cancelled' : 'failed']);
+}
+
+/**
+ * Cancels a queued result message that no turn will complete; a failure is only logged.
+ */
+function assistantGameCancelMessage(MessageHandler $messages, int $messageId): void
+{
+    try {
+        $messages->cancel($messageId);
+    } catch (Throwable $exception) {
+        Logger::log(Logger::WARN, 'AssistantApi', 'game_message_cancel_failed (' . $exception::class . ')');
+    }
+}
+
+/**
+ * Answers a rendered WAV by its token.
+ *
+ * @param array<mixed> $input
+ */
+function assistantGameAudio(array $input): void
+{
+    if (array_keys($input) !== ['token'] || !is_string($input['token'])) {
+        throw new InvalidArgumentException();
+    }
+    sendJsonResponse(200, ['audio' => AssistantAudio::read($input['token'])]);
+}
+
+/**
+ * Cancels the turn of an operation of this load; idempotent.
+ *
+ * @param array<mixed> $input
+ */
+function assistantGameCancel(array $input): void
+{
+    $keys = ['playthrough_id', 'session_id', 'operation_id'];
+    if (array_diff(array_keys($input), $keys) !== [] || array_diff($keys, array_keys($input)) !== []) {
+        throw new InvalidArgumentException();
+    }
+    [, $session, $operation] = assistantGameIds($input);
+    $turn = AssistantStore::turnByOperation($operation);
+    $cancelled = $turn !== null && $turn['session_id'] === $session && AssistantRunner::cancel((string) $turn['id']);
+    sendJsonResponse(200, ['cancelled' => $cancelled]);
+}
+
+/**
+ * Returns the three ids, each a lowercase UUID.
+ *
+ * @param array<mixed> $input
+ * @return array{0: string, 1: string, 2: string}
+ */
+function assistantGameIds(array $input): array
+{
+    $ids = [];
+    foreach (['playthrough_id', 'session_id', 'operation_id'] as $key) {
+        $value = $input[$key] ?? null;
+        if (!is_string($value) || preg_match(ASSISTANT_GAME_UUID, $value) !== 1) {
+            throw new InvalidArgumentException();
+        }
+        $ids[] = $value;
+    }
+
+    return $ids;
+}
+
+handleAssistantGame($method, $route);

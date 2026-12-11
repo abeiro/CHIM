@@ -1,0 +1,282 @@
+{#
+  Narration panel: the live game pairing page. Only the local bridge reads narrators, from the running game; without
+  it the page shows why it is unavailable. (A server-rendered snapshot view once existed here; nothing passed it.)
+
+  Inputs (all optional; anything else is unavailable):
+    narration.bridge_url          Explicit same-origin path of the local narration bridge
+                                  (api/v1/narrator/web). Only when the server passes it does the
+                                  page show the live bridge; the script still refuses it unless it
+                                  is same origin, on a loopback host, with that exact path ending.
+                                  Without it the page never makes a request.
+    narration.unavailable_reason  'no_session' | 'unresolved' | 'not_local' (fixed wording; unknown
+                                  values use the default text). 'not_local' means the page was not
+                                  opened by a browser on the server's own machine at localhost,
+                                  so the bridge is not offered at all.
+    narration.profiles[]          Existing profiles: id, name, llm, tts (display labels only).
+                                  With the bridge, profile names are shown only when this is
+                                  passed; otherwise the stored profile ID is kept and edited as
+                                  a bounded number, and no connector name is shown.
+    narration.default_profile_id  Profile a narrator with no assignment follows, or null.
+
+  Only the allowlisted fields above are copied into the page. Checkpoint tokens, session
+  proofs, transcripts and connector settings are never read here, even if supplied.
+  Without bridge_url this fragment makes no requests and has no apply or select action.
+  With it, every request is an explicit button press; nothing selects a narrator.
+#}
+{% set nar = narration|default({}) %}
+{% set v = nar.bridge_url ?? null %}
+{% set nar_bridge_url = (v is null or v is iterable or v is mapping) ? '' : v ~ '' %}
+{% set nar_bridge = nar_bridge_url != '' %}
+{# Nested values (arrays, objects) are dropped from scalar slots; integers are matched on their JSON form. #}
+{% set nar_profiles = [] %}
+{% for p in nar.profiles|default([]) %}
+    {% set row = {} %}
+    {% for key in ['llm', 'tts'] %}
+        {% set v = p[key] ?? null %}
+        {% set row = row|merge({(key): (v is null or v is iterable or v is mapping) ? null : v ~ ''}) %}
+    {% endfor %}
+    {% set v = p.id ?? null %}
+    {% set row = row|merge({id: (v is not iterable and v is not mapping and v|json_encode matches '/^-?[0-9]+$/') ? v : null}) %}
+    {% set v = p.name ?? '' %}
+    {% set nar_profiles = nar_profiles|merge([row|merge({name: (v is iterable or v is mapping) ? '' : v ~ ''})]) %}
+{% endfor %}
+{% set v = nar.default_profile_id ?? null %}
+{% set nar_default_profile_id = (v is not iterable and v is not mapping and v|json_encode matches '/^-?[0-9]+$/') ? v : null %}
+{# The live game pairing page (Settings > Narration > Live game pairing, ?tab=narration&view=pairing): the bridge or
+   snapshot view and its editor. #}
+<div class="narration-panel" data-narration-state="{{ nar_bridge ? 'bridge' : 'unavailable' }}"
+    {%- if nar_bridge %} data-narration-bridge="{{ nar_bridge_url|e('html_attr') }}"{% endif %}>
+    <header class="page-header chim-page-head narration-head">
+        <h1 class="chim-page-head-title narration-head-title">Live game pairing</h1>
+        <p class="chim-page-head-note narration-head-note">Advanced and optional; localhost only. Pair with a running game to review in-game settings (welcome, book reading, random, bored and quest comments, prompt texts) and approve each edit in CHIM Chat.</p>
+    </header>
+
+{% set nar_editor = false %}
+{% if nar_bridge %}
+    {% set nar_editor = true %}
+    {% set nar_profile_meta = {
+        supplied: nar.profiles is defined and nar.profiles is iterable,
+        profiles: nar_profiles,
+        default_profile_id: nar_default_profile_id
+    } %}
+    <section id="narration-bridge" class="connector-card narration-bridge" aria-labelledby="narration-bridge-title">
+        <h2 id="narration-bridge-title" class="connector-title">Live game bridge</h2>
+        <p class="hint">Not connected. Nothing is read from the game until you choose an action here.</p>
+        <noscript><p class="hint">The live bridge needs JavaScript on this page.</p></noscript>
+    </section>
+    <div id="narration-view" data-narration-profiles="{{ nar_profile_meta|json_encode|e('html_attr') }}"></div>
+    <p id="narration-live" class="visually-hidden" role="status" aria-live="polite"></p>
+{% elseif (nar.unavailable_reason ?? '') is same as('not_local') %}
+    {# The access check failed: say what pairing needs, not that a game snapshot is missing. No bridge, no requests. #}
+    <section class="connector-card narration-state is-unavailable narration-not-local" aria-labelledby="narration-state-title">
+        <h2 id="narration-state-title" class="connector-title">Pairing needs this computer</h2>
+        <p class="narration-status"><span class="narration-tag is-warn"><span class="narration-dot" aria-hidden="true"></span>Localhost only</span> Live game pairing works only in a browser on the computer that runs the server, opened at localhost (for example http://localhost or http://127.0.0.1).</p>
+        <p class="hint">This page was opened from another address or device, so the live bridge is not offered here. A web server sign-in is not enough, and a proxy in front of the server also counts as another address.</p>
+        <p class="hint">You do not need pairing to create and edit narrators, preview their saved voices or see which narrator the last load selected: <a href="{{ ui_base_path|e }}/configuration?tab=narration">Back to Narrators</a>.</p>
+    </section>
+{% else %}
+    {% set reason = nar.unavailable_reason ?? '' %}
+    <section class="connector-card narration-state is-unavailable" aria-labelledby="narration-state-title">
+        <h2 id="narration-state-title" class="connector-title">Narrators unavailable</h2>
+        <p class="narration-status"><span class="narration-tag is-warn"><span class="narration-dot" aria-hidden="true"></span>Unavailable</span>
+        {%- if reason == 'no_session' %} No confirmed game session for this playthrough.
+        {%- elseif reason == 'unresolved' %} The loaded save's narrator record could not be resolved.
+        {%- else %} The game has not confirmed a narrator snapshot for this page.
+        {%- endif %}</p>
+        <p class="hint">Nothing is loaded, inferred from an offline save, or shown from another playthrough. This page cannot change narrators in the game.</p>
+        <p class="hint">To view, edit or choose a narrator, use CHIM Chat in Skyrim.</p>
+    </section>
+{% endif %}
+
+{% if nar_editor %}
+    <dialog id="narration-editor" class="chim-settings transfer-dialog narration-dialog" aria-labelledby="narration-editor-title" aria-describedby="narration-editor-desc">
+        <form id="narration-editor-form" method="dialog" novalidate>
+            <h2 id="narration-editor-title">Edit draft</h2>
+            <p id="narration-editor-desc" class="hint">A draft stays on this page only and is lost on reload. Nothing is sent to the game until you choose Send for review, and the game changes only after you approve it in CHIM Chat. Escape or Cancel closes without changing the draft.</p>
+            <div id="narration-editor-errors" class="error narration-errors" role="alert" tabindex="-1" hidden></div>
+            {# Donor narrator_management.php groups: Core Settings, Profile & Voice, Character Description (donor field order). #}
+            <div class="narration-form-grid">
+                <fieldset class="narration-group">
+                    <legend>Core Settings</legend>
+                    <div class="narration-field">
+                        <label for="narration-f-name">Narrator Name</label>
+                        <input id="narration-f-name" name="name" type="text" autocomplete="off" required aria-describedby="narration-c-name">
+                        <span class="narration-count" id="narration-c-name"></span>
+                    </div>
+                    <div class="narration-field">
+                        <span class="narration-label">Stable ID</span>
+                        <code id="narration-f-id" class="narration-id"></code>
+                        <span class="hint">Renaming keeps this identity.</span>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group">
+                    <legend>Profile &amp; Voice</legend>
+                    <div class="narration-field">
+                        <label for="narration-f-profile" id="narration-f-profile-label">Profile</label>
+                        <select id="narration-f-profile" name="profile" aria-describedby="narration-f-profile-hint"></select>
+                        <input id="narration-f-profile-number" name="profile_number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="10" aria-describedby="narration-f-profile-hint" hidden>
+                        <span class="hint" id="narration-f-profile-hint"></span>
+                    </div>
+                    <div class="narration-field">
+                        <label for="narration-f-voice">Voice ID</label>
+                        <input id="narration-f-voice" name="voice" type="text" autocomplete="off" spellcheck="false" aria-describedby="narration-c-voice">
+                        <span class="narration-count" id="narration-c-voice"></span>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group is-wide">
+                    <legend>Character Description</legend>
+                    <div class="narration-field">
+                        <label for="narration-f-background">Background</label>
+                        <textarea id="narration-f-background" name="background" rows="4" aria-describedby="narration-c-background"></textarea>
+                        <span class="narration-count" id="narration-c-background"></span>
+                    </div>
+                    <div class="narration-field">
+                        <label for="narration-f-personality">Personality</label>
+                        <textarea id="narration-f-personality" name="personality" rows="3" aria-describedby="narration-c-personality"></textarea>
+                        <span class="narration-count" id="narration-c-personality"></span>
+                    </div>
+                    <div class="narration-field">
+                        <label for="narration-f-style">Speech Style</label>
+                        <textarea id="narration-f-style" name="style" rows="3" aria-describedby="narration-c-style"></textarea>
+                        <span class="narration-count" id="narration-c-style"></span>
+                    </div>
+                </fieldset>
+                {# Read other narrators' history: shown and sent only when the live snapshot has read_all_history_supported: true. No history text is ever shown. #}
+                <fieldset class="narration-group is-wide narration-welcome narration-history" aria-describedby="narration-history-hint" hidden disabled>
+                    <legend>History</legend>
+                    <p class="hint" id="narration-history-hint">Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <div class="narration-field narration-book-summary">
+                        <div class="narration-check">
+                            <input id="narration-f-read-all-history" name="read_all_history" type="checkbox" aria-describedby="narration-f-read-all-history-hint">
+                            <label for="narration-f-read-all-history">Read other narrators’ history</label>
+                        </div>
+                        <span class="hint" id="narration-f-read-all-history-hint">When on, this narrator reads the loaded history of every other ordinary narrator, even those that have not opted in to share it. Recent excerpts are sent to this narrator's configured AI provider. Default off.</span>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group is-wide narration-welcome" aria-describedby="narration-welcome-hint">
+                    <legend>Welcome</legend>
+                    <p class="hint" id="narration-welcome-hint">Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <div class="narration-welcome-row">
+                        <div class="narration-field narration-check">
+                            <input id="narration-f-welcome-enabled" name="welcome_enabled" type="checkbox">
+                            <label for="narration-f-welcome-enabled">Welcome narration</label>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-welcome-cooldown">Welcome cooldown (minutes)</label>
+                            <input id="narration-f-welcome-cooldown" name="welcome_cooldown" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="4" aria-describedby="narration-f-welcome-cooldown-hint">
+                            <span class="hint" id="narration-f-welcome-cooldown-hint">Whole minutes from 1 to 1440 between welcomes. Kept while welcome narration is off.</span>
+                        </div>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group is-wide narration-welcome narration-book" aria-describedby="narration-book-hint">
+                    <legend>Book reading</legend>
+                    <p class="hint" id="narration-book-hint">When this narrator reads a book aloud, it reads a batch of lines, then comments once on them. Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <div class="narration-welcome-row">
+                        <div class="narration-field">
+                            <label for="narration-f-book-mode">After each comment</label>
+                            <select id="narration-f-book-mode" name="book_mode" aria-describedby="narration-f-book-mode-hint">
+                                <option value="auto">Auto: continue reading</option>
+                                <option value="stop">Stop: wait until resumed</option>
+                            </select>
+                            <span class="hint" id="narration-f-book-mode-hint">Auto keeps reading; Stop waits until you resume the reading.</span>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-book-lines">Lines per batch</label>
+                            <input id="narration-f-book-lines" name="book_lines_per_batch" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="32" aria-describedby="narration-f-book-lines-hint">
+                            <span class="hint" id="narration-f-book-lines-hint">Whole number of lines, 1 or more, read before each comment. Default 8.</span>
+                        </div>
+                    </div>
+                    <div class="narration-field narration-book-summary">
+                        <div class="narration-check">
+                            <input id="narration-f-books-only" name="books_only_narrator" type="checkbox" aria-describedby="narration-f-books-only-hint">
+                            <label for="narration-f-books-only">Book Menu summaries</label>
+                        </div>
+                        <span class="hint" id="narration-f-books-only-hint">When on, pressing the Chat key on its own while a book is open in the Book Menu asks this narrator for a short summary of that book. Reading aloud keeps the settings above. Default off.</span>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group is-wide narration-welcome narration-auto" aria-describedby="narration-auto-hint">
+                    <legend>Unprompted comments</legend>
+                    <p class="hint" id="narration-auto-hint">Random: a chance after each conversation turn. Bored: a chance once the game has been quiet for a while. Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <div class="narration-welcome-row">
+                        <div class="narration-field narration-check">
+                            <input id="narration-f-random-enabled" name="random_enabled" type="checkbox">
+                            <label for="narration-f-random-enabled">Random comments</label>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-random-chance">Random chance (%)</label>
+                            <input id="narration-f-random-chance" name="random_chance" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="3" aria-describedby="narration-f-random-chance-hint">
+                            <span class="hint" id="narration-f-random-chance-hint">1 to 100. Default 15.</span>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-random-cooldown">Random cooldown (turns)</label>
+                            <input id="narration-f-random-cooldown" name="random_cooldown" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" aria-describedby="narration-f-random-cooldown-hint">
+                            <span class="hint" id="narration-f-random-cooldown-hint">Turns after a random comment before the next, 0 to 10. Default 2.</span>
+                        </div>
+                    </div>
+                    <div class="narration-welcome-row">
+                        <div class="narration-field narration-check">
+                            <input id="narration-f-bored-enabled" name="bored_enabled" type="checkbox">
+                            <label for="narration-f-bored-enabled">Bored comments</label>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-bored-chance">Bored chance (%)</label>
+                            <input id="narration-f-bored-chance" name="bored_chance" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="3" aria-describedby="narration-f-bored-chance-hint">
+                            <span class="hint" id="narration-f-bored-chance-hint">1 to 100. Default 25. The game rolls this chance once the game has been quiet; the NPC idle speech chance does not apply to narrators.</span>
+                        </div>
+                    </div>
+                </fieldset>
+                <fieldset class="narration-group is-wide narration-welcome narration-auto" aria-describedby="narration-quest-hint">
+                    <legend>Quest comments</legend>
+                    <p class="hint" id="narration-quest-hint">When a quest objective is shown, completed or failed, an eligible nearby NPC may comment first. This narrator is only considered when no NPC comments. Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <div class="narration-welcome-row">
+                        <div class="narration-field narration-check">
+                            <input id="narration-f-quest-enabled" name="quest_comment_enabled" type="checkbox">
+                            <label for="narration-f-quest-enabled">Quest comments</label>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-quest-chance">Fallback chance (%)</label>
+                            <input id="narration-f-quest-chance" name="quest_comment_chance" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="3" aria-describedby="narration-f-quest-chance-hint">
+                            <span class="hint" id="narration-f-quest-chance-hint">Chance this narrator comments when no NPC does, 0 to 100. 0 never comments. Default 10.</span>
+                        </div>
+                        <div class="narration-field">
+                            <label for="narration-f-quest-cooldown">Shared quest comment cooldown (minutes)</label>
+                            <input id="narration-f-quest-cooldown" name="quest_comment_cooldown" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" aria-describedby="narration-f-quest-cooldown-hint">
+                            <span class="hint" id="narration-f-quest-cooldown-hint">Whole minutes from 1 to 60 after a quest comment before the next one can start. Default 3. Kept while quest comments are off. Shared with NPC quest comments: the selected narrator's value sets the one cooldown for everyone.</span>
+                        </div>
+                    </div>
+                </fieldset>
+                {# v24 private prompt texts. Each key is its own optional group: left as it is, the game keeps what it has; Clear sends an empty text. #}
+                <fieldset class="narration-group is-wide narration-welcome narration-private" aria-describedby="narration-private-hint narration-private-support" hidden disabled>
+                    <legend>Private narrator prompt</legend>
+                    <p class="hint" id="narration-private-hint">Optional texts for this narrator's own turns only. NPCs, bound objects and book reading never use them. A field left as it is keeps the stored text. Clear empties a field, so the narrator goes back to its default. Part of this narrator's edit: the game changes only after you approve the edit in CHIM Chat.</p>
+                    <p class="hint" id="narration-private-support"></p>
+                    {% for p in [
+                        {key: 'prompt_head', id: 'prompt-head', label: 'Author direction', rows: 4, hint: 'How the narrator should speak and behave on its own turns. Up to 2000 bytes.'},
+                        {key: 'goals', id: 'goals', label: 'Goals', rows: 3, hint: 'What the narrator is trying to do. Up to 1000 bytes.'},
+                        {key: 'oghma_knowledge_tags', id: 'oghma-tags', label: 'Oghma knowledge tags', rows: 2, hint: 'Comma-separated tags, the same syntax as an NPC’s Oghma knowledge tags. They choose which lore articles the narrator may use when it replies to you or comments on the scene on request, never on welcome, random, bored or quest comments. Up to 500 bytes.'},
+                        {key: 'welcome_prompt', id: 'welcome-prompt', label: 'Welcome request', rows: 2, hint: 'Leads the request for a welcome. The built-in rules (brief, recap only from recent dialogue and scene) still apply. Up to 600 bytes.'},
+                        {key: 'random_prompt', id: 'random-prompt', label: 'Random comment request', rows: 2, hint: 'Leads the request for a random comment. The built-in rules (only what the scene shows, invent nothing) still apply. Up to 600 bytes.'},
+                        {key: 'bored_prompt', id: 'bored-prompt', label: 'Bored comment request', rows: 2, hint: 'Leads the request for a bored comment. The built-in rules (only the scene, no question) still apply. Up to 600 bytes.'},
+                        {key: 'quest_comment_prompt', id: 'quest-prompt', label: 'Quest comment request', rows: 2, hint: 'Replaces only the middle of the quest comment request. It still uses only the quest facts, and the rules stay the same. Up to 600 bytes.'}
+                    ] %}
+                    <div class="narration-field narration-private-field">
+                        <div class="narration-private-head">
+                            <label for="narration-f-{{ p.id }}">{{ p.label }}</label>
+                            <button type="button" class="narration-private-clear" data-prompt-clear="{{ p.key }}" aria-label="Clear {{ p.label }}" aria-describedby="narration-s-{{ p.id }}">Clear</button>
+                        </div>
+                        <textarea id="narration-f-{{ p.id }}" name="{{ p.key }}" rows="{{ p.rows }}" spellcheck="true" aria-describedby="narration-h-{{ p.id }} narration-s-{{ p.id }} narration-c-{{ p.id }}"></textarea>
+                        <span class="hint" id="narration-h-{{ p.id }}">{{ p.hint }}</span>
+                        <span class="narration-private-state" id="narration-s-{{ p.id }}"></span>
+                        <span class="narration-count" id="narration-c-{{ p.id }}"></span>
+                    </div>
+                    {% endfor %}
+                </fieldset>
+            </div>
+            <div class="transfer-actions narration-dialog-actions">
+                <button type="button" id="narration-editor-cancel">Cancel</button>
+                <button type="submit" class="btn-save">Keep draft on this page</button>
+            </div>
+        </form>
+    </dialog>
+{% endif %}
+</div>

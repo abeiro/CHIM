@@ -1,0 +1,4339 @@
+<?php
+
+/**
+ * Owns the persisted behaviour settings: their types, defaults, validation, and where each one applies.
+ *
+ * Settings have dotted keys grouped by their first part (player., context.,
+ * memory., minime., stt., tts.). Each one is declared once in SETTINGS, with the levels
+ * where it may be set:
+ *
+ * - global: core_config_setting, or the default when nothing is stored;
+ * - profile: the "settings" object of a profile's metadata;
+ * - npc: the "settings" object of an NPC's metadata.
+ *
+ * The value that applies to an NPC is the first one found among its own
+ * value, its profile's (or, until the settings migration is applied, the
+ * default profile's when it has none), the stored global value and the
+ * default, skipping the levels the setting does not have.
+ * dialogue.private_thoughts.enabled is the exception: an exact JSON boolean
+ * on the NPC, then on the named profile assigned to that NPC, then Global, then off.
+ */
+
+declare(strict_types=1);
+
+namespace Chevo\Managers\ConfigManager;
+
+use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
+use Chevo\Core\DbManager\Database;
+use Chevo\Core\Entities\System\ConfigSetting;
+use Chevo\Core\Entities\System\LlmConnector;
+use Chevo\Core\Entities\System\Npc;
+use Chevo\Core\Entities\System\NpcDynamicBiography;
+use Chevo\Core\Entities\System\Profile;
+use Chevo\Drivers\Llm\LLMWrapper;
+use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chevo\Lib\Logger;
+use Chevo\Lib\PronunciationDictionary;
+use Chevo\Managers\BglManager\BglJobs;
+use Chevo\Managers\ContextManager\EventCommentCatalog;
+use Chevo\Managers\WorldManager\WorldManager;
+use InvalidArgumentException;
+use Throwable;
+
+final class ConfigManager
+{
+    public const LLM_DEFAULT = 'llm.background.default_connector_id';
+    public const CONVERSATION_MODE = 'llm.conversation_mode';
+    public const CONVERSATION_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
+    // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
+    public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
+    public const LLM_DECISIONS = 'llm.decisions_connector_id';
+    public const DIRECTOR_ENABLED = 'director.enabled';
+    // Automatic director (managers/TriggerManager/DirectorMoments.php): quiet moments may start short NPC scenes and rule speech.
+    public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
+    public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
+    public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
+    public const DIRECTOR_AUTO_MAX_PER_HOUR = 'director.auto.max_per_hour';
+    public const DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR = 'director.auto.max_judgements_per_hour';
+    public const DIRECTOR_AUTO_QUIET_SECONDS = 'director.auto.quiet_seconds';
+    // Interact (managers/InteractManager): the power, the free-text planner, its reach, plan size, NPC reaction and rate.
+    public const INTERACT_ENABLED = 'interact.enabled';
+    public const INTERACT_FREETEXT = 'interact.freetext';
+    public const INTERACT_MAX_RANGE = 'interact.max_range';
+    public const INTERACT_MAX_STEPS = 'interact.max_steps';
+    public const INTERACT_NPC_REACTION = 'interact.npc_reaction';
+    public const INTERACT_RATE_PER_MINUTE = 'interact.rate_per_minute';
+    public const LLM_DIRECTOR = 'llm.director_connector_id';
+    public const LLM_CHARACTER = 'llm.character_connector_id';
+    public const LLM_PLAYER_RESPEECH = 'llm.player_respeech_connector_id';
+    // The model that writes a chat Auto Chat line (PlayerGhostwrite). Inherits like player respeech.
+    public const LLM_PLAYER_AUTO_CHAT = 'llm.player_auto_chat_connector_id';
+    // Optional size rows on the connectors page. This build stores them and does not route tasks through them.
+    public const LLM_BACKGROUND_SMALL = 'llm.background.small_connector_id';
+    public const LLM_BACKGROUND_LARGE = 'llm.background.large_connector_id';
+    public const LLM_ROUTING_KEYS = [self::LLM_DEFAULT, self::LLM_DECISIONS, self::LLM_CHARACTER, self::LLM_PLAYER_RESPEECH, self::LLM_PLAYER_AUTO_CHAT];
+    public const SPEECH_TARGET_CONNECTOR_ID = 'speech.target_connector_id';
+    // Dialogue fallback (LLMFailover): the Global chat connector an NPC reply tries once when its profile names
+    // none, and how long the first attempt may take to send its first words while a fallback exists.
+    public const DIALOGUE_FALLBACK_CONNECTOR_ID = 'llm.dialogue_fallback_connector_id';
+    public const DIALOGUE_FIRST_TEXT_SECONDS = 'llm.dialogue_first_text_seconds';
+    // Chat connector two-step action resolution asks when the Jev Decisions choice cannot answer.
+    public const ACTION_RESOLUTION_CHAT_CONNECTOR_ID = 'llm.action_fallback_connector_id';
+    // When on, two-step action resolution asks only that chat connector and skips the Jev choice.
+    public const ACTION_RESOLUTION_CHAT_ALWAYS = 'llm.action_fallback_always';
+    // Typed choices (DecisionManager): the switch, the whole-call time limit and the lowest accepted top probability.
+    public const DECISIONS_ENABLED = 'decisions.enabled';
+    public const DECISIONS_CONFIDENCE_FLOOR = 'decisions.confidence_floor';
+    // Scene classification (SceneClassifier): both decisions.enabled and scene.classifier.enabled must be on.
+    public const SCENE_CLASSIFIER_ENABLED = 'scene.classifier.enabled';
+    public const SCENE_CLASSIFIER_CONNECTOR_ID = 'scene.classifier.connector_id';
+
+    public const PLAYER_RESPEECH = 'player.respeech';
+
+    // Distro assistant (managers/AssistantManager). Edited only from the assistant panel, so not published.
+    public const ASSISTANT_ENABLED = 'assistant.enabled';
+    public const ASSISTANT_IN_GAME = 'assistant.in_game';
+    public const ASSISTANT_NAME = 'assistant.name';
+    public const ASSISTANT_CONNECTOR_ID = 'assistant.connector_id';
+    public const ASSISTANT_TTS_CONNECTOR_ID = 'assistant.tts_connector_id';
+    public const ASSISTANT_VOICE = 'assistant.voice';
+    public const ASSISTANT_NAME_MAX = 40;
+    public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
+    // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
+    public const PLAYER_AUTO_CHAT = 'player.auto_chat';
+
+    public const PLAYER_TTS = 'player.tts';
+    public const PLAYER_INPUT_ASTERISKS = 'player.input_asterisks';
+    public const PLAYER_TTS_CONNECTOR_ID = 'player.tts_connector_id';
+    public const PLAYER_VOICE_ID = 'player.voice_id';
+    // The voice filter for the player's own synthesized lines; none (Off) sends the dry voice.
+    public const PLAYER_TTS_FILTER_PRESET = 'player.tts_filter_preset';
+    // Voices the player's vanilla dialogue-menu choices (PlayerMenuVoice); needs player.tts too.
+    public const PLAYER_MENU_VOICE = 'player.menu_voice';
+    public const PLAYER_MENU_VOICE_MODE = 'player.menu_voice_mode';
+    public const PLAYER_MENU_VOICE_WAIT = 'player.menu_voice_wait';
+    public const PLAYER_MENU_VOICE_SKIP_GOODBYE = 'player.menu_voice_skip_goodbye';
+    public const PLAYER_MENU_VOICE_COLD_WAIT_MS = 'player.menu_voice_cold_wait_ms';
+    // Voices game dialogue lines that have no voice file with the speaking NPC's own TTS voice (SilentLineVoice).
+    public const NPC_SILENT_VOICE = 'npc.silent_voice';
+    public const NPC_SILENT_VOICE_SCOPE = 'npc.silent_voice_scope';
+    public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
+    public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
+    /*
+     * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
+     * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
+     * default, applies. A value that the saved model cannot take (a language outside v3/Flash v2.5/Turbo v2.5; audio
+     * tags outside v3; speed or speaker boost on v3)
+     * is kept as saved and left out of the request, so switching the model or the connector and back loses nothing.
+     */
+    public const PLAYER_ELEVENLABS_MODEL_ID = 'player.elevenlabs.model_id';
+    public const PLAYER_ELEVENLABS_SPEED = 'player.elevenlabs.speed';
+    public const PLAYER_ELEVENLABS_STABILITY = 'player.elevenlabs.stability';
+    public const PLAYER_ELEVENLABS_SIMILARITY_BOOST = 'player.elevenlabs.similarity_boost';
+    public const PLAYER_ELEVENLABS_STYLE = 'player.elevenlabs.style';
+    public const PLAYER_ELEVENLABS_SPEAKER_BOOST = 'player.elevenlabs.use_speaker_boost';
+    public const PLAYER_ELEVENLABS_AUDIO_TAGS = 'player.elevenlabs.v3_audio_tags';
+    public const PLAYER_ELEVENLABS_LANGUAGE_CODE = 'player.elevenlabs.language_code';
+    public const PLAYER_ELEVENLABS_KEYS = [
+        self::PLAYER_ELEVENLABS_MODEL_ID, self::PLAYER_ELEVENLABS_SPEED, self::PLAYER_ELEVENLABS_STABILITY,
+        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, self::PLAYER_ELEVENLABS_STYLE, self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
+        self::PLAYER_ELEVENLABS_AUDIO_TAGS, self::PLAYER_ELEVENLABS_LANGUAGE_CODE,
+    ];
+    // The model the ElevenLabs driver uses when none is saved.
+    public const ELEVENLABS_DEFAULT_MODEL = 'eleven_multilingual_v2';
+    public const ELEVENLABS_MODELS = [
+        'eleven_multilingual_v2' => 'Multilingual v2', 'eleven_v3' => 'Eleven v3',
+        'eleven_flash_v2_5' => 'Flash v2.5', 'eleven_turbo_v2_5' => 'Turbo v2.5',
+    ];
+    // Models that accept a two-letter language_code; Multilingual v2 reads the language from the text.
+    public const ELEVENLABS_LANGUAGE_MODELS = ['eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'];
+    // Models that read v3 audio tags such as [whispers] instead of speaking them.
+    public const ELEVENLABS_AUDIO_TAG_MODELS = ['eleven_v3'];
+    // Eleven v3 takes no speed or speaker boost; the ElevenLabs driver never sends either to it.
+    public const ELEVENLABS_NO_SPEED_BOOST_MODELS = ['eleven_v3'];
+    // The ElevenLabs driver's own check for v3 audio tags text: bracketed tags such as "[whispers] [curious]".
+    public const ELEVENLABS_AUDIO_TAGS_PATTERN = '/^\[[^\[\]\x00-\x1f\x7f]{1,40}\](?:\s*\[[^\[\]\x00-\x1f\x7f]{1,40}\])*$/u';
+    public const ELEVENLABS_MAX_AUDIO_TAGS_BYTES = 200;
+    public const DIALOGUE_REPLY_LANGUAGE = 'dialogue.reply_language';
+    public const DIALOGUE_REPLY_LANGUAGE_FROM_VOICE = 'dialogue.reply_language_from_voice';
+    public const DIALOGUE_REPLY_WORD_TARGET = 'dialogue.reply_word_target';
+    public const DIALOGUE_ROLEPLAY_GUIDANCE = 'dialogue.roleplay_guidance';
+    // This NPC's own guidance. Absent or invalid keeps dialogue.roleplay_guidance, including a blank that suppresses it.
+    public const DIALOGUE_NPC_ROLEPLAY_GUIDANCE = 'dialogue.npc_roleplay_guidance';
+    // PrivateThoughts::SETTING. Exact JSON boolean only: the NPC, then its assigned named profile, then Global (see isExactLayeredFlag()).
+    public const DIALOGUE_PRIVATE_THOUGHTS_ENABLED = 'dialogue.private_thoughts.enabled';
+    public const DIALOGUE_COMPACT_PROMPT_INFO = 'dialogue.compact_prompt_info';
+    // The emotion words an NPC reply may use; an empty list leaves the choice to the model, as without the setting.
+    public const DIALOGUE_EMOTIONS = 'dialogue.emotions';
+    private const MAX_DIALOGUE_EMOTIONS = 32;
+    private const DIALOGUE_EMOTION_REGEX = '^[a-z][a-z_-]{0,31}(?![\s\S])';
+    // Inline narration parts for an NPC's ordinary direct answer, read only when the game opts in on that request (InlineNarration).
+    public const INLINE_NARRATION_MODE = 'dialogue.inline_narration.mode';
+    public const INLINE_NARRATION_MODES = ['disabled', 'text_only', 'npc', 'narrator'];
+    public const INLINE_NARRATION_STRIP_NPC_MARKS = 'dialogue.inline_narration.strip_npc_marks';
+    public const INLINE_NARRATION_PRESERVE_IN_CONTEXT = 'dialogue.inline_narration.preserve_in_context';
+    // Rechat responder policy over the game's opted-in exchange; game keeps the mode the game sent.
+    public const RECHAT_MODE = 'dialogue.rechat.mode';
+    public const RECHAT_MODES = ['game', 'tight', 'conversational', 'group', 'random'];
+    // Follow-ups speak to the NPC they answer; read when an exchange opens, off leaves routing as without it.
+    public const RECHAT_STRICT_REPLY = 'dialogue.rechat.strict_reply';
+    // Global and profile Rechat follow-up budget, frozen per exchange by DialogueRechatPolicy; unset leaves the game's limit and every follow-up.
+    public const RECHAT_FOLLOW_UP_LIMIT = 'dialogue.rechat.follow_up_limit';
+    public const RECHAT_FOLLOW_UP_CHANCE = 'dialogue.rechat.follow_up_chance';
+    // Profile-only permission for a Rechat continuation to list Go To Sleep or Toast. Default false.
+    // The donor catalog types RECHAT_ALLOW_ACTIONS as Profile scope and does not add an NPC scope.
+    // The donor seed stores allow_actions on. This default stays false: an unset profile is speech-only.
+    // The responder's assigned profile (before the settings migration, the fallback profile; after it,
+    // an unassigned NPC's compatibility values), else the NPC defaults profile. NPC metadata and a
+    // global row cannot turn it on. It is read from the database when that continuation is generated
+    // and again before its receipt, past the request's profile and NPC cache. The follow-up budget
+    // stays frozen on the root, the first answering NPC. Off keeps the continuation speech-only
+    // even when the game sends sleep_orders, toast and action_receipts.
+    public const RECHAT_ALLOW_ACTIONS = 'dialogue.rechat.allow_actions';
+    // Percent of acknowledged direct exchanges admitted for relationship evaluation; 100 admits every one.
+    public const RELATIONSHIP_UPDATE_CHANCE = 'relationships.update_chance';
+    // Off by default; on, a matched client loading an older save of the same playthrough keeps the latest learned checkpoint.
+    public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
+    // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
+    public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
+    // How many timeline branches each playthrough keeps before the oldest are purged.
+    public const TIMELINE_KEPT_BRANCHES = 'timeline.kept_branches';
+    public const COMPANION_COMMENTS_ENABLED = 'dialogue.companion_comments.enabled';
+    public const COMPANION_COMMENTS_CHANCE = 'dialogue.companion_comments.chance';
+    // Game events a nearby NPC may comment on, read for the speaking NPC; [] (the default) comments on none.
+    public const EVENT_COMMENTS_TYPES = 'dialogue.event_comments.types';
+    // How readily the speaking NPC comments: 50 keeps each event's chance, 0 silences it, 100 doubles the chance.
+    public const EVENT_COMMENTS_CHANCE = 'dialogue.event_comments.chance';
+    // The game events dialogue.event_comments.types may list, with the labels the settings page shows.
+    public const EVENT_COMMENT_TYPES = EventCommentCatalog::NPC_SELECTABLE;
+    // Per-event chance and cooldown overrides, keyed by event; an event left out uses EventCommentCatalog's defaults.
+    // Every selectable event, the default of dialogue.event_comments.types.
+    public const EVENT_COMMENT_DEFAULT_TYPES = ['mighty_kill', 'shout_learned', 'dragon_soul', 'level_up', 'bleedout', 'woke_up',
+        'fast_travel_arrival', 'location_entered', 'lockpick'];
+    public const EVENT_COMMENTS_RULES = 'dialogue.event_comments.rules';
+    // The longest cooldown one game event comment may have: a day.
+    public const MAX_EVENT_COMMENT_COOLDOWN = 86400;
+    // Seconds after an NPC's event comment before the same NPC may give another one.
+    public const EVENT_COMMENTS_NPC_COOLDOWN_SECONDS = 'dialogue.event_comments.npc_cooldown_seconds';
+    // Seconds between two unprompted lines (post-combat and event comments, bored lines) in one playthrough.
+    public const UNPROMPTED_MIN_GAP_SECONDS = 'dialogue.unprompted.min_gap_seconds';
+    // Most unprompted lines admitted in any 10 minutes of one playthrough; 0 sets no cap.
+    public const UNPROMPTED_MAX_PER_10_MINUTES = 'dialogue.unprompted.max_per_10_minutes';
+    // A follower may add one remark to two NPCs' conversation it overheard.
+    public const INTERJECTIONS_ENABLED = 'dialogue.interjections.enabled';
+    // Seconds between admitted combat barks of one playthrough, read for the speaking NPC.
+    public const COMBAT_BARK_COOLDOWN_SECONDS = 'dialogue.combat_barks.cooldown_seconds';
+    // Percent chance an idle check lets an NPC's bored line go ahead (BoredEventGate); 0, the default, never does and calls no provider.
+    public const BORED_EVENT_CHANCE = 'dialogue.bored_event.chance';
+    // Off by default. An NPC value replaces the profile, so explicit Off stays off.
+    public const AUTO_GREETING_ENABLED = 'dialogue.auto_greeting.enabled';
+    public const BOOK_COMMENTS_ENABLED = 'book.comments_enabled';
+    public const OGHMA_ENABLED = 'oghma.enabled';
+    public const OGHMA_MAX_ARTICLES = 'oghma.max_articles';
+    // Empty means native matching only. Asked only for an eligible unmatched explicit lore question, for a fixed 2500 ms.
+    public const OGHMA_ROUTING_CONNECTOR_ID = 'oghma.routing_connector_id';
+    // Off by default; on, the topic named like the current location, then like its hold, follows the line's topics.
+    public const OGHMA_FORCE_LOCATION = 'oghma.force_location';
+    // Off by default; on, the topic of the NPC's own stored race follows the line's and forced location topics.
+    public const OGHMA_FORCE_RACE = 'oghma.force_race';
+    // Dynamic Oghma: whether watched quest milestones are tracked and append to articles, and whether those appends only record.
+    public const OGHMA_UPDATES_ENABLED = 'oghma.updates.enabled';
+    public const OGHMA_UPDATES_SHADOW = 'oghma.updates.shadow';
+    // Gameplay Dynamic Oghma: who-knows-whom name tags, witnessed facts and rumors written from play (OghmaGameplayRules).
+    public const OGHMA_GAMEPLAY_ENABLED = 'oghma.gameplay.enabled';
+    public const OGHMA_GAMEPLAY_SHADOW = 'oghma.gameplay.shadow';
+    public const OGHMA_GAMEPLAY_KNOWS_ENABLED = 'oghma.gameplay.knows.enabled';
+    public const OGHMA_GAMEPLAY_KNOWS_TALK_DAYS = 'oghma.gameplay.knows.talk_days';
+    public const OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS = 'oghma.gameplay.knows.party_days';
+    public const OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY = 'oghma.gameplay.knows.relationship_affinity';
+    public const OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS = 'oghma.gameplay.knows.bgl_counts';
+    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF = 'oghma.gameplay.knows.heard_of';
+    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE = 'oghma.gameplay.knows.heard_of_per_line';
+    public const OGHMA_GAMEPLAY_KNOWS_MAX_NAMES = 'oghma.gameplay.knows.max_names_per_level';
+    public const OGHMA_GAMEPLAY_FACTS_DEATHS = 'oghma.gameplay.facts.deaths';
+    public const OGHMA_GAMEPLAY_FACTS_MURDER = 'oghma.gameplay.facts.crime_murder';
+    public const OGHMA_GAMEPLAY_FACTS_ASSAULT = 'oghma.gameplay.facts.crime_assault';
+    public const OGHMA_GAMEPLAY_FACTS_THEFT = 'oghma.gameplay.facts.crime_theft';
+    public const OGHMA_GAMEPLAY_FACTS_PICKPOCKET = 'oghma.gameplay.facts.crime_pickpocket';
+    public const OGHMA_GAMEPLAY_FACTS_PLACE_ARTICLES = 'oghma.gameplay.facts.place_articles';
+    public const OGHMA_GAMEPLAY_FACTS_MAX_PER_DAY = 'oghma.gameplay.facts.max_per_article_day';
+    public const OGHMA_GAMEPLAY_RUMORS_ENABLED = 'oghma.gameplay.rumors.enabled';
+    public const OGHMA_GAMEPLAY_RUMORS_HOLD_DAYS = 'oghma.gameplay.rumors.hold_days';
+    public const OGHMA_GAMEPLAY_RUMORS_FACTION_DAYS = 'oghma.gameplay.rumors.faction_days';
+    public const OGHMA_GAMEPLAY_RUMORS_NEIGHBOUR_DAYS = 'oghma.gameplay.rumors.neighbour_days';
+    public const OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS = 'oghma.gameplay.rumors.common_days';
+    public const OGHMA_GAMEPLAY_RUMORS_IN_PROMPT = 'oghma.gameplay.rumors.in_prompt';
+    public const OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS = 'oghma.gameplay.rumors.max_age_days';
+    public const OGHMA_GAMEPLAY_NPC_LEARNS = 'oghma.gameplay.npc.learns';
+    public const OGHMA_GAMEPLAY_NPC_TRACKED = 'oghma.gameplay.npc.tracked';
+    public const OGHMA_GAMEPLAY_WORKER_BATCH = 'oghma.gameplay.worker.batch';
+    public const OGHMA_GAMEPLAY_BGL_ENABLED = 'oghma.gameplay.bgl.enabled';
+    public const OGHMA_GAMEPLAY_BGL_FACTS = 'oghma.gameplay.bgl.facts';
+    public const OGHMA_GAMEPLAY_BGL_LETTERS = 'oghma.gameplay.bgl.letters';
+    public const OGHMA_GAMEPLAY_LORE_ENABLED = 'oghma.gameplay.lore.enabled';
+    public const OGHMA_GAMEPLAY_LORE_PER_LINE = 'oghma.gameplay.lore.per_line';
+    public const OGHMA_GAMEPLAY_PLACES_DISCOVERED = 'oghma.gameplay.places.discovered';
+    public const OGHMA_GAMEPLAY_BOOKS_ENABLED = 'oghma.gameplay.books.enabled';
+    public const OGHMA_GAMEPLAY_BOOKS_TOPICS_PER_BOOK = 'oghma.gameplay.books.topics_per_book';
+    public const OGHMA_GAMEPLAY_FOLLOWERS_ENABLED = 'oghma.gameplay.followers.enabled';
+    public const BOOK_PASSAGES_BEFORE_COMMENT = 'book.passages_before_comment';
+    public const DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT = 3;
+    // Off by default; only an NPC's assigned named profile enables it (isNamedProfileConsent()). It never generates a diary entry.
+    public const DIARY_LATEST_CONTEXT_ENABLED = 'diary.latest_context.enabled';
+    public const DIALOGUE_LANGUAGES = [
+        'auto' => 'Automatic',
+        'en' => 'English',
+        'de' => 'German',
+        'es' => 'Spanish',
+        'fr' => 'French',
+        'ja' => 'Japanese',
+        'it' => 'Italian',
+        'pt' => 'Portuguese',
+        'pl' => 'Polish',
+        'ru' => 'Russian',
+        'zh' => 'Chinese (Mandarin)',
+        'ko' => 'Korean',
+    ];
+    public const CONTEXT_MAX_EVENTS = 'context.max_events';
+    public const CONTEXT_MAX_TOKENS = 'context.max_tokens';
+    public const CONTEXT_HISTORY_MODE = 'context.history_mode';
+    // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
+    public const HISTORY_MODES = ['standard', 'compact'];
+    // Dates the history from its rows' game times: an index in the system message (standard) or dividers (compact).
+    public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
+    // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
+    public const CONTEXT_SKYRIM_START_DATE = 'context.skyrim_start_date';
+    // Rough "how long ago" labels for the history, in the same places; context.exact_timestamps takes precedence.
+    public const CONTEXT_ROUGH_TIMESTAMPS = 'context.rough_timestamps';
+    /**
+     * Boolean settings a pair write may replace only together, both keys at once.
+     *
+     * History keeps each member's global, profile and NPC scope. Runtime
+     * readers are unchanged: exact timestamps still take precedence over rough ones.
+     *
+     * @var list<list<string>>
+     */
+    public const BOOLEAN_SETTING_PAIRS = [
+        [self::CONTEXT_EXACT_TIMESTAMPS, self::CONTEXT_ROUGH_TIMESTAMPS],
+    ];
+    // Event types left out of the dialogue prompt's history only; capture, storage, memories and workers are unchanged.
+    public const CONTEXT_HISTORY_EXCLUDED_EVENT_TYPES = 'context.history_excluded_event_types';
+    // Ambient NPC-to-NPC kills (npc.action killed with ambient_combat true) left out of the prompt history only.
+    public const CONTEXT_HIDE_AMBIENT_COMBAT = 'context.hide_ambient_combat';
+    /** The built-in types a dialogue history admits that may be excluded; dialogue itself is protected. */
+    public const HISTORY_EXCLUDABLE_EVENT_TYPES = [
+        'ambient_dialogue', 'menu_dialogue', 'location', 'npc.action', 'player.action', 'book.read', 'time.skip', 'bgl.thought',
+        'bgl.conversation', 'editor.event',
+    ];
+    // A plugin's type is plugin.<plugin id>.<event name>, with ManifestReader's id (at most 64 characters) and
+    // event-name grammar. One ASCII expression serves PHP and the JSON Schema: the lookahead bounds the id alone,
+    // and (?![\s\S]) ends the match without accepting a final newline in either dialect.
+    private const PLUGIN_EVENT_TYPE_REGEX = '^plugin\.(?=[a-z0-9-]{1,64}\.)[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}(?![\s\S])';
+    private const MAX_HISTORY_EXCLUDED_EVENT_TYPES = 32;
+    // Sections and character fields the dialogue prompt leaves out for the answering NPC; nothing else changes.
+    public const CONTEXT_PROMPT_EXCLUDED_SECTIONS = 'context.prompt_excluded_sections';
+    /**
+     * The optional prompt sections and fields that may be left out, with what each holds.
+     * The answer format, action instructions, memories and history stay available.
+     */
+    public const PROMPT_EXCLUDABLE_SECTIONS = [
+        'roleplay_instructions' => 'the shared roleplay preamble',
+        'shared_roleplay_guidance' => 'the shared roleplay guidance for this NPC',
+        'world' => 'location, place, interior, hold, weather, date and time',
+        'world.location' => 'the named location',
+        'world.place' => 'where the player stands relative to a place',
+        'world.location_about' => 'the description of the location written on the Locations page',
+        'world.location_look' => 'the stored look of the place',
+        'world.interior' => 'whether the scene is indoors',
+        'world.hold' => 'the hold',
+        'world.weather' => 'the weather',
+        'world.date' => 'the game date',
+        'world.time' => 'the game time of day',
+        'knowledge' => 'the lore selected for the prompt',
+        'character.group' => "the group guidance of the NPC's profile",
+        'character.basic_summary' => "the NPC's short description and biography",
+        'character.personality' => "the NPC's personality",
+        'character.appearance' => "the NPC's written appearance",
+        'character.observed_appearance' => "the stored look of the NPC, apart from its written appearance",
+        'character.in_sight' => 'what the NPC can see from its own eyes, from the game scan of its line of sight',
+        'character.speech_style' => "the NPC's speech style",
+        'character.equipment' => "the NPC's stored equipment, already left out while a current inventory is known",
+        'character.identity' => "the NPC's sex and race",
+        'character.activity' => 'what the NPC is doing',
+        'character.condition' => "the NPC's health, stamina and magicka words",
+        'character.spells' => "the NPC's stored spells",
+        'character.skills' => "the NPC's authored skills text stored apart from its background, keeping the background",
+        'character.listener_skills' => "the game's private reading of the NPC's own level and skills on a typed line",
+        'character.occupation' => "the NPC's occupation",
+        'character.groups' => 'the factions the game says the NPC belongs to',
+        'character.goals' => "the NPC's goals",
+        'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
+        'character.middle_term_memory' => "the NPC's middle-term memory summary, keeping recalled memories",
+        'relationships' => "the author's relationships of the NPC to the people present",
+        'player_background' => "the background the player wrote for their own character",
+        'player_condition' => 'how the player looks, judged from the game when they spoke',
+        'player_identity' => "the player's race, sex and visible gear, read from the game",
+        'player_identity.equipment' => "the player's visibly worn and wielded gear",
+        'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
+        'quest_journal' => "the player's tracked quests, for a follower who was with the player",
+        'letter_correspondence' => 'letters the player and the NPC exchanged by courier and have not talked through yet',
+        'task_reminders' => "the author's open reminders for the NPC on a direct line",
+        'action_outcomes' => "what the game did with the NPC's recent actions, and actions it named that were never carried out",
+        'current_quest' => 'the title and briefing of an active quest the author cast the NPC in',
+        'quest_topics' => 'the authored topics of an active quest that the NPC gives, kept apart from current_quest',
+        'inventory' => 'the current inventory, with its descriptions-only form',
+        'nearby_actors' => 'the people near the NPC',
+        'nearby_creatures' => 'creatures, enemies and bodies near the player',
+        'nearby_actors.identity' => 'the sex and race of nearby actors',
+        'nearby_actors.current_activity' => 'observed combat and other states of nearby actors',
+        // Leaves out the names and descriptions together; the descriptions entry below keeps the names.
+        'nearby_actors.equipment' => "nearby NPCs' equipped items, with their descriptions",
+        'nearby_actors.equipment_descriptions' => "descriptions of nearby NPCs' equipped items, keeping their names",
+        // Leaves out the group names and their descriptions together; the descriptions entry below keeps the names.
+        'nearby_actors.factions' => "nearby people's public groups, with their descriptions",
+        'nearby_actors.faction_descriptions' => "descriptions of nearby people's public groups, keeping the group names",
+        'nearby_actors.power_awareness' => 'how strong nearby actors look to the NPC',
+        'nearby_actors.basic_summary' => "the player's background, when known to all, for an NPC beside the player, and nearby NPCs' public summaries",
+        'nearby_actors.appearance' => "the player's written physical description, for the NPC the player speaks to, and nearby NPCs' observable appearance",
+        'nearby_actors.custom_state' => 'short public, observable facts a plugin wrote for nearby actors',
+        'nearby_items' => 'the object under the crosshair',
+        // Leaves out both kinds of description below; it stays as it was, so a stored list keeps its meaning.
+        'nearby_items.item_descriptions' => 'descriptions of both the crosshair object and nearby loose objects, keeping their names',
+        'nearby_items.crosshair_description' => 'the description of the object under the crosshair, keeping its name',
+        'ground_items.item_descriptions' => 'descriptions of nearby loose objects, keeping their names',
+        'adventuring_party' => "the player's companions",
+        'points_of_interest' => 'the doors and passages the game lists',
+        'scene_notes' => "the Director's scene notes for the current load",
+        // Independent of nearby_actors and its keys: the NPC the player addresses is never a nearby actor row.
+        'dialogue_target.equipment' => 'the equipped items the game read for the NPC the player addresses, on a direct line',
+    ];
+    // Item names and location names the dialogue prompt does not show, as HerikaServer's ITEM_BLACKLIST and LOCATION_BLACKLIST.
+    public const CONTEXT_PROMPT_EXCLUDED_ITEMS = 'context.prompt_excluded_items';
+    public const CONTEXT_PROMPT_EXCLUDED_LOCATIONS = 'context.prompt_excluded_locations';
+    private const MAX_PROMPT_EXCLUDED_NAMES = 64;
+    private const MAX_PROMPT_EXCLUDED_NAME_LENGTH = 100;
+    public const CONTEXT_INCLUDE_AMBIENT_DIALOGUE = 'context.include.ambient_dialogue';
+    public const CONTEXT_INCLUDE_BOOK_READ = 'context.include.book_read';
+    public const CONTEXT_INCLUDE_NPC_ACTION = 'context.include.npc_action';
+    public const CONTEXT_INCLUDE_PLAYER_ACTION = 'context.include.player_action';
+    public const CONTEXT_INCLUDE_LOCATION = 'context.include.location';
+    public const CONTEXT_INCLUDE_TIME_SKIP = 'context.include.time_skip';
+    public const CONTEXT_INCLUDE_BGL_THOUGHT = 'context.include.bgl_thought';
+    public const CONTEXT_INCLUDE_BGL_CONVERSATION = 'context.include.bgl_conversation';
+    public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
+    // Quest text from the player's journal, for the followers who were with the player and nobody else.
+    public const CONTEXT_INCLUDE_QUEST_PROGRESS = 'context.include.quest_progress';
+    public const CONTEXT_INCLUDE_FIRST_MEETING = 'context.include.first_meeting';
+    public const CONTEXT_FIRST_MEETING_EXCHANGES = 'context.first_meeting.exchanges';
+    public const CONTEXT_INCLUDE_NEARBY_ITEMS = 'context.include.nearby_items';
+    public const CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.nearby_items_descriptions_only';
+    public const CONTEXT_INCLUDE_POWER_AWARENESS = 'context.include.power_awareness';
+    // The player's race, sex and visible worn and wielded gear, as the game reads them for each line.
+    public const CONTEXT_INCLUDE_PLAYER_IDENTITY = 'context.include.player_identity';
+    // The answering NPC's current werewolf or vampire lord form, from its validated voice state (ActorVoiceState).
+    public const CONTEXT_INCLUDE_TRANSFORMATION_STATE = 'context.include.transformation_state';
+    public const CONTEXT_GROUP_NEARBY_ITEMS = 'context.group_nearby_items';
+    public const CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.inventory_items_descriptions_only';
+    public const CONTEXT_INCLUDE_LISTENER_FACTIONS = 'context.include.listener_factions';
+    // Off by default. A live read, like nearby items: a change during the turn is what the prompt uses.
+    public const CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS = 'context.include.nearby_actor_factions';
+    // Opt-in: the answering follower's displayed journal objectives on its ordinary direct lines.
+    public const CONTEXT_INCLUDE_ACTIVE_QUESTS = 'context.include.active_quests';
+    // Opt-in: one approved opening sound on ordinary replies and Rechat, spoken only by that NPC.
+    public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
+    // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
+    public const CONTEXT_PICKUP_MIN_VALUE = 'context.pickup_min_value';
+    // Read by the context/event endpoint before a spell cast is stored; see SpellCastPolicy.
+    public const CONTEXT_RECORD_NPC_SPELL_CASTS = 'context.record.npc_spell_casts';
+    public const CONTEXT_RECORD_IGNORED_SPELLS = 'context.record.ignored_spells';
+    private const MAX_IGNORED_SPELLS = 64;
+    private const MAX_SPELL_NAME_LENGTH = 128;
+    public const MEMORY_COMPACT_SCENE_HISTORY = 'memory.compact_scene_history';
+    public const MEMORY_COMPACT_SCENE_HISTORY_LIMIT = 'memory.compact_scene_history.limit';
+    // Memories between the middle-term summary and the start of the history added to a standard-history prompt.
+    public const MEMORY_GAP_MEMORIES_LIMIT = 'memory.gap_memories.limit';
+    public const MEMORY_SUMMARY_ENABLED = 'memory.summary.enabled';
+    // Stored legacy summary route. It is outside the typed settings API.
+    public const MEMORY_SUMMARY_LLM_CONNECTOR_ID = 'memory.summary.llm_connector_id';
+    // Retired stored rows. Context windows use fixed sizes and do not read these.
+    public const MEMORY_WINDOW_GAMETS = 'memory.window.gamets';
+    public const MEMORY_WINDOW_MIN_EVENTS = 'memory.window.min_events';
+    public const MEMORY_WINDOW_SETTLE_GAMETS = 'memory.window.settle_gamets';
+    public const MIDDLE_TERM_ENABLED = 'memory.middle_term.enabled';
+    public const MIDDLE_TERM_LLM_CONNECTOR_ID = 'memory.middle_term.llm_connector_id';
+    public const MIDDLE_TERM_MIN_MEMORIES = 'memory.middle_term.min_memories';
+    public const MIDDLE_TERM_KEEP = 'memory.middle_term.keep';
+    public const BIOGRAPHY_DYNAMIC_ENABLED = 'biography.dynamic.enabled';
+    // Retired: the dynamic profile counts events now. A stored row stays and is ignored.
+    public const BIOGRAPHY_DYNAMIC_MIN_MEMORIES = 'biography.dynamic.min_memories';
+    // When a dynamic profile update is due, and how much event history one update reads.
+    public const BIOGRAPHY_DYNAMIC_MIN_EVENTS = 'biography.dynamic.min_events';
+    // Fewest new events any update needs, Update profile now included; Force update ignores it.
+    public const BIOGRAPHY_DYNAMIC_MIN_UPDATE_EVENTS = 'biography.dynamic.min_update_events';
+    public const BIOGRAPHY_DYNAMIC_MAX_EVENTS = 'biography.dynamic.max_events';
+    public const BIOGRAPHY_DYNAMIC_MAX_EVENT_TOKENS = 'biography.dynamic.max_event_tokens';
+    public const BIOGRAPHY_DYNAMIC_MIN_INTERVAL_HOURS = 'biography.dynamic.min_interval_hours';
+    // Whether NPCs whose Dynamic profile is "inherit" (core_npc.dynamic_profile NULL) have a dynamic profile.
+    public const BIOGRAPHY_DYNAMIC_NPC_DEFAULT = 'biography.dynamic.npc_default';
+    // The profile fields the dynamic profile may update; the same key as NpcDynamicBiography::PROFILE_SETTING.
+    public const BIOGRAPHY_DYNAMIC_FIELDS = NpcDynamicBiography::PROFILE_SETTING;
+    // Empty uses the Characters & World model, as before this setting existed.
+    public const BIOGRAPHY_GENERATION_CONNECTOR_ID = 'biography.generation.connector_id';
+    public const QUEST_CREATION_ENABLED = 'quest.creation.enabled';
+    public const QUEST_CREATION_CONNECTOR_ID = 'quest.creation.connector_id';
+    // Automatic first biography for blank NPCs once they have spoken enough lines (donor AUTOFILL_CUSTOM_PROFILES*).
+    public const BIOGRAPHY_AUTOFILL_ENABLED = 'biography.autofill.enabled';
+    public const BIOGRAPHY_AUTOFILL_MIN_LINES = 'biography.autofill.min_lines';
+    public const MEMORY_RECALL_ENABLED = 'memory.recall.enabled';
+    public const MEMORY_RECALL_LIMIT = 'memory.recall.limit';
+    public const MINIME_ENABLED = 'minime.enabled';
+    public const MINIME_URL = 'minime.url';
+    // On (default), MiniMe's NO_TRIGGER answer leaves the turn without actions. Off, actions are always offered.
+    public const MINIME_ACTION_TRIGGER = 'minime.action_trigger';
+    public const STT_CONNECTOR_ID = 'stt.connector_id';
+    // Open mic (hands-free speech input). The game reads these through GET /api/v1/speech/open-mic; see drivers/stt/PLAN.md.
+    public const OPEN_MIC_ENABLED = 'speech.open_mic.enabled';
+    public const OPEN_MIC_END_DELAY_MS = 'speech.open_mic.end_delay_ms';
+    public const OPEN_MIC_MIN_SPEECH_MS = 'speech.open_mic.min_speech_ms';
+    public const OPEN_MIC_MARGIN_DB = 'speech.open_mic.margin_db';
+    public const OPEN_MIC_NPC_VOICE_POLICY = 'speech.open_mic.npc_voice_policy';
+    public const OPEN_MIC_PAUSE_IN_COMBAT = 'speech.open_mic.pause_in_combat';
+    public const OPEN_MIC_LOUDNESS_SPEECH_MODE = 'speech.open_mic.loudness_speech_mode';
+    public const OPEN_MIC_DEVICE_ID = 'speech.open_mic.device_id';
+    public const OPEN_MIC_NOISE_FLOOR_DBFS = 'speech.open_mic.noise_floor_dbfs';
+    public const OPEN_MIC_SPEECH_LEVEL_DBFS = 'speech.open_mic.speech_level_dbfs';
+    public const OPEN_MIC_MAX_PER_MINUTE = 'speech.open_mic.max_per_minute';
+    // Every open mic setting, in the order GET /api/v1/speech/open-mic answers them.
+    public const OPEN_MIC_KEYS = [
+        self::OPEN_MIC_ENABLED, self::OPEN_MIC_END_DELAY_MS, self::OPEN_MIC_MIN_SPEECH_MS, self::OPEN_MIC_MARGIN_DB,
+        self::OPEN_MIC_NPC_VOICE_POLICY, self::OPEN_MIC_PAUSE_IN_COMBAT, self::OPEN_MIC_LOUDNESS_SPEECH_MODE,
+        self::OPEN_MIC_DEVICE_ID, self::OPEN_MIC_NOISE_FLOOR_DBFS, self::OPEN_MIC_SPEECH_LEVEL_DBFS, self::OPEN_MIC_MAX_PER_MINUTE,
+    ];
+    // Transcript checks for every speech input (push-to-talk and open mic).
+    public const SPEECH_ECHO_GUARD = 'speech.echo_guard';
+    public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
+    public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
+    public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
+    // The Global connectors of NPC dialogue, voice and vision; read only once the settings migration is applied.
+    public const DIALOGUE_CONNECTORS = [
+        'standard' => 'dialogue.connector.standard',
+        'fast' => 'dialogue.connector.fast',
+        'powerful' => 'dialogue.connector.powerful',
+        'experimental' => 'dialogue.connector.experimental',
+    ];
+    public const NPC_TTS_CONNECTOR_ID = 'tts.npc_connector_id';
+    /**
+     * Stored keys the typed API no longer reads or writes. Exact spelling only.
+     * Existing rows may stay in the table. The summary worker still reads its legacy connector row.
+     *
+     * @var list<string>
+     */
+    /**
+     * Keys that were once retired, NPC or profile rows included, and are live global settings again.
+     * An NPC or profile row, or a stored profile preset entry, of one stays stored and is skipped.
+     */
+    public const GLOBAL_AGAIN_SETTING_KEYS = [
+        'minime.action_trigger',
+    ];
+    public const RETIRED_SETTING_KEYS = [
+        'biography.generation.enabled',
+        'biography.auto_lock.enabled',
+        'dialogue.connector.compatibility',
+        'tts.npc_compatibility',
+        'mcp.enabled',
+        'mcp.allow_writes',
+        'scene.classifier.legacy_enabled',
+        'scene.classifier.legacy_connector_id',
+        self::MEMORY_SUMMARY_LLM_CONNECTOR_ID,
+        self::MEMORY_WINDOW_GAMETS,
+        self::MEMORY_WINDOW_MIN_EVENTS,
+        self::MEMORY_WINDOW_SETTLE_GAMETS,
+        'dialogue.lines.first_min_characters',
+        'dialogue.lines.later_min_characters',
+        'dialogue.lines.max_characters',
+        'dialogue.lines.min_cut_characters',
+        'npc.voice.automatic_actor_effects',
+        'dialogue.rechat.jev_decision',
+        'dialogue.rechat.jev_connector_id',
+        'dialogue.rechat.end_conversation_cooldown',
+        // Removed audiobook filter for book passages; passages use the reader's own voice filter.
+        'book.reading_voice',
+        // Fixed recall tuning. Stored rows and preset entries under these exact names stay and are ignored.
+        'memory.recall.threshold',
+        'memory.recall.post_threshold',
+        'memory.recall.trigger_floor',
+        'memory.fts.threshold',
+        'memory.recall.weight.recency',
+        'memory.recall.weight.people',
+        'memory.recall.weight.place',
+        'memory.recall.weight.emotion',
+        'memory.recall.weight.importance',
+        'memory.recall.recency_half_life_days',
+        'memory.recall.time_labels',
+        self::BIOGRAPHY_DYNAMIC_MIN_MEMORIES,
+        'MEMORY_RECALL_THRESHOLD',
+        'MEMORY_POST_RECALL_THRESHOLD',
+        'MEMORY_FTS_THRESHOLD',
+        'translation.provider',
+        'translation.endpoint',
+        'translation.npc_subtitles',
+        'translation.npc_audio',
+        'translation.npc_save',
+        'translation.npc_source_language',
+        'translation.npc_target_language',
+        'translation.player_audio',
+        'translation.player_save',
+        'translation.player_source_language',
+        'translation.player_target_language',
+        // The old global writer switch. A stored false stays in the table and does not pause summaries.
+        'memory.middle_term.llm_enabled',
+        // Oghma no longer reads these. Exact stored rows and unchanged metadata stay; retrieval uses the fixed behavior.
+        'oghma.implicit_location',
+        'oghma.topic_count',
+        'oghma.multilingual_routing',
+        'oghma.extractor_fallback',
+        'oghma.extractor_timeout_ms',
+        // Action resolution has one path: the reply names an intent and the resolver fills the action wherever the game
+        // reads dialogue.action. Stored single or two_step rows and preset entries stay and are ignored.
+        'dialogue.action_resolution',
+        'speech.target_enabled',
+        'diagnostics.reply_trace.enabled',
+        'minime.timeout_ms',
+        'decisions.timeout_ms',
+        'memory.embedding.dimensions',
+        'memory.embedding.enabled',
+        'MEMORY_EMBEDDING_DIMENSIONS',
+    ];
+    public const VISION_CONNECTOR_ID = 'vision.connector_id';
+    // Use Soul Gaze stays off until this server switch is turned on. The game flag alone does not offer it.
+    public const USE_SOULGAZE_AUTHORIZED = 'actions.use_soulgaze.authorized';
+    // Background vision: looks of NPCs and places described from frames the game sends while the player is idle.
+    public const VISION_BACKGROUND_ENABLED = 'vision.background.enabled';
+    public const VISION_BACKGROUND_INTERVAL_SECONDS = 'vision.background.interval_seconds';
+    public const VISION_BACKGROUND_CALLS_PER_HOUR = 'vision.background.calls_per_hour';
+    public const VISION_BACKGROUND_SUBJECTS_PER_SESSION = 'vision.background.subjects_per_session';
+    public const VISION_BACKGROUND_NPC_REFRESH_HOURS = 'vision.background.npc_refresh_hours';
+    public const VISION_BACKGROUND_LOCATION_REFRESH_HOURS = 'vision.background.location_refresh_hours';
+    // Soulgaze gallery: keep the frames the player asked for (key, chat menu, Use Soul Gaze), and how much space it may take.
+    public const VISION_GALLERY_KEEP_IMAGES = 'vision.gallery.keep_images';
+    public const VISION_GALLERY_MAX_MEGABYTES = 'vision.gallery.max_megabytes';
+    // NPC perception: the game's point-of-view scan of what an NPC can see, read into that NPC's prompt.
+    public const PERCEPTION_ENABLED = 'perception.enabled';
+    public const PERCEPTION_MAX_AGE_MINUTES = 'perception.max_age_minutes';
+    public const PERCEPTION_IMAGE_MODE = 'perception.image.mode';
+    public const PERCEPTION_IMAGE_COOLDOWN_MINUTES = 'perception.image.cooldown_minutes';
+    public const PERCEPTION_IMAGE_CALLS_PER_HOUR = 'perception.image.calls_per_hour';
+    public const PERCEPTION_NOTICE_ENABLED = 'perception.notice.enabled';
+    // Background Life: who is on the roster, how each NPC is run, and how often positions are read.
+    public const BGL_ENABLED = 'bgl.enabled';
+    // Automatic roster admission after enough shared observations (donor BGL_AUTO_ENROLL_*).
+    public const BGL_AUTO_ENROLL_ENABLED = 'bgl.auto_enroll.enabled';
+    public const BGL_AUTO_ENROLL_MIN_EVENTS = 'bgl.auto_enroll.min_events';
+    public const BGL_SCHEDULE = 'bgl.schedule';
+    public const BGL_CONTROL = 'bgl.control';
+    public const BGL_RELATION = 'bgl.relation';
+    // Per NPC only. Unset stays on, so a daily companion keeps the letters it could already write.
+    public const BGL_LETTERS = 'bgl.letters';
+    // Per NPC only. Donor background_life_commands, but unset stays on so a run that already travels or trades still does.
+    public const BGL_AUTO_ACTIONS = 'bgl.auto_actions';
+    public const BGL_LLM_CONNECTOR_ID = 'bgl.llm_connector_id';
+    // The master switch of Background Life's model requests; off keeps the connector and the roster.
+    public const BGL_LLM_ENABLED = 'bgl.llm_enabled';
+    public const BGL_TRACK_MAX_AGE_HOURS = 'bgl.track.max_age_hours';
+    public const BGL_TRACK_DRIVE_MAX_AGE_HOURS = 'bgl.track.drive_max_age_hours';
+    // This NPC only. Off keeps the observed or driven age; on caps that age at one game hour.
+    public const BGL_TRACK_HOURLY = 'bgl.track.hourly';
+    public const BGL_STANDARD_PERIOD_HOURS = 'bgl.standard.period_hours';
+    public const BGL_BUDGET_CALLS_PER_HOUR = 'bgl.budget.calls_per_hour';
+    // The courier that carries the player's letters to Background Life NPCs: its fee, travel time, patience and daily limit.
+    public const BGL_COURIER_FEE = 'bgl.courier.fee';
+    public const BGL_COURIER_DELAY_HOURS = 'bgl.courier.delay_hours';
+    public const BGL_COURIER_TIMEOUT_SECONDS = 'bgl.courier.timeout_seconds';
+    public const BGL_COURIER_DAILY_LIMIT = 'bgl.courier.daily_limit';
+    // Background Life economy: whether an NPC works and trades, its job, and the server's prices and caps.
+    public const BGL_ECONOMY = 'bgl.economy';
+    public const BGL_JOB = 'bgl.job';
+    // Background Life: what a miner or farmer brings back from a shift, by the item's in-game name (for example Iron Ore).
+    public const BGL_JOB_ITEM = 'bgl.job_item';
+    // Background Life drive mode: the place a driven NPC goes back to with return_home.
+    public const BGL_HOME = 'bgl.home';
+    public const BGL_DIALOGUE_RETURN_HOME = 'bgl.dialogue_return_home';
+    // Dialogue travel_to: the NPC may lead the player to a place the game attested, through a Background Life drive.
+    public const BGL_DIALOGUE_TRAVEL_TO = 'bgl.dialogue_travel_to';
+    // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
+    public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
+    public const BGL_ENCOUNTER_INITIATE = 'bgl.encounter.initiate';
+    public const BGL_ENCOUNTER_LETHAL = 'bgl.encounter.lethal';
+    public const BGL_ENCOUNTER_LOOT = 'bgl.encounter.loot';
+    public const BGL_ENCOUNTER_PREFERENCES = [
+        self::BGL_ENCOUNTER_PARTICIPATE,
+        self::BGL_ENCOUNTER_INITIATE,
+        self::BGL_ENCOUNTER_LETHAL,
+        self::BGL_ENCOUNTER_LOOT,
+    ];
+    public const BGL_NEEDS_MAX_AWAKE_HOURS = 'bgl.needs.max_awake_hours';
+    public const BGL_TRADE_SELL_FACTOR = 'bgl.trade.sell_factor';
+    public const BGL_TRADE_BUY_FACTOR = 'bgl.trade.buy_factor';
+    public const BGL_TRADE_MAX_VALUE = 'bgl.trade.max_value';
+    public const BGL_TRADE_MAX_PER_DAY = 'bgl.trade.max_per_day';
+    public const BGL_ANOMALY_GOLD_DELTA = 'bgl.anomaly.gold_delta';
+    // Relationship evaluation: its switch and its own connector, which falls back to Characters & World, then the default.
+    public const RELATIONSHIP_EVALUATION_ENABLED = 'relationship.evaluation.enabled';
+    public const RELATIONSHIP_EVALUATION_CONNECTOR_ID = 'relationship.evaluation.connector_id';
+    // Quest Engine: its switch, its own connector (0 is none, with no fallback) and what may move its quests forward.
+    public const QUEST_ENGINE_ENABLED = 'quest.engine.enabled';
+    public const QUEST_ENGINE_CONNECTOR_ID = 'quest.engine.connector_id';
+    public const QUEST_DIALOGUE_INTENT_ENABLED = 'quest.dialogue_intent.enabled';
+    public const QUEST_AI_PROGRESSION_ENABLED = 'quest.ai_progression.enabled';
+    public const QUEST_PLAYER_ONLY_ADVANCEMENT = 'quest.player_only_advancement';
+    // Vanilla quests: whether the game may ask which offered vanilla dialogue line the player meant, and whether that only logs.
+    public const QUEST_VANILLA_ENABLED = 'quest.vanilla.enabled';
+    public const QUEST_VANILLA_SHADOW = 'quest.vanilla.shadow';
+    public const QUEST_VANILLA_SCOPE = 'quest.vanilla.scope';
+    public const QUEST_VANILLA_CONFIRM = 'quest.vanilla.confirm';
+    public const QUEST_VANILLA_MAX_RUNS_PER_HOUR = 'quest.vanilla.max_runs_per_hour';
+    // Off by default; on, this NPC may be chosen to comment on a quest, at this percent chance. A miss only leaves the narrator's own, separately gated comment.
+    public const QUEST_NPC_COMMENTS_ENABLED = 'quest.npc_comments.enabled';
+    public const QUEST_NPC_COMMENTS_CHANCE = 'quest.npc_comments.chance';
+    public const QUEST_NPC_COMMENTS_COOLDOWN_MINUTES = 'quest.npc_comments.cooldown_minutes';
+    // Named places: whether the scene says which place the player is at or near, and how far "near" and "around" reach.
+    public const LOCATION_VICINITY = 'location.vicinity';
+    public const LOCATION_NEAR_RADIUS = 'location.near_radius';
+    public const LOCATION_AROUND_RADIUS = 'location.around_radius';
+    /**
+     * off: no work or trade; simulate: deals are checked and written to the ledger, nothing changes in the game;
+     * real: the same checks, then the game moves the gold and items (bgl.transfer).
+     */
+    public const BGL_ECONOMIES = ['off', 'simulate', 'real'];
+    /** standard: a run every 8 game hours with actions; daily: once a game day, thoughts and letters only. */
+    public const BGL_SCHEDULES = ['standard', 'daily'];
+    /** observe: vanilla packages, BGL never moves the NPC; drive: BGL runs the NPC through CHIM packages. */
+    public const BGL_CONTROLS = ['observe', 'drive'];
+    /** detached: never met the player; companion: spouse, follower or steward, whose orders BGL carries out. */
+    public const BGL_RELATIONS = ['detached', 'companion'];
+
+    // The levels where a setting may be set, from the broadest to the narrowest.
+    public const SCOPE_GLOBAL = 'global';
+    public const SCOPE_PROFILE = 'profile';
+    public const SCOPE_NPC = 'npc';
+
+    // Where a value came from, as explain() reports it: one of the scopes, the NPC defaults profile, or the default.
+    public const SOURCE_DEFAULT = 'default';
+    public const SOURCE_NPC_DEFAULTS = 'npc_defaults';
+
+    /**
+     * The core_profiles.settings_role of the server-owned NPC defaults profile: one empty, undeletable row.
+     *
+     * Its profile-scoped settings sit between an NPC's profile level (its
+     * assigned profile; while unassigned the legacy default profile, or once
+     * migrated the kept compatibility values) and Global. It is never
+     * assigned, listed, copied or given connectors; its settings are edited
+     * one key at a time like any profile's.
+     */
+    public const NPC_DEFAULTS_ROLE = 'npc_defaults';
+
+    // The metadata object of profiles and NPCs that holds their overrides, by setting key.
+    public const OVERRIDES_FIELD = 'settings';
+
+    /**
+     * The reserved core_config_setting row SettingsMigration writes when it applies the Global → profile → character model.
+     *
+     * It is not a setting: normalizeKey() refuses it, so the editor and the
+     * config API can neither list nor change it. While it is absent an NPC
+     * without a profile inherits the default profile's settings; once it is
+     * there it inherits Global (settingsFallbackProfileId()).
+     */
+    public const SETTINGS_MIGRATION_KEY = 'settings.migration';
+
+    /**
+     * Reserved core_config_setting row a fresh database stores as true.
+     *
+     * It is not a setting: normalizeKey() refuses it, so the editor neither
+     * lists nor changes it. NpcDialogueModel::globalOnly() is true only when
+     * the stored value is boolean true. Dialogue then uses the Global chat
+     * connectors before the settings migration. Absent or false keeps the
+     * default-profile route. Existing databases do not receive the row.
+     */
+    public const DIALOGUE_GLOBAL_ONLY = 'dialogue.connector.global_only';
+
+    // Per-mode ownership is stored when a user edits a Global chat route.
+    public const DIALOGUE_GLOBAL_SELECTION_PREFIX = 'internal.dialogue.selected.';
+
+    /**
+     * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
+     *
+     * It keeps the default profile's values of profile-only settings (such as
+     * dialogue.roleplay_guidance), which no character override can hold. The
+     * resolver reads it as the NPC's profile level, for profile-only settings
+     * and only while the NPC has no profile and the migration is applied.
+     */
+    public const COMPAT_PROFILE_FIELD = 'settings_profile_compat';
+
+    private const MAX_ROLEPLAY_GUIDANCE_LENGTH = 4000;
+
+    private const GLOBAL_ONLY = [self::SCOPE_GLOBAL];
+    private const EVERY_SCOPE = [self::SCOPE_GLOBAL, self::SCOPE_PROFILE, self::SCOPE_NPC];
+    // Named profiles and the NPC defaults profile only: no Global row, no NPC override.
+    private const PROFILE_ONLY = [self::SCOPE_PROFILE];
+    // Ordinary group settings: one Global value that a named profile may override; never set on an NPC.
+    private const GLOBAL_AND_PROFILE = [self::SCOPE_GLOBAL, self::SCOPE_PROFILE];
+    // One profile value an NPC may replace. No global row.
+    private const PROFILE_AND_NPC = [self::SCOPE_PROFILE, self::SCOPE_NPC];
+
+    // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
+    // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
+    public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    public const DIARY_PROMPT = 'diary.prompt';
+    public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
+        . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
+
+    /**
+     * Every setting, declared once: type, accepted range, default, scopes and a short description for the UI.
+     *
+     * @var array<string, array{type: string, default: mixed, scopes: list<string>, description: string, range?: array{0: int|float, 1: int|float}, choices?: list<string>, choice_labels?: list<string>}>
+     */
+    private const SETTINGS = [
+        self::ASSISTANT_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Shows the distro assistant on the web pages.',
+        ],
+        self::ASSISTANT_IN_GAME => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Lets the player talk to the distro assistant in game.',
+        ],
+        self::ASSISTANT_NAME => [
+            'type' => 'display_name', 'default' => 'Distro Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'The name the assistant uses on the web pages and in game.',
+        ],
+        self::ASSISTANT_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Chat connector the assistant uses. Empty uses the large background model, else the default background model.',
+        ],
+        self::ASSISTANT_TTS_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'TTS connector for the assistant in game. Empty uses the NPC voice connector.',
+        ],
+        self::ASSISTANT_VOICE => [
+            'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Voice ID for the assistant in game. Empty uses the connector default.',
+        ],
+        self::CONVERSATION_MODE => [
+            'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Active chat mode for new dialogue exchanges. Rotate can choose a different saved chat connector for an ordinary NPC reply.',
+        ],
+        self::DIALOGUE_CONNECTOR_ROTATE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Choose one configured chat model for each eligible exchange in Rotate mode.',
+        ],
+        self::LLM_DEFAULT => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Default background model. Chat uses profile slots.',
+        ],
+        self::LLM_BACKGROUND_SMALL => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Default for small background tasks without a task connector.',
+        ],
+        self::LLM_BACKGROUND_LARGE => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Default for large background tasks without a task connector. Explicit Off still applies.',
+        ],
+        self::LLM_DECISIONS => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for typed choices. Empty is off. A saved chat connector is left as stored and is not asked.',
+        ],
+        self::DIALOGUE_FALLBACK_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Chat connector an NPC reply tries once when its chat model is down, returns an error, or is slower than the first-reply deadline. An NPC profile\'s own fallback connector comes first. Empty means only profile fallbacks.',
+        ],
+        self::DIALOGUE_FIRST_TEXT_SECONDS => [
+            'type' => 'int', 'range' => [0, 120], 'default' => 15, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds an NPC reply waits for the chat model\'s first words before it switches to the fallback connector. Applies only when a fallback connector is set. 0 waits for the model\'s usual time limits.',
+        ],
+        self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Chat connector two-step action resolution asks when the Jev Decisions connector is not set, fails, times out or gives an unusable answer. Empty means no fallback. A Jev connector is not asked here.',
+        ],
+        self::ACTION_RESOLUTION_CHAT_ALWAYS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Jev Decisions connector. Needs a chat fallback connector; without one the Jev choice is used as usual.',
+        ],
+        self::SPEECH_TARGET_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for ambiguous push-to-talk. Leave empty to use local targeting. A saved chat connector is left as stored and is not asked. The Decisions switch does not turn this off.',
+        ],
+        self::DECISIONS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. Ambiguous push-to-talk still asks its own connector.',
+        ],
+        // The whole-call limit is TypedChoice::TIMEOUT_MS. A stored decisions.timeout_ms row is ignored.
+        self::DECISIONS_CONFIDENCE_FLOOR => [
+            'type' => 'float', 'range' => [0.0, 1.0], 'default' => 0.5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lowest probability the most likely option of a typed choice needs; below it, the fallback is used.',
+        ],
+        // Off and unset by default. A cue needs both this switch and Decisions, and never another connector.
+        self::SCENE_CLASSIFIER_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'With Decisions on, lets the scene connector below give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added.',
+        ],
+        self::SCENE_CLASSIFIER_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
+        ],
+        self::DIRECTOR_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets players submit Director instructions for eligible companions and short scene notes for NPC dialogue.',
+        ],
+        self::LLM_DIRECTOR => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model that interprets Director instructions. Requires an explicit selection.',
+        ],
+        self::DIRECTOR_AUTO_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets quiet moments start short scenes between nearby NPCs, and lets trigger rules speak through them. Needs Director Mode and a Director model; the model judgement also needs a Decisions model.',
+        ],
+        self::DIRECTOR_AUTO_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Chance in percent that a quiet moment with no waiting rule asks the Decisions model whether to start a scene. 0 leaves only rules.',
+        ],
+        self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
+            'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Least real time, in seconds, between two automatic scenes.',
+        ],
+        self::DIRECTOR_AUTO_MAX_PER_HOUR => [
+            'type' => 'int', 'range' => [0, 30], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most automatic scenes in any hour of real time. 0 starts none.',
+        ],
+        self::DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR => [
+            'type' => 'int', 'range' => [0, 120], 'default' => 12, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most Decisions model calls the automatic director makes in any hour of real time. 0 asks the model never.',
+        ],
+        self::DIRECTOR_AUTO_QUIET_SECONDS => [
+            'type' => 'int', 'range' => [0, 600], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds after the last line or Director request of the player before an automatic scene may start.',
+        ],
+        self::INTERACT_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Gives the player the Interact power. Off, the game removes it and no Interact plan is made.',
+        ],
+        self::INTERACT_FREETEXT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets the player describe an action in their own words; the planner model turns it into Interact steps.',
+        ],
+        self::INTERACT_MAX_RANGE => [
+            'type' => 'int', 'range' => [0, 8192], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Farthest object Interact may target, in game units. 0 keeps the activate reach.',
+        ],
+        self::INTERACT_MAX_STEPS => [
+            'type' => 'int', 'range' => [1, 5], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most effects one described action may apply.',
+        ],
+        self::INTERACT_NPC_REACTION => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'After the Narrator tells what happened, a registered NPC target says a short reaction.',
+        ],
+        self::INTERACT_RATE_PER_MINUTE => [
+            'type' => 'int', 'range' => [1, 30], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most described actions planned per minute in one playthrough.',
+        ],
+        self::LLM_CHARACTER => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Default model for Characters & World tasks.',
+        ],
+        self::LLM_PLAYER_RESPEECH => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model for player respeech. Inherit to use the Characters & World model.',
+        ],
+        self::LLM_PLAYER_AUTO_CHAT => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Model that writes Auto Chat player lines. Inherit to use the Characters & World model.',
+        ],
+        self::PLAYER_AUTO_CHAT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let the chat’s Auto Chat mode turn an instruction into a spoken player line. The NPC answers, and history keeps, the generated line. Off sends the instruction as typed.',
+        ],
+        self::PLAYER_RESPEECH => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Style the player’s voiced lines using their background. Requires Player TTS.',
+        ],
+        self::PLAYER_RESPEECH_STAGE_DIRECTIONS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let generated player speech keep one short leading stage direction. Off removes an unexpected leading direction from the voice only. The original line, its subtitle and Player asterisks are unchanged.',
+        ],
+        self::PLAYER_INPUT_ASTERISKS => [
+            'type' => 'choice', 'choices' => ['unchanged', 'keep_words', 'skip_actions'],
+            'choice_labels' => ['Keep current playback', 'Off · speak marked words', 'On · skip marked actions'],
+            'default' => 'unchanged', 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Off removes asterisk marks from the player's synthesized voice and keeps the words. On also skips words between paired marks. Subtitles and recorded dialogue keep their text.",
+        ],
+        self::PLAYER_TTS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Speaks the player's own lines with TTS.",
+        ],
+        self::PLAYER_TTS_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "TTS connector for the player's own lines. The built-in default is connector 4.",
+        ],
+        self::PLAYER_VOICE_ID => [
+            'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Voice ID for the player's lines. Leave empty to use the existing voice fallback.",
+        ],
+        self::PLAYER_TTS_FILTER_PRESET => [
+            'type' => 'voice_filter', 'default' => VoiceFilterCatalog::NONE, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Voice filter for the player's lines, applied after synthesis. None sends the voice unchanged; if the filter fails, the unfiltered line is sent.",
+        ],
+        self::PLAYER_MENU_VOICE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Speaks the dialogue choice you pick in the vanilla dialogue menu with your voice, before the NPC answers. Needs Speak my lines.",
+        ],
+        self::PLAYER_MENU_VOICE_MODE => [
+            'type' => 'choice', 'choices' => ['verbatim', 'in_character'],
+            'choice_labels' => ['Read the choice as written', "Say it in my character's words"],
+            'default' => 'verbatim', 'scopes' => self::GLOBAL_ONLY,
+            'description' => "As written reads the menu text. In character rewords it with the player respeech model, your background and speech style; the meaning stays the same and the menu text is unchanged. A failed rewrite reads the text as written.",
+        ],
+        self::PLAYER_MENU_VOICE_WAIT => [
+            'type' => 'choice', 'choices' => ['finish', 'overlap', 'none'],
+            'choice_labels' => ['Wait until my line ends', 'Start just before it ends', 'Do not wait'],
+            'default' => 'finish', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'When the NPC starts answering a voiced choice.',
+        ],
+        self::PLAYER_MENU_VOICE_SKIP_GOODBYE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Leaves goodbye choices unvoiced. Back and other menu navigation is never voiced.',
+        ],
+        self::PLAYER_MENU_VOICE_COLD_WAIT_MS => [
+            'type' => 'int', 'range' => [0, 5000], 'default' => 1500, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'How long, in milliseconds, a choice whose voice is not ready yet may hold the NPC before it answers without it.',
+        ],
+        self::NPC_SILENT_VOICE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Speaks game dialogue lines that have no voice file, mostly from mods, with the NPC's own CHIM voice. Lines that have a voice file are never voiced again.",
+        ],
+        self::NPC_SILENT_VOICE_SCOPE => [
+            'type' => 'choice', 'choices' => ['menu', 'menu_and_scenes'],
+            'choice_labels' => ['Dialogue menu replies', 'Dialogue menu replies and scenes'],
+            'default' => 'menu', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Dialogue menu replies are prepared while you read the choices. Scenes and other lines are voiced only when their audio is ready in time.',
+        ],
+        self::NPC_SILENT_VOICE_COLD_WAIT_MS => [
+            'type' => 'int', 'range' => [0, 5000], 'default' => 1500, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'How long, in milliseconds, the game waits for the voice of a silent line that is not ready yet before it leaves the line unvoiced.',
+        ],
+        self::NPC_SILENT_VOICE_HOLD_NEXT_CHOICE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Holds your next dialogue-menu choice until the NPC finishes a reply CHIM voiced, so the two lines do not overlap.',
+        ],
+        self::PLAYER_ELEVENLABS_MODEL_ID => [
+            'type' => 'choice', 'choices' => ['eleven_multilingual_v2', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'],
+            'choice_labels' => ['Multilingual v2', 'Eleven v3', 'Flash v2.5', 'Turbo v2.5'],
+            'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "ElevenLabs model for the player's lines. Unset uses Multilingual v2.",
+        ],
+        self::PLAYER_ELEVENLABS_SPEED => [
+            'type' => 'float', 'range' => [0.7, 1.2], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Speaking speed, from 0.7 to 1.2. Unset uses the connector's speed, else the provider default. Eleven v3 never gets it; the saved value is kept.",
+        ],
+        self::PLAYER_ELEVENLABS_STABILITY => [
+            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Stability, from 0 to 1. Unset uses the connector's setting, else the provider default.",
+        ],
+        self::PLAYER_ELEVENLABS_SIMILARITY_BOOST => [
+            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Similarity boost, from 0 to 1. Unset uses the connector's setting, else the provider default.",
+        ],
+        self::PLAYER_ELEVENLABS_STYLE => [
+            'type' => 'float', 'range' => [0.0, 1.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Style exaggeration, from 0 to 1. Unset uses the connector's setting, else the provider default.",
+        ],
+        self::PLAYER_ELEVENLABS_SPEAKER_BOOST => [
+            'type' => 'bool', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Speaker boost on or off. Unset uses the connector's setting, else the provider default. Eleven v3 never gets it; the saved value is kept.",
+        ],
+        self::PLAYER_ELEVENLABS_AUDIO_TAGS => [
+            'type' => 'audio_tags', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Bracketed audio tags such as [whispers] [curious], up to 200 bytes, put before each line for Eleven v3. Other models never get them; the saved text is kept. Unset sends none.',
+        ],
+        self::PLAYER_ELEVENLABS_LANGUAGE_CODE => [
+            'type' => 'two_letter_language', 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Two-letter language code, such as en or de, sent only to Eleven v3, Flash v2.5 and Turbo v2.5. Unset lets the model detect it.',
+        ],
+        self::DIALOGUE_REPLY_LANGUAGE => [
+            'type' => 'dialogue_language', 'default' => 'auto', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Ask the NPC to speak this language. Automatic lets the model choose, or follows the voice connector if that setting is on.',
+        ],
+        self::DIALOGUE_REPLY_LANGUAGE_FROM_VOICE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'When Reply language is Automatic, ask the NPC to use the selected voice connector’s configured language if supported.',
+        ],
+        self::DIALOGUE_REPLY_WORD_TARGET => [
+            'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Approximate words in each NPC reply. Set to 0 for no additional target.',
+        ],
+        self::DIALOGUE_ROLEPLAY_GUIDANCE => [
+            'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
+            'description' => 'Shared roleplay guidance for NPC conversations, up to 4,000 characters. A profile override replaces the global text. Save a blank override to suppress it.',
+        ],
+        self::DIALOGUE_NPC_ROLEPLAY_GUIDANCE => [
+            'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Roleplay guidance for this NPC alone, up to 4,000 characters. With no valid value here, the shared roleplay guidance applies, and a blank shared value still suppresses it. Save a blank value to suppress guidance for this NPC.',
+        ],
+        self::DIALOGUE_PRIVATE_THOUGHTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Asks for a short private thought during eligible NPC dialogue. The thought is unspoken and can appear in that NPC\'s later prompts. Off by default.',
+        ],
+        self::DIALOGUE_COMPACT_PROMPT_INFO => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Use Markdown headings for the information sections in NPC dialogue prompts.',
+        ],
+        // Read for the answering NPC; [] at a level clears what it would inherit, an absent value inherits.
+        self::DIALOGUE_EMOTIONS => [
+            'type' => 'emotion_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Emotion words the NPC chooses from for each reply, as a JSON list such as ["neutral", "happy", "angry"]. Lowercase words only, at most 32. An empty list lets the model choose any word. Only the prompt changes; the reply is not checked against the list.',
+        ],
+        self::INLINE_NARRATION_MODE => [
+            'type' => 'choice', 'choices' => self::INLINE_NARRATION_MODES, 'default' => 'disabled', 'scopes' => self::GLOBAL_ONLY,
+            'choice_labels' => ['Off', 'Subtitles only', 'NPC voice', 'Narrator voice'],
+            'description' => 'Controls how NPC replies present a leading stage direction. If the selected narrator has no audio, the direction stays visible and NPC speech continues.',
+        ],
+        self::INLINE_NARRATION_STRIP_NPC_MARKS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'With stage directions off, remove marked directions and parenthetical asides from spoken NPC replies. With stage directions on, remove known emotes and clean stray marks from NPC speech subtitles.',
+        ],
+        self::INLINE_NARRATION_PRESERVE_IN_CONTEXT => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Keep delivered narration and asterisk formatting in dialogue history so eligible NPCs can recall them.',
+        ],
+        self::RECHAT_MODE => [
+            'type' => 'choice', 'choices' => self::RECHAT_MODES, 'default' => 'game', 'scopes' => self::GLOBAL_ONLY,
+            'choice_labels' => ['Decision', 'Tight', 'Conversational', 'Group', 'Random'],
+            'description' => "Who answers each Rechat follow-up. Decision follows the mode the game sends from chim.ini. Tight keeps to the NPC just spoken to. Conversational tries the invited NPC, then the one spoken to, then other hearers. Group tries other hearers first, then the invited and addressed NPCs. Random picks Tight, Conversational or Group for each exchange. The game's audience and group conversation still limit who may answer.",
+        ],
+        self::RECHAT_STRICT_REPLY => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Each Rechat follow-up addresses the NPC whose line it answers, whatever listener the model names. Off leaves routing unchanged. Applies to exchanges that start after the change.',
+        ],
+        // null (unset at every profile level) keeps the game's turn limit; 0 stops every NPC follow-up.
+        self::RECHAT_FOLLOW_UP_LIMIT => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'description' => "Caps NPC follow-ups after the first reply to your line. With no server value, the game’s maximum applies. The game’s 0 means unlimited. A server value can lower the maximum, and 0 here stops follow-ups.",
+        ],
+        // null behaves as 100; rolled once per exchange when its first line is accepted.
+        self::RECHAT_FOLLOW_UP_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'description' => "Chance of each NPC follow-up. The server rolls when the exchange starts and stops at the first miss. With no server value, the chance is 100%. 0% stops follow-ups. The first reply is unaffected.",
+        ],
+        // False is this server's default. The donor catalog types the switch as Profile and its seed stores it on.
+        // True lets a qualified continuation list go_to_sleep, toast, or both. One turn publishes at most one.
+        // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
+        self::RECHAT_ALLOW_ACTIONS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
+            'description' => 'Let NPCs using this profile go to sleep or raise a toast in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+        ],
+        self::RELATIONSHIP_UPDATE_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Percent of fully played direct exchanges queued for a relationship update. 100 queues every eligible exchange; 0 queues none, and saved relationships are still used in prompts.',
+        ],
+        self::RELATIONSHIP_NEVER_CLEAR_DATA => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Keep the relationships NPCs learned in this playthrough when you load an older save of the same playthrough, so NPCs may remember relationships from later saves. Needs matched game and server components that support it; otherwise every load uses the relationships of the loaded save. Authored relationships, their revisions and locks always apply as currently edited. Other playthroughs are never used.',
+        ],
+        self::TIMELINE_ROLLBACK_PROMPT_DAYS => [
+            'type' => 'float', 'range' => [0.0, 3650.0], 'default' => 1.0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'When you load a save this many in-game days (or more) before the newest recorded events of the same playthrough, what came after the save is kept as a separate timeline instead of being deleted, and you are asked whether to keep or delete it. NPCs only know the timeline of the save you loaded either way. Shorter rollbacks, such as reloading after a death, delete silently. 0 always deletes without asking.',
+        ],
+        self::TIMELINE_KEPT_BRANCHES => [
+            'type' => 'int', 'range' => [1, 100], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'How many kept or unanswered timelines each playthrough stores. When a new one is made, the oldest beyond this number are deleted.',
+        ],
+        self::COMPANION_COMMENTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this follower to comment after a fight.',
+        ],
+        self::COMPANION_COMMENTS_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Percent chance for one follower comment after a fight.',
+        ],
+        // Read for the NPC the game chose to speak; [] at a level clears what it would inherit, an absent value inherits.
+        self::EVENT_COMMENTS_TYPES => [
+            'type' => 'event_comment_type_list', 'default' => self::EVENT_COMMENT_DEFAULT_TYPES, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Game events this NPC may comment on when it is near the player. Every event is on by default; '
+                . 'each event\'s chance and cooldown keep comments rare. An empty list comments on none. '
+                . 'The events are still recorded in the context of the NPCs who saw them.',
+        ],
+        self::EVENT_COMMENTS_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How readily this NPC comments on game events. 50 uses each event\'s own chance, 0 never comments, '
+                . '100 doubles the chance (at most 100%).',
+        ],
+        self::EVENT_COMMENTS_RULES => [
+            'type' => 'event_comment_rules', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'The chance (percent) and cooldown (seconds) of each game event comment. When the chance hits, the decision '
+                . 'model (Jev) picks who says it, or nobody. An event left out uses its built-in values.',
+        ],
+        self::EVENT_COMMENTS_NPC_COOLDOWN_SECONDS => [
+            'type' => 'int', 'range' => [0, 3600], 'default' => 90, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds after an NPC comments on a game event before the same NPC may comment on another, so others get a turn. 0 means no wait.',
+        ],
+        self::UNPROMPTED_MIN_GAP_SECONDS => [
+            'type' => 'int', 'range' => [10, 600], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds between two unprompted NPC lines: post-combat comments, game event comments, interjections and bored lines.',
+        ],
+        self::UNPROMPTED_MAX_PER_10_MINUTES => [
+            'type' => 'int', 'range' => [0, 60], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most unprompted NPC lines in any 10 minutes of real time. 0 sets no cap.',
+        ],
+        self::INTERJECTIONS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let this follower add one brief remark when it overhears two other NPCs talking nearby. '
+                . 'Its chance and cooldown are the overheard-conversation row of the game event comment rules.',
+        ],
+        self::COMBAT_BARK_COOLDOWN_SECONDS => [
+            'type' => 'int', 'range' => [10, 600], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Seconds after one combat bark before the next can be spoken in the same playthrough. The value of the NPC that would speak is used.',
+        ],
+        self::BORED_EVENT_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 0, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'description' => "Percent chance that NPCs say a bored line when the game checks on them while idle. 0 turns bored lines off.",
+        ],
+        self::AUTO_GREETING_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_AND_NPC,
+            'description' => 'Let this NPC greet the player after two full game days apart. Off by default. An NPC set to Off stays quiet even when its profile is On. Bored lines and post-combat comments use their own settings.',
+        ],
+        self::BOOK_COMMENTS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let the companion comment between passages. Applies when starting or resuming a reading.',
+        ],
+        self::BOOK_PASSAGES_BEFORE_COMMENT => [
+            'type' => 'int', 'range' => [1, 10], 'default' => self::DEFAULT_BOOK_PASSAGES_BEFORE_COMMENT, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Read this many passages before commenting. Applies when starting or resuming a reading.',
+        ],
+        self::DIARY_LATEST_CONTEXT_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
+            'description' => "When this NPC answers your typed or spoken line, its latest requested diary entry is sent to its dialogue connector, or to this profile's Dialogue Fallback connector if the reply is retried there. What the NPC says and its ordinary action choices may reflect the entry. Writing diary entries is authorized separately. Only the NPC's assigned named profile turns this on.",
+        ],
+        self::OGHMA_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Include relevant Skyrim knowledge in dialogue when the NPC knows it.',
+        ],
+        self::OGHMA_MAX_ARTICLES => [
+            'type' => 'int', 'range' => [1, 5], 'default' => 3, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Maximum number of relevant Oghma articles included in dialogue.',
+        ],
+        // No stand-in: empty means native matching only, never the dialogue or background model.
+        self::OGHMA_ROUTING_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
+        ],
+        self::OGHMA_FORCE_LOCATION => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Bring in the article named exactly like the current location, then the one named like its hold, right after the topics of the player\'s line. Knowledge tags and the article limits still decide.',
+        ],
+        self::OGHMA_FORCE_RACE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Bring in the article of the NPC\'s own race, as stored when it was registered, after the line\'s and forced location topics. Knowledge tags and the article limits still decide.',
+        ],
+        // On by default: the game reports only the quest stages and deaths the bundled rules name, and nothing else.
+        // A value someone saved is kept: only an absent row takes this default.
+        self::OGHMA_UPDATES_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On by default: the game reports the quest stages and deaths the dynamic Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
+        ],
+        self::OGHMA_UPDATES_SHADOW => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Off by default. On, quest milestones and their dynamic Oghma appends are still recorded and listed, but no append reaches a prompt.',
+        ],
+        // Gameplay Dynamic Oghma. The worker reads these on each run, so a change applies to what happens next.
+        self::OGHMA_GAMEPLAY_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "On by default: play itself grows what NPCs know. NPCs who talk or travel together learn each other's names, witnesses learn of deaths and crimes, and news spreads through the holds over game days. It also has the game watch every NPC with an article for its death. Off, nothing is recorded and no gameplay knowledge reaches a prompt.",
+        ],
+        self::OGHMA_GAMEPLAY_SHADOW => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Off by default. On, gameplay knowledge is still recorded and listed on the Dynamic Oghma page, but none of it reaches a prompt.",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "NPCs with an article who talk, travel in your party or have a strong relationship learn each other's names (who knows whom).",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_TALK_DAYS => [
+            'type' => 'int', 'range' => [1, 30], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days on which two NPCs talk before they know each other well (the advanced level of each other's article).",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS => [
+            'type' => 'int', 'range' => [1, 30], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days two NPCs spend together in your party before they know each other well.",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY => [
+            'type' => 'int', 'range' => [1, 100], 'default' => 50, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Relationship affinity, above or below zero, at which two NPCs know each other well. A relationship type always counts.",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Background Life conversations between two NPCs count as talking.",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Naming an NPC with an article in a spoken line lets the listener and the NPCs nearby hear of that NPC (the basic level of its article).",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE => [
+            'type' => 'int', 'range' => [0, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most NPC names in one line that let the listeners hear of them; 0 none.",
+        ],
+        self::OGHMA_GAMEPLAY_KNOWS_MAX_NAMES => [
+            'type' => 'int', 'range' => [8, 256], 'default' => 64, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most names gameplay adds to one level of one article; past it, only names moving up to the advanced level are added.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_DEATHS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A death writes a short fact on the victim's article, the killer's and the place's, known first to the killer and the NPCs who were there.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_MURDER => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A murder the game reports as witnessed writes the death fact with you as the killer, known first to the witnesses.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_ASSAULT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "An assault the game reports as witnessed writes a fact on the victim's article, known first to the witnesses.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_THEFT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A theft the game reports as witnessed writes a fact on the owner's article, known first to the witnesses.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_PICKPOCKET => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A pickpocketing the game reports as witnessed writes a fact on the victim's article, known first to the witnesses.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_PLACE_ARTICLES => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Death facts are also written on the article of the place, or of its hold when the place has none.",
+        ],
+        self::OGHMA_GAMEPLAY_FACTS_MAX_PER_DAY => [
+            'type' => 'int', 'range' => [1, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most new gameplay facts on one article in one game day.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Facts spread as game days pass: to the hold, then the person's factions, and big news to the neighbouring holds and all of Skyrim. Off, a fact stays with the NPCs who saw it.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_HOLD_DAYS => [
+            'type' => 'int', 'range' => [0, 30], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days before a fact reaches the hold where it happened and the hold of the person it is about.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_FACTION_DAYS => [
+            'type' => 'int', 'range' => [0, 30], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days before a fact reaches the factions of the person it is about.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_NEIGHBOUR_DAYS => [
+            'type' => 'int', 'range' => [0, 60], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Big news (the death of a Jarl or of a great faction's leader or officer): game days before it reaches the neighbouring holds.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS => [
+            'type' => 'int', 'range' => [0, 90], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Big news: game days before all of Skyrim knows it; 0 never.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_IN_PROMPT => [
+            'type' => 'int', 'range' => [0, 5], 'default' => 3, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Recent rumors the NPC has heard that are added to its dialogue; 0 none.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS => [
+            'type' => 'int', 'range' => [1, 60], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
+            'description' => "How many game days old a rumor may be and still be added to dialogue.",
+        ],
+        self::OGHMA_GAMEPLAY_NPC_LEARNS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "This NPC learns from play: it gets to know others' names and hears witnessed facts and rumors.",
+        ],
+        self::OGHMA_GAMEPLAY_NPC_TRACKED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Others can learn about this NPC from play: who knows it, and facts about it, are added to its article.",
+        ],
+        self::OGHMA_GAMEPLAY_BGL_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Background Life fights and letters between NPCs with an article count as meeting: each gets the other's name on the basic level of their article.",
+        ],
+        self::OGHMA_GAMEPLAY_BGL_FACTS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A Background Life fight between NPCs with an article writes a short fact on each fighter's article: who won, and who was hurt or killed.",
+        ],
+        self::OGHMA_GAMEPLAY_BGL_LETTERS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A delivered Background Life letter between NPCs with an article writes \"<author> wrote to <recipient>.\" on both articles.",
+        ],
+        self::OGHMA_GAMEPLAY_LORE_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "A spoken line that names a place or a lore article lets the listener and the NPCs nearby learn its basic level, when they could not read it already. People are covered by Hear of NPCs named in a line.",
+        ],
+        self::OGHMA_GAMEPLAY_LORE_PER_LINE => [
+            'type' => 'int', 'range' => [0, 10], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most places or lore topics in one line that the listeners learn; 0 none.",
+        ],
+        self::OGHMA_GAMEPLAY_PLACES_DISCOVERED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Off by default. On, the first time you enter a place with an article in this playthrough writes \"{{player}} found <place>.\" on it, known to your party and then the hold. There are many small places, so it is off.",
+        ],
+        self::OGHMA_GAMEPLAY_BOOKS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "When you read a book with followers in your party, they learn the basic level of the places, people and lore the book names.",
+        ],
+        self::OGHMA_GAMEPLAY_BOOKS_TOPICS_PER_BOOK => [
+            'type' => 'int', 'range' => [0, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most topics one book teaches the followers who hear it; its title counts first.",
+        ],
+        self::OGHMA_GAMEPLAY_FOLLOWERS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "An NPC with an article who joins or leaves your party gets \"<name> travels with {{player}}.\" or \"<name> no longer travels with {{player}}.\" on its article, known to the party and then the hold.",
+        ],
+        self::OGHMA_GAMEPLAY_WORKER_BATCH => [
+            'type' => 'int', 'range' => [50, 2000], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game events the Gameplay Dynamic Oghma worker reads in one batch.",
+        ],
+        self::CONTEXT_MAX_EVENTS => [
+            'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Maximum number of past events included in dialogue history.',
+        ],
+        self::CONTEXT_MAX_TOKENS => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 2000, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
+        ],
+        self::CONTEXT_HISTORY_MODE => [
+            'type' => 'history_mode', 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'description' => "How the history is written in the prompt. Standard: one message per line, the NPC's own replies as its earlier JSON answers. Compact: the whole history as one narrative block.",
+        ],
+        // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
+        self::CONTEXT_EXACT_TIMESTAMPS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds in-game dates and times to conversation history. Labels start on a new day or after an in-game hour. The oldest labels are dropped when space runs out.',
+        ],
+        // WorldManager reads it once per process; an unreadable or invalid stored value dates from the default.
+        self::CONTEXT_SKYRIM_START_DATE => [
+            'type' => 'skyrim_datetime', 'default' => WorldManager::DEFAULT_START_DATE, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "The in-game date and time your game started, not today's in-game date. Game dates count from it. Change it only if an alternate start mod begins on another date. Use YYYY-MM-DD HH:MM:SS with the Fourth Era year as four digits; the Skyrim calendar has no leap years.",
+        ],
+        // Read for the answering NPC, like context.exact_timestamps. Off leaves the prompt exactly as without the setting.
+        self::CONTEXT_ROUGH_TIMESTAMPS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds rough in-game "how long ago" labels, such as "About an hour ago", to conversation history. Not used while Exact timestamps is on. The oldest labels are dropped when space runs out.',
+        ],
+        // Read for the answering NPC; [] at a level clears what it would inherit, an absent value inherits.
+        self::CONTEXT_HISTORY_EXCLUDED_EVENT_TYPES => [
+            'type' => 'event_type_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Exact event types left out of the dialogue prompt history, as a JSON list such as ["location", "plugin.my-plugin.event"]. Direct conversation (dialogue) is protected and cannot be excluded; ambient_dialogue and menu_dialogue can. Events are still recorded, remembered and used elsewhere.',
+        ],
+        // Global, as HerikaServer's HIDE_AMBIENT_COMBAT, and off by default like it; only the game's positive marker counts.
+        self::CONTEXT_HIDE_AMBIENT_COMBAT => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Hides deaths from ambient NPC-to-NPC combat from dialogue history. Only kills the game marks as ambient are hidden; '
+                . 'kills involving the player or companions stay. Events are still recorded, remembered and used elsewhere.',
+        ],
+        // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
+        self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
+            'type' => 'prompt_section_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
+                . 'Empty by default, so nothing is omitted. The answer format, action list, long-term recall and history stay available.',
+        ],
+        // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
+        self::CONTEXT_PROMPT_EXCLUDED_ITEMS => [
+            'type' => 'name_list', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Item names hidden from the NPC dialogue prompt, as a JSON list such as ["Iron Sword", "Skooma"]. '
+                . 'A name hides an item whose whole name matches, ignoring capitals, in the inventory, the stored equipment, the crosshair object and nearby loose objects. '
+                . 'The real inventory, trades, actions, history and recordings keep every item.',
+        ],
+        // Global, as in HerikaServer. Matched anywhere in a passage, ignoring ASCII case.
+        self::CONTEXT_PROMPT_EXCLUDED_LOCATIONS => [
+            'type' => 'name_list', 'default' => ['Dark Brotherhood Sanctuary', 'Twilight Sepulcher'], 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Location names hidden from the points of interest of the NPC dialogue prompt, as a JSON list such as ["Dark Brotherhood Sanctuary"]. '
+                . 'A door or passage is hidden when its name contains a listed name, ignoring capitals. The current location and the history are not changed.',
+        ],
+        // The context switches are on by default: what happened is part of the context unless a user turns it off.
+        self::CONTEXT_INCLUDE_AMBIENT_DIALOGUE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Includes background speech in dialogue history. NPCs only hear lines they were present for.',
+        ],
+        self::CONTEXT_INCLUDE_BOOK_READ => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the books the player reads (book.read) in the context of the NPCs that saw it.',
+        ],
+        self::CONTEXT_INCLUDE_NPC_ACTION => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the actions of NPCs (npc.action) in the context of the NPCs involved and of the party.',
+        ],
+        self::CONTEXT_INCLUDE_PLAYER_ACTION => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the player's actions (player.action) in the context of the NPCs involved and of the party.",
+        ],
+        self::CONTEXT_INCLUDE_LOCATION => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Puts the player's changes of location (location) in the context of the party.",
+        ],
+        self::CONTEXT_INCLUDE_TIME_SKIP => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the game time the player skipped by waiting or sleeping (time.skip) in the context of every NPC, so they know why time jumped.',
+        ],
+        self::CONTEXT_INCLUDE_BGL_THOUGHT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the inner thoughts Background Life gave an NPC while the player was away (bgl.thought) in that NPC\'s own context.',
+        ],
+        self::CONTEXT_INCLUDE_BGL_CONVERSATION => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts the conversations Background Life simulated between NPCs while the player was away (bgl.conversation) '
+                . 'in the context of the NPCs who talked.',
+        ],
+        self::CONTEXT_INCLUDE_QUEST_PROGRESS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Lets the followers who were with the player know the quest journal: objectives shown, completed or failed "
+                . "(quest.objective_displayed) in their history and memories, and the player's tracked quests. Other NPCs never learn them.",
+        ],
+        self::CONTEXT_INCLUDE_EDITOR_EVENT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Puts a note written in the NPC history editor (editor.event) in the context of the NPCs it was addressed to.',
+        ],
+        // Off for an NPC the player knew before any recorded talk, such as a spouse or a housecarl.
+        self::CONTEXT_INCLUDE_FIRST_MEETING => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Tells the NPC when it has no recorded conversation with the player, so it talks to a stranger.',
+        ],
+        // The first exchange and the next few: a new acquaintance does not use the player's name right away.
+        self::CONTEXT_FIRST_MEETING_EXCHANGES => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'How many exchanges with the player, counting the first, the NPC is still told it has only just met them.',
+        ],
+        self::CONTEXT_INCLUDE_NEARBY_ITEMS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Lets the answering NPC discuss potentially visible loose objects near it.',
+        ],
+        self::CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Only include nearby loose items with a description in dialogue.',
+        ],
+        self::CONTEXT_INCLUDE_POWER_AWARENESS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Give the answering NPC a rough comparison of its strength and the strength of nearby actors in direct dialogue.',
+        ],
+        self::CONTEXT_INCLUDE_PLAYER_IDENTITY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Tells the speaking NPC the player\'s race and sex and the gear that can be seen on them, read from the game for each line. What you wrote about your character is kept either way.',
+        ],
+        // Global and on by default, as HerikaServer's TRANSFORMATION_DETECTION; independent of the automatic voice effects.
+        self::CONTEXT_INCLUDE_TRANSFORMATION_STATE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Tells the answering NPC it is currently a werewolf or vampire lord, from the fresh state the game sends with a direct line or a Rechat follow-up for that NPC.',
+        ],
+        self::CONTEXT_GROUP_NEARBY_ITEMS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Show repeated loose objects of the same kind with a count and the nearest distance when Nearby loose items is on.',
+        ],
+        // Only eligible NPC dialogue reads it; actions and confirmed trades keep the full inventory.
+        self::CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Only include inventory items with a description when the answering NPC talks in eligible dialogue. Confirmed trades still use its full inventory.',
+        ],
+        self::CONTEXT_INCLUDE_LISTENER_FACTIONS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Lets the answering NPC use its own factions: the ones the game reported when it registered the NPC, '
+                . 'as the Factions page shows them, and its current Skyrim guild ranks.',
+        ],
+        // Off until chosen. It does not change the NPC's own guilds or the profile group guidance.
+        self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
+                . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
+        ],
+        // Off by default and separate from the excluded prompt sections, so a stored record without this key never opts in.
+        self::CONTEXT_INCLUDE_ACTIVE_QUESTS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Include the player's current journal objectives when you speak directly to a follower. "
+                . 'You can still ask a follower about the current objective with this off.',
+        ],
+        // Off until a stored value turns it on. It is not an event filter and does not change a reply by itself.
+        self::CONTEXT_INCLUDE_SPEECH_TAGS => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'On an ordinary reply or Rechat, let the NPC begin with one sound its voice connector performs. '
+                . 'The sound is spoken only by that NPC. Subtitles, history and the narrator stay without it.',
+        ],
+        // 0 keeps every pickup; the game reads the value once per load, so a change waits for the next load.
+        self::CONTEXT_PICKUP_MIN_VALUE => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Minimum total base gold value of a stack the player picks up from the world to be recorded; 0 disables the filter. Applies from the next game load.',
+        ],
+        // Off, an NPC's spell casts are not stored; the player's casts are kept, as in the original CHIM.
+        self::CONTEXT_RECORD_NPC_SPELL_CASTS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Records the spells NPCs cast as events. Off, new NPC casts are not stored; the player\'s casts and events already stored are kept.',
+        ],
+        // Whole spell names, not parts of a line, so a name never matches an actor or another event.
+        self::CONTEXT_RECORD_IGNORED_SPELLS => [
+            'type' => 'spell_name_list', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Spells whose casts, by NPCs or the player, are not recorded, as a JSON list such as ["Healing", "Candlelight"]. Each name must be the whole spell name; case does not matter. Events already stored are kept.',
+        ],
+        self::MEMORY_COMPACT_SCENE_HISTORY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Include recent scene summaries before the conversation in Compact Chat. Turn this off for a shorter prompt.',
+        ],
+        self::MEMORY_COMPACT_SCENE_HISTORY_LIMIT => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Most recent scene summaries added before the conversation in Compact Chat when short-term memory is on.',
+        ],
+        // Compact Chat fills the same gap with its scene summaries, so this applies to standard history only.
+        self::MEMORY_GAP_MEMORIES_LIMIT => [
+            'type' => 'int', 'range' => [0, 10], 'default' => 2, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Most memories added from between the newest middle-term summary and the start of the recent history, the newest first, so the prompt has no gap. 0 adds none. Compact Chat uses its own scene summaries instead.',
+        ],
+        // On by default; off pauses new summaries and keeps a stored legacy connector row.
+        self::MEMORY_SUMMARY_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allows new memory summaries when a connector was saved before the picker was removed. Off pauses generation and keeps the assignment.',
+        ],
+        // The roster is explicit: only an NPC's own setting puts it on Background Life.
+        self::BGL_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Gives this NPC a background life while the player is away.',
+        ],
+        // Off by default. Admission is once per NPC; any stored bgl.enabled value is the user's decision and is never changed.
+        self::BGL_AUTO_ENROLL_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Adds an NPC to Background Life once it shares enough recorded events with the player in the current playthrough. Only NPCs whose own Background Life setting was never set are added, each at most once; set it off for an NPC to keep it out.",
+        ],
+        self::BGL_AUTO_ENROLL_MIN_EVENTS => [
+            'type' => 'int', 'range' => [1, 5000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Recorded events an NPC must share with the player in the current playthrough before automatic Background Life enrollment adds it.',
+        ],
+        self::BGL_SCHEDULE => [
+            'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Standard: a run every 8 game hours with actions. Daily: once a game day, thoughts and letters only.',
+        ],
+        self::BGL_CONTROL => [
+            'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Observe keeps the vanilla AI packages. Drive lets Background Life move the NPC with its own packages.',
+        ],
+        self::BGL_RELATION => [
+            'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, carry out their orders and may write to the player. Detached NPCs never write.',
+        ],
+        // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
+        self::BGL_LETTERS => [
+            'type' => 'bool', 'default' => true, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Lets this NPC write letters to the player while it is a daily companion. On when unset, so a daily companion keeps writing. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
+        ],
+        // NPC scope only. A profile or global value cannot turn new travel and trades on or off for every NPC.
+        self::BGL_AUTO_ACTIONS => [
+            'type' => 'bool', 'default' => true, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Lets this NPC start new travel and trades on a Background Life run. On when unset, so an NPC that already travels or trades keeps doing so. Off still writes thoughts, diary entries and letters, and Run now still runs, but does not ask for or store a new movement or deal. A trip or deal the game already has still finishes. Control, economy and schedule are unchanged.',
+        ],
+        // On by default, so a saved connector keeps working; off is a pause that changes no other setting.
+        self::BGL_LLM_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets Background Life send model requests for thoughts, diaries, letters and Run now. Off pauses them and keeps the connector, the NPCs on the roster and their settings.',
+        ],
+        self::BGL_LLM_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector Background Life uses; 0 turns its LLM work off.',
+        ],
+        self::BGL_TRACK_MAX_AGE_HOURS => [
+            'type' => 'int', 'range' => [1, 168], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours before the position of an observed NPC is read again.',
+        ],
+        self::BGL_TRACK_DRIVE_MAX_AGE_HOURS => [
+            'type' => 'int', 'range' => [1, 24], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours before the position of a driven NPC is read again.',
+        ],
+        // Own NPC value only, like enrollment. A profile or global value cannot turn hourly tracking on for every NPC.
+        self::BGL_TRACK_HOURLY => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Reads this NPC\'s position again after at most one game hour. Off uses the observed or driven refresh age. On never makes that age longer.',
+        ],
+        self::BGL_STANDARD_PERIOD_HOURS => [
+            'type' => 'int', 'range' => [1, 72], 'default' => 8, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours between two runs of a standard Background Life NPC. Daily NPCs run once a game day.',
+        ],
+        self::BGL_BUDGET_CALLS_PER_HOUR => [
+            'type' => 'int', 'range' => [1, 10000], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most LLM calls Background Life may send in one real hour; past it, its workers wait.',
+        ],
+        self::BGL_COURIER_FEE => [
+            'type' => 'int', 'range' => [0, 10000], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Gold the courier takes from the player for each letter to a Background Life NPC. 0 is free.',
+        ],
+        self::BGL_COURIER_DELAY_HOURS => [
+            'type' => 'int', 'range' => [1, 168], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours a letter from the player travels before its NPC receives it.',
+        ],
+        self::BGL_COURIER_TIMEOUT_SECONDS => [
+            'type' => 'int', 'range' => [30, 3600], 'default' => 180, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Real seconds the game\'s courier may take to reach the player. After that the letters are sent anyway, without a courier and without the fee.',
+        ],
+        self::BGL_COURIER_DAILY_LIMIT => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most letters the player may send in one game day. 0 is no limit.',
+        ],
+        self::BGL_ECONOMY => [
+            'type' => 'choice', 'choices' => self::BGL_ECONOMIES, 'default' => 'off', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Simulate lets standard Background Life NPCs work, sell at the market and buy from merchants nearby: the server checks each deal and writes it to the ledger, but nothing changes in the game. Real does the same and then has the game move the gold and items.',
+        ],
+        self::BGL_JOB => [
+            'type' => 'choice', 'choices' => BglJobs::KEYS_FOR_CONFIG, 'default' => BglJobs::NONE, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'The job a Background Life NPC works at; the server decides what a shift earns. Miners and farmers bring back their bgl.job_item; the other jobs, service among them, earn gold. None: the NPC cannot work.',
+        ],
+        self::BGL_JOB_ITEM => [
+            'type' => 'item', 'default' => '', 'scopes' => self::EVERY_SCOPE,
+            'description' => 'What a Background Life miner or farmer brings back from a shift, by its in-game name (for example Iron Ore or Wheat). Empty, or a name the game does not know: the shift earns gold instead.',
+        ],
+        self::BGL_DIALOGUE_RETURN_HOME => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Lets this NPC decide to return home during dialogue while Background Life can move them.',
+        ],
+        self::BGL_DIALOGUE_TRAVEL_TO => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Lets this NPC agree, during dialogue, to lead the player to a place the game lists, while Background Life can move them.',
+        ],
+        // Unpublished: definitions() and all() omit these until the game can pair an encounter. Each is its own consent.
+        // A stored NPC value is kept, but effectiveValuesForCharacter() stays at the default until published is true.
+        self::BGL_ENCOUNTER_PARTICIPATE => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
+            'description' => 'Lets this NPC be selected for a Background Life encounter. Off by default. Stored only on the NPC, and not shown until encounter pairing exists.',
+        ],
+        self::BGL_ENCOUNTER_INITIATE => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
+            'description' => 'Lets this NPC start a Background Life encounter. Off by default. Does not by itself allow participation, death or loot.',
+        ],
+        self::BGL_ENCOUNTER_LETHAL => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
+            'description' => 'Lets a Background Life encounter authorize death for this NPC. Off by default. Does not apply a death.',
+        ],
+        self::BGL_ENCOUNTER_LOOT => [
+            'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC], 'published' => false,
+            'description' => 'Lets this NPC be authorized to take eligible belongings after a Background Life encounter. Off by default. Does not move items.',
+        ],
+        self::BGL_HOME => [
+            'type' => 'place', 'default' => '', 'scopes' => self::EVERY_SCOPE,
+            'description' => "The name of the place a driven Background Life NPC calls home, as the location catalog names it (for example Elysium Estate). Empty: where its trip started.",
+        ],
+        self::BGL_NEEDS_MAX_AWAKE_HOURS => [
+            'type' => 'int', 'range' => [12, 72], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours a driven Background Life NPC may stay awake; past them it may only sleep, eat or go home, not set out on a new journey.',
+        ],
+        self::BGL_TRADE_SELL_FACTOR => [
+            'type' => 'float', 'range' => [0.0, 1.0], 'default' => 0.5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Share of an item's base value a Background Life NPC gets when it sells the item at the market.",
+        ],
+        self::BGL_TRADE_BUY_FACTOR => [
+            'type' => 'float', 'range' => [1.0, 5.0], 'default' => 1.5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Times an item's base value a Background Life NPC pays when it buys the item from a merchant (rounded up).",
+        ],
+        self::BGL_TRADE_MAX_VALUE => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most gold one Background Life sale may be worth; a bigger one is refused.',
+        ],
+        self::BGL_TRADE_MAX_PER_DAY => [
+            'type' => 'int', 'range' => [1, 1000000], 'default' => 2000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most gold of sales one Background Life NPC may make in one game day.',
+        ],
+        self::BGL_ANOMALY_GOLD_DELTA => [
+            'type' => 'int', 'range' => [1, 1000000], 'default' => 3000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most gold a Background Life NPC's deals may change in one game day; past it, its trading stops and the UI flags it.",
+        ],
+        // On by default: relationship work already runs only where a deployment schedules its worker.
+        self::RELATIONSHIP_EVALUATION_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lets the relationship worker evaluate delivered dialogue and propose directed relationship updates. Off pauses new evaluations and keeps the connector; authored relationships are unchanged.',
+        ],
+        self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Connector for relationship evaluation. Leave empty to use the Characters & World model, then the default background model.',
+        ],
+        // All off by default and global only; turning the engine off keeps the connector and the other quest settings.
+        self::QUEST_ENGINE_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Turns on the Quest Engine for CHIM quests you activated. Turning it off keeps the chosen connector.',
+        ],
+        self::QUEST_ENGINE_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for the Quest Engine. Empty uses the Decisions connector. Off (0) asks no model. A saved chat connector is left as stored and is not asked.',
+        ],
+        self::QUEST_DIALOGUE_INTENT_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Reads supported dialogue for quest intent with the Quest Engine connector.',
+        ],
+        self::QUEST_AI_PROGRESSION_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Moves an activated CHIM quest to its next step from supported dialogue. Works only when the Quest Engine and quest dialogue intent are also on.',
+        ],
+        self::QUEST_PLAYER_ONLY_ADVANCEMENT => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On by default: only dialogue from the player can move a quest forward. Turn it off to let an NPC deliver an eligible quest step.',
+        ],
+        // On by default; shadow mode is on by default too, so out of the box it only logs what it would do.
+        // A value someone saved is kept: only an absent row takes this default.
+        self::QUEST_VANILLA_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On by default: lets the game ask which of the vanilla or modded quest lines it offers an NPC the player meant, using the Quest Engine connector. Off asks nothing, and the game stops sending its lines.',
+        ],
+        self::QUEST_VANILLA_SHADOW => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'On by default: vanilla quest decisions are only logged and the game is never told to run a line. Turn it off to let the game run the chosen line.',
+        ],
+        // The live-mode safety settings: they matter only once shadow mode is off.
+        self::QUEST_VANILLA_SCOPE => [
+            'type' => 'choice', 'choices' => ['allowlist', 'all'],
+            'choice_labels' => ['Only allowed quests and plugins', 'Every quest not blocked'],
+            'default' => 'allowlist', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Which quests a live decision may run a line of. Only allowed runs a line only when an allow rule names its quest or its plugin; every quest runs any line the block rules do not refuse.',
+        ],
+        self::QUEST_VANILLA_CONFIRM => [
+            'type' => 'choice', 'choices' => ['ask', 'none'],
+            'choice_labels' => ['Ask me first', 'Run without asking'],
+            'default' => 'ask', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Ask me first shows the game line and lets you confirm or cancel before it runs; a cancel changes nothing. Run without asking runs it at once.',
+        ],
+        self::QUEST_VANILLA_MAX_RUNS_PER_HOUR => [
+            'type' => 'int', 'range' => [0, 60], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most game lines live decisions may run per real hour in a playthrough. 0 runs none.',
+        ],
+        self::QUEST_NPC_COMMENTS_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let this NPC be chosen to comment on a quest when the game offers it.',
+        ],
+        self::QUEST_NPC_COMMENTS_CHANCE => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Percent chance that the NPC chosen to comment on a quest speaks.',
+        ],
+        self::QUEST_NPC_COMMENTS_COOLDOWN_MINUTES => [
+            'type' => 'int', 'range' => [0, 60], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Minimum real minutes between two NPC quest comments in a playthrough. While it runs, the quest can still get the narrator’s comment. 0 means no cooldown.',
+        ],
+        self::LOCATION_VICINITY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Tell NPCs which named place the player is at, or which location is near when the game names none.',
+        ],
+        self::LOCATION_NEAR_RADIUS => [
+            'type' => 'int', 'range' => [256, 65536], 'default' => 4096, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game units within which the player is "near" a location (4096 is one exterior cell).',
+        ],
+        self::LOCATION_AROUND_RADIUS => [
+            'type' => 'int', 'range' => [256, 262144], 'default' => 12288, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game units within which the player is "in the surroundings of" a location; further out only the hold is named.',
+        ],
+        // On when nothing is stored. An explicit false at global, the NPC defaults profile, a profile or the NPC turns it off at that level.
+        self::MIDDLE_TERM_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Keeps a running summary of the NPC's recent memories. On unless an explicit off is stored.",
+        ],
+        self::MIDDLE_TERM_LLM_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'LLM connector that writes the middle-term summaries; 0 for none.',
+        ],
+        self::MIDDLE_TERM_MIN_MEMORIES => [
+            'type' => 'int', 'range' => [1, 1000], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'New memories an NPC needs before its middle-term summary is updated.',
+        ],
+        self::MIDDLE_TERM_KEEP => [
+            'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Middle-term summaries kept per NPC.',
+        ],
+        // Both biography features are off by default and use the Characters & World model; an NPC opts in with its Dynamic profile flag.
+        self::BIOGRAPHY_DYNAMIC_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
+        ],
+        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
+        self::BIOGRAPHY_DYNAMIC_NPC_DEFAULT => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'description' => 'Gives a dynamic profile to the NPCs whose own Dynamic Profile is Inherit. An NPC set to Yes or No keeps its own choice.',
+        ],
+        self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
+            'type' => 'int', 'range' => [1, 1000], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'New events an NPC needs before its dynamic profile is updated, when no newer middle-term summary exists.',
+        ],
+        self::BIOGRAPHY_DYNAMIC_MIN_UPDATE_EVENTS => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Fewest new events an NPC needs for any dynamic profile update, also a newer middle-term summary or Update profile now. With fewer the update is skipped, so the model does not invent what did not happen. Force update ignores it. 0 turns the check off.',
+        ],
+        self::BIOGRAPHY_DYNAMIC_MAX_EVENTS => [
+            'type' => 'int', 'range' => [1, 500], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most events since the last update that one dynamic profile update reads.',
+        ],
+        self::BIOGRAPHY_DYNAMIC_MAX_EVENT_TOKENS => [
+            'type' => 'int', 'range' => [500, 32000], 'default' => 4000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Rough token budget of the events one dynamic profile update reads.',
+        ],
+        self::BIOGRAPHY_DYNAMIC_MIN_INTERVAL_HOURS => [
+            'type' => 'int', 'range' => [0, 8760], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game hours that must pass between two automatic updates of one NPC. Update profile now ignores it.',
+        ],
+        // NpcDynamicBiography resolves it: an NPC's own metadata.dynamic_biography_fields, else its profile level's valid list,
+        // else the NPC defaults profile's, else the Global value, else NpcDynamicBiography::DEFAULT_FIELDS.
+        self::BIOGRAPHY_DYNAMIC_FIELDS => [
+            'type' => 'dynamic_biography_field_list', 'default' => NpcDynamicBiography::DEFAULT_FIELDS, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'description' => 'Choose which profile fields the dynamic profile may update from what the NPC lived. The backstory is never changed.',
+        ],
+        self::BIOGRAPHY_GENERATION_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Connector for the Generate biography action. Leave empty to use the Characters & World model.',
+        ],
+        self::QUEST_CREATION_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allows Generate Draft in the AI Quest Manager.',
+        ],
+        self::QUEST_CREATION_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Dedicated model for Generate Draft. Choose a connector to allow generation.',
+        ],
+        self::BIOGRAPHY_AUTOFILL_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector or the Characters & World model; locked profiles are never filled.',
+        ],
+        self::BIOGRAPHY_AUTOFILL_MIN_LINES => [
+            'type' => 'int', 'range' => [10, 100], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Spoken lines an NPC with no biography needs in the current playthrough before its biography is written automatically.',
+        ],
+        // On by default; off leaves memories, summaries and middle-term memory as they are and only stops long-term recall.
+        self::MEMORY_RECALL_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Recalls long-term memories that fit the conversation into the NPC's prompt, and keeps the one recalled after a reply for the next line. Off adds no recalled memories; middle-term memory and memory summaries are unchanged.",
+        ],
+        self::MEMORY_RECALL_LIMIT => [
+            'type' => 'int', 'range' => [1, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most memories the search for the player's line adds to a prompt.",
+        ],
+        self::MINIME_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Uses MiniMe for embeddings and action triggers.',
+        ],
+        self::MINIME_URL => [
+            'type' => 'url', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Base address of MiniMe, such as http://127.0.0.1:8000.',
+        ],
+        self::MINIME_ACTION_TRIGGER => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "With MiniMe on, lets MiniMe's action trigger remove the actions from a line it labels NO_TRIGGER. Off, actions are always offered and MiniMe is still used for memories.",
+        ],
+        // 0 means speech input (push-to-talk) is off; any other value must name a stored STT connector.
+        self::STT_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'STT connector that turns push-to-talk recordings into text; 0 for none.',
+        ],
+        self::OPEN_MIC_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Listen for your voice without holding a key. Needs an STT connector. The game\'s Open mic key mutes and unmutes it; push-to-talk keeps working.',
+        ],
+        self::OPEN_MIC_END_DELAY_MS => [
+            'type' => 'int', 'range' => [300, 3000], 'default' => 800, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Milliseconds of quiet after you stop talking before the line is sent.',
+        ],
+        self::OPEN_MIC_MIN_SPEECH_MS => [
+            'type' => 'int', 'range' => [200, 2000], 'default' => 400, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Shortest speech, in milliseconds, that is sent. Shorter sounds such as coughs are ignored.',
+        ],
+        // Empty is automatic: the game uses its calibrated levels, else a margin over the noise it measures.
+        self::OPEN_MIC_MARGIN_DB => [
+            'type' => 'int', 'range' => [3, 30], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'How many decibels above the background noise counts as speech. Empty is automatic. Raise it if open mic hears noise; lower it if it misses quiet speech.',
+        ],
+        self::OPEN_MIC_NPC_VOICE_POLICY => [
+            'type' => 'choice', 'choices' => ['gate', 'barge_in'],
+            'choice_labels' => ['Ignore my voice while NPCs speak', 'Interrupt NPCs when I speak'],
+            'default' => 'gate', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'While an NPC is speaking, open mic either stops listening or lets you interrupt. Interrupting needs clear, sustained speech; a headset is recommended.',
+        ],
+        self::OPEN_MIC_PAUSE_IN_COMBAT => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Stop listening while you are in combat. Push-to-talk still works.',
+        ],
+        self::OPEN_MIC_LOUDNESS_SPEECH_MODE => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'After calibration, send quiet open mic lines as whispers and loud ones as shouts. A speech mode chosen in the chat window wins.',
+        ],
+        self::OPEN_MIC_DEVICE_ID => [
+            'type' => 'audio_device', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Windows ID of the microphone the game records from, chosen in the game\'s Settings window. Empty uses the [Voice] MicrophoneDeviceId in chim.ini, else the Windows default.',
+        ],
+        self::OPEN_MIC_NOISE_FLOOR_DBFS => [
+            'type' => 'float', 'range' => [-120.0, 0.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Background noise level measured by the game\'s microphone calibration, in dBFS. Empty until calibrated.',
+        ],
+        self::OPEN_MIC_SPEECH_LEVEL_DBFS => [
+            'type' => 'float', 'range' => [-120.0, 0.0], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Your normal speaking level measured by the game\'s microphone calibration, in dBFS. Empty until calibrated.',
+        ],
+        self::OPEN_MIC_MAX_PER_MINUTE => [
+            'type' => 'int', 'range' => [1, 60], 'default' => 12, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most open mic lines transcribed per minute, so a noisy room cannot run up a paid speech provider. Push-to-talk is not counted.',
+        ],
+        self::SPEECH_ECHO_GUARD => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Drop a transcript that repeats what an NPC just said, which happens when the microphone hears the speakers.',
+        ],
+        self::SPEECH_FILLER_FILTER => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Drop the filler text some speech models invent for short, near-silent recordings, such as "Thank you."',
+        ],
+        self::TTS_PRONUNCIATION_RULES => [
+            'type' => 'pronunciation', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Words the TTS voice says as another spelling, such as Jarl as Yarl; subtitles keep the written word.',
+        ],
+        self::TTS_PRONUNCIATION_DEFAULTS => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Applies the built-in Skyrim pronunciations after the pronunciation rules.',
+        ],
+        // The settings migration seeds these from the default profile; until it is applied that profile chooses instead.
+        self::DIALOGUE_CONNECTORS['standard'] => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global Standard dialogue connector, for NPCs whose profile chooses none. Used once the settings migration is applied.',
+        ],
+        self::DIALOGUE_CONNECTORS['fast'] => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global Fast dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
+        ],
+        self::DIALOGUE_CONNECTORS['powerful'] => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global Powerful dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
+        ],
+        self::DIALOGUE_CONNECTORS['experimental'] => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global Experimental dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
+        ],
+        self::NPC_TTS_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global NPC voice connector, for NPCs whose profile chooses none. Used once the settings migration is applied, and while the fresh-install marker is stored. Empty leaves the NPC without a voice connector.',
+        ],
+        self::VISION_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Global vision connector, for NPCs whose profile chooses none; empty disables vision. Used once the settings migration is applied, and while the fresh-install marker is stored.',
+        ],
+        self::USE_SOULGAZE_AUTHORIZED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allows the Use Soul Gaze action when the listener has a vision connector. Off until this is turned on. The game flag alone does not offer it or call the vision provider.',
+        ],
+        // Off, no background frame is accepted and the game is told not to capture any.
+        self::VISION_BACKGROUND_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Describes NPCs and places in the background from game frames. Each description is one image call to the vision connector.',
+        ],
+        self::VISION_BACKGROUND_INTERVAL_SECONDS => [
+            'type' => 'int', 'range' => [30, 3600], 'default' => 120, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Lowest time between two background descriptions, in seconds.',
+        ],
+        self::VISION_BACKGROUND_CALLS_PER_HOUR => [
+            'type' => 'int', 'range' => [1, 60], 'default' => 12, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most background descriptions per real hour.',
+        ],
+        self::VISION_BACKGROUND_SUBJECTS_PER_SESSION => [
+            'type' => 'int', 'range' => [1, 500], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most NPCs and places described in the background per game session.',
+        ],
+        self::VISION_BACKGROUND_NPC_REFRESH_HOURS => [
+            'type' => 'int', 'range' => [1, 720], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Real hours before the look of an NPC is described again.',
+        ],
+        self::VISION_BACKGROUND_LOCATION_REFRESH_HOURS => [
+            'type' => 'int', 'range' => [1, 720], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Real hours before the look of a place is described again.',
+        ],
+        self::VISION_GALLERY_KEEP_IMAGES => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Keeps each Soulgaze frame you ask for (key, chat menu, Use Soul Gaze) in the Soulgaze gallery. Background frames are never kept. Frames show the whole game window, HUD and subtitles included.',
+        ],
+        self::VISION_GALLERY_MAX_MEGABYTES => [
+            'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
+        ],
+        self::PERCEPTION_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Reads the game scan of what an NPC can see from its own eyes (people and objects in its line of sight) into the replies of that NPC. No provider is called.',
+        ],
+        self::PERCEPTION_MAX_AGE_MINUTES => [
+            'type' => 'int', 'range' => [1, 1440], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game minutes a scan stays in the prompt; an older scan is left out until the game sends a new one.',
+        ],
+        self::PERCEPTION_IMAGE_MODE => [
+            'type' => 'choice', 'choices' => ['off', 'shared', 'blink'], 'default' => 'off', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'A picture of what the NPC sees, described by its vision connector (one paid call each). shared: only when your own view matches the NPC view. blink: the camera jumps to the NPC eyes for one frame (experimental). Off by default.',
+        ],
+        self::PERCEPTION_IMAGE_COOLDOWN_MINUTES => [
+            'type' => 'int', 'range' => [1, 1440], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Game minutes before the same NPC view picture is taken again.',
+        ],
+        self::PERCEPTION_IMAGE_CALLS_PER_HOUR => [
+            'type' => 'int', 'range' => [1, 120], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'NPC view pictures described per real hour, over all NPCs.',
+        ],
+        self::PERCEPTION_NOTICE_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Writes a private note to the NPC history when it notices something notable in its line of sight, such as a body or a hostile; once per game day for each sighting.',
+        ],
+        self::DIARY_COOLDOWN_SECONDS => [
+            'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_PROMPT => [
+            'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
+            'description' => 'Instruction for an automatic NPC diary after a wait. #HERIKA_NAME# is the NPC and #PLAYER_NAME# the player.',
+        ],
+    ];
+
+    /**
+     * The keys used before the dotted names; they are still accepted, so old clients keep working.
+     *
+     * @var array<string, string>
+     */
+    private const LEGACY_KEYS = [
+        'PLAYER_TTS' => self::PLAYER_TTS,
+        'PLAYER_VOICE_ID' => self::PLAYER_VOICE_ID,
+        'CONTEXT_MAX_EVENTS' => self::CONTEXT_MAX_EVENTS,
+        'CONTEXT_MAX_TOKENS' => self::CONTEXT_MAX_TOKENS,
+        'MIDDLE_TERM_LLM_CONNECTOR_ID' => self::MIDDLE_TERM_LLM_CONNECTOR_ID,
+        'MIDDLE_TERM_MIN_MEMORIES' => self::MIDDLE_TERM_MIN_MEMORIES,
+        'MIDDLE_TERM_KEEP' => self::MIDDLE_TERM_KEEP,
+        'MINIME_ENABLED' => self::MINIME_ENABLED,
+        'MINIME_URL' => self::MINIME_URL,
+        'MEMORY_RECALL_LIMIT' => self::MEMORY_RECALL_LIMIT,
+    ];
+
+    // Words accepted as booleans in profile and NPC metadata, which is edited as free-form JSON.
+    public const TRUE_WORDS = ['1', 'true', 'yes', 'on'];
+    public const FALSE_WORDS = ['0', 'false', 'no', 'off'];
+    private const CONFIG_FILE = __DIR__ . '/../../config/config.inc.php';
+
+    private const MAX_VOICE_ID_LENGTH = 128;
+    // A Windows audio endpoint ID, such as {0.0.1.00000000}.{GUID}, with room for driver-specific forms.
+    private const MAX_AUDIO_DEVICE_ID_LENGTH = 512;
+    private const MAX_PLACE_LENGTH = 100;
+    private const MAX_URL_LENGTH = 512;
+
+    /**
+     * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
+     *
+     * @var array<int, array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int}>
+     */
+    private array $owners = [];
+
+    /**
+     * The NPC defaults profile's overrides and ID, read once by this instance when a resolution first needs them.
+     *
+     * @var array{overrides: array<string, mixed>, id: int|null}|null
+     */
+    private ?array $npcDefaults = null;
+
+    /**
+     * Tells whether the player's TTS voice speaks the player's lines.
+     */
+    public static function getPlayerTts(): bool
+    {
+        return (new self())->get(self::PLAYER_TTS) === true;
+    }
+
+    /**
+     * Returns the TTS voice name used for the player's own lines, or '' for the provider default.
+     */
+    public static function getPlayerVoiceId(): string
+    {
+        return (string) (new self())->get(self::PLAYER_VOICE_ID);
+    }
+
+    /**
+     * Returns the voice filter ID for the player's own lines, or "none" when the stored value cannot be read or used.
+     *
+     * The one safe read for both Player speech routes: an unknown stored value
+     * gives "none", and a failed read is logged and gives "none" too, so the
+     * line is delivered dry instead of failing.
+     */
+    public static function getPlayerTtsFilterPreset(): string
+    {
+        try {
+            return VoiceFilterCatalog::normalize((new self())->get(self::PLAYER_TTS_FILTER_PRESET));
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'ConfigManager',
+                'Player voice filter setting unavailable (' . $exception::class . '), sending dry audio.');
+
+            return VoiceFilterCatalog::NONE;
+        }
+    }
+
+    /**
+     * Projects the saved Player ElevenLabs settings onto the request values the saved model can take.
+     *
+     * Only set values are returned, so an unset one leaves the voice's or the
+     * model's own setting in place; explicit 0 and false are returned as set.
+     * language_code is returned only for a model that accepts it and
+     * v3_audio_tags (text) only for Eleven v3, which gets no speed or
+     * use_speaker_boost; a saved value the model cannot take is listed in
+     * "kept" and stays saved. A stored value that no longer
+     * validates is skipped and listed in "invalid". Reads settings only: no
+     * connector, driver or provider is touched.
+     *
+     * @return array{model_id: string, model_source: string, voice_settings: array<string, float|bool>,
+     *     language_code: ?string, v3_audio_tags: ?string, kept: list<string>, invalid: list<string>}
+     */
+    public static function playerElevenLabsRequest(): array
+    {
+        $config = new self();
+        $stored = ConfigSetting::readValues(self::PLAYER_ELEVENLABS_KEYS);
+        $values = [];
+        $invalid = [];
+        foreach (self::PLAYER_ELEVENLABS_KEYS as $key) {
+            if (!array_key_exists($key, $stored) || $stored[$key] === null) {
+                $values[$key] = self::SETTINGS[$key]['default'];
+                continue;
+            }
+            try {
+                $values[$key] = $config->validateValue($key, $stored[$key]);
+            } catch (InvalidArgumentException) {
+                $values[$key] = self::SETTINGS[$key]['default'];
+                $invalid[] = $key;
+            }
+        }
+
+        $model = $values[self::PLAYER_ELEVENLABS_MODEL_ID] ?? self::ELEVENLABS_DEFAULT_MODEL;
+        $voiceSettings = [];
+        foreach ([
+            'speed' => self::PLAYER_ELEVENLABS_SPEED, 'stability' => self::PLAYER_ELEVENLABS_STABILITY,
+            'similarity_boost' => self::PLAYER_ELEVENLABS_SIMILARITY_BOOST, 'style' => self::PLAYER_ELEVENLABS_STYLE,
+            'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST,
+        ] as $name => $key) {
+            if ($values[$key] !== null) {
+                $voiceSettings[$name] = $values[$key];
+            }
+        }
+        $kept = [];
+        if (in_array($model, self::ELEVENLABS_NO_SPEED_BOOST_MODELS, true)) {
+            foreach (['speed' => self::PLAYER_ELEVENLABS_SPEED, 'use_speaker_boost' => self::PLAYER_ELEVENLABS_SPEAKER_BOOST] as $name => $key) {
+                if (array_key_exists($name, $voiceSettings)) {
+                    unset($voiceSettings[$name]);
+                    $kept[] = $key;
+                }
+            }
+        }
+        $language = $values[self::PLAYER_ELEVENLABS_LANGUAGE_CODE];
+        if ($language !== null && !in_array($model, self::ELEVENLABS_LANGUAGE_MODELS, true)) {
+            $kept[] = self::PLAYER_ELEVENLABS_LANGUAGE_CODE;
+            $language = null;
+        }
+        $tags = $values[self::PLAYER_ELEVENLABS_AUDIO_TAGS];
+        if ($tags !== null && !in_array($model, self::ELEVENLABS_AUDIO_TAG_MODELS, true)) {
+            $kept[] = self::PLAYER_ELEVENLABS_AUDIO_TAGS;
+            $tags = null;
+        }
+
+        return [
+            'model_id' => $model,
+            'model_source' => $values[self::PLAYER_ELEVENLABS_MODEL_ID] === null ? self::SOURCE_DEFAULT : self::SCOPE_GLOBAL,
+            'voice_settings' => $voiceSettings,
+            'language_code' => $language,
+            'v3_audio_tags' => $tags,
+            'kept' => $kept,
+            'invalid' => $invalid,
+        ];
+    }
+
+    /**
+     * Returns the request options for the player's own line on a connector of the given driver, or [] for none.
+     *
+     * The one safe read for both Player speech routes. Only the elevenlabs
+     * driver gets options: playerElevenLabsRequest() as the flat map under
+     * "elevenlabs" that the driver reads, holding only the set values. The
+     * model is left out while it is the built-in default, so a player with no
+     * saved value sends, and caches, the same request as before. If the
+     * settings cannot be read, or a stored value no longer validates, the
+     * error is logged (key names only) and [] is returned, so the line is
+     * spoken as without these settings. A saved language_code is sent with
+     * the other values the model can take.
+     *
+     * @return array<string, array<string, string|float|bool>>
+     */
+    public static function getPlayerTtsRequestOptions(string $driver): array
+    {
+        if ($driver !== 'elevenlabs') {
+            return [];
+        }
+        try {
+            $request = self::playerElevenLabsRequest();
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'ConfigManager',
+                'Player ElevenLabs settings unavailable (' . $exception::class . '), speaking without them.');
+
+            return [];
+        }
+        if ($request['invalid'] !== []) {
+            Logger::log(Logger::ERROR, 'ConfigManager',
+                'Player ElevenLabs settings not usable (' . implode(', ', $request['invalid']) . '), speaking without them.');
+
+            return [];
+        }
+        $options = array_filter([
+            'model_id' => $request['model_source'] === self::SOURCE_DEFAULT ? null : $request['model_id'],
+            ...$request['voice_settings'],
+            'language_code' => $request['language_code'],
+            'v3_audio_tags' => $request['v3_audio_tags'],
+        ], static fn (mixed $value): bool => $value !== null);
+
+        return $options === [] ? [] : ['elevenlabs' => $options];
+    }
+
+    /**
+     * Describes the Player ElevenLabs settings for an editor: the keys, the model capabilities and the current request.
+     *
+     * The Player page shows its ElevenLabs controls only when the configuration
+     * read carries this object. GET /api/v1/edit/config adds it because both
+     * player speech routes send these values (getPlayerTtsRequestOptions()).
+     *
+     * @return array{provider: string, keys: list<string>, default_model: string, language_models: list<string>,
+     *     audio_tag_models: list<string>, no_speed_boost_models: list<string>, audio_tags_max_bytes: int, request: array<string, mixed>} The request as playerElevenLabsRequest()
+     *     returns it, with voice_settings as an object so that it reads as {} in JSON when empty.
+     */
+    public static function playerProviderSettings(): array
+    {
+        $request = self::playerElevenLabsRequest();
+        // A JSON object even when no value is set.
+        $request['voice_settings'] = (object) $request['voice_settings'];
+
+        return [
+            'provider' => 'elevenlabs',
+            'keys' => self::PLAYER_ELEVENLABS_KEYS,
+            'default_model' => self::ELEVENLABS_DEFAULT_MODEL,
+            'language_models' => self::ELEVENLABS_LANGUAGE_MODELS,
+            'audio_tag_models' => self::ELEVENLABS_AUDIO_TAG_MODELS,
+            'no_speed_boost_models' => self::ELEVENLABS_NO_SPEED_BOOST_MODELS,
+            'audio_tags_max_bytes' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
+            'request' => $request,
+        ];
+    }
+
+    /** Reads the selected player connector and rejects malformed stored values. */
+    public static function getPlayerTtsConnectorId(): int
+    {
+        $config = new self();
+
+        return $config->validateValue(self::PLAYER_TTS_CONNECTOR_ID, $config->get(self::PLAYER_TTS_CONNECTOR_ID));
+    }
+
+    /**
+     * Returns the most events a dialogue prompt may include as history.
+     */
+    public static function getContextMaxEvents(): int
+    {
+        return (int) (new self())->get(self::CONTEXT_MAX_EVENTS);
+    }
+
+    /**
+     * Returns the rough token budget of the history in a dialogue prompt.
+     */
+    public static function getContextMaxTokens(): int
+    {
+        return (int) (new self())->get(self::CONTEXT_MAX_TOKENS);
+    }
+
+    /**
+     * Returns the open mic settings the game reads, keyed by their name after "speech.open_mic.".
+     *
+     * A stored value that no longer passes its setting's check is answered as that setting's default,
+     * so the game never receives a value outside the documented range. Nothing is written.
+     *
+     * @return array<string, mixed>
+     */
+    public static function openMicSettings(): array
+    {
+        $config = new self();
+        $stored = $config->getMany(...self::OPEN_MIC_KEYS);
+        $settings = [];
+        foreach (self::OPEN_MIC_KEYS as $key) {
+            // A stored null (only possible by hand) is answered as the default too, like any other unusable value.
+            $value = $stored[$key] ?? self::SETTINGS[$key]['default'];
+            if ($value !== null) {
+                try {
+                    $value = $config->validateValue($key, $value);
+                } catch (InvalidArgumentException) {
+                    $value = self::SETTINGS[$key]['default'];
+                }
+            }
+            $settings[substr($key, strlen('speech.open_mic.'))] = $value;
+        }
+
+        return $settings;
+    }
+
+    /**
+     * Returns the MiniMe base URL when MiniMe is switched on and has a URL, or null when it is off.
+     */
+    public static function getMiniMeUrl(): ?string
+    {
+        $settings = (new self())->getMany(self::MINIME_ENABLED, self::MINIME_URL);
+        $url = (string) $settings[self::MINIME_URL];
+
+        return $settings[self::MINIME_ENABLED] === true && $url !== '' ? $url : null;
+    }
+
+    /**
+     * Returns the most memories the search before the LLM call adds to a prompt.
+     */
+    public static function getMemoryRecallLimit(): int
+    {
+        return (int) (new self())->get(self::MEMORY_RECALL_LIMIT);
+    }
+
+    /**
+     * Returns a setting's global value, stored or default.
+     *
+     * A setting without a Global scope always gives its default: a stray
+     * stored global row for it is ignored.
+     */
+    public function get(string $key): mixed
+    {
+        $key = self::normalizeKey($key);
+        $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
+
+        return $this->acceptedGlobalValue($key, $setting?->getValue(), $setting !== null);
+    }
+
+    /**
+     * Returns a stored global value, or the default when the row is absent.
+     *
+     * An exact layered flag accepts only a JSON boolean, so a stray global value stays off.
+     */
+    private function acceptedGlobalValue(string $key, mixed $stored, bool $present): mixed
+    {
+        if (!$present) {
+            return self::SETTINGS[$key]['default'];
+        }
+        if (self::isExactLayeredFlag($key)) {
+            return is_bool($stored) ? $stored : self::SETTINGS[$key]['default'];
+        }
+
+        return $stored;
+    }
+
+    /** Tells whether a setting declares a Global scope, so that a stored global row for it counts. */
+    private static function hasGlobalScope(string $key): bool
+    {
+        return in_array(self::SCOPE_GLOBAL, self::SETTINGS[$key]['scopes'], true);
+    }
+
+    /**
+     * Returns several global values, stored or default, by key, in one unlocked read of the table (ConfigSetting::readValues()).
+     *
+     * As in get(), a setting without a Global scope gives its default.
+     *
+     * @return array<string, mixed>
+     */
+    public function getMany(string ...$keys): array
+    {
+        $keys = array_map(self::normalizeKey(...), $keys);
+        $stored = ConfigSetting::readValues($keys);
+
+        return array_combine($keys, array_map(
+            fn (string $key): mixed => $this->acceptedGlobalValue(
+                $key,
+                $stored[$key] ?? null,
+                self::hasGlobalScope($key) && array_key_exists($key, $stored)
+            ),
+            $keys
+        ));
+    }
+
+    /**
+     * Returns global values, stored or default, read from the table rather than the entity cache and held until the transaction ends.
+     *
+     * For checks that must see what another connection has stored, such as
+     * a worker's capture and publication: inside a transaction no stored
+     * value, or a key's first value, can change until it ends (see
+     * ConfigSettingDAO::findLocked()). Values come in the order of $keys.
+     * As in get(), a setting without a Global scope gives its default.
+     *
+     * @return list<mixed>
+     */
+    public function getLocked(string ...$keys): array
+    {
+        $keys = array_map(self::normalizeKey(...), $keys);
+        $stored = ConfigSetting::findLockedValues($keys);
+
+        return array_map(fn (string $key): mixed => $this->acceptedGlobalValue(
+            $key,
+            $stored[$key] ?? null,
+            self::hasGlobalScope($key) && array_key_exists($key, $stored)
+        ), $keys);
+    }
+
+    /**
+     * Tells whether a boolean setting is on for one NPC, or globally when the NPC is null.
+     */
+    public function isOn(string $key, ?int $characterId = null): bool
+    {
+        return ($characterId === null ? $this->get($key) : $this->getForCharacter($key, $characterId)) === true;
+    }
+
+    /**
+     * Reads dialogue.rechat.allow_actions from the database for one NPC.
+     *
+     * The same joins as an observation read supply the NPC, the migration row,
+     * the assigned or fallback profile, and the NPC defaults profile together.
+     * Only levels in this setting's scopes can turn it on. It is profile-only,
+     * so NPC metadata and a stored global row cannot grant it, and a profile
+     * with a settings role is not a named profile. Before the settings
+     * migration an unassigned NPC uses the fallback profile. After it, that
+     * NPC uses the compatibility values kept on the NPC, then the NPC defaults
+     * profile. A missing NPC is off. A failed read throws, and the caller stays
+     * speech-only.
+     */
+    public function rechatActionsEnabled(int $characterId): bool
+    {
+        return $this->liveScopedBoolean(self::RECHAT_ALLOW_ACTIONS, $characterId);
+    }
+
+    /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
+    public function listenerFactionsEnabled(int $characterId): bool
+    {
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId);
+    }
+
+    /** Checks the current inherited opt-in before requesting or using the follower's automatic journal objectives. */
+    public function activeQuestsEnabled(int $characterId): bool
+    {
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId);
+    }
+
+    /** Checks the current inherited setting before requesting or using nearby item context. */
+    public function nearbyItemsEnabled(int $characterId): bool
+    {
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId);
+    }
+
+    /** Checks the current inherited switch before using nearby public group names. Off leaves that reading out. */
+    public function nearbyActorFactionsEnabled(int $characterId): bool
+    {
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId);
+    }
+
+    /** Bypass request and entity caches when an optional observation can be disabled mid-turn. */
+    private function currentObservationSetting(string $key, int $characterId): bool
+    {
+        $row = $this->liveInheritanceRow($key, $characterId);
+        if ($row === false) {
+            return false;
+        }
+        $levels = in_array(self::SCOPE_PROFILE, self::SETTINGS[$key]['scopes'], true)
+            ? ['npc_metadata', 'profile_metadata', 'defaults_metadata'] : ['npc_metadata', 'profile_metadata'];
+        foreach ($levels as $field) {
+            $metadata = is_string($row[$field]) ? json_decode($row[$field], true) : null;
+            $value = $this->overrideValue($key, self::overridesOf(is_array($metadata) ? $metadata : null));
+            if ($value !== null) {
+                return $value === true;
+            }
+        }
+        return $row['global_value'] === null
+            ? self::SETTINGS[$key]['default']
+            : json_decode((string) $row['global_value']) === true;
+    }
+
+    /**
+     * Reads one boolean from the live inheritance row, using only the scopes that setting declares.
+     *
+     * A missing NPC is off. Levels the setting does not declare are ignored, so they cannot grant it.
+     */
+    private function liveScopedBoolean(string $key, int $characterId): bool
+    {
+        $key = self::normalizeKey($key);
+        if (self::SETTINGS[$key]['type'] !== 'bool' || $characterId < 1) {
+            return false;
+        }
+        if (!self::isPublished($key)) {
+            return self::SETTINGS[$key]['default'] === true;
+        }
+        $row = $this->liveInheritanceRow($key, $characterId);
+        if ($row === false) {
+            return false;
+        }
+        if (self::isExactLayeredFlag($key)) {
+            $stored = $row['global_value'];
+            return $this->exactLayeredFromRow($key, $row, is_string($stored) ? json_decode($stored) : $stored);
+        }
+        $scopes = self::SETTINGS[$key]['scopes'];
+        if (in_array(self::SCOPE_NPC, $scopes, true)) {
+            $npc = $this->liveOverride($key, $row['npc_metadata']);
+            if ($npc !== null) {
+                return $npc === true;
+            }
+        }
+        if (in_array(self::SCOPE_PROFILE, $scopes, true)) {
+            $profile = $this->liveProfileOverride($key, $row);
+            if ($profile !== null) {
+                return $profile === true;
+            }
+            $defaults = $this->liveOverride($key, $row['defaults_metadata']);
+            if ($defaults !== null) {
+                return $defaults === true;
+            }
+        }
+        if (in_array(self::SCOPE_GLOBAL, $scopes, true)) {
+            return $this->liveGlobalFlag($key, $row['global_value']);
+        }
+
+        return self::SETTINGS[$key]['default'] === true;
+    }
+
+    /**
+     * Returns an exact layered flag from one inheritance row.
+     *
+     * The NPC's exact boolean wins, then the boolean on the named profile that row assigns,
+     * then an exact global boolean, then the default. The joined fallback profile, NPC defaults
+     * and compatibility are not read.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function exactLayeredFromRow(string $key, array $row, mixed $globalValue): bool
+    {
+        $assigned = self::storedInt($row['npc_profile_id'] ?? null);
+        $defaultsId = self::storedInt($row['defaults_profile_id'] ?? null);
+        $named = $assigned !== null && ($row['profile_role'] ?? null) === null && ($defaultsId === null || $assigned !== $defaultsId);
+        $npc = $this->liveOverride($key, $row['npc_metadata'] ?? null);
+        $profile = $named ? $this->liveOverride($key, $row['profile_metadata'] ?? null) : null;
+
+        $value = $npc ?? $profile ?? $this->acceptedGlobalValue($key, $globalValue, $globalValue !== null);
+
+        return $value === true;
+    }
+
+    /**
+     * Returns the profile value explain() would use, or null when that level leaves the key open.
+     *
+     * A joined profile with a settings role is not a named profile. Before the
+     * migration an unassigned NPC reads the fallback profile already joined
+     * for it. Afterwards it reads only the compatibility object on the NPC.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function liveProfileOverride(string $key, array $row): mixed
+    {
+        $assigned = self::storedInt($row['npc_profile_id']);
+        $migrated = $row['migration_marker'] !== null;
+        if ($assigned !== null || !$migrated) {
+            if ($row['profile_role'] !== null) {
+                return null;
+            }
+
+            return $this->liveOverride($key, $row['profile_metadata']);
+        }
+        [$overrides] = self::compatProfileOf($this->liveMetadata($row['npc_metadata']));
+
+        return $this->overrideValue($key, $overrides);
+    }
+
+    /** Returns one metadata override, or null when that object does not hold a valid value. */
+    private function liveOverride(string $key, mixed $raw): mixed
+    {
+        return $this->overrideValue($key, self::overridesOf($this->liveMetadata($raw)));
+    }
+
+    /**
+     * Returns metadata from a live row, whether the driver left the JSON as text or decoded it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function liveMetadata(mixed $raw): ?array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /** Returns a stored global boolean, or the default when the row is absent or not a boolean. */
+    private function liveGlobalFlag(string $key, mixed $raw): bool
+    {
+        if ($raw === null) {
+            return self::SETTINGS[$key]['default'] === true;
+        }
+        $value = is_string($raw) ? json_decode($raw) : $raw;
+
+        return $value === true || $value === false ? $value : self::SETTINGS[$key]['default'] === true;
+    }
+
+    /**
+     * Reads the NPC, migration, profile, NPC defaults and global rows in one statement.
+     *
+     * The statement bypasses the entity cache. The migration row and the NPC
+     * defaults row are read with the NPC, so every level matches that row.
+     *
+     * @return array<string, mixed>|false
+     */
+    private function liveInheritanceRow(string $key, int $characterId): array|false
+    {
+        return Database::getEntityManager()->getConnection()->fetchAssociative(
+            'SELECT n.profile_id AS npc_profile_id, n.metadata AS npc_metadata,
+                    p.metadata AS profile_metadata, p.settings_role AS profile_role,
+                    d.id AS defaults_profile_id, d.metadata AS defaults_metadata,
+                    m.config_key AS migration_marker, c.config_value AS global_value
+             FROM core_npc n
+             LEFT JOIN core_config_setting m ON m.config_key = :migration_key
+             LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, CASE WHEN m.config_key IS NULL THEN CAST(:default_profile AS integer) END)
+             LEFT JOIN core_profiles d ON d.settings_role = :defaults_role
+             LEFT JOIN core_config_setting c ON c.config_key = :config_key
+             WHERE n.character_id = :character_id',
+            ['migration_key' => self::SETTINGS_MIGRATION_KEY, 'default_profile' => self::defaultProfileId(), 'defaults_role' => self::NPC_DEFAULTS_ROLE,
+                'config_key' => $key, 'character_id' => $characterId]
+        );
+    }
+
+    /** Returns an integer stored by either driver, or null when the column is empty. */
+    private static function storedInt(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('/^\d+$/', $value) === 1) {
+            return (int) $value;
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the value that applies to one NPC: its own, else its profile's, else the global one.
+     */
+    public function getForCharacter(string $key, int $characterId): mixed
+    {
+        return $this->explain($key, $characterId)['value'];
+    }
+
+    /**
+     * Returns the values that apply to one NPC from one database read, ignoring this instance's cache and Doctrine's entity cache.
+     *
+     * getForCharacter() keeps the NPC it already loaded. A worker that publishes
+     * after a provider call uses this, so a setting changed during that call is
+     * the one that decides what is stored. Resolution matches getForCharacter():
+     * NPC, then profile, then NPC defaults, then global, then the default.
+     * An exact layered flag uses the NPC, then the named profile assigned on that row, then Global.
+     * A key without that scope skips the level. A missing NPC gets the defaults.
+     * An unpublished key stays at its default: metadata or a settings PATCH
+     * cannot turn it on. Call inside the publishing transaction to hold the
+     * NPC row against an editor metadata write until the result is stored.
+     *
+     * @param list<string> $keys
+     * @return array<string, mixed>
+     */
+    public function effectiveValuesForCharacter(int $characterId, string ...$keys): array
+    {
+        // The same read as valuesForCharacterNow(). The name marks the publication boundary.
+        return $this->valuesForCharacterNow($characterId, ...$keys);
+    }
+
+    /**
+     * Returns the values that apply to one NPC from one database read, ignoring this instance's cache and Doctrine's entity cache.
+     *
+     * Unpublished keys are filled with their defaults before any stored override is considered.
+     * effectiveValuesForCharacter() is the same read.
+     *
+     * @param list<string> $keys
+     * @return array<string, mixed>
+     */
+    public function valuesForCharacterNow(int $characterId, string ...$keys): array
+    {
+        $keys = array_map(self::normalizeKey(...), $keys);
+        $globalKeys = array_values(array_filter($keys, self::hasGlobalScope(...)));
+        $select = 'SELECT n.profile_id AS npc_profile_id, n.metadata AS npc_metadata, p.metadata AS profile_metadata, '
+            . 'p.settings_role AS profile_role, d.id AS defaults_profile_id, d.metadata AS defaults_metadata';
+        $joins = '';
+        $params = [
+            'migration_key' => self::SETTINGS_MIGRATION_KEY,
+            'default_profile' => self::defaultProfileId(),
+            'defaults_role' => self::NPC_DEFAULTS_ROLE,
+            'character_id' => $characterId,
+        ];
+        foreach ($globalKeys as $index => $key) {
+            $select .= ", g{$index}.config_value AS global_{$index}";
+            $joins .= " LEFT JOIN core_config_setting g{$index} ON g{$index}.config_key = :global_{$index}";
+            $params["global_{$index}"] = $key;
+        }
+        $row = Database::getEntityManager()->getConnection()->fetchAssociative(
+            $select . ' FROM core_npc n
+             LEFT JOIN core_config_setting m ON m.config_key = :migration_key
+             LEFT JOIN core_profiles p ON p.id = COALESCE(n.profile_id, CASE WHEN m.config_key IS NULL THEN CAST(:default_profile AS integer) END)
+             LEFT JOIN core_profiles d ON d.settings_role = :defaults_role'
+            . $joins . ' WHERE n.character_id = :character_id FOR SHARE OF n',
+            $params
+        );
+        $resolved = [];
+        foreach ($keys as $key) {
+            $resolved[$key] = self::SETTINGS[$key]['default'];
+        }
+        if ($row === false) {
+            return $resolved;
+        }
+        $levels = [
+            self::SCOPE_NPC => self::overridesOf($this->jsonObject($row['npc_metadata'])),
+            self::SCOPE_PROFILE => self::overridesOf($this->jsonObject($row['profile_metadata'])),
+            self::SOURCE_NPC_DEFAULTS => self::overridesOf($this->jsonObject($row['defaults_metadata'])),
+        ];
+        $globals = [];
+        foreach ($globalKeys as $index => $key) {
+            $globals[$key] = $row["global_{$index}"] ?? null;
+        }
+        foreach ($keys as $key) {
+            if (!self::isPublished($key)) {
+                continue;
+            }
+            if (self::isExactLayeredFlag($key)) {
+                $stored = $globals[$key] ?? null;
+                $resolved[$key] = $this->exactLayeredFromRow($key, $row, is_string($stored) ? json_decode($stored) : $stored);
+                continue;
+            }
+            $scopes = self::SETTINGS[$key]['scopes'];
+            $value = null;
+            foreach ($levels as $scope => $overrides) {
+                $applies = $scope === self::SOURCE_NPC_DEFAULTS
+                    ? in_array(self::SCOPE_PROFILE, $scopes, true)
+                    : in_array($scope, $scopes, true);
+                if (!$applies || !array_key_exists($key, $overrides)) {
+                    continue;
+                }
+                $value = $this->overrideValue($key, $overrides);
+                if ($value !== null) {
+                    break;
+                }
+            }
+            if ($value === null && self::hasGlobalScope($key)) {
+                $stored = $globals[$key] ?? null;
+                if ($stored !== null) {
+                    $decoded = is_string($stored) ? json_decode($stored, true) : $stored;
+                    try {
+                        $value = $this->validateValue($key, $decoded);
+                    } catch (InvalidArgumentException) {
+                        $value = null;
+                    }
+                }
+            }
+            $resolved[$key] = $value ?? self::SETTINGS[$key]['default'];
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Decodes a metadata column from a raw read: an object, or null when it is empty or not an object.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function jsonObject(mixed $raw): ?array
+    {
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+
+        return is_array($raw) && !array_is_list($raw) ? $raw : null;
+    }
+
+    /**
+     * Returns the value that applies with a profile's metadata: the profile's own when it sets a valid one, else the global one.
+     *
+     * Used where there is a profile but no NPC, such as a profile editor's preview.
+     *
+     * @param array<string, mixed>|null $profileMetadata
+     */
+    public function getForProfile(string $key, ?array $profileMetadata): mixed
+    {
+        return $this->explainProfile($key, null, $profileMetadata)['value'];
+    }
+
+    /**
+     * Returns the value that applies, and the level it came from: npc, profile, npc_defaults, global or default.
+     *
+     * An unpublished setting does not apply a stored override. The result is the default.
+     *
+     * Without an NPC only the global value and the default count. With one,
+     * a profile-scoped setting its own and its profile's levels leave open
+     * comes from the NPC defaults profile when that sets it (source
+     * npc_defaults, with npc_defaults_profile_id), before Global. An invalid
+     * override is skipped rather than refused, because profile and NPC
+     * metadata can contain values written before editor validation; its
+     * level is listed in "ignored". A setting without a Global scope then
+     * falls to its default, ignoring a stray stored global row.
+     *
+     * An exact layered flag does not use that chain. It reads the NPC's exact
+     * JSON boolean, then the named profile assigned to that NPC, then an exact
+     * global boolean, then its default. A missing NPC stays off. NPC Defaults,
+     * the fallback profile and compatibility do not provide a value.
+     *
+     * @return array{key: string, value: mixed, source: string, profile_id: int|null}
+     */
+    public function explain(string $key, ?int $characterId = null): array
+    {
+        $key = self::normalizeKey($key);
+        if (!self::isPublished($key)) {
+            return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => null];
+        }
+        if ($characterId !== null && self::isExactLayeredFlag($key)) {
+            return $this->exactLayeredForNpc($key, $characterId);
+        }
+        $scopes = self::SETTINGS[$key]['scopes'];
+        $profileId = null;
+        $ignored = [];
+        // Settings without an NPC or profile scope skip the lookups.
+        if ($characterId !== null && $scopes !== self::GLOBAL_ONLY) {
+            $owner = $this->ownerOf($characterId);
+            $profileId = $owner['profile_id'];
+            if (self::isNamedProfileConsent($key)) {
+                return $this->namedProfileConsent($key, $characterId, $owner);
+            }
+            foreach ([self::SCOPE_NPC => $owner['npc'], self::SCOPE_PROFILE => $owner['profile']] as $scope => $overrides) {
+                if (!in_array($scope, $scopes, true) || !array_key_exists($key, $overrides)) {
+                    continue;
+                }
+                $value = $this->overrideValue($key, $overrides);
+                if ($value !== null) {
+                    return ['key' => $key, 'value' => $value, 'source' => $scope, 'profile_id' => $profileId]
+                        + ($ignored === [] ? [] : ['ignored' => $ignored]);
+                }
+                $ignored[] = $scope;
+            }
+            $defaults = $this->npcDefaultsLevel($key, $profileId, $ignored);
+            if ($defaults !== null) {
+                return $defaults;
+            }
+        }
+        // A valid NPC value, including a blank that suppresses guidance, already returned above.
+        // Anything else keeps the shared guidance this character already used, blank and migrated values included.
+        if ($key === self::DIALOGUE_NPC_ROLEPLAY_GUIDANCE) {
+            $inherited = $this->explain(self::DIALOGUE_ROLEPLAY_GUIDANCE, $characterId);
+            $inherited['key'] = $key;
+            if ($ignored !== []) {
+                $inherited['ignored'] = array_values(array_unique(array_merge($inherited['ignored'] ?? [], $ignored)));
+            }
+
+            return $inherited;
+        }
+        $setting = self::hasGlobalScope($key) ? ConfigSetting::findByKey($key) : null;
+
+        if ($setting !== null && self::isExactLayeredFlag($key) && !is_bool($setting->getValue())) {
+            $setting = null;
+            $ignored[] = self::SCOPE_GLOBAL;
+        }
+        $effective = $setting === null
+            ? ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => $profileId]
+            : ['key' => $key, 'value' => $setting->getValue(), 'source' => self::SCOPE_GLOBAL, 'profile_id' => $profileId];
+
+        return $effective + ($ignored === [] ? [] : ['ignored' => $ignored]);
+    }
+
+    /**
+     * Chooses the player-respeech route without skipping an invalid explicit selection.
+     *
+     * $stored is the raw rows for this task, the small workload and the older
+     * fallbacks. A key that was not read is treated as unset.
+     *
+     * @param array<string, mixed> $stored
+     */
+    public static function playerRespeechRoute(array $stored): string
+    {
+        $resolved = self::resolveTaskConnector(
+            self::LLM_PLAYER_RESPEECH,
+            self::LLM_BACKGROUND_SMALL,
+            [self::LLM_CHARACTER, self::LLM_DEFAULT],
+            $stored
+        );
+
+        return $resolved['key'] ?? self::LLM_DEFAULT;
+    }
+
+    /**
+     * Chooses the Auto Chat (player ghostwrite) route the same way as player respeech: its own setting, the small
+     * workload, then Characters & World and the default background model.
+     *
+     * @param array<string, mixed> $stored
+     */
+    public static function playerAutoChatRoute(array $stored): string
+    {
+        $resolved = self::resolveTaskConnector(
+            self::LLM_PLAYER_AUTO_CHAT,
+            self::LLM_BACKGROUND_SMALL,
+            [self::LLM_CHARACTER, self::LLM_DEFAULT],
+            $stored
+        );
+
+        return $resolved['key'] ?? self::LLM_DEFAULT;
+    }
+
+    /**
+     * Resolves one task connector.
+     *
+     * A stored task value wins: a positive connector ID is used, integer 0 on a
+     * setting whose range starts at 0 is Off, and any other stored value is an
+     * invalid explicit reference. None of those is replaced by a workload or
+     * an older fallback. With no task row, a positive workload connector is
+     * used; an invalid or empty workload is not configured and is skipped.
+     * Otherwise each fallback is considered the same way, and the first stored
+     * one wins, including an invalid one. With nothing stored the caller keeps
+     * today's fallback, which is no connector.
+     *
+     * @param list<string> $fallbacks
+     * @param array<string, mixed>|null $stored Raw rows. Null reads the task, workload and fallbacks. A missing key is unset.
+     * @return array{connector_id: int|null, key: string|null, invalid: bool, off: bool}
+     */
+    public static function resolveTaskConnector(?string $taskKey, ?string $workloadKey, array $fallbacks = [], ?array $stored = null): array
+    {
+        $keys = array_values(array_unique(array_filter(
+            [$taskKey, $workloadKey, ...$fallbacks],
+            static fn (?string $key): bool => is_string($key) && $key !== ''
+        )));
+        $stored ??= ConfigSetting::readValues($keys);
+        $explicit = $taskKey === null ? null : self::explicitConnector($stored, $taskKey);
+        if ($explicit !== null) {
+            return $explicit;
+        }
+        if ($workloadKey !== null) {
+            $workload = self::explicitConnector($stored, $workloadKey);
+            if ($workload !== null && $workload['connector_id'] !== null) {
+                return $workload;
+            }
+        }
+        foreach ($fallbacks as $fallback) {
+            $choice = self::explicitConnector($stored, $fallback);
+            if ($choice !== null) {
+                return $choice;
+            }
+        }
+
+        return ['connector_id' => null, 'key' => null, 'invalid' => false, 'off' => false];
+    }
+
+    /**
+     * Reads one stored connector row.
+     *
+     * Null when the key is absent. Integer 0 is Off only when the setting accepts it.
+     *
+     * @param array<string, mixed> $stored
+     * @return array{connector_id: int|null, key: string, invalid: bool, off: bool}|null
+     */
+    private static function explicitConnector(array $stored, string $key): ?array
+    {
+        if (!array_key_exists($key, $stored)) {
+            return null;
+        }
+        $value = $stored[$key];
+        if (is_int($value) && $value > 0 && $value <= 2147483647) {
+            return ['connector_id' => $value, 'key' => $key, 'invalid' => false, 'off' => false];
+        }
+        $minimum = self::SETTINGS[$key]['range'][0] ?? 1;
+        $off = $value === 0 && $minimum === 0;
+
+        return ['connector_id' => null, 'key' => $key, 'invalid' => !$off, 'off' => $off];
+    }
+
+    /** Lists registered settings that store connector references. */
+    public static function connectorSettings(): array
+    {
+        return [
+            self::MIDDLE_TERM_LLM_CONNECTOR_ID => 'llm',
+            self::BGL_LLM_CONNECTOR_ID => 'llm',
+            ...array_fill_keys(self::LLM_ROUTING_KEYS, 'llm'),
+            self::LLM_DIRECTOR => 'llm',
+            self::LLM_BACKGROUND_SMALL => 'llm',
+            self::LLM_BACKGROUND_LARGE => 'llm',
+            self::SPEECH_TARGET_CONNECTOR_ID => 'llm',
+            self::ACTION_RESOLUTION_CHAT_CONNECTOR_ID => 'llm',
+            self::DIALOGUE_FALLBACK_CONNECTOR_ID => 'llm',
+            self::OGHMA_ROUTING_CONNECTOR_ID => 'llm',
+            self::RELATIONSHIP_EVALUATION_CONNECTOR_ID => 'llm',
+            self::BIOGRAPHY_GENERATION_CONNECTOR_ID => 'llm',
+            self::QUEST_CREATION_CONNECTOR_ID => 'llm',
+            self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
+            self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
+            self::STT_CONNECTOR_ID => 'stt',
+            self::PLAYER_TTS_CONNECTOR_ID => 'tts',
+            ...array_fill_keys(self::DIALOGUE_CONNECTORS, 'llm'),
+            self::NPC_TTS_CONNECTOR_ID => 'tts',
+            self::VISION_CONNECTOR_ID => 'itt',
+            self::ASSISTANT_CONNECTOR_ID => 'llm',
+            self::ASSISTANT_TTS_CONNECTOR_ID => 'tts',
+        ];
+    }
+
+    /**
+     * Returns a Global connector setting's connector ID, or null when it chooses none or holds no valid ID.
+     *
+     * For the dialogue, NPC voice and vision connectors, which runtime reads
+     * only once the settings migration is applied.
+     */
+    public static function globalConnectorId(string $key): ?int
+    {
+        return self::connectorIdOf((new self())->get($key));
+    }
+
+    /**
+     * Returns the stored two-step chat fallback connector when it names an existing chat connector, else null.
+     *
+     * A Jev decision connector is never used as the chat fallback.
+     */
+    public static function usableChatFallbackConnectorId(mixed $value): ?int
+    {
+        $id = self::connectorIdOf($value);
+        $connector = $id === null ? null : LlmConnector::findById($id);
+        if ($connector === null) {
+            return null;
+        }
+        $parts = parse_url(trim((string) $connector->getUrl()));
+
+        return LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []) ? null : $id;
+    }
+
+    /** A stored connector ID: a positive integer, else null. SettingsProjection reads stored rows the same way. */
+    public static function connectorIdOf(mixed $value): ?int
+    {
+        return is_int($value) && $value > 0 ? $value : null;
+    }
+
+    /**
+     * Settings that ask a Jev decision connector. A chat connector is refused on write and ignored when already stored.
+     *
+     * @var list<string>
+     */
+    public const DECISION_CONNECTOR_KEYS = [
+        self::LLM_DECISIONS,
+        self::SPEECH_TARGET_CONNECTOR_ID,
+        self::SCENE_CLASSIFIER_CONNECTOR_ID,
+        self::OGHMA_ROUTING_CONNECTOR_ID,
+        self::QUEST_ENGINE_CONNECTOR_ID,
+    ];
+
+    /** Tells whether a setting may store only a Jev decision connector. */
+    public static function isDecisionConnectorKey(string $key): bool
+    {
+        return in_array($key, self::DECISION_CONNECTOR_KEYS, true);
+    }
+
+    /**
+     * Returns a stored ID only when it names a Jev decision connector.
+     *
+     * Empty, missing and chat connectors return null. Nothing is written: a saved chat ID stays where it is.
+     * The seeded decision connector (model typesafe/jev-router, OpenRouter chat URL) counts, because that
+     * alias is a decision connector and its requests go to /api/alpha/decisions.
+     */
+    public static function usableDecisionConnectorId(mixed $value): ?int
+    {
+        $id = self::connectorIdOf($value);
+        if ($id === null) {
+            return null;
+        }
+        $connector = LlmConnector::findById($id);
+        if ($connector === null) {
+            return null;
+        }
+        $parts = parse_url(trim((string) $connector->getUrl()));
+
+        return LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []) ? $id : null;
+    }
+
+    /**
+     * Returns the stored context-summary connector, or null when that route is off.
+     *
+     * Reads only the retired memory.summary.llm_connector_id row. Older rows
+     * may store the ID as a string. Zero or a missing row leaves summaries idle,
+     * regardless of the background default connector.
+     */
+    public static function storedMemorySummaryConnectorId(): ?int
+    {
+        $stored = ConfigSetting::readValues([self::MEMORY_SUMMARY_LLM_CONNECTOR_ID]);
+
+        $id = $stored[self::MEMORY_SUMMARY_LLM_CONNECTOR_ID] ?? null;
+        if (is_string($id) && ctype_digit(trim($id))) {
+            $id = (int) $id;
+        }
+
+        return is_int($id) && $id > 0 && $id <= 2147483647 ? $id : null;
+    }
+
+    /**
+     * Stores a setting's global value after validating it, and returns the stored value.
+     *
+     * A setting without a Global scope refuses a global value; removing a
+     * stray stored row for it ($present false) is still allowed.
+     */
+    public function set(string $key, mixed $value, ?array $expected = null, bool $present = true): mixed
+    {
+        $key = self::normalizeKey($key);
+        if ($present && !self::hasGlobalScope($key)) {
+            throw new InvalidArgumentException("Configuration '{$key}' cannot be set at " . self::SCOPE_GLOBAL . ' scope.');
+        }
+        $value = $present ? $this->validateValue($key, $value) : null;
+        ConfigSetting::saveValue($key, $value, $expected, $present);
+        if ($key === self::CONTEXT_SKYRIM_START_DATE) {
+            // Dates written later in this process count from the new start.
+            WorldManager::useStartDate(null);
+        }
+
+        return $value;
+    }
+
+    /** Writes a Global chat selection and its ownership atomically without changing a profile. */
+    public function setDialogueConnector(string $key, mixed $value, array $expected, bool $present): void
+    {
+        $mode = array_search($key, self::DIALOGUE_CONNECTORS, true);
+        if ($mode === false) {
+            throw new InvalidArgumentException('Choose a chat connector setting.');
+        }
+        $owner = self::DIALOGUE_GLOBAL_SELECTION_PREFIX . $mode;
+        $saved = ConfigSetting::readValues([$owner]);
+        ConfigSettingDAO::updateAll([
+            $key => [
+                'value' => $present ? $this->validateValue($key, $value) : null,
+                'expected' => $expected,
+                'present' => $present,
+            ],
+            $owner => [
+                'value' => $present ? true : null,
+                'expected' => ['present' => array_key_exists($owner, $saved), 'value' => $saved[$owner] ?? null],
+                'present' => $present,
+            ],
+        ]);
+    }
+
+    /**
+     * Stores both members of one allowlisted boolean pair, or removes both, in one transaction.
+     *
+     * The body is exactly {"changes": {key: {"present", "value"?, "expected": {"present", "value"?}}}}.
+     * Both keys of one BOOLEAN_SETTING_PAIRS entry are required, both presents match,
+     * and each present value is a JSON boolean. Each expected guard is checked,
+     * including a member whose new value equals what is already stored.
+     *
+     * @param array<mixed> $body
+     */
+    public function setBooleanPair(array $body): void
+    {
+        $changes = $this->booleanPairChanges($body, false);
+        $updates = [];
+        foreach ($changes as $key => $change) {
+            if ($change['present'] && !self::hasGlobalScope($key)) {
+                throw new InvalidArgumentException("Configuration '{$key}' cannot be set at " . self::SCOPE_GLOBAL . ' scope.');
+            }
+            $updates[$key] = [
+                'value' => $change['present'] ? $change['value'] : null,
+                'expected' => $change['expected'],
+                'present' => $change['present'],
+            ];
+        }
+        ConfigSettingDAO::updateAll($updates);
+    }
+
+    /**
+     * Checks a pair body and returns the two canonical writes.
+     *
+     * $scoped is a profile or NPC write: expected is that override's revision
+     * string. A global write's expected is the previous present and value.
+     *
+     * @param array<mixed> $body
+     * @return array<string, array{present: bool, value: bool|null, expected: array{present: bool, value?: mixed}|string}>
+     */
+    public function booleanPairChanges(array $body, bool $scoped): array
+    {
+        if (array_keys($body) !== ['changes'] || !is_array($body['changes'] ?? null) || array_is_list($body['changes'])) {
+            throw new InvalidArgumentException('Send both keys of one setting pair.');
+        }
+        $normalized = [];
+        foreach ($body['changes'] as $name => $change) {
+            if (!is_string($name) || !is_array($change) || array_is_list($change)) {
+                throw new InvalidArgumentException('Send both keys of one setting pair.');
+            }
+            foreach (array_keys($change) as $field) {
+                if (!in_array($field, ['present', 'value', 'expected'], true)) {
+                    throw new InvalidArgumentException('Send both keys of one setting pair.');
+                }
+            }
+            $key = self::normalizeKey($name);
+            if (array_key_exists($key, $normalized)) {
+                throw new InvalidArgumentException('Send both keys of one setting pair.');
+            }
+            $present = $change['present'] ?? null;
+            if (!is_bool($present) || !array_key_exists('expected', $change) || ($present && !array_key_exists('value', $change))) {
+                throw new InvalidArgumentException($scoped
+                    ? 'Supply the new override and the previous revision.'
+                    : 'Supply the new value or inherit, and the previous presence and value when checking for changes.');
+            }
+            if (array_key_exists('value', $change) && !is_bool($change['value'])) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a boolean.");
+            }
+            if ($present && self::SETTINGS[$key]['type'] !== 'bool') {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a boolean.");
+            }
+            $value = $present ? $this->validateValue($key, $change['value']) : null;
+            $expected = $change['expected'];
+            if ($scoped) {
+                if (!is_string($expected)) {
+                    throw new InvalidArgumentException('Supply the new override and the previous revision.');
+                }
+            } elseif (!$this->isGlobalPairGuard($expected)) {
+                throw new InvalidArgumentException('Supply the new value or inherit, and the previous presence and value when checking for changes.');
+            }
+            $normalized[$key] = ['present' => $present, 'value' => $value, 'expected' => $expected];
+        }
+        $keys = array_keys($normalized);
+        sort($keys);
+        $allowed = false;
+        foreach (self::BOOLEAN_SETTING_PAIRS as $pair) {
+            $sorted = $pair;
+            sort($sorted);
+            if ($keys === $sorted) {
+                $allowed = true;
+                break;
+            }
+        }
+        if (!$allowed) {
+            throw new InvalidArgumentException('Send both keys of one setting pair.');
+        }
+        foreach ($keys as $key) {
+            if (self::SETTINGS[$key]['type'] !== 'bool') {
+                throw new InvalidArgumentException('Send both keys of one setting pair.');
+            }
+        }
+        $present = array_column($normalized, 'present');
+        if ($present[0] !== $present[1]) {
+            throw new InvalidArgumentException('Save or inherit both settings of a pair together.');
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Tells whether a global pair member carries the previous presence and, when present, its previous value.
+     */
+    private function isGlobalPairGuard(mixed $expected): bool
+    {
+        if (!is_array($expected) || array_is_list($expected) || !is_bool($expected['present'] ?? null)) {
+            return false;
+        }
+        foreach (array_keys($expected) as $field) {
+            if (!in_array($field, ['present', 'value'], true)) {
+                return false;
+            }
+        }
+
+        return $expected['present'] === false
+            || (array_key_exists('value', $expected) && is_bool($expected['value']));
+    }
+
+    /**
+     * Returns the global value of every setting that has one.
+     *
+     * @return array<string, mixed>
+     */
+    public function all(): array
+    {
+        $values = [];
+        foreach (array_keys(self::SETTINGS) as $key) {
+            if (self::isPublished($key)) {
+                $values[$key] = $this->get($key);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Describes every setting: its group, type, default, scopes, description and a JSON Schema of the values it accepts.
+     *
+     * The edit API hands this to clients so they can build a form, grouped by
+     * the first part of the key, or check a value before sending it. scopes
+     * lists the levels where the setting may be set: "global", plus
+     * "profile" and "npc" for the ones a profile or an NPC may override in
+     * the "settings" object of its metadata. A setting with "profile" alone
+     * has no global value. A setting with published false is still typed and
+     * can be stored, but it is left out of this catalog and of all(). Its
+     * effective value stays the default until it is published.
+     *
+     * @return list<array{key: string, group: string, type: string, default: mixed, scopes: list<string>, description: string, json_schema: array<string, mixed>}>
+     */
+    public function definitions(): array
+    {
+        $definitions = [];
+        foreach (self::SETTINGS as $key => $setting) {
+            if (!self::isPublished($key)) {
+                continue;
+            }
+            $range = $setting['range'] ?? [null, null];
+            $schema = match ($setting['type']) {
+                'bool' => ['type' => 'boolean'],
+                'int' => ['type' => 'integer', 'minimum' => $range[0], 'maximum' => $range[1]],
+                'voice' => ['type' => 'string', 'maxLength' => self::MAX_VOICE_ID_LENGTH],
+                'audio_device' => ['type' => 'string', 'maxLength' => self::MAX_AUDIO_DEVICE_ID_LENGTH],
+                'place', 'item' => ['type' => 'string', 'maxLength' => self::MAX_PLACE_LENGTH],
+                'multiline_text' => ['type' => 'string', 'maxLength' => self::MAX_ROLEPLAY_GUIDANCE_LENGTH],
+                'url' => ['type' => 'string', 'maxLength' => self::MAX_URL_LENGTH, 'pattern' => '^(https?://\\S+)?$'],
+                'skyrim_datetime' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'],
+                'float' => ['type' => 'number', 'minimum' => $range[0], 'maximum' => $range[1]],
+                'conversation_mode' => ['type' => 'string', 'enum' => self::CONVERSATION_MODES],
+                'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES],
+                'voice_filter' => [
+                    'type' => 'string',
+                    'enum' => array_column(VoiceFilterCatalog::options(), 'id'),
+                    'enumNames' => array_column(VoiceFilterCatalog::options(), 'label'),
+                ],
+                'choice' => ['type' => 'string', 'enum' => $setting['choices']]
+                    + (isset($setting['choice_labels']) ? ['enumNames' => $setting['choice_labels']] : []),
+                'two_letter_language' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 2, 'pattern' => '^[a-z]{2}$'],
+                // The driver's pattern without delimiters; maxLength counts characters, the 200-byte limit is checked on save.
+                'audio_tags' => ['type' => 'string', 'maxLength' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
+                    'pattern' => substr(self::ELEVENLABS_AUDIO_TAGS_PATTERN, 1, -2)],
+                'dialogue_language' => [
+                    'type' => 'string',
+                    'enum' => array_keys(self::DIALOGUE_LANGUAGES),
+                    'enumNames' => array_values(self::DIALOGUE_LANGUAGES),
+                ],
+                'pronunciation' => self::pronunciationSchema(),
+                'event_type_list' => self::eventTypeListSchema(),
+                'spell_name_list' => [
+                    'type' => 'array',
+                    'maxItems' => self::MAX_IGNORED_SPELLS,
+                    'uniqueItems' => true,
+                    'items' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_SPELL_NAME_LENGTH],
+                ],
+                'emotion_list' => [
+                    'type' => 'array', 'maxItems' => self::MAX_DIALOGUE_EMOTIONS, 'uniqueItems' => true,
+                    'items' => ['type' => 'string', 'pattern' => self::DIALOGUE_EMOTION_REGEX],
+                ],
+                'prompt_section_list' => [
+                    'type' => 'array', 'uniqueItems' => true, 'maxItems' => count(self::PROMPT_EXCLUDABLE_SECTIONS),
+                    'items' => ['type' => 'string', 'enum' => array_keys(self::PROMPT_EXCLUDABLE_SECTIONS)],
+                ],
+                'event_comment_type_list' => [
+                    'type' => 'array', 'uniqueItems' => true, 'maxItems' => count(self::EVENT_COMMENT_TYPES),
+                    'items' => ['type' => 'string', 'enum' => array_keys(self::EVENT_COMMENT_TYPES)],
+                ],
+                'event_comment_rules' => self::eventCommentRulesSchema(),
+                'dynamic_biography_field_list' => [
+                    'type' => 'array', 'uniqueItems' => true, 'maxItems' => count(NpcDynamicBiography::FIELDS),
+                    'items' => ['type' => 'string', 'enum' => array_keys(NpcDynamicBiography::FIELDS)],
+                ],
+                'name_list' => [
+                    'type' => 'array', 'uniqueItems' => true, 'maxItems' => self::MAX_PROMPT_EXCLUDED_NAMES,
+                    'items' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_PROMPT_EXCLUDED_NAME_LENGTH],
+                ],
+            };
+            $definitions[] = [
+                'key' => $key,
+                'group' => explode('.', $key, 2)[0],
+                'type' => $setting['type'],
+                'default' => $setting['default'],
+                'scopes' => $setting['scopes'],
+                'description' => $setting['description'],
+                'json_schema' => $schema,
+            ];
+        }
+
+        return $definitions;
+    }
+
+    /**
+     * Returns the dotted key of a setting, also from its old UPPER_SNAKE name, or fails when no setting has it.
+     */
+    public static function normalizeKey(string $key): string
+    {
+        $trimmed = trim($key);
+        $key = self::LEGACY_KEYS[strtoupper($trimmed)] ?? strtolower($trimmed);
+        if (!array_key_exists($key, self::SETTINGS)) {
+            throw new InvalidArgumentException("Unknown configuration key '{$trimmed}'.");
+        }
+
+        return $key;
+    }
+
+    /**
+     * Tells whether a setting is an exact layered flag: private thoughts alone.
+     *
+     * Only the exact key holding a JSON boolean counts, in this order: the NPC,
+     * the named profile assigned to that NPC, then Global, then off. Another
+     * spelling is not copied onto the key. NPC Defaults, the fallback profile
+     * and a compatibility value do not count. Other settings keep their usual inheritance.
+     */
+    public static function isExactLayeredFlag(string $key): bool
+    {
+        return self::normalizeKey($key) === self::DIALOGUE_PRIVATE_THOUGHTS_ENABLED;
+    }
+
+    /**
+     * Tells whether clients list a setting and whether a stored value may take effect.
+     *
+     * Unpublished settings stay in the typed store and keep their scope and
+     * default. definitions() and all() omit them, so the settings pages and
+     * the NPC editor do not offer them. Metadata and the settings PATCH can
+     * still store one. explain(), getForCharacter() and valuesForCharacterNow()
+     * keep returning the default until published is true. appliedOverride()
+     * still reports the stored text; it is not the effective value.
+     */
+    public static function isPublished(string $key): bool
+    {
+        return (self::SETTINGS[self::normalizeKey($key)]['published'] ?? true) === true;
+    }
+
+    /** Validates changed settings while leaving stored legacy values editable by removal. */
+    public function validateMetadata(string $scope, ?array $metadata, ?array $stored): ?array
+    {
+        $field = self::OVERRIDES_FIELD;
+        if (!array_key_exists($field, $metadata ?? [])) {
+            return $metadata;
+        }
+        $overrides = $metadata[$field];
+        $previous = $stored[$field] ?? null;
+        if (array_key_exists($field, $stored ?? []) && $overrides === $previous) {
+            return $metadata;
+        }
+        if (!is_array($overrides) || ($overrides !== [] && array_is_list($overrides))) {
+            throw new InvalidArgumentException('Settings must be a JSON object.');
+        }
+
+        $canonical = [];
+        $unchangedKeys = [];
+        foreach ($overrides as $name => $value) {
+            $unchanged = is_array($previous) && array_key_exists($name, $previous) && $previous[$name] === $value;
+            try {
+                $key = self::normalizeKey((string) $name);
+                if (!in_array($scope, self::SETTINGS[$key]['scopes'], true)) {
+                    throw new InvalidArgumentException("Configuration '{$key}' cannot be set at {$scope} scope.");
+                }
+                if ($unchanged && $key !== $name && self::isExactLayeredFlag($key)) {
+                    // Its readers take only the exact key, so an unrelated save must not turn another spelling into it.
+                    $key = $name;
+                }
+                if (!$unchanged) {
+                    $value = $this->validateValue($key, $value);
+                }
+            } catch (InvalidArgumentException $exception) {
+                if (!$unchanged) {
+                    throw $exception;
+                }
+                $key = $name;
+            }
+            if ($unchanged && $key !== $name && self::isNamedProfileConsent($key)) {
+                // Only the exact key is consent, so an unrelated save keeps another stored spelling as it is.
+                $key = $name;
+            }
+            if (array_key_exists($key, $canonical) && $canonical[$key] !== $value) {
+                if (!$unchanged || !$unchangedKeys[$key]) {
+                    throw new InvalidArgumentException("Configuration '{$key}' has conflicting aliases.");
+                }
+                // If two legacy spellings already disagree, preserve the value runtime used.
+                $canonical[$key] = self::overridesOf($stored)[$key];
+                continue;
+            }
+            $canonical[$key] = $value;
+            $unchangedKeys[$key] = $unchanged;
+        }
+        $metadata[$field] = $canonical;
+
+        return $metadata;
+    }
+
+    /** Explains stored entries the typed editor cannot apply, without returning their raw values. */
+    public function metadataWarnings(string $scope, ?array $metadata): array
+    {
+        if (!array_key_exists(self::OVERRIDES_FIELD, $metadata ?? [])) {
+            return [];
+        }
+        $overrides = $metadata[self::OVERRIDES_FIELD];
+        if (!is_array($overrides) || ($overrides !== [] && array_is_list($overrides))) {
+            return ['Stored settings are malformed and are ignored. Edit the metadata to repair them.'];
+        }
+        $warnings = [];
+        foreach (array_keys($overrides) as $name) {
+            // Exact retired keys stay stored and unused. A different spelling is still unknown.
+            if (in_array((string) $name, self::RETIRED_SETTING_KEYS, true)
+                || ($scope !== self::SCOPE_GLOBAL && in_array((string) $name, self::GLOBAL_AGAIN_SETTING_KEYS, true))) {
+                continue;
+            }
+            try {
+                $key = self::normalizeKey((string) $name);
+            } catch (InvalidArgumentException) {
+                $warnings[] = "Unknown stored setting {$name} is ignored.";
+                continue;
+            }
+            if (!in_array($scope, self::SETTINGS[$key]['scopes'], true)) {
+                $warnings[] = "Stored setting {$key} is ignored at this scope.";
+            }
+        }
+
+        return $warnings;
+    }
+
+    /** Reports the stored override and whether the runtime can use it. */
+    public function overrideStatus(string $key, ?array $metadata): array
+    {
+        $overrides = self::overridesOf($metadata);
+        $present = array_key_exists($key, $overrides);
+
+        $value = $overrides[$key] ?? null;
+        $valid = !$present || $this->overrideValue($key, $overrides) !== null;
+
+        return [
+            'present' => $present,
+            'value' => $valid ? $value : null,
+            'valid' => $valid,
+            'revision' => hash('sha256', json_encode([$present, $value], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)),
+        ];
+    }
+
+    /**
+     * Returns the override a metadata object holds for a setting, as the resolver applies it, or null when it is missing or invalid.
+     *
+     * Scopes are not checked here; SettingsProjection uses this to mirror explain() on rows it read itself.
+     */
+    public function appliedOverride(string $key, ?array $metadata): mixed
+    {
+        return $this->overrideValue(self::normalizeKey($key), self::overridesOf($metadata));
+    }
+
+    /**
+     * Returns the profile editor's effective setting and source.
+     *
+     * A named profile ($profileId given) that leaves a profile-scoped setting
+     * open shows what its NPCs inherit: the NPC defaults profile's value
+     * (source npc_defaults), else Global. The NPC defaults profile itself
+     * shows its own value with source npc_defaults, else Global. Without a
+     * profile ID only the metadata and Global count, as before.
+     *
+     * @param array<string, mixed>|null $metadata
+     * @return array{key: string, value: mixed, source: string, profile_id: int|null}
+     */
+    public function explainProfile(string $key, ?int $profileId, ?array $metadata): array
+    {
+        if (self::isNamedProfileConsent($key)) {
+            return $this->namedProfileConsentOf(self::normalizeKey($key), $profileId, $metadata);
+        }
+        $key = self::normalizeKey($key);
+        $profileScoped = in_array(self::SCOPE_PROFILE, self::SETTINGS[$key]['scopes'], true);
+        $ownDefaults = $profileScoped && $profileId !== null && $profileId === $this->npcDefaults()['id'];
+        if (self::isExactLayeredFlag($key)) {
+            // The NPC defaults profile never sets it: a value stored there is ignored, then Global.
+            return $this->exactLayeredProfile($key, $profileId, $metadata, !$ownDefaults);
+        }
+        $overrides = self::overridesOf($metadata);
+        $value = $profileScoped ? $this->overrideValue($key, $overrides) : null;
+        if ($value !== null) {
+            return $ownDefaults
+                ? ['key' => $key, 'value' => $value, 'source' => self::SOURCE_NPC_DEFAULTS, 'profile_id' => $profileId, 'npc_defaults_profile_id' => $profileId]
+                : ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+        }
+        $ignored = $profileScoped && array_key_exists($key, $overrides) ? [$ownDefaults ? self::SOURCE_NPC_DEFAULTS : self::SCOPE_PROFILE] : [];
+        if ($profileScoped && $profileId !== null && !$ownDefaults) {
+            $defaults = $this->npcDefaultsLevel($key, $profileId, $ignored);
+            if ($defaults !== null) {
+                return $defaults;
+            }
+        }
+
+        return $this->explain($key) + ($ignored === [] ? [] : ['ignored' => $ignored]);
+    }
+
+    /**
+     * Returns the server-owned NPC defaults profile's ID, or null before its migration; read once per instance.
+     */
+    public function npcDefaultsProfileId(): ?int
+    {
+        return $this->npcDefaults()['id'];
+    }
+
+    /**
+     * Returns explain()'s result from the NPC defaults profile for a profile-scoped key, or null when it leaves the key open.
+     *
+     * An invalid stored value is skipped (npc_defaults is added to $ignored),
+     * so Global decides, as for any override.
+     *
+     * @param list<string> $ignored
+     */
+    private function npcDefaultsLevel(string $key, ?int $profileId, array &$ignored): ?array
+    {
+        if (!in_array(self::SCOPE_PROFILE, self::SETTINGS[$key]['scopes'], true) || self::isExactLayeredFlag($key)) {
+            return null;
+        }
+        $defaults = $this->npcDefaults();
+        if (!array_key_exists($key, $defaults['overrides'])) {
+            return null;
+        }
+        $value = $this->overrideValue($key, $defaults['overrides']);
+        if ($value === null) {
+            $ignored[] = self::SOURCE_NPC_DEFAULTS;
+
+            return null;
+        }
+
+        return ['key' => $key, 'value' => $value, 'source' => self::SOURCE_NPC_DEFAULTS, 'profile_id' => $profileId,
+            'npc_defaults_profile_id' => $defaults['id']] + ($ignored === [] ? [] : ['ignored' => $ignored]);
+    }
+
+    /** Reads the exact NPC override, then the NPC's assigned named profile and Global. */
+    private function exactLayeredForNpc(string $key, int $characterId): array
+    {
+        $npc = Npc::findByCharacterId($characterId);
+        if ($npc === null) {
+            return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => null];
+        }
+        $profileId = $npc->getProfileId();
+        $overrides = self::overridesOf($npc->getMetadata());
+        $value = $this->overrideValue($key, $overrides);
+        if ($value !== null) {
+            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_NPC, 'profile_id' => $profileId];
+        }
+        // Profile::findById excludes the protected NPC Defaults profile.
+        $profile = $profileId === null ? null : Profile::findById($profileId);
+        $effective = $this->exactLayeredProfile($key, $profileId, $profile?->getMetadata());
+        if (array_key_exists($key, $overrides)) {
+            $effective['ignored'] = [self::SCOPE_NPC, ...($effective['ignored'] ?? [])];
+        }
+
+        return $effective;
+    }
+
+    /** Uses a named profile's exact override when present, then Global. */
+    private function exactLayeredProfile(string $key, ?int $profileId, ?array $metadata, bool $readable = true): array
+    {
+        $overrides = self::overridesOf($metadata);
+        $value = $readable ? $this->overrideValue($key, $overrides) : null;
+        if ($value !== null) {
+            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+        }
+        $effective = $this->explain($key);
+        $effective['profile_id'] = $profileId;
+        if (array_key_exists($key, $overrides)) {
+            $effective['ignored'] = [$readable ? self::SCOPE_PROFILE : self::SOURCE_NPC_DEFAULTS, ...($effective['ignored'] ?? [])];
+        }
+
+        return $effective;
+    }
+
+    /**
+     * Returns the NPC defaults profile's overrides and ID, read on first use and kept by this instance, as ownerOf() keeps an NPC's.
+     *
+     * @return array{overrides: array<string, mixed>, id: int|null}
+     */
+    private function npcDefaults(): array
+    {
+        if ($this->npcDefaults === null) {
+            $profile = Profile::findNpcDefaults();
+            $this->npcDefaults = ['overrides' => self::overridesOf($profile?->getMetadata()), 'id' => $profile?->getId()];
+        }
+
+        return $this->npcDefaults;
+    }
+
+    /**
+     * Returns the profile whose settings an NPC without one inherits: default_profile_id until the settings migration is applied, then none.
+     *
+     * Only whether the migration row exists is read, never the previous
+     * values it keeps. Locked, it is locked as getLocked() locks a setting
+     * (the key's advisory lock shared, then the row FOR SHARE), so an apply
+     * or rollback waits for the caller's transaction. $configured replaces
+     * default_profile_id, as a worker's injected profile does.
+     */
+    public static function settingsFallbackProfileId(bool $locked = false, ?int $configured = null): ?int
+    {
+        return ConfigSetting::isStored(self::SETTINGS_MIGRATION_KEY, $locked) ? null : ($configured ?? self::defaultProfileId());
+    }
+
+    /**
+     * Returns the overrides an NPC sees: its own, its profile's (or the fallback profile's), once per instance.
+     *
+     * Without a profile once the settings migration is applied, the profile
+     * level holds only the profile-only values the migration kept in
+     * COMPAT_PROFILE_FIELD.
+     *
+     * @return array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null}
+     */
+    private function ownerOf(int $characterId): array
+    {
+        if (!isset($this->owners[$characterId])) {
+            // Read before the NPC: a row the migration already wrote resolves the same with the old fallback.
+            $fallback = self::settingsFallbackProfileId();
+            $npc = Npc::findByCharacterId($characterId);
+            $profileId = $npc?->getProfileId() ?? $fallback;
+            [$profile, $profileId] = $profileId === null
+                ? self::compatProfileOf($npc?->getMetadata())
+                : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
+            $this->owners[$characterId] = [
+                'npc' => self::overridesOf($npc?->getMetadata()),
+                'profile' => $profile,
+                'profile_id' => $profileId,
+            ];
+        }
+
+        return $this->owners[$characterId];
+    }
+
+    /**
+     * Returns the profile-only overrides, and the profile they came from, that the migration kept in an unassigned NPC's metadata.
+     *
+     * @param array<string, mixed>|null $metadata
+     * @return array{0: array<string, mixed>, 1: int|null}
+     */
+    public static function compatProfileOf(?array $metadata): array
+    {
+        $compat = $metadata[self::COMPAT_PROFILE_FIELD] ?? null;
+        if (!is_array($compat)) {
+            return [[], null];
+        }
+        $overrides = array_filter(
+            self::overridesOf($compat),
+            static fn (int|string $key): bool => isset(self::SETTINGS[$key]) && !in_array(self::SCOPE_NPC, self::SETTINGS[$key]['scopes'], true),
+            ARRAY_FILTER_USE_KEY
+        );
+
+        return [$overrides, is_int($compat['profile_id'] ?? null) ? $compat['profile_id'] : null];
+    }
+
+    /**
+     * Tells whether a setting is explicit named-profile consent: the latest diary context alone.
+     *
+     * Only the exact key holding a JSON boolean on the named profile an NPC
+     * is assigned to counts. No NPC override, NPC defaults profile, legacy
+     * default profile, settings_profile_compat entry, other spelling or word
+     * value enables it, and profile presets neither capture nor apply it.
+     */
+    public static function isNamedProfileConsent(string $key): bool
+    {
+        return self::normalizeKey($key) === self::DIARY_LATEST_CONTEXT_ENABLED;
+    }
+
+    /**
+     * Returns the exact stored consent value of named profile metadata, or null when the exact key holds no JSON boolean.
+     *
+     * @param array<string, mixed>|null $metadata
+     */
+    public static function namedProfileConsentValue(?array $metadata): ?bool
+    {
+        $overrides = $metadata[self::OVERRIDES_FIELD] ?? null;
+        $value = is_array($overrides) && array_key_exists(self::DIARY_LATEST_CONTEXT_ENABLED, $overrides)
+            ? $overrides[self::DIARY_LATEST_CONTEXT_ENABLED] : null;
+
+        return is_bool($value) ? $value : null;
+    }
+
+    /**
+     * Returns explain()'s result for named-profile consent: the NPC's assigned named profile's exact value, else the default.
+     *
+     * @param array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null} $owner
+     * @return array{key: string, value: mixed, source: string, profile_id: int|null}
+     */
+    private function namedProfileConsent(string $key, int $characterId, array $owner): array
+    {
+        $profileId = $owner['profile_id'];
+        // The NPC's own profile_id only; an unassigned NPC's legacy default profile or compatibility values never count.
+        $assigned = Npc::findByCharacterId($characterId)?->getProfileId();
+        // Profile::findById() never returns the NPC defaults profile.
+        $profile = $assigned !== null && $assigned === $profileId ? Profile::findById($assigned) : null;
+        $value = $profile === null ? null : self::namedProfileConsentValue($profile->getMetadata());
+        if ($value !== null) {
+            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+        }
+        $ignored = [];
+        foreach ([self::SCOPE_NPC => $owner['npc'], self::SCOPE_PROFILE => $owner['profile'],
+            self::SOURCE_NPC_DEFAULTS => $this->npcDefaults()['overrides']] as $level => $overrides) {
+            if (array_key_exists($key, $overrides)) {
+                $ignored[] = $level;
+            }
+        }
+
+        return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => $profileId]
+            + ($ignored === [] ? [] : ['ignored' => $ignored]);
+    }
+
+    /**
+     * Returns explainProfile()'s result for named-profile consent: the exact value of a named profile, else the default.
+     *
+     * The NPC defaults profile never holds it, and a named profile does not inherit it from there.
+     *
+     * @param array<string, mixed>|null $metadata
+     * @return array{key: string, value: mixed, source: string, profile_id: int|null}
+     */
+    private function namedProfileConsentOf(string $key, ?int $profileId, ?array $metadata): array
+    {
+        $ownDefaults = $profileId !== null && $profileId === $this->npcDefaults()['id'];
+        $value = $ownDefaults ? null : self::namedProfileConsentValue($metadata);
+        if ($value !== null) {
+            return ['key' => $key, 'value' => $value, 'source' => self::SCOPE_PROFILE, 'profile_id' => $profileId];
+        }
+
+        return ['key' => $key, 'value' => self::SETTINGS[$key]['default'], 'source' => self::SOURCE_DEFAULT, 'profile_id' => $profileId]
+            + (array_key_exists($key, self::overridesOf($metadata)) ? ['ignored' => [$ownDefaults ? self::SOURCE_NPC_DEFAULTS : self::SCOPE_PROFILE]] : []);
+    }
+
+    /**
+     * Tells whether an NPC's or a profile's own metadata turns a boolean setting on, read as its overrides are read:
+     * any spelling that normalizes to the key, and boolean words except for an exact layered flag. Inherited values
+     * never count; this is the record's own choice only.
+     *
+     * @param array<string, mixed>|null $metadata
+     */
+    public static function ownOverrideIsOn(?array $metadata, string $key): bool
+    {
+        $key = self::normalizeKey($key);
+        if (self::SETTINGS[$key]['type'] !== 'bool') {
+            throw new InvalidArgumentException("Setting '{$key}' is not a boolean.");
+        }
+        $overrides = self::overridesOf($metadata);
+        if (!array_key_exists($key, $overrides)) {
+            return false;
+        }
+        $value = $overrides[$key];
+        if ((is_string($value) || is_int($value)) && !self::isExactLayeredFlag($key)) {
+            $value = in_array(strtolower(trim((string) $value)), self::TRUE_WORDS, true);
+        }
+
+        return $value === true;
+    }
+
+    /**
+     * Returns the "settings" object of a profile's or an NPC's metadata, or an empty list when it has none.
+     *
+     * @param array<string, mixed>|null $metadata
+     * @return array<string, mixed>
+     */
+    private static function overridesOf(?array $metadata): array
+    {
+        $overrides = $metadata[self::OVERRIDES_FIELD] ?? null;
+
+        if (!is_array($overrides)) {
+            return [];
+        }
+        // A dotted key takes priority over its historical spelling.
+        foreach ($overrides as $alias => $value) {
+            try {
+                $key = self::normalizeKey((string) $alias);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+            if (!array_key_exists($key, $overrides) && !self::isExactLayeredFlag($key)) {
+                $overrides[$key] = $value;
+            }
+        }
+
+        return $overrides;
+    }
+
+    /**
+     * Returns an override checked like a global value, or null when it is missing or not valid.
+     *
+     * Booleans may also be written as words, such as "1" or "off", as other
+     * profile metadata already is, except for an exact layered flag, whose
+     * runtime reader takes JSON booleans alone.
+     *
+     * @param array<string, mixed> $overrides
+     */
+    private function overrideValue(string $key, array $overrides): mixed
+    {
+        if (!array_key_exists($key, $overrides)) {
+            return null;
+        }
+        $value = $overrides[$key];
+        if (self::SETTINGS[$key]['type'] === 'bool' && (is_string($value) || is_int($value)) && !self::isExactLayeredFlag($key)) {
+            $word = strtolower(trim((string) $value));
+            $value = in_array($word, self::TRUE_WORDS, true) ? true : (in_array($word, self::FALSE_WORDS, true) ? false : $value);
+        }
+        try {
+            return $this->validateValue($key, $value);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the JSON Schema of a list of excludable event types: the admitted built-ins, or a well-formed plugin type.
+     *
+     * @return array<string, mixed>
+     */
+    private static function eventTypeListSchema(): array
+    {
+        return [
+            'type' => 'array',
+            'maxItems' => self::MAX_HISTORY_EXCLUDED_EVENT_TYPES,
+            'uniqueItems' => true,
+            'items' => [
+                'type' => 'string',
+                'anyOf' => [
+                    ['enum' => self::HISTORY_EXCLUDABLE_EVENT_TYPES],
+                    ['pattern' => self::PLUGIN_EVENT_TYPE_REGEX],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Tells whether a name is an excludable event type: an admitted built-in, or a well-formed plugin type.
+     *
+     * A plugin type need not be installed or enabled now; one that is not simply matches no history line.
+     */
+    private static function isExcludableEventType(mixed $type): bool
+    {
+        if (!is_string($type)) {
+            return false;
+        }
+        if (in_array($type, self::HISTORY_EXCLUDABLE_EVENT_TYPES, true)) {
+            return true;
+        }
+
+        return preg_match('/' . self::PLUGIN_EVENT_TYPE_REGEX . '/', $type) === 1;
+    }
+
+    /**
+     * Returns the JSON Schema of dialogue.event_comments.rules: an object keyed by game event, each with a chance and a cooldown.
+     *
+     * @return array<string, mixed>
+     */
+    private static function eventCommentRulesSchema(): array
+    {
+        $rule = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'chance' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100],
+                'cooldown_seconds' => ['type' => 'integer', 'minimum' => 0, 'maximum' => self::MAX_EVENT_COMMENT_COOLDOWN],
+            ],
+        ];
+        $defaults = [];
+        foreach (EventCommentCatalog::EVENTS as $event => $row) {
+            $defaults[$event] = ['label' => $row['label'], 'chance' => $row['chance'], 'cooldown_seconds' => $row['cooldown']];
+        }
+
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => array_fill_keys(EventCommentCatalog::ids(), $rule),
+            // Read by the settings page to show each event's built-in values next to its override.
+            'x-event-defaults' => $defaults,
+        ];
+    }
+
+    /**
+     * Checks dialogue.event_comments.rules and returns it with whole numbers only and the events in catalog order.
+     *
+     * @return array<string, array{chance?: int, cooldown_seconds?: int}>
+     */
+    private static function checkEventCommentRules(string $key, mixed $value): array
+    {
+        if ($value === []) {
+            return [];
+        }
+        if (!is_array($value) || array_is_list($value)) {
+            throw new InvalidArgumentException("Configuration '{$key}' must be an object keyed by game event.");
+        }
+        $rules = [];
+        foreach ($value as $event => $rule) {
+            if (!EventCommentCatalog::has($event)) {
+                throw new InvalidArgumentException("Configuration '{$key}': '{$event}' is not a game event that can get a comment. Use "
+                    . implode(', ', EventCommentCatalog::ids()) . '.');
+            }
+            if (!is_array($rule) || ($rule !== [] && array_is_list($rule)) || array_diff(array_keys($rule), ['chance', 'cooldown_seconds']) !== []) {
+                throw new InvalidArgumentException("Configuration '{$key}': '{$event}' takes only chance and cooldown_seconds.");
+            }
+            if (array_key_exists('chance', $rule) && (!is_int($rule['chance']) || $rule['chance'] < 0 || $rule['chance'] > 100)) {
+                throw new InvalidArgumentException("Configuration '{$key}': the chance of '{$event}' must be an integer from 0 to 100.");
+            }
+            if (array_key_exists('cooldown_seconds', $rule) && (!is_int($rule['cooldown_seconds'])
+                || $rule['cooldown_seconds'] < 0 || $rule['cooldown_seconds'] > self::MAX_EVENT_COMMENT_COOLDOWN)) {
+                throw new InvalidArgumentException("Configuration '{$key}': the cooldown of '{$event}' must be an integer from 0 to "
+                    . self::MAX_EVENT_COMMENT_COOLDOWN . ' seconds.');
+            }
+            if ($rule !== []) {
+                $rules[$event] = $rule;
+            }
+        }
+
+        return array_intersect_key(array_merge(array_fill_keys(EventCommentCatalog::ids(), null), $rules), $rules);
+    }
+
+    /**
+     * The chance and cooldown of one game event comment: dialogue.event_comments.rules over the catalog's defaults.
+     *
+     * @return array{chance: int, cooldown_seconds: int}
+     */
+    public function eventCommentRule(string $event): array
+    {
+        $row = EventCommentCatalog::row($event);
+        $rules = $this->get(self::EVENT_COMMENTS_RULES);
+        $rule = is_array($rules) && is_array($rules[$event] ?? null) ? $rules[$event] : [];
+
+        return [
+            'chance' => is_int($rule['chance'] ?? null) ? $rule['chance'] : $row['chance'],
+            'cooldown_seconds' => is_int($rule['cooldown_seconds'] ?? null) ? $rule['cooldown_seconds'] : $row['cooldown'],
+        ];
+    }
+
+    /**
+     * Returns the JSON Schema of a list of pronunciation rules, with the limits PronunciationDictionary checks.
+     *
+     * @return array<string, mixed>
+     */
+    private static function pronunciationSchema(): array
+    {
+        $text = static fn (int $maxLength): array => ['type' => 'string', 'minLength' => 1, 'maxLength' => $maxLength];
+
+        return [
+            'type' => 'array',
+            'maxItems' => PronunciationDictionary::MAX_RULES,
+            'items' => [
+                'type' => 'object',
+                'additionalProperties' => false,
+                'required' => ['source', 'spoken'],
+                'properties' => [
+                    'source' => $text(PronunciationDictionary::MAX_SOURCE_CHARACTERS),
+                    'spoken' => $text(PronunciationDictionary::MAX_SPOKEN_CHARACTERS),
+                    'enabled' => ['type' => 'boolean', 'default' => true],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Returns the profile of NPCs that have none, from config/config.inc.php.
+     */
+    public static function defaultProfileId(): int
+    {
+        $applicationConfig = is_file(self::CONFIG_FILE) ? require self::CONFIG_FILE : [];
+
+        return (int) (is_array($applicationConfig) ? ($applicationConfig['default_profile_id'] ?? 1) : 1);
+    }
+
+    /**
+     * Checks a value against the setting's type and range, and returns it as it is stored.
+     */
+    private function validateValue(string $key, mixed $value): mixed
+    {
+        $type = self::SETTINGS[$key]['type'];
+        if ($type === 'conversation_mode' && !in_array($value, self::CONVERSATION_MODES, true)) {
+            throw new InvalidArgumentException('Choose Standard, Fast, Powerful, Experimental or Rotate.');
+        }
+        if ($type === 'history_mode' && !in_array($value, self::HISTORY_MODES, true)) {
+            throw new InvalidArgumentException('Choose Standard or Compact.');
+        }
+        if ($type === 'choice' && !in_array($value, self::SETTINGS[$key]['choices'], true)) {
+            throw new InvalidArgumentException('Choose one of: ' . implode(', ', self::SETTINGS[$key]['choices']) . '.');
+        }
+        if ($type === 'two_letter_language') {
+            // Stored in lower case, as ElevenLabs takes it; blank is not a value, the setting is unset instead.
+            $value = is_string($value) ? strtolower(trim($value)) : $value;
+            if (!is_string($value) || preg_match('/^[a-z]{2}$/', $value) !== 1) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a two-letter language code such as en or de.");
+            }
+        }
+        if ($type === 'audio_tags') {
+            // Checked as the ElevenLabs driver checks it; blank is not a value, the setting is unset instead.
+            $value = is_string($value) ? trim($value) : $value;
+            if (
+                !is_string($value) || strlen($value) > self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES
+                || preg_match(self::ELEVENLABS_AUDIO_TAGS_PATTERN, $value) !== 1
+            ) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be bracketed audio tags such as [whispers] [curious], up to "
+                    . self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES . ' bytes.');
+            }
+        }
+        // Exact selectable IDs only; the internal book reading treatment is not one.
+        if ($type === 'voice_filter' && (!is_string($value) || !VoiceFilterCatalog::isKnown($value))) {
+            throw new InvalidArgumentException('Choose one of the voice filters: ' . implode(', ', VoiceFilterCatalog::ids()) . '.');
+        }
+        if ($type === 'dialogue_language' && (!is_string($value) || !isset(self::DIALOGUE_LANGUAGES[$value]))) {
+            throw new InvalidArgumentException('Choose a supported reply language or Automatic.');
+        }
+        if ($type === 'bool' && !is_bool($value)) {
+            throw new InvalidArgumentException("Configuration '{$key}' must be a boolean.");
+        }
+        if ($type === 'int') {
+            [$minimum, $maximum] = self::SETTINGS[$key]['range'];
+            if (!is_int($value) || $value < $minimum || $value > $maximum) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be an integer from {$minimum} to {$maximum}.");
+            }
+            // A positive decision ID must already be a Jev connector. Zero and empty are not looked up. A stored chat ID is not rewritten here.
+            if (self::isDecisionConnectorKey($key) && $value > 0 && self::usableDecisionConnectorId($value) === null) {
+                $connector = LlmConnector::findById($value);
+                throw new InvalidArgumentException($connector === null
+                    ? 'The selected connector does not exist.'
+                    : 'Choose a Jev decision connector.');
+            }
+        }
+        if ($type === 'multiline_text') {
+            if (!is_string($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be plain text.");
+            }
+            $value = str_replace("\r\n", "\n", $value);
+            // Allow tabs and line feeds in multiline text, but reject other control characters and invalid UTF-8.
+            if (preg_match('/[\x00-\x08\x0B-\x1F\x7F-\x{009F}]/u', $value) !== 0) {
+                throw new InvalidArgumentException("Configuration '{$key}' contains invalid text or control characters.");
+            }
+            if (mb_strlen($value, 'UTF-8') > self::MAX_ROLEPLAY_GUIDANCE_LENGTH) {
+                throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_ROLEPLAY_GUIDANCE_LENGTH . ' characters.');
+            }
+        }
+        if ($type === 'display_name') {
+            // One printable line, used as a spoken and shown name.
+            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1 || !mb_check_encoding($value, 'UTF-8')) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be one line of printable text.");
+            }
+            $value = trim($value);
+            if ($value === '' || mb_strlen($value, 'UTF-8') > self::ASSISTANT_NAME_MAX) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be 1 to " . self::ASSISTANT_NAME_MAX . ' characters.');
+            }
+        }
+        if ($type === 'voice') {
+            // Provider voice IDs can be case-sensitive.
+            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be printable text.");
+            }
+            $value = trim($value);
+            if (mb_strlen($value) > self::MAX_VOICE_ID_LENGTH) {
+                throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_VOICE_ID_LENGTH . ' characters.');
+            }
+        }
+        if ($type === 'audio_device') {
+            // Used exactly as Windows reports it; only surrounding spaces are removed. '' means not chosen.
+            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be printable text.");
+            }
+            $value = trim($value);
+            if (strlen($value) > self::MAX_AUDIO_DEVICE_ID_LENGTH) {
+                throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_AUDIO_DEVICE_ID_LENGTH . ' bytes.');
+            }
+        }
+        if ($type === 'place' || $type === 'item') {
+            // A location or item name, matched to the location catalog or to the game's items when used; stored trimmed.
+            if (!is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be printable text.");
+            }
+            $value = trim($value);
+            if (mb_strlen($value) > self::MAX_PLACE_LENGTH) {
+                throw new InvalidArgumentException("Configuration '{$key}' is longer than " . self::MAX_PLACE_LENGTH . ' characters.');
+            }
+        }
+        if ($type === 'url') {
+            // '' means no URL; anything else must be an http(s) address, stored without a trailing slash.
+            $value = is_string($value) ? rtrim(trim($value), '/') : $value;
+            if (!is_string($value) || strlen($value) > self::MAX_URL_LENGTH
+                || ($value !== '' && preg_match('#^https?://\S+$#', $value) !== 1)) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be an http or https URL, or empty.");
+            }
+        }
+        if ($type === 'skyrim_datetime') {
+            // Stored exactly as given, so a saved value always reads back the same; Reset restores the default start.
+            if (!WorldManager::isStartDate($value)) {
+                throw new InvalidArgumentException('Enter a real Skyrim date and time as YYYY-MM-DD HH:MM:SS, for example '
+                    . WorldManager::DEFAULT_START_DATE . '. The calendar has no leap years.');
+            }
+        }
+        if ($type === 'float') {
+            // JSON has one number type, so whole numbers such as 1 are accepted too.
+            [$minimum, $maximum] = self::SETTINGS[$key]['range'];
+            if ((!is_float($value) && !is_int($value)) || $value < $minimum || $value > $maximum) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a number from {$minimum} to {$maximum}.");
+            }
+            $value = (float) $value;
+        }
+        if ($type === 'event_type_list') {
+            // Exact names only: no trimming, case folding, aliases or comma lists.
+            if (!is_array($value) || !array_is_list($value) || count($value) > self::MAX_HISTORY_EXCLUDED_EVENT_TYPES) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of at most " . self::MAX_HISTORY_EXCLUDED_EVENT_TYPES . ' event types.');
+            }
+            foreach ($value as $item) {
+                if (!self::isExcludableEventType($item)) {
+                    throw new InvalidArgumentException("Configuration '{$key}': " . (is_string($item) ? "'{$item}'" : 'a non-text item')
+                        . ' is not an excludable event type. Use ' . implode(', ', self::HISTORY_EXCLUDABLE_EVENT_TYPES) . ' or plugin.<plugin>.<event>.');
+                }
+            }
+            if (count(array_unique($value)) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists an event type twice.");
+            }
+        }
+        if ($type === 'spell_name_list') {
+            // Whole names, stored trimmed as written; two names that differ only in case are one name.
+            if (!is_array($value) || !array_is_list($value) || count($value) > self::MAX_IGNORED_SPELLS) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of at most " . self::MAX_IGNORED_SPELLS . ' spell names.');
+            }
+            $value = array_map(static fn (mixed $name): mixed => is_string($name) ? trim($name) : $name, $value);
+            foreach ($value as $name) {
+                if (!is_string($name) || $name === '' || mb_strlen($name, 'UTF-8') > self::MAX_SPELL_NAME_LENGTH
+                    || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0) {
+                    throw new InvalidArgumentException("Configuration '{$key}': each spell name must be printable text of 1 to "
+                        . self::MAX_SPELL_NAME_LENGTH . ' characters.');
+                }
+            }
+            if (count(array_unique(array_map(static fn (string $name): string => mb_strtolower($name, 'UTF-8'), $value))) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists a spell twice.");
+            }
+        }
+        if ($type === 'emotion_list') {
+            // Exact lowercase words, as the prompt lists them; no trimming, case folding or comma lists.
+            if (!is_array($value) || !array_is_list($value) || count($value) > self::MAX_DIALOGUE_EMOTIONS) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of at most " . self::MAX_DIALOGUE_EMOTIONS . ' emotion words.');
+            }
+            foreach ($value as $item) {
+                if (!is_string($item) || preg_match('/' . self::DIALOGUE_EMOTION_REGEX . '/', $item) !== 1) {
+                    throw new InvalidArgumentException("Configuration '{$key}': " . (is_string($item) ? "'{$item}'" : 'a non-text item')
+                        . ' is not an emotion word. Use one lowercase word of letters, hyphens or underscores, up to 32 characters.');
+                }
+            }
+            if (count(array_unique($value)) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists an emotion twice.");
+            }
+        }
+        if ($type === 'prompt_section_list') {
+            // Exact identifiers from the allowlist only, each once.
+            if (!is_array($value) || !array_is_list($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of prompt sections.");
+            }
+            foreach ($value as $item) {
+                if (!is_string($item) || !array_key_exists($item, self::PROMPT_EXCLUDABLE_SECTIONS)) {
+                    throw new InvalidArgumentException("Configuration '{$key}': " . (is_string($item) ? "'{$item}'" : 'a non-text item')
+                        . ' is not a prompt section that can be left out. Use ' . implode(', ', array_keys(self::PROMPT_EXCLUDABLE_SECTIONS)) . '.');
+                }
+            }
+            if (count(array_unique($value)) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists a section twice.");
+            }
+        }
+        if ($type === 'event_comment_type_list') {
+            // Exact event names from the allowlist only, each once; an old name (word_learned) is stored as the event it now is.
+            if (!is_array($value) || !array_is_list($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of game events.");
+            }
+            $value = array_values(array_unique(array_map(EventCommentCatalog::canonical(...), $value), SORT_REGULAR));
+            foreach ($value as $item) {
+                if (!is_string($item) || !array_key_exists($item, self::EVENT_COMMENT_TYPES)) {
+                    throw new InvalidArgumentException("Configuration '{$key}': " . (is_string($item) ? "'{$item}'" : 'a non-text item')
+                        . ' is not a game event that can get a comment. Use ' . implode(', ', array_keys(self::EVENT_COMMENT_TYPES)) . '.');
+                }
+            }
+            if (count(array_unique($value)) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists a game event twice.");
+            }
+        }
+        if ($type === 'event_comment_rules') {
+            $value = self::checkEventCommentRules($key, $value);
+        }
+        if ($type === 'dynamic_biography_field_list' && NpcDynamicBiography::selectionOf($value, true) === null) {
+            // Exact keys from the allowlist only, each once; stored as written.
+            throw new InvalidArgumentException("Configuration '{$key}' must be a list of distinct fields from: "
+                . implode(', ', array_keys(NpcDynamicBiography::FIELDS)) . '.');
+        }
+        if ($type === 'name_list') {
+            // Printable names, stored trimmed; the same name twice, ignoring ASCII case as the match does, is refused.
+            if (!is_array($value) || !array_is_list($value) || count($value) > self::MAX_PROMPT_EXCLUDED_NAMES) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a list of at most " . self::MAX_PROMPT_EXCLUDED_NAMES . ' names.');
+            }
+            foreach ($value as $index => $item) {
+                $printable = is_string($item) && mb_check_encoding($item, 'UTF-8') && preg_match('/[\x00-\x1F\x7F]/', $item) !== 1;
+                $name = $printable ? trim($item) : '';
+                if ($name === '' || mb_strlen($name, 'UTF-8') > self::MAX_PROMPT_EXCLUDED_NAME_LENGTH) {
+                    throw new InvalidArgumentException("Configuration '{$key}': each name must be printable text of 1 to "
+                        . self::MAX_PROMPT_EXCLUDED_NAME_LENGTH . ' characters.');
+                }
+                $value[$index] = $name;
+            }
+            if (count(array_unique(array_map('strtolower', $value))) !== count($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists a name twice.");
+            }
+        }
+        if ($type === 'pronunciation') {
+            // Stored trimmed, with "enabled" always set; the dictionary's own checks name the rule at fault.
+            try {
+                $value = PronunciationDictionary::normalizeRules($value);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException("Configuration '{$key}': {$exception->getMessage()}", 0, $exception);
+            }
+        }
+
+        return $value;
+    }
+}

@@ -1,0 +1,182 @@
+<?php
+
+/**
+ * Chooses the legacy CHIM race and gender voice for an NPC without a voice of its own.
+ *
+ * The table is HerikaServer origin/aiagent 6b45d9f, lib/core/tts_fallback.class.php,
+ * with Studio's saved overrides applied. A voice from it is only a candidate:
+ * it is used only when the connector really speaks it
+ * (TTSWrapper::speaksGameVoice()), never to replace a saved or requested voice.
+ * After that, an explicit per-gender default on the connector
+ * (default_male_voice_id or default_female_voice_id) may be requested.
+ * The seeded fallback_male and fallback_female values are not read.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Drivers\Tts;
+
+use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
+use Chevo\Managers\TtsStudio\StudioFallbackOverrides;
+use Doctrine\DBAL\Exception;
+use LogicException;
+
+final class NpcVoiceFallback
+{
+    /**
+     * Returns an NPC's voice and the fallback to try when that voice is '' (the provider default).
+     *
+     * Order: the saved voice, then the requested one (trimmed, lower case),
+     * then the race and gender candidate. The candidate is proposed only when
+     * the saved voice was read and is absent ($stored null; false means the
+     * lookup failed and the NPC may have one), the requested voice is missing
+     * or blank, and $actorDetails are those of the exact actor link the NPC
+     * resolved to (null when it did not resolve). A saved voice that is '' is
+     * kept: the NPC has chosen the provider default.
+     *
+     * When $reportGender is true and this same case applies, default_gender is
+     * that exact actor's known gender ("male" or "female"), or "male" when
+     * the gender is unknown. A failed lookup, no actor details, an explicit
+     * voice, or a saved voice (including '') adds no key, so callers that do
+     * not pass $reportGender keep the two-key array.
+     *
+     * @param mixed $requested options.voice_id from the request.
+     * @param array<string, mixed>|null $actorDetails
+     * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'}
+     */
+    public static function choose(string|false|null $stored, mixed $requested, ?array $actorDetails, bool $reportGender = false): array
+    {
+        if (is_string($stored)) {
+            return ['voice_id' => $stored, 'fallback_voice_id' => null];
+        }
+        $voiceId = is_string($requested) ? mb_strtolower(trim($requested)) : '';
+        $mayDefault = $voiceId === '' && $stored === null && $actorDetails !== null;
+        $fallbackVoiceId = $mayDefault
+            ? self::candidate($actorDetails['race'] ?? null, $actorDetails['gender'] ?? null)
+            : null;
+        $choice = ['voice_id' => $voiceId, 'fallback_voice_id' => $fallbackVoiceId];
+        if ($reportGender && $mayDefault) {
+            $choice['default_gender'] = self::knownGender($actorDetails['gender'] ?? null) ?? 'male';
+        }
+
+        return $choice;
+    }
+
+    /**
+     * Returns "male" or "female" when $gender is one of those, or null when it is missing or neither.
+     *
+     * The match is CHIM's: "f" or any text containing "female" is female, then
+     * "m" or any text containing "male" is male. Other values are unknown.
+     *
+     * @return 'male'|'female'|null
+     */
+    public static function knownGender(mixed $gender): ?string
+    {
+        $genderText = is_string($gender) ? strtolower(trim($gender)) : '';
+
+        return match (true) {
+            $genderText === 'f' || ($genderText !== '' && str_contains($genderText, 'female')) => 'female',
+            $genderText === 'm' || ($genderText !== '' && str_contains($genderText, 'male')) => 'male',
+            default => null,
+        };
+    }
+
+    /**
+     * Returns the legacy voice for a race and gender, or null when either is missing or not in the table.
+     *
+     * Races match their EditorID or an alias, ignoring case, spaces and
+     * punctuation. Gender uses knownGender().
+     */
+    public static function candidate(mixed $race, mixed $gender): ?string
+    {
+        $raceToken = self::token($race);
+        $genderKey = self::knownGender($gender);
+        if ($raceToken === '' || $genderKey === null) {
+            return null;
+        }
+
+        foreach (StudioFallbackOverrides::RACES as $raceKey => $definition) {
+            foreach ([$raceKey, ...$definition['aliases']] as $name) {
+                if (self::token($name) === $raceToken) {
+                    try {
+                        $overrides = ConfigSettingDAO::find(StudioFallbackOverrides::KEY)?->getValue();
+                    } catch (Exception | LogicException) {
+                        $overrides = null;
+                    }
+                    $voice = $overrides[$raceKey][$genderKey] ?? $definition[$genderKey];
+
+                    return is_string($voice) && $voice !== '' ? $voice : null;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the candidate when the connector really speaks it, or null so the caller keeps its own default.
+     *
+     * Nothing is sent to the provider: the check reads only the connector's
+     * voice map and local sample files.
+     */
+    public static function select(TTSWrapper $tts, ?string $candidate): ?string
+    {
+        return $candidate !== null && $tts->speaksGameVoice($candidate) ? $candidate : null;
+    }
+
+    /**
+     * Returns the voice to request, and the race voice actually used (or null).
+     *
+     * An explicit voice_id, including '', is kept when no race candidate is
+     * proposed. A proposed race voice is used only when the connector speaks
+     * it. Otherwise a default_gender of "male" or "female" selects that
+     * connector's explicit default ID, still unresolved, or '' when it has
+     * none. The caller passes the result through TTSWrapper::resolveVoiceId()
+     * so the driver's own cache identity applies. fallback_male and
+     * fallback_female are never read.
+     *
+     * @param array{voice_id?: mixed, fallback_voice_id?: mixed, default_gender?: mixed} $proposal
+     * @return array{0: string, 1: string|null}
+     */
+    public static function requestedVoice(TTSWrapper $tts, array $proposal): array
+    {
+        $explicit = is_string($proposal['voice_id'] ?? null) ? $proposal['voice_id'] : '';
+        if ($explicit !== '') {
+            return [$explicit, null];
+        }
+        $fallbackId = $proposal['fallback_voice_id'] ?? null;
+        if (is_string($fallbackId) && $fallbackId !== '') {
+            $selected = self::select($tts, $fallbackId);
+            if ($selected !== null) {
+                return [$selected, $selected];
+            }
+
+            return [self::configuredDefault($tts, $proposal), null];
+        }
+
+        if (array_key_exists('default_gender', $proposal)) {
+            return [self::configuredDefault($tts, $proposal), null];
+        }
+
+        return [$explicit, null];
+    }
+
+    /**
+     * Returns the connector's explicit default for the proposal's gender, or '' when there is none.
+     *
+     * @param array{default_gender?: mixed} $proposal
+     */
+    private static function configuredDefault(TTSWrapper $tts, array $proposal): string
+    {
+        $gender = $proposal['default_gender'] ?? null;
+
+        return $tts->genderDefaultVoiceId(is_string($gender) ? $gender : null);
+    }
+
+    /**
+     * Reduces a race name to lower-case letters and digits, so "High Elf", "HighElf" and "highelf" match.
+     */
+    private static function token(mixed $value): string
+    {
+        return is_string($value) ? strtolower((string) preg_replace('/[^a-z0-9]+/i', '', $value)) : '';
+    }
+}

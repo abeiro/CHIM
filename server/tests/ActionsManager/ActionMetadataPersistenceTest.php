@@ -1,0 +1,356 @@
+<?php
+
+/**
+ * Tests stored action metadata: first-write conflicts, sparse false and zero, reset, and an all-or-nothing batch.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Tests\ActionsManager;
+
+use Chevo\Managers\ActionsManager\ActionCatalog;
+use Chevo\Managers\ActionsManager\ActionMetadataEditor;
+use Chevo\Managers\ActionsManager\CompanionOrders;
+use Chevo\Managers\ActionsManager\ConfirmedTrading;
+use Chevo\Managers\ActionsManager\DialogueActions;
+use Chevo\Migrations\Version20261127140000;
+use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Schema\Schema;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+
+final class ActionMetadataPersistenceTest extends TestCase
+{
+    private ?PostgresTestSchema $schema = null;
+    private Connection $connection;
+
+    /**
+     * Creates a temporary database, or skips when PostgreSQL is not reachable.
+     */
+    protected function setUp(): void
+    {
+        $this->schema = PostgresTestSchema::create();
+        if ($this->schema === null) {
+            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+        }
+        $this->connection = $this->schema->connection;
+    }
+
+    /**
+     * Drops the temporary schema.
+     */
+    protected function tearDown(): void
+    {
+        $this->schema?->drop();
+    }
+
+    /**
+     * Running the migration again leaves the table in place.
+     */
+    public function testMigrationIsIdempotent(): void
+    {
+        $migration = new Version20261127140000($this->connection, new NullLogger());
+        $migration->up(new Schema());
+        foreach ($migration->getSql() as $query) {
+            $this->connection->executeStatement($query->getStatement());
+        }
+        $this->assertSame(1, (int) $this->connection->fetchOne(
+            "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_metadata' AND schemaname = current_schema()"
+        ));
+    }
+
+    /**
+     * The first writer of revision 0 stores false and zero. A second writer of revision 0 changes nothing.
+     * The reset advances the revision and pre-reset clients stay stale. A stale batch writes nothing.
+     */
+    public function testRevisionChecksResetAndBatch(): void
+    {
+        $created = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            $this->edit(0, ['enabled' => false, 'max_price' => 0], [])
+        );
+        $this->assertSame(200, $created['status']);
+        $this->assertTrue($created['body']['changed']);
+        $this->assertFalse($created['body']['action']['fields']['enabled']['supplied']);
+        $this->assertSame(0, $created['body']['action']['fields']['max_price']['supplied']);
+        $this->assertSame(1, $created['body']['action']['revision']);
+        $stored = json_decode((string) $this->connection->fetchOne(
+            'SELECT overrides::text FROM core_action_metadata WHERE owner = :owner AND action_id = :id',
+            ['owner' => 'core', 'id' => 'offer_sale']
+        ), true);
+        $this->assertFalse($stored['enabled']);
+        $this->assertSame(0, $stored['max_price']);
+
+        $conflict = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            $this->edit(0, ['enabled' => true], [])
+        );
+        $this->assertSame(409, $conflict['status']);
+        $this->assertSame('stale_revision', $conflict['body']['error']);
+        $this->assertSame(1, $conflict['body']['revision']);
+        $this->assertFalse($conflict['body']['action']['fields']['enabled']['effective']);
+        $this->assertSame(0, $conflict['body']['action']['fields']['max_price']['effective']);
+
+        $same = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            $this->edit(1, ['enabled' => false], [])
+        );
+        $this->assertSame(200, $same['status']);
+        $this->assertFalse($same['body']['changed']);
+        $this->assertSame(1, $same['body']['action']['revision']);
+
+        $batch = ActionMetadataEditor::answer(['kind' => 'batch'], $this->edit(0, ['label' => 'Sale'], []));
+        $this->assertSame(409, $batch['status']);
+        $this->assertSame(0, $batch['body']['index']);
+        $this->assertSame('stale_revision', $batch['body']['error']);
+        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT revision FROM core_action_metadata'));
+        $this->assertArrayNotHasKey('label', json_decode((string) $this->connection->fetchOne(
+            'SELECT overrides::text FROM core_action_metadata'
+        ), true));
+
+        $resetField = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            $this->edit(1, [], ['max_price'])
+        );
+        $this->assertTrue($resetField['body']['changed']);
+        $this->assertSame(2, $resetField['body']['action']['revision']);
+        $this->assertNull($resetField['body']['action']['fields']['max_price']['supplied']);
+        $this->assertSame(ConfirmedTrading::MAX_PRICE, $resetField['body']['action']['fields']['max_price']['effective']);
+        $this->assertFalse($resetField['body']['action']['fields']['enabled']['supplied']);
+
+        $reset = ActionMetadataEditor::answer(
+            ['kind' => 'reset', 'owner' => 'core', 'id' => 'offer_sale'],
+            [[
+                'owner' => 'core',
+                'id' => 'offer_sale',
+                'expected_revision' => 2,
+                'reset_action' => true,
+                'set' => [],
+                'reset' => [],
+            ]]
+        );
+        $this->assertTrue($reset['body']['changed']);
+        $this->assertSame(3, $reset['body']['action']['revision']);
+        $this->assertTrue($reset['body']['action']['fields']['enabled']['effective']);
+        $this->assertSame('{}', $this->connection->fetchOne('SELECT overrides::text FROM core_action_metadata'));
+
+        $again = ActionMetadataEditor::answer(
+            ['kind' => 'reset', 'owner' => 'core', 'id' => 'offer_sale'],
+            [[
+                'owner' => 'core',
+                'id' => 'offer_sale',
+                'expected_revision' => 3,
+                'reset_action' => true,
+                'set' => [],
+                'reset' => [],
+            ]]
+        );
+        $this->assertFalse($again['body']['changed']);
+        $this->assertSame(3, $again['body']['action']['revision']);
+    }
+
+    /**
+     * A row the declaration does not own is listed without its values. A bad stored price is not effective,
+     * and an unrelated edit preserves the incompatible settings.
+     */
+    public function testUnownedAndIncompatibleRowsAreReported(): void
+    {
+        $this->connection->executeStatement(
+            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides) VALUES "
+            . "('legacy', 'dance', 2, '{\"enabled\": false}'::jsonb), "
+            . "('core', 'offer_sale', 4, '{\"enabled\": false, \"max_price\": -1, \"note\": \"kept\"}'::jsonb)"
+        );
+        $list = ActionMetadataEditor::answer(['kind' => 'list'], null);
+        $this->assertSame('missing_owner', $list['body']['unowned'][0]['problems'][0]['code']);
+        $this->assertSame(['owner', 'id', 'revision', 'problems'], array_keys($list['body']['unowned'][0]));
+        $this->assertSame(2, $list['body']['unowned'][0]['revision']);
+        $sale = $list['body']['actions'][0];
+        $this->assertFalse($sale['fields']['enabled']['supplied']);
+        $this->assertNull($sale['fields']['max_price']['supplied']);
+        $this->assertSame(ConfirmedTrading::MAX_PRICE, $sale['fields']['max_price']['effective']);
+        $this->assertSame(['max_price', 'note'], array_column($sale['problems'], 'field'));
+
+        $edited = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            $this->edit(4, ['summary' => 'Sell one apple.'], [])
+        );
+        $this->assertSame(200, $edited['status']);
+        $this->assertSame(5, $edited['body']['action']['revision']);
+        $this->assertSame(['max_price', 'note'], array_column($edited['body']['action']['problems'], 'field'));
+        $this->assertTrue($edited['body']['action']['has_overrides']);
+        $this->assertTrue($edited['body']['action']['sale_blocked_by_invalid_override']);
+        $this->assertSame(
+            ['note' => 'kept', 'enabled' => false, 'summary' => 'Sell one apple.', 'max_price' => -1],
+            json_decode((string) $this->connection->fetchOne(
+                "SELECT overrides::text FROM core_action_metadata WHERE action_id = 'offer_sale'"
+            ), true)
+        );
+
+        $catalog = (new ActionCatalog())->read();
+        $entry = array_values(array_filter(
+            $catalog['builtins'],
+            static fn (array $action): bool => $action['id'] === 'offer_sale'
+        ))[0];
+        $this->assertSame('Offer sale', $entry['label']);
+        $this->assertFalse($entry['metadata']['fields']['enabled']['effective']);
+        $this->assertSame('Sell one apple.', $entry['metadata']['fields']['summary']['supplied']);
+    }
+
+    /**
+     * A batch of two declared actions that conflicts on the second writes neither change.
+     */
+    public function testBatchConflictAcrossTwoActionsWritesNothing(): void
+    {
+        $sale = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'offer_sale'],
+            [[
+                'owner' => 'core',
+                'id' => 'offer_sale',
+                'expected_revision' => 0,
+                'reset_action' => false,
+                'set' => ['enabled' => false],
+                'reset' => [],
+            ]]
+        );
+        $this->assertSame(200, $sale['status']);
+
+        $batch = ActionMetadataEditor::answer(['kind' => 'batch'], [
+            [
+                'owner' => 'core',
+                'id' => CompanionOrders::ACTION,
+                'expected_revision' => 0,
+                'reset_action' => false,
+                'set' => ['enabled' => false, 'summary' => 'Hold still.'],
+                'reset' => [],
+            ],
+            [
+                'owner' => 'core',
+                'id' => 'offer_sale',
+                'expected_revision' => 0,
+                'reset_action' => false,
+                'set' => ['label' => 'Changed sale'],
+                'reset' => [],
+            ],
+        ]);
+        $this->assertSame(409, $batch['status']);
+        $this->assertSame('stale_revision', $batch['body']['error']);
+        $this->assertSame(1, $batch['body']['index']);
+        $this->assertSame('offer_sale', $batch['body']['id']);
+        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM core_action_metadata'));
+        $this->assertSame(
+            ['enabled' => false],
+            json_decode((string) $this->connection->fetchOne(
+                "SELECT overrides::text FROM core_action_metadata WHERE action_id = 'offer_sale'"
+            ), true)
+        );
+        $this->assertFalse($this->connection->fetchOne(
+            "SELECT action_id FROM core_action_metadata WHERE action_id = 'wait_here'"
+        ));
+    }
+
+    /**
+     * A missing wait_here row stays enabled. A stored false is the keyed read and the later dispatch read.
+     * The sale row is left alone.
+     */
+    public function testWaitHereKeyedReadFollowsTheStoredEnabledFlag(): void
+    {
+        $open = CompanionOrders::readPolicy();
+        $this->assertNotNull($open);
+        $this->assertTrue($open['enabled']);
+        $this->assertTrue(CompanionOrders::allowsDispatch());
+
+        $saved = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'wait_here'],
+            [[
+                'owner' => 'core',
+                'id' => 'wait_here',
+                'expected_revision' => 0,
+                'reset_action' => false,
+                'set' => ['enabled' => false],
+                'reset' => [],
+            ]]
+        );
+        $this->assertSame(200, $saved['status']);
+        $closed = CompanionOrders::readPolicy();
+        $this->assertNotNull($closed);
+        $this->assertFalse($closed['enabled']);
+        $this->assertFalse(CompanionOrders::allowsDispatch());
+        $sale = ConfirmedTrading::readPolicy();
+        $this->assertNotNull($sale);
+        $this->assertTrue($sale['enabled']);
+    }
+
+    /**
+     * A missing go_to_sleep row stays enabled. A stored false is the keyed read and the later dispatch read.
+     * Wait and the sale stay enabled. The edited summary is the text both passes would show.
+     */
+    public function testGoToSleepKeyedReadFollowsTheStoredEnabledFlag(): void
+    {
+        $open = CompanionOrders::readSleepPolicy();
+        $this->assertNotNull($open);
+        $this->assertTrue($open['enabled']);
+        $this->assertSame('Take a nap in a nearby bed.', $open['summary']);
+        $this->assertTrue(CompanionOrders::allowsSleepDispatch());
+
+        $saved = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'go_to_sleep'],
+            [[
+                'owner' => 'core',
+                'id' => 'go_to_sleep',
+                'expected_revision' => 0,
+                'reset_action' => false,
+                'set' => ['enabled' => true, 'summary' => 'Rest in a nearby bed.', 'description' => 'Only when the player asks you to nap now.'],
+                'reset' => [],
+            ]]
+        );
+        $this->assertSame(200, $saved['status']);
+        $edited = CompanionOrders::readSleepPolicy();
+        $this->assertNotNull($edited);
+        $this->assertTrue($edited['enabled']);
+        $this->assertSame('Rest in a nearby bed.', $edited['summary']);
+        $this->assertSame('Only when the player asks you to nap now.', $edited['description']);
+        $rows = CompanionOrders::sleepRowsForOffer(CompanionOrders::actions(true, true), $edited);
+        $sleep = array_column($rows, null, 'name')['go_to_sleep'];
+        $this->assertSame('Rest in a nearby bed.', DialogueActions::summarized([$sleep])[0]['description']);
+        $this->assertSame('Only when the player asks you to nap now.', DialogueActions::resolvable([$sleep])[0]['description']);
+
+        $closed = ActionMetadataEditor::answer(
+            ['kind' => 'action', 'owner' => 'core', 'id' => 'go_to_sleep'],
+            [[
+                'owner' => 'core',
+                'id' => 'go_to_sleep',
+                'expected_revision' => $saved['body']['action']['revision'],
+                'reset_action' => false,
+                'set' => ['enabled' => false],
+                'reset' => [],
+            ]]
+        );
+        $this->assertSame(200, $closed['status']);
+        $disabled = CompanionOrders::readSleepPolicy();
+        $this->assertNotNull($disabled);
+        $this->assertFalse($disabled['enabled']);
+        $this->assertFalse(CompanionOrders::allowsSleepDispatch());
+        $this->assertTrue(CompanionOrders::allowsDispatch());
+        $wait = CompanionOrders::readPolicy();
+        $this->assertNotNull($wait);
+        $this->assertTrue($wait['enabled']);
+        $this->assertNotContains('go_to_sleep', array_column(CompanionOrders::sleepRowsForOffer($rows, $disabled), 'name'));
+    }
+
+    /**
+     * @param array<string, mixed> $set
+     * @param list<string> $reset
+     * @return list<array{owner: string, id: string, expected_revision: int, reset_action: bool, set: array<string, mixed>, reset: list<string>}>
+     */
+    private function edit(int $revision, array $set, array $reset): array
+    {
+        return [[
+            'owner' => 'core',
+            'id' => 'offer_sale',
+            'expected_revision' => $revision,
+            'reset_action' => false,
+            'set' => $set,
+            'reset' => $reset,
+        ]];
+    }
+}

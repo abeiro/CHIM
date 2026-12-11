@@ -1,0 +1,73 @@
+{#
+  Pilot shared shell: the installed HerikaServer (47eaae92) chrome rendered by chevo.
+  Sources: ui/tmpl/head.html (style order), ui/tmpl/navbar.php (navbar markup and inline style),
+  ui/core/config_hub.php (hub navigation, content area and embed frame). The donor shows each
+  configuration page in an iframe; here the page renders in the same document inside the same
+  .tab-content/.embed-wrap box, which scrolls the way the iframe did. Only pages that extend this
+  template use it; every other route keeps shell.twig unchanged.
+#}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Configuration · CHIM{% endblock %}</title>
+    <link rel="icon" type="image/x-icon" href="{{ ui_base_path|e }}/assets/favicon.ico">
+    {# head.html order: bootstrap, style_new, chim-theme; navbar.php adds navbar.css and its inline style; config_hub adds main, hub-navigation and its inline style. #}
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-bootstrap.min.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-style_new.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-chim-theme.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-navbar.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-navbar-inline.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-main.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/tokens.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/hub-navigation.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-config-hub.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-shell-pilot.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/top-nav.css">
+    {% block styles %}{% endblock %}
+    {# Last, so the shared page gutters and header bar win over page styles. #}
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/page-shell.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/distro-assistant.css">
+</head>
+<body class="hub-page herika-pilot">
+<a class="herika-skip-link" href="#main-content">Skip to content</a>
+{% set current_section = current_section|default('configuration') %}
+<div class="chim-navbar-wrapper">
+{% include 'components/top-nav.twig' %}
+</div>
+<main class="d-flex flex-column">
+    <div class="top-area">
+        {# The row of the current menu's pages (components/chim-nav.twig), Control Panel included. #}
+        {% set config_tab = config_tab|default(null) %}
+{% block section_navigation %}{% include 'components/chim-nav.twig' %}
+{% endblock %}    </div>
+    <div class="content-area flex-grow-1 d-flex overflow-hidden" style="min-height: 0;">
+        <div id="{{ config_tab|default('page')|e }}" class="tab-content active">
+            <div class="embed-wrap">
+                {# Stands in for the donor iframe document: it scrolls inside the frame and carries the embedded page's body styles. #}
+                <div class="herika-embed" id="main-content" tabindex="-1">
+                    {% block content %}{% endblock %}
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+<script src="{{ ui_base_path|e }}/assets/herika-shell.js"></script>
+<script src="{{ ui_base_path|e }}/assets/top-nav.js"></script>
+{# Home and Server Plugins pilots: the shared shell script redirects legacy #entity/ bookmarks before the page script loads. #}
+{% if current_section == 'home' or config_tab|default(null) == 'serverplugins' %}<script src="{{ ui_base_path|e }}/assets/chim-shell.js"></script>{% endif %}
+{# Shared page library (ui/assets/lib, window.ChimUi); page scripts below may use it. #}
+<script src="{{ ui_base_path|e }}/assets/lib-dom.js"></script>
+<script src="{{ ui_base_path|e }}/assets/lib-url.js"></script>
+<script src="{{ ui_base_path|e }}/assets/lib-api.js"></script>
+<script src="{{ ui_base_path|e }}/assets/lib-guard.js"></script>
+<script src="{{ ui_base_path|e }}/assets/lib-toast.js"></script>
+<script src="{{ ui_base_path|e }}/assets/lib-page.js"></script>
+{# One label for every save (playthrough) the UI shows; see save-label.js. #}
+<script src="{{ ui_base_path|e }}/assets/save-label.js"></script>
+{# The distro assistant bubble and panel, outside the page frame (components/distro-assistant.twig). #}
+{% include 'components/distro-assistant.twig' %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

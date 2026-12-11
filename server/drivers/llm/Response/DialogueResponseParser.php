@@ -1,0 +1,127 @@
+<?php
+
+/**
+ * Defines the JSON reply a model returns when an NPC speaks.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Drivers\Llm\Response;
+
+use Chevo\Drivers\Llm\ResponseParser;
+
+final class DialogueResponseParser extends ResponseParser
+{
+    /**
+     * The fields speech generation needs before it can start.
+     */
+    public const SPEECH_FIELDS = ['character', 'listener', 'emotion', 'emotion_intensity', 'message'];
+
+    /**
+     * Accepts extra optional text fields, such as those server plugins ask the model for.
+     *
+     * @param array<string, string> $extraFields Field name => what the model should put in it.
+     * @param string|null $freeAction Two-step action resolution: the instruction for an "action" written as free
+     *                                text; the argument fields (mode, action_target) are then left out, since a
+     *                                second call resolves them. Null keeps the single-call fields.
+     * @param string|null $onlyAction Speech-only replies stay without gesture, mode or a target. When set, the
+     *                                 reply also has one optional action field with this instruction. Used for a
+     *                                 Rechat continuation with an action offer.
+     */
+    public function __construct(
+        private readonly array $extraFields = [],
+        private readonly bool $speechOnly = false,
+        private readonly ?string $freeAction = null,
+        private readonly array $gestures = [],
+        private readonly bool $tolerateNumericAmount = false,
+        private readonly ?string $onlyAction = null,
+    )
+    {
+        parent::__construct();
+    }
+
+    /**
+     * Returns the dialogue reply fields.
+     *
+     * The speech fields are required. The other fields are optional; when the model
+     * includes one, an empty string means the NPC does nothing of that kind.
+     *
+     * @return array<string, FieldDefinition>
+     */
+    public function getFieldDefinitions(): array
+    {
+        $beforeSpeech = [
+            'character' => FieldDefinition::requiredString('Name of the character who speaks.'),
+            'listener' => FieldDefinition::requiredString('Name of the character being spoken to.', true),
+            'emotion' => FieldDefinition::requiredString('Emotion of the speaker, such as "happy".', true),
+            'emotion_intensity' => FieldDefinition::requiredString('Strength of the emotion, such as "strong".', true),
+        ];
+        $language = ['lang' => FieldDefinition::optionalString('Language code of the message, such as "en".')];
+        $message = ['message' => FieldDefinition::requiredString('The words the character says aloud.')];
+        $extras = array_map(static fn (string $instruction): FieldDefinition => FieldDefinition::optionalString($instruction), $this->extraFields);
+        if ($this->speechOnly) {
+            // A qualified Rechat sleep continuation asks for that one action before the spoken line.
+            // Gesture, mode, target and item stay off, so every other continuation parses as speech.
+            $action = $this->onlyAction === null ? [] : [
+                'action' => FieldDefinition::optionalString($this->onlyAction),
+            ];
+
+            return $beforeSpeech + $language + $action + $message + $extras;
+        }
+
+        if ($this->freeAction !== null) {
+            // The intent comes before the message, so a reply that only talks is known before its first line.
+            return $beforeSpeech + [
+                'gesture' => FieldDefinition::requiredString('Gesture performed while speaking.', true, $this->gestures),
+            ] + $language + ['action' => FieldDefinition::optionalString($this->freeAction)] + $message + $extras;
+        }
+
+        // The fields before the message are short, and lines can only be spoken once they are known.
+        return $beforeSpeech + [
+            'gesture' => FieldDefinition::requiredString(
+                'Gesture performed while speaking.',
+                true,
+                $this->gestures
+            ),
+        ] + $language + [
+            'action' => FieldDefinition::optionalString('Action the character performs, such as "talk".'),
+        ] + $message + [
+            'mode' => FieldDefinition::optionalString('Mode modifier for the action.'),
+            'action_target' => FieldDefinition::optionalString('Target of the action.'),
+            'action_item' => FieldDefinition::optionalString('Item used by the action.'),
+        ] + $extras;
+    }
+
+    /** An unsupported model gesture is discarded while its speech is kept. */
+    protected function normalizeField(string $name, mixed $value): mixed
+    {
+        if ($name === 'gesture' && $value !== '' && !in_array($value, $this->gestures, true)) {
+            return '';
+        }
+
+        // Keep the spoken line when a loose connector returns a number for the optional text field.
+        // The owning action checks the original JSON value before accepting an amount.
+        if ($this->tolerateNumericAmount && $name === 'amount' && (is_int($value) || is_float($value))) {
+            return (string) $value;
+        }
+
+        return $value;
+    }
+
+    /**
+     * Returns the schema name sent to providers.
+     */
+    public function getSchemaName(): string
+    {
+        return 'dialogue_response';
+    }
+
+    /**
+     * Streams the spoken message so speech output can start before the reply is complete.
+     *
+     * @return array<int, string>
+     */
+    public function getStreamedFields(): array
+    {
+        return ['message'];
+    }
+}

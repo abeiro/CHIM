@@ -1,0 +1,10 @@
+{
+    "format": "chevo-oghma-updates",
+    "format_version": 1,
+    "package": "skyrim-vanilla-v1",
+    "game": "The Elder Scrolls V: Skyrim Special Edition (Skyrim, Update, Dawnguard, Hearthfire, Dragonborn, Creation Club)",
+    "rules_file": "rules.json",
+    "rules_bytes": 96309,
+    "rules_sha256": "99e0a4c2a9ee4c8fe5cc81393a4aa6c17252edda540304025a0cc33e7f46cd51",
+    "rule_count": 193
+}

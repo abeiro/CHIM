@@ -1,0 +1,50 @@
+# Server plugins plan
+
+The full design (contracts, hook catalog, lifecycle, isolation, versioning,
+examples) was agreed with the project owner on 2026-11-03. Decisions:
+
+1. Server add-ons are called **plugins**; "plugin" stays for the Skyrim load order.
+2. Plugins may have their own tables and entities; every table name starts with `plugin_`.
+3. Plugins may add HTTP routes (under `/api/v1/plugin/<id>/`) and change existing
+   ones through the `api.request` and `api.response` filters.
+4. Plugins run in-process with full trust, as the old `ext/` plugins did.
+5. Only Time Awareness is ported from the old server for now.
+6. All plugin data on an NPC lives in one column: `plugin_extended_data`
+   was renamed to `plugins_data`.
+
+## Phases
+
+1. **Host core** — done: public API, manifest reader, `core_plugins`,
+   compiled registry, `PluginHost` with failure containment and timing,
+   `bin/plugins.php`, and the `plugins_data` rename.
+2. **Dialogue and API hooks** — done: payload classes, every filter and
+   `app.boot` connected, `api.request` / `api.response` around the router,
+   `/api/v1/plugin/<id>/...` routes, context section providers, extra answer fields.
+3. **Deferred events, workers and actions** — done: `core_plugin_events` and
+   the `plugin-events` worker (retries with backoff, given up after 5
+   attempts, `bin/plugins.php events` / `retry-events`), every deferred
+   event and `save.created` / `save.loaded` connected, plugin workers in
+   `WorkerRegistry` as `<id>:<name>`, action providers. The core
+   `ActionsManager` stays a placeholder; plugin actions are added next to
+   whatever it returns.
+4. **Data and UI** — done: `npcData()` / `setNpcData()`, the key/value store,
+   `plugin_` tables through checked SQL migrations and a plugin
+   EntityManager, settings changed through `/api/v1/plugins` (which also
+   lists, enables, disables, upgrades and uninstalls) and the CLI, uninstall
+   with or without data. Not yet: `per_profile` and `per_npc` setting values
+   (the manifest accepts the flags; only the global value is used), and the
+   UI screens themselves.
+5. **First port** — done: `plugins/time-awareness` (3.0.0), the port of the
+   old `ext/time_awareness`, keeps the first and last talk with the player in
+   each NPC's `plugins_data` entry (so it follows saves), records talks on
+   `dialogue.reply.completed` and adds the `time_since_last_talk` section.
+   For it, `ContextSectionsPayload` gained the NPC and speaker names and the
+   speaker id, and `DialogueReplyCompletedEvent` the dialogue's gamets.
+6. **Distribution**: delivered by the game mod. Build step 1 is done: the
+   server half ships as a loose folder in `Data/CHIM/Plugins/`,
+   `chim.dll` syncs it, and chevo installs it into the plugin store, runs
+   its migrations and enables it (`PluginSync`, full sync, sticky off,
+   bundled-versus-mod rule, downgrades through `.down.sql`, worker reload,
+   health `plugins` map, `bin/plugins.php pack`). The spec and the later
+   steps (UI pages, the Plugins page, talking to the game) are in CHIM_4
+   `docs/plugins/`.

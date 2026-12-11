@@ -1,0 +1,741 @@
+<?php
+
+/**
+ * Tests JEV action resolution: none, a stale turn, an explicit amount, and the optional chat fallback.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Tests\ActionsManager;
+
+use Chevo\Core\DbManager\Database;
+use Chevo\Core\Entities\Base\AbstractConfigSetting;
+use Chevo\Managers\ActionsManager\AcceptGiftAction;
+use Chevo\Managers\ActionsManager\ActionGroups;
+use Chevo\Managers\ActionsManager\ActionReceipt;
+use Chevo\Managers\ActionsManager\ActionRegistry;
+use Chevo\Managers\ActionsManager\ActionResolver;
+use Chevo\Managers\ActionsManager\ActionsManager;
+use Chevo\Managers\ActionsManager\AddBountyAction;
+use Chevo\Managers\ActionsManager\ArrestPlayerAction;
+use Chevo\Managers\ActionsManager\CheckInventoryAction;
+use Chevo\Managers\ActionsManager\ComeCloserAction;
+use Chevo\Managers\ActionsManager\CompanionOrders;
+use Chevo\Managers\ActionsManager\ConfirmedTrading;
+use Chevo\Managers\ActionsManager\DialogueActions;
+use Chevo\Managers\ActionsManager\EquipGearAction;
+use Chevo\Managers\ActionsManager\FollowActorAction;
+use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
+use Chevo\Managers\ActionsManager\GiveGoldToAction;
+use Chevo\Managers\ActionsManager\GiveItemToAction;
+use Chevo\Managers\ActionsManager\InspectAction;
+use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
+use Chevo\Managers\ActionsManager\OpenInventoryAction;
+use Chevo\Managers\ActionsManager\PayBountyAction;
+use Chevo\Managers\ActionsManager\ReturnBackHomeAction;
+use Chevo\Managers\ConfigManager\ConfigManager;
+use Chevo\Managers\DecisionManager\TypedChoice;
+use Closure;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Tools\SchemaTool;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+final class JevActionResolverTest extends TestCase
+{
+    private const NPC = '0001A694';
+
+    protected function setUp(): void
+    {
+        Database::registerTypes();
+        $configuration = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/../../core/entities/base'], true);
+        $configuration->enableNativeLazyObjects(true);
+        $entityManager = new EntityManager(
+            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
+            $configuration
+        );
+        (new SchemaTool($entityManager))->createSchema([$entityManager->getClassMetadata(AbstractConfigSetting::class)]);
+        Database::bootWith($entityManager);
+    }
+
+    /**
+     * None, a failed call and a missing connector publish no action.
+     */
+    public function testNoneFailedAndMissingPublishNoAction(): void
+    {
+        $asked = false;
+        $none = $this->resolver($this->weights(static fn (string $key, string $text): bool => $key === 'none'), $asked);
+        $this->assertSame(
+            ['action' => ''],
+            $none->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), ['message' => 'I will follow.'], self::NPC)
+        );
+        $this->assertTrue($asked);
+
+        $failed = new ActionResolver(new TypedChoice(
+            enabled: true,
+            confidenceFloor: 0.5,
+            decide: static function (): array {
+                throw new RuntimeException('down');
+            }
+        ));
+        $this->assertSame(
+            ['action' => ''],
+            $failed->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
+        );
+
+        $this->assertNull((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+        $this->assertSame(
+            ['action' => ''],
+            ActionResolver::forDecisions()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
+        );
+        $this->assertSame(
+            ['action' => ''],
+            ActionResolver::forJevDecisions()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
+        );
+    }
+
+    /**
+     * A superseded turn does not ask, and does not keep an answer.
+     */
+    public function testStaleTurnPublishesNoAction(): void
+    {
+        $asked = false;
+        $resolver = $this->resolver($this->weights(static fn (string $key, string $text): bool => str_contains($text, 'follow')), $asked);
+
+        $this->assertSame(
+            ['action' => ''],
+            $resolver->resolve(
+                $this->actions(),
+                'Follow me',
+                $this->input('Follow me.'),
+                [],
+                self::NPC,
+                cancelWhen: static fn (): bool => true
+            )
+        );
+        $this->assertFalse($asked);
+    }
+
+    /**
+     * The price is the player's own number. The reply and the intent cannot supply a different one.
+     */
+    public function testThePlayersAmountWinsAndTheNpcReplyOnlyFillsAGap(): void
+    {
+        $seen = [];
+        $asked = false;
+        $resolver = $this->resolver(function (array $criteria) use (&$seen, &$asked): array {
+            $asked = true;
+            $seen = $criteria;
+            $weights = [];
+            $chosen = 'none';
+            foreach ($criteria as $key => $text) {
+                if ($chosen === 'none' && str_contains($text, 'trade_gold 5')) {
+                    $chosen = $key;
+                }
+            }
+            foreach ($criteria as $key => $text) {
+                $weights[$key] = $key === $chosen ? 1.0 : 0.0;
+            }
+
+            return $weights;
+        }, $asked);
+
+        $fields = $resolver->resolve(
+            DialogueActions::resolvable(ConfirmedTrading::actions()),
+            'Sell it for 99 gold',
+            $this->input('Sell the Red Apple for 5 gold.'),
+            ['message' => 'That will be 12 gold.'],
+            self::NPC
+        );
+
+        $this->assertSame(['action' => 'offer_sale', 'trade_item' => 'Red Apple', 'trade_gold' => '5'], $fields);
+        $joined = implode("\n", $seen);
+        $this->assertStringNotContainsString('99', $joined);
+        $this->assertStringNotContainsString('12', $joined);
+
+        $silent = false;
+        $withoutAmount = $this->resolver($this->weights(static fn (string $key, string $text): bool => false), $silent);
+        $this->assertSame(
+            ['action' => ''],
+            $withoutAmount->resolve(
+                DialogueActions::resolvable(ConfirmedTrading::actions()),
+                'Sell it for 99 gold',
+                $this->input('Sell the Red Apple.'),
+                ['message' => 'That will be 12 gold.'],
+                self::NPC
+            )
+        );
+        // The player named no price, so the NPC's own 12 gold is offered. The model still declined it.
+        $this->assertTrue($silent);
+
+        $ambiguous = false;
+        $twoNumbers = $this->resolver($this->weights(static fn (string $key, string $text): bool => false), $ambiguous);
+        $this->assertSame(
+            ['action' => ''],
+            $twoNumbers->resolve(
+                DialogueActions::resolvable(ConfirmedTrading::actions()),
+                'Sell it',
+                $this->input('Sell the Red Apple for 5 or 9 gold.'),
+                [],
+                self::NPC
+            )
+        );
+        $this->assertFalse($ambiguous);
+    }
+
+    public function testUnrelatedOrMalformedNumbersCannotBecomePrices(): void
+    {
+        foreach (['Sell for -50 gold.', 'Sell for 0.5 gold.', 'Sell for 1,000 gold.', 'I am 30, sell me the apple.', 'Sell it in 5 minutes.'] as $line) {
+            $asked = false;
+            $resolver = $this->resolver($this->weights(static fn (): bool => true), $asked);
+            $this->assertSame(['action' => ''], $resolver->resolve(
+                ConfirmedTrading::actions(), 'Sell the apple', $this->input($line), [], self::NPC
+            ));
+            $this->assertFalse($asked);
+        }
+    }
+
+    public function testReadingControlRequiresAnAcceptedJevChoice(): void
+    {
+        $asked = false;
+        $resolver = $this->resolver($this->weights(static fn (string $key, string $text): bool => str_contains($text, 'stop reading')), $asked);
+        $this->assertTrue($resolver->confirmsReadingControl('stop_reading', 'Please stop reading.', static fn (): bool => false));
+        $this->assertTrue($asked);
+        $asked = false;
+        $this->assertFalse($resolver->confirmsReadingControl('stop_reading', 'Please stop reading.', static fn (): bool => true));
+        $this->assertFalse($asked);
+
+        $none = $this->resolver($this->weights(static fn (): bool => false), $asked);
+        $this->assertFalse($none->confirmsReadingControl('stop_reading', 'What do you think of the book?', static fn (): bool => false));
+        $this->assertTrue($asked);
+    }
+
+    /**
+     * The choice goes through the JEV decide closure. A chat completion is not called.
+     */
+    public function testChoiceDoesNotUseChat(): void
+    {
+        $keys = [];
+        $resolver = new ActionResolver(new TypedChoice(
+            enabled: true,
+            confidenceFloor: 0.5,
+            decide: static function (
+                string $state,
+                string $instructions,
+                array $criteria
+            ) use (&$keys): array {
+                $keys = array_keys($criteria);
+                $weights = [];
+                foreach ($criteria as $key => $text) {
+                    $weights[$key] = $key === 'none' ? 1.0 : 0.0;
+                }
+
+                return $weights;
+            }
+        ));
+
+        $this->assertSame(
+            ['action' => ''],
+            $resolver->resolve(
+                DialogueActions::resolvable(CompanionOrders::actions()),
+                'Follow me',
+                $this->input('Follow me.'),
+                [],
+                self::NPC
+            )
+        );
+        $this->assertContains('none', $keys);
+        $this->assertContains('o1', $keys);
+        foreach ($keys as $key) {
+            $this->assertMatchesRegularExpression('/^(?:o[1-9][0-9]*|none)$/', $key);
+            $this->assertArrayNotHasKey($key, ['follow_player' => true, 'wait_here' => true]);
+        }
+    }
+
+    /**
+     * The chat fallback answers when the JEV lane fails or has no connector, and is not asked when JEV answers.
+     */
+    public function testChatFallbackAnswersWhenJevCannot(): void
+    {
+        $chatAsked = 0;
+        $chat = new TypedChoice(
+            complete: static function (\Chevo\Drivers\Llm\LLMRequest $request) use (&$chatAsked): array {
+                $chatAsked++;
+                preg_match_all('/^- (o\d+|none): (.*)$/m', (string) $request->messages[0]['content'], $rows, PREG_SET_ORDER);
+                $weights = [];
+                foreach ($rows as [, $key, $text]) {
+                    $weights[$key] = str_contains($text, 'Go with the player now') ? 100 : 0;
+                }
+
+                return $weights;
+            },
+            enabled: true,
+            confidenceFloor: 0.5,
+        );
+        $failingJev = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
+            throw new RuntimeException('down');
+        });
+        $actions = DialogueActions::resolvable([...CompanionOrders::actions(), ...InspectAction::actions()]);
+
+        foreach ([new ActionResolver($failingJev, $chat), new ActionResolver(null, $chat)] as $resolver) {
+            $this->assertSame(
+                ['action' => 'follow_player'],
+                $resolver->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
+            );
+        }
+        $this->assertSame(2, $chatAsked);
+
+        $jevAsked = false;
+        $jev = $this->resolver($this->weights(static fn (string $key, string $text): bool => $key === 'none'), $jevAsked);
+        $answering = new ActionResolver((fn () => $this->choices)->call($jev), $chat);
+        $this->assertSame(
+            ['action' => ''],
+            $answering->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
+        );
+        $this->assertTrue($jevAsked);
+        $this->assertSame(2, $chatAsked);
+    }
+
+    /**
+     * equip_gear must equip the item the first call named. A worn dress is not offered, so the second call may
+     * pick other clothes from the list; that answer publishes nothing. The named item itself still resolves.
+     */
+    public function testEquipGearKeepsTheItemTheFirstCallNamed(): void
+    {
+        $inventory = [
+            'owner_rid' => self::NPC,
+            'items' => [
+                ['name' => 'DressArmor Clothes (Blue)', 'count' => 1, 'equipped' => true, 'base_rid' => '0A000801', 'base_plugin' => 'dressarmor.esp'],
+                ['name' => 'Tavern Clothes', 'count' => 1, 'equipped' => false, 'base_rid' => '000D191F', 'base_plugin' => 'skyrim.esm'],
+                ['name' => 'Gold Ring', 'count' => 1, 'equipped' => false, 'base_rid' => '0001CB34', 'base_plugin' => 'skyrim.esm'],
+            ],
+            'gold' => 0,
+            'truncated' => false,
+        ];
+        $input = ['listener_inventory' => $inventory] + $this->input('A dress, for you. Put it on.');
+        $actions = DialogueActions::resolvable(EquipGearAction::actions());
+        $answer = static fn (string $item): Closure => static fn (): array => ['action' => 'equip_gear', 'target' => '', 'item' => $item, 'amount' => 0];
+        $resolve = static fn (string $chosen, string $named): array => (new ActionResolver(null, null, $answer($chosen)))->resolve(
+            $actions, 'equip_gear', $input, ['message' => 'I will put it on.', 'action_item' => $named], self::NPC,
+            identifiedInventory: $inventory
+        );
+
+        // The dress is worn, so only Tavern Clothes and the ring are offered; swapping in Tavern Clothes is refused.
+        $this->assertSame(['action' => ''], $resolve('0x000D191F', 'DressArmor Clothes (Blue)'));
+        $this->assertSame(['action' => ''], $resolve('0x0001CB34', 'tavern clothes'));
+        $this->assertSame(['action' => 'equip_gear', 'action_item' => '0x000D191F'], $resolve('0x000D191F', 'tavern clothes'));
+        // A name the inventory does not hold does not limit the choice.
+        $this->assertSame(['action' => 'equip_gear', 'action_item' => '0x000D191F'], $resolve('0x000D191F', 'something plain'));
+    }
+
+    /**
+     * A chat connector gets the chat prompt (action definitions and data) and answers with one action object.
+     */
+    public function testChatConnectorGetsTheChatPromptNotTheJevQuestion(): void
+    {
+        $requests = [];
+        $chat = static function (\Chevo\Drivers\Llm\LLMRequest $request) use (&$requests): array {
+            $requests[] = $request;
+
+            return ['action' => 'follow_player', 'target' => '', 'item' => '', 'amount' => 0];
+        };
+        $failingJev = new TypedChoice(enabled: true, confidenceFloor: 0.5, decide: static function (): array {
+            throw new RuntimeException('down');
+        });
+        $actions = DialogueActions::resolvable([...CompanionOrders::actions(), ...InspectAction::actions()]);
+
+        foreach ([new ActionResolver(null, null, $chat), new ActionResolver($failingJev, null, $chat)] as $resolver) {
+            $this->assertSame(
+                ['action' => 'follow_player'],
+                $resolver->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
+            );
+        }
+        $this->assertCount(2, $requests);
+        $system = (string) $requests[0]->messages[0]['content'];
+        $this->assertStringContainsString('You map what a Skyrim NPC just decided to do onto exactly one game action.', $system);
+        $this->assertStringContainsString('- follow_player:', $system);
+        $this->assertStringNotContainsString('whole number', $system);
+        $data = json_decode((string) $requests[0]->messages[1]['content'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('Follow me.', $data['player_line']);
+        $this->assertSame('Lead on.', $data['npc_reply']);
+        $this->assertSame('Follow Varek', $data['intent']);
+
+        // An action the line did not offer, or "none", publishes nothing.
+        $none = new ActionResolver(null, null, static fn (): array => ['action' => 'none', 'target' => '', 'item' => '', 'amount' => 0]);
+        $this->assertSame(
+            ['action' => ''],
+            $none->resolve($actions, 'Follow Varek', $this->input('Follow me.'), ['message' => 'Lead on.'], self::NPC)
+        );
+    }
+
+    /**
+     * Follow is chosen by key, and a plugin target is not invented from the intent.
+     */
+    public function testFollowUsesTheOpaqueChoiceAndDoesNotInventAnPluginTarget(): void
+    {
+        $asked = false;
+        $resolver = $this->resolver(
+            $this->weights(static fn (string $key, string $text): bool => str_contains($text, 'Go with the player now')),
+            $asked
+        );
+        $this->assertSame(
+            ['action' => 'follow_player'],
+            $resolver->resolve(
+                DialogueActions::resolvable([...CompanionOrders::actions(), ...InspectAction::actions()]),
+                'Follow Varek',
+                $this->input('Follow me.'),
+                ['message' => 'Lead on.'],
+                self::NPC
+            )
+        );
+
+        $plugin = $this->resolver(
+            $this->weights(static fn (string $key, string $text): bool => str_contains($text, 'Share a rumor')),
+            $asked
+        );
+        $this->assertSame(
+            ['action' => 'ShareRumor'],
+            $plugin->resolve(
+                [['name' => 'ShareRumor', 'description' => 'Share a rumor.']],
+                'Tell Lydia about dragons',
+                $this->input('Tell me a rumor.'),
+                [],
+                self::NPC
+            )
+        );
+    }
+
+    /**
+     * Eligible donor modes are choice text. The chosen key is the checked leaf.
+     */
+    public function testGroupedModesResolveToCheckedLeaves(): void
+    {
+        $groups = ActionRegistry::donorActionGroups();
+        $this->assertCount(9, $groups);
+        $this->assertSame(ActionGroups::definitions(), $groups);
+        $this->assertSame([
+            ['selector' => 'Start_Combat', 'mode' => 'lethal', 'donor' => 'Attack'],
+            ['selector' => 'Start_Combat', 'mode' => 'brawl', 'donor' => 'Brawl'],
+        ], ActionGroups::unresolved());
+        $bySelector = [];
+        foreach ($groups as $group) {
+            $bySelector[$group['selector']] = $group['modes'];
+        }
+        $this->assertSame(OpenInventoryAction::ACTION, $bySelector['Exchange']['trade']);
+        $this->assertSame(AcceptGiftAction::ACTION, $bySelector['Exchange']['receive_gift']);
+        $this->assertNotContains(ConfirmedTrading::ACTION, $bySelector['Exchange']);
+
+        $calls = 0;
+        $seen = [];
+        $pick = function (string $needle) use (&$calls, &$seen): ActionResolver {
+            $calls = 0;
+            $seen = [];
+            $asked = false;
+
+            return $this->resolver(function (array $criteria) use ($needle, &$calls, &$seen): array {
+                $calls++;
+                $seen = $criteria;
+                $weights = [];
+                $chosen = 'none';
+                foreach ($criteria as $key => $text) {
+                    $this->assertMatchesRegularExpression('/^(?:o[1-9][0-9]*|none)$/', $key);
+                    if ($chosen === 'none' && $needle !== '' && str_contains($text, $needle)) {
+                        $chosen = $key;
+                    }
+                }
+                foreach ($criteria as $key => $text) {
+                    $weights[$key] = $key === $chosen ? 1.0 : 0.0;
+                }
+
+                return $weights;
+            }, $asked);
+        };
+
+        $inventory = $pick('Search in your inventory')->resolve(
+            [CheckInventoryAction::actions()[0]],
+            'What are you carrying',
+            $this->input('What are you carrying?'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'check_inventory'], $inventory);
+        $this->assertSame(1, $calls);
+        $this->assertStringNotContainsString('mode inventory', implode("\n", $seen));
+        $this->assertCount(2, $seen);
+
+        $observe = [
+            ...InspectAction::actions(),
+            ...InspectSurroundingsAction::actions(),
+            ...CheckInventoryAction::actions(),
+        ];
+        $wolf = $pick('dead Wolf')->resolve($observe, 'Look at the wolf', $this->input('Look at the wolf.'), [], self::NPC);
+        $this->assertSame('inspect', $wolf['action']);
+        $this->assertSame('FF000123', $wolf['action_target']);
+        $this->assertSame('Wolf', $wolf['inspect']['name']);
+        $this->assertArrayNotHasKey('mode', $wolf);
+        $this->assertSame(1, $calls);
+        $joined = implode("\n", $seen);
+        $this->assertStringContainsString('Observe; mode actor', $joined);
+        $this->assertStringContainsString('Observe; mode surroundings', $joined);
+        $this->assertStringContainsString('Observe; mode inventory; no item filter', $joined);
+        $this->assertSame(1, substr_count($joined, 'mode inventory'));
+
+        $restRows = CompanionOrders::actions(true, true);
+        $sleep = $pick('mode sleep')->resolve($restRows, 'Take a nap', $this->input('Take a nap.'), [], self::NPC);
+        $this->assertSame(['action' => 'go_to_sleep'], $sleep);
+        $seat = $pick('mode sit')->resolve($restRows, 'Sit down', $this->input('Sit down.'), [], self::NPC);
+        $this->assertSame(['action' => 'take_seat'], $seat);
+        $this->assertStringContainsString('Rest; mode sit', implode("\n", $seen));
+        $this->assertStringContainsString('Go with the player now.', implode("\n", $seen));
+        $this->assertStringNotContainsString('Follow; mode', implode("\n", $seen));
+        $this->assertContains('take_seat', ActionReceipt::actions());
+        $this->assertContains('go_to_sleep', ActionReceipt::actions());
+
+        $follow = $pick('mode follow_actor')->resolve(
+            [...CompanionOrders::actions(), ...ComeCloserAction::actions(), ...FollowActorAction::actions()],
+            'Follow Sigrid',
+            $this->input('Follow me.'),
+            [],
+            self::NPC,
+            followActors: [['rid' => '00013BAB', 'name' => 'Sigrid']]
+        );
+        $this->assertSame(['action' => 'follow_actor', 'action_target' => '00013BAB'], $follow);
+        $player = $pick('mode follow_player')->resolve(
+            [...CompanionOrders::actions(), ...ComeCloserAction::actions(), ...FollowActorAction::actions()],
+            'Follow me',
+            $this->input('Follow me.'),
+            [],
+            self::NPC,
+            followActors: [['rid' => '00013BAB', 'name' => 'Sigrid']]
+        );
+        $this->assertSame(['action' => 'follow_player'], $player);
+        $closer = $pick('mode approach_player')->resolve(
+            [...CompanionOrders::actions(), ...ComeCloserAction::actions(), ...FollowActorAction::actions()],
+            'Come here',
+            $this->input('Come here.'),
+            [],
+            self::NPC,
+            followActors: [['rid' => '00013BAB', 'name' => 'Sigrid']]
+        );
+        $this->assertSame(['action' => 'come_closer'], $closer);
+        $followText = implode("\n", $seen);
+        $this->assertStringContainsString('Follow; mode follow_actor', $followText);
+        $this->assertStringContainsString('Sigrid', $followText);
+        $this->assertStringContainsString('Follow; mode follow_player', $followText);
+        $this->assertStringContainsString('Follow; mode approach_player', $followText);
+
+        $recipient = ['rid' => '0001A695', 'name' => 'Lodunn', 'dead' => false];
+        $stack = ['base_rid' => '00012ABC', 'name' => 'Iron Dagger', 'count' => 4];
+        $give = [
+            ...GiveGoldToAction::actions(),
+            ...GiveItemToAction::actions(),
+            ...ConfirmedTrading::actions(),
+        ];
+        $gold = $pick('mode gold')->resolve(
+            $give,
+            'Give Lodunn 5 gold',
+            $this->input('Give Lodunn 5 gold and the dagger.'),
+            [],
+            self::NPC,
+            giveGoldRecipients: [$recipient],
+            giveGoldStock: 20,
+            giveItemRecipients: [$recipient],
+            giveItemStacks: [$stack]
+        );
+        $this->assertSame(['action' => 'give_gold_to', 'action_target' => '0001A695', 'amount' => 5], $gold);
+        $item = $pick('mode item')->resolve(
+            $give,
+            'Give Lodunn the dagger',
+            $this->input('Give Lodunn 5 gold and the dagger.'),
+            [],
+            self::NPC,
+            giveGoldRecipients: [$recipient],
+            giveGoldStock: 20,
+            giveItemRecipients: [$recipient],
+            giveItemStacks: [$stack]
+        );
+        $this->assertSame([
+            'action' => 'give_item_to',
+            'action_target' => '0001A695',
+            'action_item' => '0x00012ABC',
+            'amount' => 1,
+        ], $item);
+        $this->assertStringContainsString('amount 5', implode("\n", $seen));
+        $this->assertStringContainsString('Iron Dagger', implode("\n", $seen));
+        $this->assertStringContainsString('amount 1', implode("\n", $seen));
+        $this->assertStringNotContainsString('Exchange; mode', implode("\n", $seen));
+
+        $menus = [
+            ...OpenInventoryAction::actions(),
+            ...AcceptGiftAction::actions(),
+            ...ConfirmedTrading::actions(),
+            ...ActionsManager::definitions(),
+            ['name' => 'ShareRumor', 'description' => 'Share a rumor.'],
+        ];
+        $trade = $pick('mode trade')->resolve(
+            $menus,
+            'Open trade',
+            $this->input('Sell the Red Apple for 5 gold.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'open_inventory'], $trade);
+        $gift = $pick('mode receive_gift')->resolve(
+            $menus,
+            'Take a gift',
+            $this->input('Sell the Red Apple for 5 gold.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'accept_gift'], $gift);
+        $sale = $pick('trade_gold 5')->resolve(
+            $menus,
+            'Sell the apple',
+            $this->input('Sell the Red Apple for 5 gold.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'offer_sale', 'trade_item' => 'Red Apple', 'trade_gold' => '5'], $sale);
+        foreach ($seen as $text) {
+            if (str_contains($text, 'trade_gold')) {
+                $this->assertStringNotContainsString('Exchange;', $text);
+            }
+        }
+        $book = $pick('Only when the player asks you to read')->resolve(
+            $menus,
+            'Read it',
+            $this->input('Read the book.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'read_book'], $book);
+        $rumor = $pick('Share a rumor')->resolve(
+            $menus,
+            'Tell a rumor',
+            $this->input('Tell me a rumor.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'ShareRumor'], $rumor);
+        $menuText = implode("\n", $seen);
+        $this->assertStringContainsString('Exchange; mode trade', $menuText);
+        $this->assertStringContainsString('Exchange; mode receive_gift', $menuText);
+        $this->assertStringContainsString('Share a rumor.', $menuText);
+        $this->assertStringContainsString('specific book', $menuText);
+        foreach ($seen as $text) {
+            if (str_contains($text, 'Share a rumor') || str_contains($text, 'specific book')) {
+                $this->assertStringNotContainsString('Exchange;', $text);
+            }
+        }
+
+        $crime = [
+            ...AddBountyAction::actions(),
+            ...ArrestPlayerAction::actions(),
+            ...ForgiveCrimeAction::actions(),
+            ...PayBountyAction::actions(),
+        ];
+        $theft = $pick('action_target theft')->resolve($crime, 'Fine the theft', $this->input('Add a theft bounty.'), [], self::NPC);
+        $this->assertSame(['action' => 'add_bounty', 'action_target' => 'theft', 'action_item' => ''], $theft);
+        $this->assertArrayNotHasKey('mode', $theft);
+        $crimeText = implode("\n", $seen);
+        foreach (['assault', 'murder', 'theft', 'pickpocketing', 'trespassing', 'jailbreak'] as $type) {
+            $this->assertStringContainsString('Handle_Crime; mode add_bounty', $crimeText);
+            $this->assertStringContainsString('action_target ' . $type, $crimeText);
+        }
+        $this->assertStringContainsString('Handle_Crime; mode arrest', $crimeText);
+        $this->assertStringContainsString('Handle_Crime; mode forgive', $crimeText);
+        $this->assertStringContainsString('Handle_Crime; mode collect_bounty_payment', $crimeText);
+        $paid = $pick('mode collect_bounty_payment')->resolve($crime, 'Take the payment', $this->input('Take the payment.'), [], self::NPC);
+        $this->assertSame(['action' => 'pay_bounty'], $paid);
+
+        $home = $pick('Return to your home')->resolve(
+            [...ReturnBackHomeAction::actions(), ...CompanionOrders::actions()],
+            'Go home',
+            $this->input('Go home.'),
+            [],
+            self::NPC
+        );
+        $this->assertSame(['action' => 'return_back_home'], $home);
+        $this->assertStringNotContainsString('Travel; mode', implode("\n", $seen));
+        $this->assertStringNotContainsString('Start_Combat', implode("\n", $seen));
+        $this->assertStringNotContainsString('Set_Pace', implode("\n", $seen));
+    }
+
+    /**
+     * @param Closure(array<string, string>): array<string, float> $decide
+     */
+    private function resolver(Closure $decide, bool &$asked): ActionResolver
+    {
+        return new ActionResolver(new TypedChoice(
+            enabled: true,
+            confidenceFloor: 0.5,
+            decide: static function (
+                string $state,
+                string $instructions,
+                array $criteria,
+                float $limitSeconds,
+                int $maxBytes,
+                ?Closure $cancelWhen
+            ) use ($decide, &$asked): array {
+                $asked = true;
+                unset($state, $instructions, $limitSeconds, $maxBytes, $cancelWhen);
+
+                return $decide($criteria);
+            }
+        ));
+    }
+
+    /**
+     * Puts the whole probability on the first criterion the probe accepts, or on none.
+     *
+     * @param Closure(string, string): bool $probe
+     * @return Closure(array<string, string>): array<string, float>
+     */
+    private function weights(Closure $probe): Closure
+    {
+        return static function (array $criteria) use ($probe): array {
+            $chosen = 'none';
+            foreach ($criteria as $key => $text) {
+                if ($chosen === 'none' && $probe($key, $text) === true) {
+                    $chosen = $key;
+                }
+            }
+            $weights = [];
+            foreach ($criteria as $key => $text) {
+                $weights[$key] = $key === $chosen ? 1.0 : 0.0;
+            }
+
+            return $weights;
+        };
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function actions(): array
+    {
+        return DialogueActions::resolvable([...CompanionOrders::actions(), ...ConfirmedTrading::actions(), ...InspectAction::actions()]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function input(string $text): array
+    {
+        return [
+            'type' => 'dialogue.request',
+            'dialogue' => ['speaker_rid' => '00000014', 'speaker_name' => 'Varek', 'text' => $text],
+            'routing' => ['listener_rid' => self::NPC, 'listener_name' => 'Camilla Valerius'],
+            'actors' => [
+                'present' => [['rid' => self::NPC, 'name' => 'Camilla Valerius'], ['rid' => '0001A695', 'name' => 'Lodunn']],
+                'nearby' => [['rid' => 'FF000123', 'name' => 'Wolf', 'dead' => true, 'distance' => 300]],
+            ],
+            'listener_inventory' => [
+                'owner_rid' => self::NPC,
+                'items' => [['name' => 'Red Apple', 'count' => 2, 'equipped' => false]],
+                'truncated' => false,
+            ],
+        ];
+    }
+}

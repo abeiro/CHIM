@@ -1,0 +1,684 @@
+<?php
+
+/**
+ * Turns closed windows of context events into long-term memories, with an LLM.
+ *
+ * The equivalent of the old "compact" step. Windows are taken in timeline
+ * order after the last stored one; each is summarized into 1 to 12 episodes
+ * and stored all at once. Each episode also says how it felt, how much it
+ * mattered and what kind of event it was. The windows follow from the events alone, so a run
+ * that stops halfway, or a second run, picks up exactly where the stored
+ * memories end. Only one run works on a playthrough at a time.
+ *
+ * Quest progress is never given to the LLM, because a window's memories are
+ * remembered by everyone in it and only some may know a quest. Its lines are
+ * stored as they are, folded, in one more memory per audience that only the
+ * followers who learned them remember.
+ *
+ * A window in which nobody said anything (no spoken line, only actions such
+ * as NPCs moving around while the player slept) is not summarized: the LLM is
+ * not called, and a marker row with status 'skipped' and no text records the
+ * window as done, so it is not offered again and the next window follows it.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Workers\MemoryContext;
+
+use Chevo\Managers\PromptManager\PromptWording;
+use Chevo\Core\Entities\System\ConfigSetting;
+use Chevo\Core\Entities\System\ContextEvent;
+use Chevo\Core\Entities\System\Memory;
+use Chevo\Core\Entities\System\Npc;
+use Chevo\Core\Entities\System\Playthrough;
+use Chevo\Core\Entities\System\WorkerUnit;
+use Chevo\Lib\Logger;
+use Chevo\Lib\PlayerName;
+use Chevo\Managers\ConfigManager\ConfigManager;
+use Chevo\Managers\ContextManager\ContextEventType;
+use Chevo\Managers\ContextManager\EventTypeRegistry;
+use Chevo\Managers\ContextManager\QuestProgressText;
+use Chevo\Managers\WorldManager\WorldManager;
+use Chevo\Workers\LlmTextCompletion;
+use Chevo\Workers\TextCompletion;
+use Chevo\Workers\WorkerInterface;
+use Chevo\Workers\WorkerLimits;
+use Chevo\Workers\WorkerReport;
+use RuntimeException;
+use Throwable;
+use UnexpectedValueException;
+
+final class MemoryContextWorker implements WorkerInterface
+{
+    public const NAME = 'memory-context';
+
+    // How many events one run reads at most; far more than any closed window holds.
+    private const SCAN_LIMIT = 5000;
+    // Largest estimated size of a window sent to the LLM.
+    private const MAX_WINDOW_TOKENS = 12000;
+    private const MAX_EPISODES = 12;
+    private const MAX_TAGS = 24;
+    // The previous memory is only a reference; long ones are cut.
+    private const MAX_PREVIOUS_CHARACTERS = 16000;
+    // The playthrough is locked as a whole, because windows must be stored in order.
+    private const LOCK_UNIT = 0;
+    // Global switch; absent means on, a stored false turns new summaries off.
+    private const ENABLED_KEY = 'memory.summary.enabled';
+    // Fixed split. Stored memory.window.* rows are not read.
+    private const WINDOW_GAMETS = 1000000;
+    private const WINDOW_MIN_EVENTS = 5;
+    private const WINDOW_SETTLE_GAMETS = 416667;
+    // A window needs one of these, with text, to be summarized. Barks (ambient_dialogue) alone do not count.
+    private const DIALOGUE_TYPES = [
+        ContextEventType::Dialogue,
+        ContextEventType::MenuDialogue,
+        ContextEventType::BglConversation,
+    ];
+
+    /** @var array<int, string|null> Names of characters, read once per run. */
+    private array $characterNames = [];
+
+    // The event types summarized into memories, worked out once per worker so a capture and its publication read the same windows.
+    /** @var array<string, true>|null */
+    private ?array $summarizedTypes = null;
+
+    /**
+     * Uses the given completion, or else a stored positive summary connector.
+     *
+     * @param EventTypeRegistry|null $eventTypes Decides which plugin event types may become memories; the server's own when left out.
+     */
+    public function __construct(
+        private readonly ?TextCompletion $completion = null,
+        private readonly string $templateDirectory = __DIR__ . '/templates',
+        private readonly ?EventTypeRegistry $eventTypes = null,
+    ) {
+    }
+
+    /**
+     * Returns the worker's command-line name.
+     */
+    public function name(): string
+    {
+        return self::NAME;
+    }
+
+    /**
+     * Describes the worker for "bin/worker.php list".
+     */
+    public function description(): string
+    {
+        return 'Summarizes closed windows of context events into long-term memories (LLM).';
+    }
+
+    /**
+     * Counts the closed windows waiting to be summarized.
+     */
+    public function pendingUnits(): int
+    {
+        $playthroughId = Playthrough::findActiveId();
+
+        return $playthroughId === null ? 0 : count($this->closedWindows($playthroughId));
+    }
+
+    /**
+     * Summarizes closed windows in order until none is left or a limit is reached.
+     *
+     * A window that fails stops the run, because the next window must not
+     * be stored before it; it is retried after a growing delay. Each window
+     * is captured with the raw timeline control values in one short
+     * transaction, summarized with no transaction open, and stored only
+     * while those values and its inputs are unchanged; otherwise the run
+     * stops and the next run starts from fresh inputs.
+     */
+    public function run(WorkerLimits $limits): WorkerReport
+    {
+        $playthroughId = Playthrough::findActiveId();
+        if ($playthroughId === null) {
+            return WorkerReport::idle(self::NAME, 'no active playthrough');
+        }
+        if (!self::enabled()) {
+            return WorkerReport::idle(self::NAME, self::ENABLED_KEY . ' is false');
+        }
+        $completion = $this->completion();
+        if ($completion === null) {
+            return WorkerReport::idle(self::NAME, 'no stored summary connector');
+        }
+        if (!WorkerUnit::tryLock(self::NAME, self::LOCK_UNIT)) {
+            return WorkerReport::idle(self::NAME, 'another run is working on this playthrough');
+        }
+
+        $report = new WorkerReport(self::NAME);
+        try {
+            $waiting = WorkerUnit::findWaitingKeys(self::NAME);
+            $attempted = 0;
+            while (!$limits->reached($attempted)) {
+                $capture = null;
+                $unitKey = null;
+                try {
+                    $capture = $this->capture();
+                    $work = $capture['input'];
+                    if ($capture['playthrough_id'] !== $playthroughId || $work === null) {
+                        break;
+                    }
+                    $unitKey = $work['unit_key'];
+                    if (in_array($unitKey, $waiting, true)) {
+                        break;
+                    }
+                    // Read again just before every paid call, after the capture, so a switch saved meanwhile is seen.
+                    // A failed read is not this window's fault, so it gets no retry delay.
+                    try {
+                        $enabled = self::enabled();
+                    } catch (Throwable $readError) {
+                        $report->addFailure(self::ENABLED_KEY, $readError->getMessage());
+                        Logger::log(Logger::ERROR, 'MemoryContextWorker', 'Reading ' . self::ENABLED_KEY . " failed: {$readError->getMessage()}");
+                        break;
+                    }
+                    if (!$enabled) {
+                        // Off before any work: idle. Off later: stored windows stay and the report counts them.
+                        if ($attempted === 0) {
+                            return WorkerReport::idle(self::NAME, self::ENABLED_KEY . ' is false');
+                        }
+                        break;
+                    }
+                    $attempted++;
+                    $stored = $this->summarize($capture, $completion);
+                    if ($stored === null) {
+                        // A load or switch happened meanwhile: nothing was stored, nothing is recorded.
+                        $report->unitsSkipped++;
+                        break;
+                    }
+                    if ($stored) {
+                        $report->unitsDone++;
+                    } else {
+                        $report->unitsSkipped++;
+                        break;
+                    }
+                } catch (Throwable $exception) {
+                    $unitKey ??= 'capture';
+                    $recorded = $capture === null || $capture['input'] === null ? ['outcome' => Playthrough::REJECTED] : Playthrough::withCurrentWorkerCapture(
+                        $capture,
+                        static fn () => WorkerUnit::recordFailure(self::NAME, $unitKey, $exception->getMessage())
+                    );
+                    $report->addFailure($unitKey, $exception->getMessage());
+                    Logger::log(Logger::ERROR, 'MemoryContextWorker', "Window {$unitKey} failed: {$exception->getMessage()}"
+                        . ($recorded['outcome'] === Playthrough::ACCEPTED ? '' : ' (not recorded: the load changed)'));
+                    break;
+                }
+            }
+
+            return $report->finish(count($this->closedWindows($playthroughId)));
+        } finally {
+            WorkerUnit::unlock(self::NAME, self::LOCK_UNIT);
+        }
+    }
+
+    /**
+     * Captures the raw control values with the first closed window's inputs, in one short shared-control transaction.
+     *
+     * The windows are found with the unchanged ContextWindows split; then the
+     * names used and the first window's events are locked and fingerprinted
+     * (Memory::captureContextWork()), the windows are found again so the
+     * events are the locked versions, and the prompt is built from them.
+     * The input is null when no window is closed or the first one moved.
+     *
+     * @return array<string, mixed>
+     */
+    private function capture(): array
+    {
+        return Playthrough::captureWorkerControl(function (array $control): ?array {
+            if ($control['playthrough_id'] === null) {
+                return null;
+            }
+            $playthroughId = (string) $control['playthrough_id'];
+            $window = $this->closedWindows($playthroughId)[0] ?? null;
+            if ($window === null) {
+                return null;
+            }
+            $eventIds = array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $window);
+            $nameIds = [];
+            foreach ($window as $event) {
+                foreach ($event->getCharactersPresent() as $entry) {
+                    if (is_int($entry['character_id'] ?? null)) {
+                        $nameIds[] = $entry['character_id'];
+                    }
+                }
+            }
+            $inputs = Memory::captureContextWork($playthroughId, $eventIds, $nameIds);
+            $window = $this->closedWindows($playthroughId)[0] ?? null;
+            if ($inputs['fingerprint'] === null || $window === null
+                || array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $window) !== $eventIds) {
+                return null;
+            }
+
+            return $inputs + $this->prepare($window, $inputs['names'], $inputs['previous']) + [
+                'event_ids' => $eventIds,
+                'name_ids' => array_keys($inputs['names']),
+            ];
+        });
+    }
+
+    /**
+     * Returns the closed windows after the last stored one, each as its list of events.
+     *
+     * @return array<int, array<int, ContextEvent>>
+     */
+    private function closedWindows(string $playthroughId): array
+    {
+        $end = Memory::findLastContextEnd($playthroughId) ?? ['gamets' => -1, 'gametm' => -1, 'event_id' => 0];
+        $summarized = $this->summarizedTypes();
+        $events = array_values(array_filter(
+            ContextEvent::findHappenedAfter($playthroughId, $end['gamets'], $end['gametm'], $end['event_id'], self::SCAN_LIMIT),
+            // A quest event nobody learned, such as an identity-only one, is not part of any window.
+            fn (ContextEvent $event): bool => isset($summarized[$event->getEventType()])
+                && (!self::isQuest($event) || $this->questAudience($event) !== [])
+        ));
+        $latest = ContextEvent::findLatestGamets($playthroughId);
+        if ($events === [] || $latest === null) {
+            return [];
+        }
+
+        $splitter = new ContextWindows(self::WINDOW_GAMETS, self::WINDOW_MIN_EVENTS, self::WINDOW_SETTLE_GAMETS, self::MAX_WINDOW_TOKENS);
+        $shapes = array_map(static fn (ContextEvent $event): array => [
+            'type' => $event->getEventType(),
+            'gamets' => $event->getGamets(),
+            'tokens' => $event->estimatedTokens(),
+        ], $events);
+
+        return array_map(
+            static fn (array $positions): array => array_map(static fn (int $position): ContextEvent => $events[$position], $positions),
+            $splitter->closed($shapes, $latest)
+        );
+    }
+
+    /**
+     * Returns the event types that may become memories, as a set, worked out the first time and then kept.
+     *
+     * Every core type counts except four: recalled memories are not something
+     * that happened, and summarizing them again would copy them into new
+     * memories; Background Life thoughts are private and happened away from
+     * the player, and their diary reaches memory on its own; a quest journal
+     * reading is a current state, not something that happened; an editor note
+     * was written off to the side and must not become a shared memory.
+     * A plugin
+     * type counts only while prompts are offered it: its plugin is
+     * enabled, it is visible to NPCs and its switch is on. Otherwise a
+     * hidden or switched-off event would come back through recall.
+     *
+     * @return array<string, true>
+     */
+    private function summarizedTypes(): array
+    {
+        if ($this->summarizedTypes === null) {
+            $core = array_filter(
+                ContextEventType::cases(),
+                static fn (ContextEventType $type): bool => !in_array($type, ContextEventType::NEVER_SUMMARIZED, true)
+            );
+            $plugin = ($this->eventTypes ?? EventTypeRegistry::createDefault())->offeredPluginTypes();
+            $this->summarizedTypes = array_fill_keys([...array_map(static fn (ContextEventType $type): string => $type->value, $core), ...$plugin], true);
+        }
+
+        return $this->summarizedTypes;
+    }
+
+    /**
+     * Builds the prompt and the stored fields of one window, from the captured names and previous memory.
+     *
+     * @param array<int, ContextEvent> $window
+     * @param array<int, ?string> $names
+     * @param array<int, string> $previousTexts
+     * @return array<string, mixed>
+     */
+    private function prepare(array $window, array $names, array $previousTexts): array
+    {
+        $this->characterNames = $names;
+        $first = $window[0];
+        $last = $window[count($window) - 1];
+        $quests = array_values(array_filter($window, self::isQuest(...)));
+        $shared = array_values(array_filter($window, static fn (ContextEvent $event): bool => !self::isQuest($event)));
+
+        $messages = [['role' => 'system', 'content' => PromptWording::worker('context_episodes', $this->template('system'))]];
+        $previous = implode("\n\n", $previousTexts);
+        if ($previous !== '') {
+            $previous = mb_substr($previous, 0, self::MAX_PREVIOUS_CHARACTERS);
+            $messages[] = ['role' => 'user', 'content' => "#PREVIOUS MEMORY (for reference only)#\n{$previous}\n#END OF PREVIOUS MEMORY#"];
+        }
+        $history = implode("\n", array_map(fn (ContextEvent $event): string => $this->describe($event), $shared));
+        $messages[] = ['role' => 'user', 'content' => "#CHAT HISTORY#\n{$history}\n#END OF CHAT HISTORY#"];
+        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), [
+            '{{emotions}}' => implode(', ', Memory::EMOTIONS),
+            '{{types}}' => implode(', ', Memory::TYPES),
+        ])];
+
+        $characterIds = [];
+        $locationId = null;
+        foreach ($shared as $event) {
+            $characterIds = [...$characterIds, ...$event->characterIds()];
+            $locationId = $event->getLocationId() ?? $locationId;
+        }
+        $characterIds = array_values(array_unique(array_filter($characterIds, 'is_int')));
+        sort($characterIds);
+
+        return [
+            // A window of quest progress only, or of actions with nothing said, asks the LLM nothing.
+            'messages' => self::hasDialogue($shared) ? $messages : [],
+            'quest_episodes' => $this->questEpisodes($quests),
+            'unit_key' => self::unitKey($window),
+            'first_id' => (int) $first->getId(),
+            'last_id' => (int) $last->getId(),
+            'from_gamets' => $first->getGamets(),
+            'gamets' => $last->getGamets(),
+            'gametm' => $last->getGametm(),
+            'character_ids' => $characterIds,
+            'location_id' => $locationId,
+        ];
+    }
+
+    /**
+     * Summarizes one captured window and stores its episodes.
+     *
+     * Returns true when stored, false when its inputs changed or another run
+     * stored it first (the unit is cleared either way), and null when the
+     * captured control values no longer hold, in which case nothing at all
+     * was written. The duplicate case rolls back the whole publication and
+     * is only caught here, outside it.
+     *
+     * @param array<string, mixed> $capture What capture() returned.
+     * @throws RuntimeException When the answer cannot be used.
+     */
+    private function summarize(array $capture, TextCompletion $completion): ?bool
+    {
+        $work = $capture['input'];
+        $playthroughId = (string) $capture['playthrough_id'];
+        $episodes = $work['messages'] === [] ? [] : self::parseEpisodes($completion->complete($work['messages'], true, [
+            'purpose' => 'worker.' . self::NAME,
+            'request_id' => $work['unit_key'],
+        ]));
+        $episodes = [...$episodes, ...$work['quest_episodes']];
+        if ($episodes === []) {
+            // Nothing was said: the marker stores no memory and only closes the window.
+            $episodes = [['text' => '', 'tags' => '', 'character_ids' => [], 'status' => Memory::STATUS_SKIPPED]];
+            Logger::log(Logger::DEBUG, 'MemoryContextWorker', "Window {$work['unit_key']} has no dialogue; it is marked done without a memory.");
+        }
+
+        $clear = static fn () => WorkerUnit::clear(self::NAME, $work['unit_key']);
+        try {
+            $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $work, $episodes, $clear): bool {
+                $stored = Memory::commitContextWork($playthroughId, $work, $episodes);
+                $clear();
+
+                return $stored;
+            });
+        } catch (UnexpectedValueException) {
+            // Another run stored this window first; the whole publication was rolled back.
+            $published = Playthrough::withCurrentWorkerCapture($capture, static function () use ($clear): bool {
+                $clear();
+
+                return false;
+            });
+        }
+
+        return $published['outcome'] === Playthrough::ACCEPTED ? $published['result'] : null;
+    }
+
+    /**
+     * Tells whether a window has something said in it: a spoken line, a menu line or a Background Life conversation, with text.
+     *
+     * @param array<int, ContextEvent> $events
+     */
+    private static function hasDialogue(array $events): bool
+    {
+        $types = array_map(static fn (ContextEventType $type): string => $type->value, self::DIALOGUE_TYPES);
+        foreach ($events as $event) {
+            if (!in_array($event->getEventType(), $types, true)) {
+                continue;
+            }
+            $payload = $event->getPayload();
+            $text = is_string($payload['text'] ?? null) ? $payload['text'] : (is_string($payload['description'] ?? null) ? $payload['description'] : '');
+            if (trim($text) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Tells whether an event is quest progress.
+     */
+    private static function isQuest(ContextEvent $event): bool
+    {
+        return $event->getEventType() === ContextEventType::QuestObjectiveDisplayed->value;
+    }
+
+    /**
+     * Returns the NPCs who remember a quest event: its witnesses whose quest progress switch is on.
+     *
+     * @return list<int> Sorted character IDs; none for an event that holds no wording.
+     */
+    private function questAudience(ContextEvent $event): array
+    {
+        if (QuestProgressText::change($event->getPayload()) === null) {
+            return [];
+        }
+        $config = new ConfigManager();
+        $audience = array_values(array_filter(
+            $event->characterIds(),
+            static fn (mixed $id): bool => is_int($id) && $config->isOn(ConfigManager::CONTEXT_INCLUDE_QUEST_PROGRESS, $id)
+        ));
+        sort($audience);
+
+        return $audience;
+    }
+
+    /**
+     * Writes the quest lines of a window as memories, one for each audience, each line dated and folded.
+     *
+     * @param list<ContextEvent> $events Quest events in timeline order, each with an audience.
+     * @return list<array{text: string, tags: string, character_ids: list<int>}>
+     */
+    private function questEpisodes(array $events): array
+    {
+        $groups = [];
+        foreach ($events as $event) {
+            $audience = $this->questAudience($event);
+            $key = implode(',', $audience);
+            $groups[$key]['audience'] = $audience;
+            $groups[$key]['lines'][] = [
+                'gamets' => $event->getGamets(),
+                'text' => (string) QuestProgressText::eventLine($event->getPayload()),
+                QuestProgressText::LINE_KEY => QuestProgressText::change($event->getPayload()),
+            ];
+        }
+
+        return array_values(array_map(static function (array $group): array {
+            $lines = array_map(static function (array $line): string {
+                $clock = WorldManager::clock($line['gamets']);
+
+                return "[{$clock['date']}, {$clock['time']}] {$line['text']}";
+            }, QuestProgressText::fold($group['lines']));
+
+            return ['text' => implode("\n", $lines), 'tags' => Memory::QUEST_PROGRESS_TAGS, 'character_ids' => $group['audience']];
+        }, $groups));
+    }
+
+    /**
+     * Writes one event as a dated line of the chat history.
+     */
+    private function describe(ContextEvent $event): string
+    {
+        $payload = $event->getPayload();
+        $clock = WorldManager::clock($event->getGamets());
+        $text = is_string($payload['text'] ?? null) ? $payload['text'] : '';
+        $description = is_string($payload['description'] ?? null) ? $payload['description'] : '';
+
+        $line = match ($event->getEventType()) {
+            'dialogue', 'ambient_dialogue', 'menu_dialogue' => $this->dialogueLine($event, $text),
+            // Every other type carries a narrative text; events stored before the server wrote it fall back to the payload.
+            'location' => $text !== '' ? $text : 'Location: ' . (is_string($payload['name'] ?? null) ? $payload['name'] : 'unknown'),
+            'npc.action' => $text !== '' ? $text : ($description !== '' ? $description
+                : ($this->nameWithRole($event, 'actor') ?? 'Someone') . ' ' . (string) ($payload['action'] ?? 'acts')),
+            'player.action' => $text !== '' ? $text : ($description !== '' ? $description : PlayerName::forDisplay() . ' ' . (string) ($payload['action'] ?? 'acts')),
+            'book.read' => $text !== '' ? $text : $description,
+            default => $description !== '' ? $description : ($text !== '' ? $text : $event->getEventType()),
+        };
+
+        return "[{$clock['date']}, {$clock['time']}] {$line}";
+    }
+
+    /**
+     * Writes a spoken line as "Speaker (to Listener): text", or "Speaker (to Listener) [mood]: text" when the
+     * line stored the mood it was said in, so the summary can judge how the episode felt.
+     */
+    private function dialogueLine(ContextEvent $event, string $text): string
+    {
+        $payload = $event->getPayload();
+        $speaker = is_string($payload['speaker_name'] ?? null) && $payload['speaker_name'] !== ''
+            ? $payload['speaker_name'] : ($this->nameWithRole($event, 'speaker') ?? 'Someone');
+        $listener = is_string($payload['listener_name'] ?? null) && $payload['listener_name'] !== ''
+            ? $payload['listener_name'] : $this->nameWithRole($event, 'listener');
+
+        $mood = is_string($payload['mood'] ?? null) ? trim($payload['mood']) : '';
+
+        return $speaker . ($listener === null ? '' : " (to {$listener})") . ($mood === '' ? '' : " [{$mood}]") . ": {$text}";
+    }
+
+    /**
+     * Returns the name of the character with a role in the event, the player's name for the player, or null.
+     */
+    private function nameWithRole(ContextEvent $event, string $role): ?string
+    {
+        foreach ($event->getCharactersPresent() as $entry) {
+            if (($entry['role'] ?? null) !== $role) {
+                continue;
+            }
+            if (isset($entry['player'])) {
+                return PlayerName::forDisplay();
+            }
+            if (is_int($entry['character_id'] ?? null)) {
+                $id = $entry['character_id'];
+                if (!array_key_exists($id, $this->characterNames)) {
+                    $this->characterNames[$id] = Npc::findByCharacterId($id)?->getCanonicalName();
+                }
+
+                return $this->characterNames[$id];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Reads the episodes from the LLM answer.
+     *
+     * The answer must hold {"memories": [{"summary": ..., "tags": [...]}]}
+     * with 1 to 12 entries; code fences around it are ignored. Each entry's
+     * emotion, importance and type are read leniently (see episodeFields()),
+     * so a missing or wrong one never loses the window.
+     *
+     * @return array<int, array{text: string, tags: string, emotion: string, importance: float, type: string}>
+     * @throws RuntimeException When no usable episode is found.
+     */
+    public static function parseEpisodes(string $answer): array
+    {
+        $start = strpos($answer, '{');
+        $end = strrpos($answer, '}');
+        $decoded = $start === false || $end === false ? null : json_decode(substr($answer, $start, $end - $start + 1), true);
+        $memories = is_array($decoded) && is_array($decoded['memories'] ?? null) ? $decoded['memories'] : [];
+
+        $episodes = [];
+        foreach (array_slice($memories, 0, self::MAX_EPISODES) as $memory) {
+            $summary = is_array($memory) && is_string($memory['summary'] ?? null) ? trim($memory['summary']) : '';
+            if ($summary === '') {
+                continue;
+            }
+            $tags = $memory['tags'] ?? [];
+            $tags = is_string($tags) ? preg_split('/\s*,\s*/', $tags) : (is_array($tags) ? $tags : []);
+            $tags = array_slice(array_values(array_filter(array_map(
+                static fn (mixed $tag): string => is_scalar($tag) ? trim((string) $tag, " #\t\n") : '',
+                $tags
+            ))), 0, self::MAX_TAGS);
+            $episodes[] = ['text' => $summary, 'tags' => implode(', ', $tags)] + self::episodeFields($memory);
+        }
+        if ($episodes === []) {
+            throw new RuntimeException('The LLM answer has no usable memories.');
+        }
+
+        return $episodes;
+    }
+
+    /**
+     * Reads how one answered memory felt, how much it mattered and its type, replacing anything unusable.
+     *
+     * The emotion is mapped onto Memory::EMOTIONS (Memory::emotionOf()), so a
+     * synonym such as "furious" counts as "angry"; any other word becomes ''
+     * (no clear emotion). A
+     * type outside Memory::TYPES becomes the default type. The importance is
+     * kept between 0 and 1; a missing one, or one that is not a number, becomes the default.
+     *
+     * @param array<string, mixed> $memory
+     * @return array{emotion: string, importance: float, type: string}
+     */
+    private static function episodeFields(array $memory): array
+    {
+        $emotion = is_string($memory['emotion'] ?? null) ? Memory::emotionOf($memory['emotion']) : '';
+        $type = is_string($memory['type'] ?? null) ? mb_strtolower(trim($memory['type'])) : '';
+        $importance = $memory['importance'] ?? null;
+        // A number written as text, such as "0.8", still counts; true, a list or a word does not.
+        $isNumber = is_int($importance) || is_float($importance) || (is_string($importance) && is_numeric(trim($importance)));
+
+        return [
+            'emotion' => $emotion,
+            'importance' => $isNumber ? max(0.0, min(1.0, (float) $importance)) : Memory::DEFAULT_IMPORTANCE,
+            'type' => in_array($type, Memory::TYPES, true) ? $type : Memory::DEFAULT_TYPE,
+        ];
+    }
+
+    /**
+     * Reports whether summaries are on, read fresh from the table with no lock (none is held across the LLM call).
+     */
+    private static function enabled(): bool
+    {
+        return (ConfigSetting::readValues([self::ENABLED_KEY])[self::ENABLED_KEY] ?? true) !== false;
+    }
+
+    /**
+     * Returns the completion to use, or null when no positive connector is stored.
+     *
+     * An injected completion is used as given. Otherwise only the stored legacy
+     * connector row counts: a valid positive ID keeps that route, and zero or
+     * a missing row stays idle. The background default is not a fallback.
+     */
+    private function completion(): ?TextCompletion
+    {
+        if ($this->completion !== null) {
+            return $this->completion;
+        }
+        $connectorId = ConfigManager::storedMemorySummaryConnectorId();
+
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId);
+    }
+
+    /**
+     * Reads one of the worker's prompt templates.
+     *
+     * @throws RuntimeException When the template file is missing.
+     */
+    private function template(string $name): string
+    {
+        $text = @file_get_contents("{$this->templateDirectory}/{$name}.txt");
+        if ($text === false) {
+            throw new RuntimeException("Memory template '{$name}' is missing.");
+        }
+
+        return trim($text);
+    }
+
+    /**
+     * Returns the key of a window: the IDs of its first and last events.
+     *
+     * @param array<int, ContextEvent> $window
+     */
+    private static function unitKey(array $window): string
+    {
+        return $window[0]->getId() . '-' . $window[count($window) - 1]->getId();
+    }
+}

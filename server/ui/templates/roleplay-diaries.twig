@@ -1,0 +1,66 @@
+{# CHIM Diaries: each NPC's diary as a book, newest first under its game date. Entries come from three places: those the
+   player asks one NPC to write from that NPC's own played replies (api/v1/diary, managers/Diary/RequestedDiaries.php),
+   automatic after-wait/after-sleep entries when enabled, and, read-only, those the NPC wrote in Background Life.
+   The diarist is chosen in a popup; asking for an entry (preview, consent, send, cancel) is a second popup.
+   Included by roleplay.twig for tab=diaries in place of the gap panel.
+
+   Inputs (front controller):
+     requested_diary.local           bool. True only for a browser on this machine, decided the same way as the narration
+                                     bridge (LocalAccess without REMOTE_USER/AUTH_TYPE); a web-server login is not enough.
+     requested_diary.playthrough_id  canonical lowercase UUID of the active playthrough, or null when none is active.
+     requested_diary.session_id      its current load (core_playthrough.companion_comment_session), or null.
+     requested_diary.unavailable     optional. True when the database could not be read for this page.
+     requested_diary.include_automatic optional. True only from ServerBuild::TIME_SKIP_NEARBY: the entry list also asks
+                                     for automatic after_wait/after_sleep entries (data-include-automatic="1").
+     requested_diary.author_source   optional. Bounded NPC list URL answering GET ?limit=&offset=&q= with {items, total}
+                                     and GET /{character_id}; defaults to the edit API's npc list (api_base_path ~ '/npc').
+   Existing shell values used: ui_base_path, api_root_path, api_base_path, roleplay_scope_present.
+   roleplay-diaries.js renders into the mount only in the last state (local, active and not an earlier playthrough).
+   Styles: roleplay-diaries.css, linked here and scoped to [data-requested-diary]. #}
+{% set rd = requested_diary|default({}) %}
+{% set bgl_diaries = ui_base_path ~ '/?section=roleplay&tab=backgroundlife&bgl_tab=history&kind=diary' %}
+<div id="roleplay-content">
+{% if roleplay_scope_present %}
+<div class="table-container roleplay-table-empty"><p>Diary entries are asked for and read in the active playthrough only, so an earlier playthrough has no diary page. <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Open the diaries of the active playthrough</a></p></div>
+{% elseif not rd.local|default(false) %}
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">Only on this machine</h3><p>Diary entries are asked for and read only from a browser on the computer running CHIM. Open this page there; a web server login is not enough. No diary is read and no diary request is offered here.</p></section>
+{% elseif rd.unavailable|default(false) %}
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">Diaries cannot be read now</h3><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary is read and no diary request is offered.</p></section>
+{% elseif not rd.playthrough_id|default(null) or not rd.session_id|default(null) %}
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">No active playthrough</h3><p>Load a save in Skyrim, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
+{% else %}
+<section class="requested-diary" aria-labelledby="rd-title" data-requested-diary
+    data-ui-base="{{ ui_base_path|e }}" data-api-root="{{ api_root_path|e }}"
+    data-author-source="{{ rd.author_source|default(api_base_path ~ '/npc')|e }}"
+    data-playthrough-id="{{ rd.playthrough_id|e }}" data-session-id="{{ rd.session_id|e }}"{% if rd.include_automatic|default(false) is same as(true) %} data-include-automatic="1"{% endif %}>
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
+<p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
+<div role="alert" data-rd-alert></div>
+<article class="rd-book" aria-labelledby="rd-title" data-rd-book>
+<button type="button" class="save-button rd-ask" data-rd-ask hidden>Ask for an entry</button>
+<header class="rd-book-head">
+<div class="rd-book-nav">
+<button type="button" class="rd-step" data-rd-prev aria-label="Previous diarist" disabled>‹</button>
+<button type="button" class="rd-diarist" data-rd-pick aria-haspopup="dialog" title="Choose whose diary to read"><span id="rd-title" data-rd-title>CHIM Diaries</span><span class="rd-caret" aria-hidden="true">▾</span></button>
+<button type="button" class="rd-step" data-rd-next aria-label="Next diarist" disabled>›</button>
+</div>
+<p class="rd-book-sub" data-rd-sub></p>
+<div class="rd-filters" role="group" aria-label="Show entries" data-rd-filters hidden></div>
+</header>
+<div class="rd-pages" data-rd-entries aria-live="polite"><p role="status">Loading diaries…</p></div>
+<p class="rd-foot">Entries are what the NPC wrote, with current names. “Asked by you” entries were written from lines you approved{% if rd.include_automatic|default(false) is same as(true) %}; “After a wait” and “After sleep” entries were written on their own after a wait or a sleep{% endif %}. Background Life entries are read-only here; <a href="{{ bgl_diaries|e }}" data-rd-bgl-link>see them in Background Life</a>. <button type="button" class="rd-link" data-rd-refresh disabled>Refresh</button></p>
+</article>
+<dialog class="rd-dialog" data-rd-picker aria-labelledby="rd-picker-title">
+<header><h2 id="rd-picker-title">Whose diary?</h2><button type="button" class="rd-x" data-rd-close aria-label="Close">×</button></header>
+<form role="search" data-rd-search><label class="visually-hidden" for="rd-author-q">Search NPC names</label><input id="rd-author-q" type="search" maxlength="128" placeholder="Search NPC names" autocomplete="off" data-rd-query></form>
+<div data-rd-picker-list></div>
+</dialog>
+<dialog class="rd-dialog rd-dialog-wide" data-rd-asker data-rd-request-panel aria-labelledby="rd-ask-title">
+<header><h2 id="rd-ask-title" data-rd-ask-title>Ask for an entry</h2><button type="button" class="rd-x" data-rd-close aria-label="Close">×</button></header>
+<p class="rd-note">Nothing is sent until you have seen the exact character profile and lines and agreed. Previewing contacts no provider.</p>
+<div data-rd-request></div>
+</dialog>
+<noscript><p class="error">Diaries need JavaScript.</p></noscript>
+</section>
+{% endif %}
+</div>

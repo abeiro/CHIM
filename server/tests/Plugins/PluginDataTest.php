@@ -1,0 +1,327 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Chevo\Tests\Plugins;
+
+use Chevo\Core\Entities\System\Plugin;
+use Chevo\Core\Entities\System\PluginData;
+use Chevo\Core\Entities\System\Npc;
+use Chevo\Core\Entities\System\Playthrough;
+use Chevo\Managers\PluginManager\PluginManager;
+use Chevo\Managers\PluginManager\HostContext;
+use Chevo\Tests\Plugins\Support\FixtureLog;
+use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+final class PluginDataTest extends TestCase
+{
+    private const FIXTURES = __DIR__ . '/Fixtures/plugins';
+    private const PLAYTHROUGH = '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77';
+
+    private ?PostgresTestSchema $schema = null;
+
+    private string $workDirectory;
+
+    private PluginManager $manager;
+
+    protected function setUp(): void
+    {
+        $this->schema = PostgresTestSchema::create();
+        if ($this->schema === null) {
+            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+        }
+        FixtureLog::reset();
+        $this->workDirectory = sys_get_temp_dir() . '/chevo-plugins-' . bin2hex(random_bytes(4));
+        $this->copyFolder(self::FIXTURES . '/ledger', $this->workDirectory . '/plugins/ledger');
+        // The second migration arrives with the upgrade test.
+        unlink($this->workDirectory . '/plugins/ledger/migrations/0002_add_seen.sql');
+        $this->manager = new PluginManager($this->workDirectory . '/plugins', $this->workDirectory . '/cache/plugins.php');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->schema?->drop();
+        if (isset($this->workDirectory)) {
+            $this->removeFolder($this->workDirectory);
+        }
+    }
+
+    public function testInstallRunsTheMigrationsBeforeTheInstallStep(): void
+    {
+        self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
+
+        self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
+        self::assertSame('opened', $this->schema?->connection->fetchOne('SELECT note FROM plugin_ledger_entries'));
+        self::assertSame('1.0.0', $this->context()->globalStore()->get('installed'));
+        self::assertSame(['ledger:install'], FixtureLog::$events);
+    }
+
+    public function testUpgradeRunsOnlyTheNewMigrations(): void
+    {
+        $this->manager->scan();
+        $folder = $this->workDirectory . '/plugins/ledger';
+        copy(self::FIXTURES . '/ledger/migrations/0002_add_seen.sql', $folder . '/migrations/0002_add_seen.sql');
+        file_put_contents($folder . '/plugin.json', str_replace('"1.0.0"', '"1.1.0"', (string) file_get_contents($folder . '/plugin.json')));
+
+        $this->manager->scan();
+        $this->manager->upgrade('ledger');
+
+        self::assertSame(['0001_create_entries', '0002_add_seen'], PluginData::appliedMigrations('ledger'));
+        self::assertFalse((bool) $this->schema?->connection->fetchOne('SELECT seen FROM plugin_ledger_entries'));
+        self::assertSame(1, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+        self::assertContains('ledger:upgrade:1.0.0', FixtureLog::$events);
+    }
+
+    public function testTheStoreKeepsValuesPerPlugin(): void
+    {
+        $store = $this->context()->globalStore();
+        $other = $this->context('other')->globalStore();
+
+        $store->set('mood:7', ['calm' => true, 'level' => 2.0]);
+        $store->set('mood:8', 'angry');
+        $store->set('count', 3);
+        $other->set('mood:7', 'other value');
+
+        self::assertSame(['calm' => true, 'level' => 2.0], $store->get('mood:7'));
+        self::assertSame(['mood:7', 'mood:8'], $store->keys('mood:'));
+        self::assertTrue($store->delete('mood:8'));
+        self::assertFalse($store->delete('mood:8'));
+        self::assertSame('fallback', $store->get('mood:8', 'fallback'));
+        self::assertSame('other value', $other->get('mood:7'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $store->set('', 1);
+    }
+
+    public function testNpcDataChangesOnlyThePluginsOwnEntry(): void
+    {
+        $characterId = $this->addNpc('Lydia');
+        $context = $this->context();
+
+        self::assertSame([], $context->npcData($characterId));
+        self::assertTrue($context->setNpcData($characterId, ['trust' => 3]));
+        self::assertTrue($this->context('other')->setNpcData($characterId, ['seen' => true]));
+        self::assertSame(['trust' => 3], $context->npcData($characterId));
+
+        self::assertTrue($context->setNpcData($characterId, []));
+        self::assertSame([], $context->npcData($characterId));
+        self::assertSame(['seen' => true], $this->context('other')->npcData($characterId));
+        self::assertFalse($context->setNpcData(999999, ['x' => 1]));
+
+        $this->expectException(InvalidArgumentException::class);
+        $context->setNpcData($characterId, ['text' => str_repeat('x', 70000)]);
+    }
+
+    public function testCoreHelpersReadAndWriteTheActivePlaythrough(): void
+    {
+        $lydia = $this->addNpc('Lydia');
+        $faendal = $this->addNpc('Faendal');
+        $core = $this->context()->core();
+        self::assertNull($core->playthrough());
+        self::assertFalse($core->memories()->add($lydia, 'Saw a dragon.'));
+
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+
+        self::assertSame(['id' => self::PLAYTHROUGH, 'gamets' => 100, 'gametm' => 0], $core->playthrough());
+        self::assertSame('Lydia', $core->npcs()->get($lydia)['name'] ?? null);
+        self::assertNull($core->npcs()->get(999999));
+        self::assertSame([], $core->party());
+        self::assertSame([], $core->events()->recent(['location']));
+        self::assertNull($core->world()->location());
+        self::assertSame('The Narrator', $core->narrator()->name());
+        self::assertTrue($core->memories()->add($lydia, 'Saw a dragon.'));
+        self::assertSame('ledger:', substr((string) $this->schema?->connection->fetchOne(
+            "SELECT source_key FROM core_memory WHERE source_type = 'plugin' AND owner_character_id = ?", [$lydia]
+        ), 0, 7));
+        self::assertSame(5, $core->relationship()->adjust($lydia, $faendal, 5, 'Shared a meal.'));
+        self::assertSame(-15, $core->relationship()->adjust($lydia, $faendal, -20, 'Stole her sword.'));
+        self::assertFalse($core->addPrivateThought($lydia, 'I miss Whiterun.'));
+
+        // An event type no enabled plugin declares is refused, as the game's own would be.
+        $this->expectException(InvalidArgumentException::class);
+        $core->recordEvent('omen_seen', [$lydia], ['witness'], ['text' => 'A comet.']);
+    }
+
+    public function testServicesNeedNoPermission(): void
+    {
+        // API 1.10: plugins are trusted, so a manifest without "permissions" still gets every service.
+        $context = new HostContext('ledger', '1.0.0', []);
+
+        self::assertSame($context->llm(), $context->llm());
+        self::assertSame($context->database(), $context->database());
+    }
+
+    public function testUninstallWithDataRemovesTablesStoreAndNpcData(): void
+    {
+        $this->manager->scan();
+        $characterId = $this->addNpc('Faendal');
+        $this->context()->setNpcData($characterId, ['owes' => 10]);
+        $this->context('other')->setNpcData($characterId, ['keep' => 1]);
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+        $this->manager->enable('ledger');
+
+        try {
+            $this->manager->uninstall('ledger', true);
+            self::fail('An enabled plugin cannot be uninstalled.');
+        } catch (InvalidArgumentException) {
+        }
+        $this->manager->disable('ledger');
+        $this->manager->uninstall('ledger', true);
+
+        $connection = $this->schema?->connection;
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_entries')::text"));
+        self::assertNull(Plugin::find('ledger'));
+        self::assertSame([], PluginData::appliedMigrations('ledger'));
+        self::assertNull($this->context()->globalStore()->get('installed'));
+        self::assertSame(['other' => ['keep' => 1]], json_decode((string) $connection?->fetchOne(
+            'SELECT plugins_data FROM core_npc WHERE character_id = ?',
+            [$characterId]
+        ), true));
+        $history = $connection?->fetchAssociative('SELECT state, state_hash FROM core_npc_runtime_history WHERE character_id = ?', [$characterId]);
+        self::assertSame(['other' => ['keep' => 1]], json_decode((string) $history['state'], true)['plugins_data']);
+        self::assertSame(md5((string) $connection?->fetchOne('SELECT state::text FROM core_npc_runtime_history WHERE character_id = ?', [$characterId])), $history['state_hash']);
+        self::assertContains('ledger:uninstall:delete', FixtureLog::$events);
+    }
+
+    /** A read from the outgoing playthrough cannot be applied to the newly active one. */
+    public function testNpcDataWriteRefusesAReadFromAnEarlierPlaythrough(): void
+    {
+        $characterId = $this->addNpc('Faendal');
+        $context = $this->context();
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+        self::assertTrue($context->setNpcData($characterId, ['first' => 100]));
+        self::assertSame(['first' => 100], $context->npcData($characterId));
+
+        Playthrough::recordSave('a0000000-0000-4000-8000-000000000001', 200, 50);
+        self::assertFalse($context->setNpcData($characterId, ['first' => 100, 'last' => 200]));
+        self::assertSame([], $context->npcData($characterId));
+        self::assertTrue($context->setNpcData($characterId, ['first' => 200]));
+        $context->withNpcDataPlaythrough(self::PLAYTHROUGH, static function () use ($context, $characterId): void {
+            self::assertSame([], $context->npcData($characterId));
+            self::assertFalse($context->setNpcData($characterId, ['first' => 100]));
+        });
+        self::assertSame(['first' => 200], $context->npcData($characterId));
+    }
+
+    public function testUninstallKeepingDataLeavesTablesForTheNextInstall(): void
+    {
+        $this->manager->scan();
+        $this->manager->uninstall('ledger', false);
+
+        self::assertNull(Plugin::find('ledger'));
+        self::assertSame(['0001_create_entries'], PluginData::appliedMigrations('ledger'));
+        self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
+        self::assertSame(2, (int) $this->schema?->connection->fetchOne('SELECT COUNT(*) FROM plugin_ledger_entries'));
+    }
+
+    public function testSettingsAreCheckedAgainstTheManifest(): void
+    {
+        $this->manager->scan();
+
+        self::assertSame(['currency' => 'gold', 'limit' => 100], $this->manager->changeSettings('ledger', ['currency' => 'gold']));
+        try {
+            $this->manager->changeSettings('ledger', ['currency' => 'dollar', 'missing' => 1, 'limit' => '5']);
+            self::fail('Bad settings must be refused.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString("'missing' is not a setting", $exception->getMessage());
+            self::assertStringContainsString("'currency' must be of type enum (one of septim, gold)", $exception->getMessage());
+            self::assertStringContainsString("'limit' must be of type integer", $exception->getMessage());
+        }
+
+        $description = $this->manager->describe('ledger');
+        self::assertSame('disabled', $description['state']);
+        self::assertSame('gold', $description['settings']->currency['value']);
+        self::assertSame(['waiting' => 0, 'failed' => 0], $description['events']);
+        self::assertCount(1, $this->manager->describeAll());
+    }
+
+    /** Migrations may hold any SQL; Delete data drops the prefixed tables with what depends on them, and nothing else. */
+    public function testMigrationsRunAnySqlAndDeleteDataDropsOnlyPrefixedTables(): void
+    {
+        file_put_contents(
+            $this->workDirectory . '/plugins/ledger/migrations/0003_any.sql',
+            "CREATE FUNCTION plugin_ledger_double(n integer) RETURNS integer LANGUAGE sql AS $$ SELECT n * 2 $$;\n"
+            . "CREATE TABLE plugin_ledger_extra (id integer);\nCREATE VIEW plugin_ledger_recent AS SELECT * FROM plugin_ledger_extra;\n"
+            . "CREATE TABLE ledger_unprefixed (id integer);\n"
+        );
+
+        self::assertSame('installed (disabled)', $this->manager->scan()['ledger']);
+        $connection = $this->schema?->connection;
+        self::assertSame(4, (int) $connection?->fetchOne('SELECT plugin_ledger_double(2)'));
+        self::assertSame(['plugin_ledger_entries', 'plugin_ledger_extra'], $this->manager->describe('ledger')['tables']);
+
+        $this->manager->uninstall('ledger', true);
+
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_extra')::text"));
+        self::assertNull($connection?->fetchOne("SELECT to_regclass('plugin_ledger_recent')::text"), 'A view on its tables goes with them.');
+        self::assertSame('ledger_unprefixed', $connection?->fetchOne("SELECT to_regclass('ledger_unprefixed')::text"));
+    }
+
+    /** The save-aware store follows saves and loads of the active playthrough; another playthrough has its own values. */
+    public function testTheSaveStoreRewindsWhenAnOlderSaveLoads(): void
+    {
+        $store = $this->context()->saveStore();
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+        $store->set('stage', 1);
+        Playthrough::recordSave(self::PLAYTHROUGH, 200, 50);
+        $store->set('stage', 2);
+        $store->set('late', true);
+        self::assertSame(['late', 'stage'], $store->keys());
+
+        Playthrough::restoreLoad(self::PLAYTHROUGH, 100);
+        self::assertSame(1, $store->get('stage'));
+        self::assertNull($store->get('late'));
+        self::assertTrue($store->delete('stage'));
+        self::assertSame([], $store->keys());
+
+        Playthrough::recordSave('a0000000-0000-4000-8000-000000000001', 300, 50);
+        self::assertSame('none', $store->get('stage', 'none'));
+        self::assertNull($this->context()->globalStore()->get('stage'), 'The global store is separate.');
+    }
+
+    /**
+     * Returns the context a plugin's handlers receive.
+     */
+    private function context(string $id = 'ledger'): HostContext
+    {
+        return new HostContext($id, '1.0.0', []);
+    }
+
+    /**
+     * Registers an NPC and returns its character_id.
+     */
+    private function addNpc(string $name): int
+    {
+        return Npc::registerActor(0, $name, 'skyrim.esm', strtoupper(substr(md5($name), 0, 8)), null, null, null, null, null)['character_id'];
+    }
+
+    /**
+     * Copies a folder recursively.
+     */
+    private function copyFolder(string $from, string $to): void
+    {
+        mkdir($to, 0777, true);
+        foreach (scandir($from) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            is_dir("{$from}/{$name}") ? $this->copyFolder("{$from}/{$name}", "{$to}/{$name}") : copy("{$from}/{$name}", "{$to}/{$name}");
+        }
+    }
+
+    /**
+     * Deletes a folder recursively.
+     */
+    private function removeFolder(string $folder): void
+    {
+        foreach (scandir($folder) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            is_dir("{$folder}/{$name}") ? $this->removeFolder("{$folder}/{$name}") : unlink("{$folder}/{$name}");
+        }
+        @rmdir($folder);
+    }
+}

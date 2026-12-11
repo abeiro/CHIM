@@ -1,0 +1,46 @@
+{
+  "id": "Bad_Name",
+  "version": "one",
+  "api": "^2.0",
+  "entry": "NoNamespace",
+  "autoload": {
+    "psr-4": {
+      "Chevo\\Evil\\": "src/"
+    }
+  },
+  "hooks": [
+    "dialogue.made.up"
+  ],
+  "colour": "red",
+  "settings": {
+    "limit": {
+      "type": "integer",
+      "default": "ten"
+    },
+    "mood": {
+      "type": "string",
+      "default": "",
+      "per_profile": true
+    }
+  },
+  "provides": {
+    "llm_drivers": [
+      "MyDriver"
+    ]
+  },
+  "requires": {
+    "game_api_level": -1
+  },
+  "page": {
+    "title": "",
+    "url": "../outside",
+    "frame": "nav"
+  },
+  "pages": [
+    {
+      "id": "Main",
+      "title": "",
+      "template": "../outside.twig"
+    }
+  ]
+}

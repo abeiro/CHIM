@@ -1,0 +1,409 @@
+<?php
+
+/**
+ * Imports factory biographies (data/npc_biographies.sql) into NPCs that are already registered, through a reviewed identity map.
+ *
+ * The identity map (data/npc_biography_identities.json) ties a catalog row
+ * (npc_name) to one placed actor of a stock Bethesda master, by plugin and
+ * local FormID, with its base record. It was built offline from the masters
+ * and is never guessed at run time: names are not compared, and an NPC is
+ * never created or registered. A mapped row reaches an NPC only when its
+ * actor is registered under exactly that plugin and refid, its registered
+ * base record is exactly the mapped base_plugin and base_formid (an actor
+ * registered without a base is refused as base_unknown), no other mapped row
+ * reaches the same NPC, the NPC's profile is not locked and the NPC was never
+ * imported. The map's name, editor_id, race and female fields are review
+ * notes only; nothing reads them.
+ *
+ * Only empty columns can be filled, and only with the explicit opt-in: a
+ * stored value, an empty one included, is always kept. Because the editor
+ * stores a cleared field as NULL, an empty column may be a deliberate clear,
+ * so without the opt-in a run only reports what it would fill. The import is
+ * recorded once per NPC outside core_npc, so a later run, or a run after
+ * loading an older save, never fills a field again. Fields: short
+ * description (core), background (npc_static_bio, with the catalog's skills
+ * text as expertise), personality, speech style, appearance, occupation,
+ * goals and voice (voiceid, NULL in every shipped row, so it is reported as
+ * no_catalog_value and no voice is assigned). Catalog goals are filled only
+ * when every line is an explicit "* text" bullet, as active goals with ids
+ * taken from their text
+ * (NpcProfileValues::parseCatalogGoals()); other goals text is reported as
+ * unusual_catalog_value and never filled. Relationships, knowledge tags,
+ * voice filters, race, gender, translations and an NPC's own notes are not
+ * imported, and an NPC's Custom text (core_npc_custom) is never read or
+ * written.
+ *
+ * A CSV in the original CHIM bio_templates format can take the place of the
+ * catalog (runCsv()): its rows reach NPCs only through their npc_name in the
+ * same identity map, by the same rules and into the same ledger, so it fills
+ * only NPCs never imported before. Its voiceid is imported; its
+ * tts_filter_preset, like its other identity and relationship columns, is not.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Core\Entities\System;
+
+use Chevo\Core\DbManager\Dao\NpcBiographyImportDAO;
+use Chevo\Core\Entities\Base\AbstractNpcBiographyImport;
+use DateTimeImmutable;
+use InvalidArgumentException;
+use RuntimeException;
+
+class NpcBiographyImport extends AbstractNpcBiographyImport
+{
+    public const CATALOG_FILE = __DIR__ . '/../../../data/npc_biographies.sql';
+    public const IDENTITY_FILE = __DIR__ . '/../../../data/npc_biography_identities.json';
+    // The rows and digest data/npc_biographies.md documents for pg_temp.npc_biographies.
+    public const CATALOG_ROWS = 1293;
+    public const CATALOG_DIGEST = '295e04418476322bf5c4114c8a09ead3982d6b0764cd93e72a184ba41f43a118';
+    public const FIELDS = NpcBiographyImportDAO::FIELDS;
+    // The columns of the donor's bio_templates CSV (data/example_bios_format.csv at the pinned commit).
+    public const CSV_COLUMNS = [
+        'npc_name', 'core', 'oghma_knowledge_tags', 'npc_static_bio', 'personality', 'appearance', 'relationships', 'occupation',
+        'skills', 'speechstyle', 'goals', 'voiceid', 'gender', 'race', 'refid', 'tts_filter_preset',
+    ];
+    public const MAX_CSV_BYTES = 4194304;
+    public const MAX_CSV_ROWS = 2000;
+    public const MAX_CSV_VALUE_LENGTH = 20000;
+
+    private const FORMAT = 'chevo-npc-biography-identities-1';
+    // Lower-case plugin names the map may point at: the stock masters it was built from.
+    private const STOCK_PLUGINS = ['skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm'];
+    private const LOCAL_FORMID_PATTERN = '/\A00[0-9A-F]{6}\z/';
+
+    /**
+     * Reads and checks the identity map; returns its identities and the number of rows it leaves unmatched.
+     *
+     * Every catalog row must be listed once, either as an identity or as
+     * unmatched with a reason. Identities must name a stock master, a local
+     * FormID of eight upper-case hexadecimal digits for the actor and its base
+     * record, and an actor no other identity names.
+     *
+     * @return array{identities: list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string}>, unmatched: int}
+     * @throws InvalidArgumentException When the map is malformed.
+     */
+    public static function readIdentityMap(string $json): array
+    {
+        $map = json_decode($json, true);
+        if (!is_array($map) || ($map['format'] ?? null) !== self::FORMAT) {
+            throw new InvalidArgumentException('The identity map is not a ' . self::FORMAT . ' document.');
+        }
+        if (($map['catalog_digest'] ?? null) !== self::CATALOG_DIGEST || ($map['catalog_rows'] ?? null) !== self::CATALOG_ROWS) {
+            throw new InvalidArgumentException('The identity map was built for another biography catalog.');
+        }
+        if (!is_array($map['identities'] ?? null) || !array_is_list($map['identities'])
+            || !is_array($map['unmatched'] ?? null) || !array_is_list($map['unmatched'])) {
+            throw new InvalidArgumentException('The identity map needs the lists identities and unmatched.');
+        }
+        $names = [];
+        $actors = [];
+        $identities = [];
+        foreach ($map['identities'] as $index => $entry) {
+            $name = is_array($entry) ? ($entry['npc_name'] ?? null) : null;
+            if (!is_string($name) || $name === '' || mb_strlen($name) > 128 || isset($names[$name])) {
+                throw new InvalidArgumentException("Identity {$index} needs an npc_name listed only once.");
+            }
+            $names[$name] = true;
+            foreach (['plugin', 'base_plugin'] as $key) {
+                if (!in_array($entry[$key] ?? null, self::STOCK_PLUGINS, true)) {
+                    throw new InvalidArgumentException("Identity '{$name}' needs a stock master as {$key}.");
+                }
+            }
+            foreach (['refid', 'base_formid'] as $key) {
+                if (!is_string($entry[$key] ?? null) || preg_match(self::LOCAL_FORMID_PATTERN, $entry[$key]) !== 1) {
+                    throw new InvalidArgumentException("Identity '{$name}' needs a local FormID as {$key}.");
+                }
+            }
+            $actor = "{$entry['plugin']}/{$entry['refid']}";
+            if (isset($actors[$actor])) {
+                throw new InvalidArgumentException("Actor {$actor} is mapped to both '{$actors[$actor]}' and '{$name}'.");
+            }
+            $actors[$actor] = $name;
+            $identities[] = [
+                'npc_name' => $name,
+                'plugin' => $entry['plugin'],
+                'refid' => $entry['refid'],
+                'base_plugin' => $entry['base_plugin'],
+                'base_formid' => $entry['base_formid'],
+            ];
+        }
+        foreach ($map['unmatched'] as $index => $entry) {
+            $name = is_array($entry) ? ($entry['npc_name'] ?? null) : null;
+            if (!is_string($name) || $name === '' || isset($names[$name]) || !is_string($entry['reason'] ?? null) || $entry['reason'] === '') {
+                throw new InvalidArgumentException("Unmatched row {$index} needs an npc_name listed only once and a reason.");
+            }
+            $names[$name] = true;
+        }
+        if (count($names) !== self::CATALOG_ROWS) {
+            throw new InvalidArgumentException('The identity map lists ' . count($names) . ' rows, not ' . self::CATALOG_ROWS . '.');
+        }
+
+        return ['identities' => $identities, 'unmatched' => count($map['unmatched'])];
+    }
+
+    /**
+     * Loads the catalog into this database session, checks it, and plans or applies the import.
+     *
+     * Call it outside a transaction, after Database::boot(). $only limits the
+     * rows reported and written to these npc_names, which must all be mapped.
+     * Nothing is written unless $apply and $fillNull are both true, and a
+     * failure writes nothing at all.
+     *
+     * @param list<string>|null $only
+     * @return array{summary: array<string, mixed>, rows: list<array<string, mixed>>}
+     * @throws InvalidArgumentException When the map or $only is wrong.
+     * @throws RuntimeException When the catalog cannot be loaded or is not the documented one.
+     */
+    public static function run(string $catalogSql, string $identityJson, ?array $only, bool $apply, bool $fillNull, DateTimeImmutable $now): array
+    {
+        $map = self::readIdentityMap($identityJson);
+        $selected = $only === null ? null : self::selectMapped($map['identities'], $only);
+        $loaded = NpcBiographyImportDAO::loadCatalog($catalogSql);
+        if ($loaded['row_count'] !== self::CATALOG_ROWS || $loaded['digest'] !== self::CATALOG_DIGEST) {
+            throw new RuntimeException("The biography catalog loaded {$loaded['row_count']} rows with digest {$loaded['digest']}, not the documented catalog.");
+        }
+
+        $rows = NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, self::CATALOG_DIGEST, $now);
+
+        return self::result($rows, $map, $apply, $fillNull, [
+            'catalog_rows' => $loaded['row_count'],
+            'catalog_digest' => $loaded['digest'],
+        ]);
+    }
+
+    /**
+     * Reads and checks a biography CSV in the original CHIM format; returns its rows by npc_name and the columns it ignores.
+     *
+     * The first line names the columns, in any order: npc_name and any of
+     * the other bio_templates columns (data/example_bios_format.csv of the
+     * donor), each once. The file is UTF-8 with an optional byte order mark,
+     * comma separated, with RFC 4180 quoting ("" inside a quoted value, which
+     * may span lines); every row needs exactly the header's fields and a
+     * unique, non-empty npc_name. Anything else rejects the whole file. Empty
+     * values and missing columns are no value, line breaks in values become
+     * "\n", and a goals value that is one line of plain text is read as that
+     * single goal. Columns the import never writes are dropped.
+     *
+     * The digest is the SHA-256 of the file as given.
+     *
+     * @return array{rows: array<string, array<string, string|null>>, ignored: list<string>, digest: string}
+     * @throws InvalidArgumentException When the file is not such a CSV.
+     */
+    public static function readCsv(string $csv): array
+    {
+        if (strlen($csv) > self::MAX_CSV_BYTES) {
+            throw new InvalidArgumentException('The CSV is larger than ' . self::MAX_CSV_BYTES . ' bytes.');
+        }
+        $digest = hash('sha256', $csv);
+        if (str_starts_with($csv, "\u{FEFF}")) {
+            $csv = substr($csv, 3);
+        }
+        if (!mb_check_encoding($csv, 'UTF-8') || str_contains($csv, "\0")) {
+            throw new InvalidArgumentException('The CSV is not UTF-8 text.');
+        }
+        $records = self::parseCsv($csv);
+        $header = array_shift($records) ?? [];
+        foreach ($header as $index => $column) {
+            if (!in_array($column, self::CSV_COLUMNS, true) || array_search($column, $header, true) !== $index) {
+                throw new InvalidArgumentException("CSV column '{$column}' is unknown or repeated.");
+            }
+        }
+        if (!in_array('npc_name', $header, true)) {
+            throw new InvalidArgumentException('The CSV header needs an npc_name column.');
+        }
+        $rows = [];
+        foreach ($records as $index => $record) {
+            // Counted as parseCsv() counts them, the header being record 1.
+            $line = $index + 2;
+            if (count($record) !== count($header)) {
+                throw new InvalidArgumentException("CSV record {$line} has " . count($record) . ' fields, not ' . count($header) . '.');
+            }
+            $values = array_combine($header, $record);
+            $name = $values['npc_name'];
+            if ($name === '' || mb_strlen($name) > 128 || isset($rows[$name])) {
+                throw new InvalidArgumentException("CSV record {$line} needs an npc_name listed only once.");
+            }
+            $row = [];
+            foreach (NpcBiographyImportDAO::CATALOG_COLUMNS as $column) {
+                $value = str_replace("\r\n", "\n", $values[$column] ?? '');
+                if (mb_strlen($value) > self::MAX_CSV_VALUE_LENGTH) {
+                    throw new InvalidArgumentException("CSV record {$line} has a {$column} longer than " . self::MAX_CSV_VALUE_LENGTH . ' characters.');
+                }
+                $row[$column] = $value === '' ? null : $value;
+            }
+            if ($row['goals'] !== null && !str_contains($row['goals'], "\n") && !str_starts_with($row['goals'], '* ')) {
+                $row['goals'] = "* {$row['goals']}";
+            }
+            $rows[$name] = $row;
+        }
+
+        return [
+            'rows' => $rows,
+            'ignored' => array_values(array_diff($header, ['npc_name'], NpcBiographyImportDAO::CATALOG_COLUMNS)),
+            'digest' => $digest,
+        ];
+    }
+
+    /**
+     * Plans or applies the import of a biography CSV read by readCsv(), by the same rules as run().
+     *
+     * The CSV takes the place of the catalog: each row reaches an NPC only
+     * through its npc_name in the identity map, and rows the map does not
+     * map are reported as unmapped and never written. The whole file is
+     * checked before the database is touched. Imports are recorded in the
+     * same ledger, with the CSV's digest, so an NPC imported before, from
+     * the catalog or a CSV, is never changed; a row that fills no field is
+     * nothing_to_fill and is not recorded. $only must name mapped rows of
+     * the CSV.
+     *
+     * @param array{rows: array<string, array<string, string|null>>, ignored: list<string>, digest: string} $read
+     * @param list<string>|null $only
+     * @return array{summary: array<string, mixed>, rows: list<array<string, mixed>>}
+     * @throws InvalidArgumentException When the map or $only is wrong.
+     */
+    public static function runCsv(array $read, string $identityJson, ?array $only, bool $apply, bool $fillNull, DateTimeImmutable $now): array
+    {
+        $map = self::readIdentityMap($identityJson);
+        $mapped = array_column($map['identities'], 'npc_name', 'npc_name');
+        $selected = [];
+        $unmapped = [];
+        foreach (array_keys($read['rows']) as $name) {
+            if (isset($mapped[$name])) {
+                $selected[$name] = true;
+            } else {
+                $unmapped[] = ['npc_name' => (string) $name, 'outcome' => 'unmapped'];
+            }
+        }
+        if ($only !== null) {
+            $wanted = self::selectMapped($map['identities'], $only);
+            if (array_diff_key($wanted, $selected) !== []) {
+                throw new InvalidArgumentException('Every --only name must be a row of the CSV.');
+            }
+            $selected = $wanted;
+        }
+        $digest = $read['digest'];
+
+        $rows = $selected === []
+            ? []
+            : NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, $digest, $now, $read['rows']);
+
+        return self::result([...$rows, ...($only === null ? $unmapped : [])], $map, $apply, $fillNull, [
+            'source' => 'csv',
+            'csv_rows' => count($read['rows']),
+            'csv_unmapped' => count($unmapped),
+            'csv_digest' => $digest,
+            'csv_ignored_columns' => $read['ignored'],
+        ]);
+    }
+
+    /**
+     * Returns $only as selected names, each of which must be mapped.
+     *
+     * @param list<array{npc_name: string}> $identities
+     * @param list<string> $only
+     * @return array<string, true>
+     */
+    private static function selectMapped(array $identities, array $only): array
+    {
+        $mapped = array_column($identities, 'npc_name', 'npc_name');
+        $selected = [];
+        foreach ($only as $name) {
+            if (!isset($mapped[$name])) {
+                throw new InvalidArgumentException("'{$name}' is not a mapped biography row.");
+            }
+            $selected[$name] = true;
+        }
+
+        return $selected;
+    }
+
+    /**
+     * Returns the rows of a run with its summary.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param array{identities: list<array<string, string>>, unmatched: int} $map
+     * @param array<string, mixed> $source
+     * @return array{summary: array<string, mixed>, rows: list<array<string, mixed>>}
+     */
+    private static function result(array $rows, array $map, bool $apply, bool $fillNull, array $source): array
+    {
+        $outcomes = [];
+        foreach ($rows as $row) {
+            $key = $row['outcome'] === 'rejected' ? "rejected:{$row['reason']}" : $row['outcome'];
+            $outcomes[$key] = ($outcomes[$key] ?? 0) + 1;
+        }
+        ksort($outcomes);
+
+        return [
+            'summary' => [
+                'mode' => $apply ? 'apply' : 'dry_run',
+                'fill_null' => $fillNull,
+                ...$source,
+                'mapped' => count($map['identities']),
+                'unmatched_in_map' => $map['unmatched'],
+                'considered' => count($rows),
+                'outcomes' => $outcomes,
+            ],
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Splits RFC 4180 CSV text into records of fields; a final line break ends the last record.
+     *
+     * The header and MAX_CSV_ROWS records, each of at most one field per
+     * known column, are the most it reads.
+     *
+     * @return list<list<string>>
+     * @throws InvalidArgumentException When a quote is misplaced or left open, or a limit is passed.
+     */
+    private static function parseCsv(string $csv): array
+    {
+        $records = [];
+        $record = [];
+        $length = strlen($csv);
+        $offset = 0;
+        while ($offset < $length) {
+            if ($csv[$offset] === '"') {
+                if (preg_match('/\G"((?:[^"]++|"")*+)"/', $csv, $match, 0, $offset) !== 1) {
+                    throw new InvalidArgumentException('CSV record ' . (count($records) + 1) . ' has an unclosed quote.');
+                }
+                $field = str_replace('""', '"', $match[1]);
+            } else {
+                preg_match('/\G[^,"\r\n]*/', $csv, $match, 0, $offset);
+                $field = $match[0];
+            }
+            $offset += strlen($match[0]);
+            if (count($record) === count(self::CSV_COLUMNS)) {
+                throw new InvalidArgumentException('CSV record ' . (count($records) + 1) . ' has more than ' . count(self::CSV_COLUMNS) . ' fields.');
+            }
+            $record[] = $field;
+            if ($offset >= $length) {
+                break;
+            }
+            if ($csv[$offset] === ',') {
+                $offset++;
+                if ($offset === $length) {
+                    if (count($record) === count(self::CSV_COLUMNS)) {
+                        throw new InvalidArgumentException('CSV record ' . (count($records) + 1) . ' has more than ' . count(self::CSV_COLUMNS) . ' fields.');
+                    }
+                    $record[] = '';
+                }
+            } elseif (preg_match('/\G\r?\n/', $csv, $match, 0, $offset) === 1) {
+                $offset += strlen($match[0]);
+                $records[] = $record;
+                $record = [];
+                if (count($records) > self::MAX_CSV_ROWS && $offset < $length) {
+                    throw new InvalidArgumentException('The CSV has more than ' . self::MAX_CSV_ROWS . ' rows.');
+                }
+            } else {
+                throw new InvalidArgumentException('CSV record ' . (count($records) + 1) . ' has a quote inside a value or after a quoted value.');
+            }
+        }
+        if ($record !== []) {
+            $records[] = $record;
+        }
+
+        return $records;
+    }
+}

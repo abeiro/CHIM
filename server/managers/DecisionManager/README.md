@@ -1,0 +1,335 @@
+# DecisionManager
+
+`DecisionManager` makes small, fast decisions with a cheap model. Today it holds
+one service, `TypedChoice`: pick one of a closed list of options, give every
+option a probability, and always answer in time.
+
+No feature calls it yet. Later features (who speaks next, which memory fits,
+which actions to offer) use it instead of each writing its own LLM call.
+Until one does, `decisions.enabled` (on by default) has no effect: it is a
+library for those callers, not a feature a setup can see.
+
+## Classes
+
+| Class | Holds |
+| --- | --- |
+| `ChoiceQuestion` | The typed question: purpose, instruction, context, options, allow-none flag, fallback, optional limits, cancel check and log labels. |
+| `ChoiceResult` | Every option with its probability (most likely first), the chosen ID, `source`, `reason` and the duration in ms. |
+| `TypedChoice` | `choose(ChoiceQuestion): ChoiceResult`. `forConnector()` builds it from the stored settings; the constructor takes the LLM call as a closure, which tests replace. |
+| `SceneClassifier` | The scene tone cue of NPC dialogue: which lane may run, the bounded dialogue it reads and the fixed cue an answer becomes. See [Scene classification](#scene-classification). |
+| `SpeechTarget` | The push-to-talk listener choice. See [Push-to-talk listener selection](#push-to-talk-listener-selection). |
+
+The reply format is defined by `drivers/llm/Response/TypedChoiceParser.php`.
+
+## Asking a question
+
+```php
+use Chevo\Managers\DecisionManager\ChoiceQuestion;
+use Chevo\Managers\DecisionManager\TypedChoice;
+
+$result = TypedChoice::forConnector($fastConnectorId, $recorder)->choose(new ChoiceQuestion(
+    purpose: 'speaker',
+    instruction: 'Decide which NPC answers the player.',
+    context: ['player_line' => 'Who has seen my horse?', 'present' => ['Lydia', 'Faendal']],
+    options: [
+        ['id' => 'lydia', 'description' => 'Lydia answers.'],
+        ['id' => 'faendal', 'description' => 'Faendal answers.'],
+    ],
+    fallback: 'lydia',
+    meta: ['request_id' => $requestId],
+));
+
+if ($result->chosen === 'faendal') { /* ... */ }
+```
+
+## Rules for callers
+
+1. **Always name a fallback.** It must be one of the option IDs, or
+   `ChoiceQuestion::NONE` when `allowNone` is set. Choose the option the game
+   is happiest with when no model is available: the service uses it whenever
+   the model gives no usable answer.
+2. **Give 1 to 12 options**, each with a unique `id` and a one-line
+   `description` (at most 300 characters). The ID `none` is reserved, and an
+   ID may hold no line break or other control character. A caller that
+   needs more opts in for its own question with `maxOptions` (up to
+   `ChoiceQuestion::EXTENDED_MAX_OPTIONS`, 32); no other question changes.
+3. **Keep the instruction short** (at most 2,000 characters) and put the data
+   in `context`. The context is sent as JSON and the model is told to treat
+   it as untrusted game text. It is encoded when the question is created
+   (`contextJson`); invalid UTF-8 is replaced, but `NAN`, `INF` or nesting
+   deeper than 512 levels cannot be sent and throws.
+4. **Use a lowercase dotted `purpose`**, such as `speaker` or `memory.pick`.
+   The request is logged as `decision.<purpose>`.
+5. **Pass the request ID** in `meta` (`request_id`), so the choice can be
+   found next to the line it belongs to in `core_llm_request_log`.
+6. **Read `source` before trusting the probabilities.** See
+   [The fallback is not a hidden failure](#the-fallback-is-not-a-hidden-failure).
+7. **A wrong question throws.** No options, more than 12 (or its own
+   `maxOptions`), a duplicate ID, an
+   unknown fallback, a bad option ID, a context that cannot be sent as JSON
+   or a limit out of range is a mistake in the calling code:
+   `ChoiceQuestion` throws `InvalidArgumentException` before any model call.
+   A model failure never throws.
+
+A question may set its own `timeoutMs` (200 to 10000), `confidenceFloor`
+(0 to 1) and `cancelWhen` check; otherwise the settings below apply.
+
+## The connector
+
+`TypedChoice::forConnector(?int $connectorId, ?LlmRequestRecorder $recorder)`
+uses the Decisions model, `llm.decisions_connector_id`, when that row names a Jev
+decision connector. Empty is off. A saved chat connector is not asked and is
+not rewritten. `$connectorId` and `$recorder` stay so existing callers still
+compile; they no longer select a chat fallback. Actions name their own
+connector with `forJevConnector()`.
+
+There is no hidden default connector.
+
+## The Jev lane
+
+`TypedChoice::forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true)`
+asks the same `ChoiceQuestion` through the configured decision connector
+(`JevDecisionsDriver`) instead of chat JSON. The caller names a Jev connector.
+The default still reads `decisions.enabled`. A caller that has already decided
+the choice runs passes `false`, so that switch cannot turn the call into the
+fallback. The time limit and the confidence floor still apply either way.
+
+- The connector must pass `LLMWrapper::isDecisionOnly()` and have an API badge.
+  A configured URL ending in `/decisions` is used as supplied. OpenRouter's
+  HTTPS chat URL maps to `https://openrouter.ai/api/alpha/decisions`. HTTP is
+  accepted only on loopback for local fixtures.
+- One POST with provider fallback disabled. `model` is always `typesafe/jev-1.13`, `state` is
+  the question's `contextJson`, and `questions` holds one question `q1` of
+  type `choice` whose `criteria` use the same short keys (`o1`, `o2`, ...,
+  `none`). The body is at most 16384 bytes, the reply at most 4096; the time
+  limit and the cancel check are the question's. The connector is loaded
+  before the HTTP deadline starts.
+- The reply must answer exactly `q1` with `type` `choice`, a `choice` that is
+  one of the most likely keys, and a probability from 0 to 1 for every key and
+  no other, summing to 1 (within 0.01). A duplicate key anywhere, a field Jev
+  does not document, another model or an invalid `confidence` is
+  `invalid_answer`.
+- The probabilities are kept as sent, not rounded. The floor, the tie rule and
+  `none` work as above, on the top probability; Jev's own `confidence` is
+  checked but not used.
+- Nothing of the request or reply is logged or stored in
+  `core_llm_request_log`; only the usual INFO line is written.
+
+## Rechat next speaker
+
+Rechat does not ask a decision connector. `dialogue.rechat.jev_decision` and
+`dialogue.rechat.jev_connector_id` are retired settings. A stored exchange that
+already advertised finished-playback reports continues in the usual
+`DialogueRechat` order and never calls JEV. `llm.decisions_connector_id` and
+`speech.target_connector_id` are unchanged. See
+[Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
+
+## Scene classification
+
+`SceneClassifier` gives NPC dialogue a short scene tone cue, ported from
+HerikaServer's scene classifier (`processor/postrequest.php` at `47eaae9`).
+It is off by default. It runs only when both `decisions.enabled` and
+`scene.classifier.enabled` are on. The connector is
+`scene.classifier.connector_id` when that row names a Jev decision connector,
+otherwise `llm.decisions_connector_id` when that row does. A saved chat ID is
+not that override, is not rewritten, and is not asked. With either gate off,
+or with no usable Jev connector, nothing is asked. Older
+`scene.classifier.legacy_enabled` and `scene.classifier.legacy_connector_id`
+values are not read. Push-to-talk listener selection and two-step action
+resolution are unchanged.
+
+**What is classified.** Only an ordinary typed or spoken player line, or a
+Rechat follow-up, of a conversation (`conversation_id`) to the admitted,
+resolved NPC. Soulgaze and other observations, book readings and summaries,
+action readings, companion comments and unresolved listeners get no cue, and
+side-by-side replays (`ReplyReview`) never run it. The model reads:
+
+- the player's current line (none for a Rechat follow-up);
+- the newest 8 delivered lines of the same conversation from the history the
+  prompt already loaded (`SceneClassifier::dialogueLines()`): spoken
+  `dialogue` events with the same `conversation_id`, not companion comments,
+  not the current request, with a known speaker, and only those the NPC's
+  history shows, so `context.history_excluded_event_types` and the presence
+  rules apply. Pending lines, observations, books and other events are never
+  read, and no extra query is made.
+
+Each line is cut to 300 characters and everything, the player's line
+included, to 3 KB (the oldest lines give way). With nothing to read, nothing
+is asked.
+
+**The choice.** One `ChoiceQuestion` with purpose `scene.classifier`: the
+genres `horror`, `action`, `thriller`, `mystery`, `romance`, `comedy`,
+`drama` and `nsfw`, plus `none` (the donor's neutral "default"), with
+fallback `none`. The time limit is 1000 ms, shorter than the built-in choice
+limit, and the floor and tie rule apply. Only a model answer that names a listed
+genre gives a cue; every fallback reason gives none.
+
+**The cue.** Each genre maps to one fixed sentence written by the server,
+never provider text. It goes into the NPC's dialogue prompt as one user
+message before the answer format, after every plugin hook:
+
+```text
+Scene tone for this reply, a hint and not story data: The mood is urgent and physical: keep the reply brief, alert and decisive.
+```
+
+**Freshness.** No lock is held across the call. The dialogue line must still
+be pending, the playthrough still the active one with the same load
+(`session_id`), and a Rechat follow-up's exchange still open, both before the
+call and when the answer comes back; a newer line that supersedes this one
+abandons the call. A stale turn, a failure or a late answer only leaves the
+cue out: the reply is never refused for it.
+
+**Logging.** Nothing of the classifier request or reply is written to
+`core_llm_request_log` or the driver's debug log (`omit_payload_logs`); the
+Jev lane logs nothing of it either. Only the usual INFO line
+`decision.scene.classifier chose "<genre>" ...` is written. Nothing is stored:
+there is no schema, wire field or worker for it.
+
+## Push-to-talk listener selection
+
+The optional global `speech.target_connector_id` chooses a dedicated JEV
+connector for ambiguous ordinary voice input. It is unset by default.
+`llm.decisions_connector_id` continues to select the action-resolution model.
+`speech.target_enabled` is not a setting. A stored row of that exact key is
+ignored, and a fresh preset write that names it is refused.
+
+When the connector is set, an otherwise eligible request always asks it.
+`decisions.enabled` does not turn this path off: the endpoint calls
+`forJevConnector()` with the switch ignored. The time limit and the
+confidence floor still apply, and a fallback, abstention or failure still
+returns no id. With no connector, the endpoint returns `id:null` without a
+provider call. Explicit targets such as the crosshair are chosen in the game
+and never reach this endpoint.
+
+The game sends a short transcript and two to eight nearby candidate names,
+distances and runtime IDs to `POST /api/v1/speech/target`. The active server
+load must match. The provider receives numbered options and no runtime IDs.
+The response is `{"type":"speech.target","id":null}` on abstention or failure,
+or contains one offered ID. The game rechecks it before submitting dialogue.
+The provider deadline is capped at 1.5 seconds. Plugins can deny access
+through the existing request hook but receive neither the body nor query.
+
+## The answer format
+
+The model gets two messages and no history: a system message with the
+instruction, the rules and the option list, then a user message with the
+context as JSON. Options are listed under short keys, so the model never has
+to copy an ID:
+
+```text
+- o1: Lydia answers.
+- o2: Faendal answers.
+- none: none of the options above is right.     (only when allowNone is set)
+```
+
+It replies with one flat JSON object: one whole number from 0 to 100 per key.
+
+```json
+{"o1": 20, "o2": 70, "none": 10}
+```
+
+The service maps the keys back to option IDs and divides each weight by the
+total, so the probabilities sum to 1 (here 0.2, 0.7 and 0.1). The answer is
+invalid when a key is missing or unknown, a weight is not a whole number from
+0 to 100, or every weight is 0.
+
+The request is non-streamed, in JSON mode with the strict schema, capped at
+4096 response bytes; the read and total time limits are the choice's time
+limit. It is never retried.
+
+The weights are the model's own estimate, not measured token probabilities.
+They are good enough to rank options and to compare against a floor that is
+tuned from the request log, and no more than that.
+
+## The result
+
+| Field | Meaning |
+| --- | --- |
+| `options` | Every option (and `none` when allowed) as `{id, probability}`, the most likely first; ties keep the caller's order. |
+| `chosen` | The chosen option ID, or `none`. |
+| `source` | `model` or `fallback`. |
+| `reason` | Why the fallback was used; `null` for a model choice. |
+| `durationMs` | How long the choice took. |
+
+`isFromModel()` and `probabilityOf($id)` are shortcuts.
+
+| `reason` | When |
+| --- | --- |
+| `single_option` | One option and `none` not allowed: answered at once, without a model call. |
+| `disabled` | `decisions.enabled` is off. |
+| `no_connector` | No Decisions model and the caller passed none. |
+| `timeout` | The call passed the time limit. |
+| `cancelled` | The question's `cancelWhen` check abandoned the call; when it is already true before the call, no connection is opened. |
+| `call_failed` | Any other failure of the call: connector, network or provider. |
+| `invalid_answer` | The reply was not a usable set of weights. |
+| `low_confidence` | The most likely option was below the confidence floor, or another option had exactly the same probability. A unique top option exactly at the floor is accepted. |
+
+### The fallback is not a hidden failure
+
+A fallback result looks like any other result on purpose, so the game keeps
+moving with no Decisions model, on a slow provider or with the feature off.
+It is still told apart everywhere:
+
+- `source` is `fallback` and `reason` says why, in the result and in the log
+  line.
+- With `low_confidence` the probabilities are the model's, and `chosen` is the
+  fallback, which may not be the most likely option.
+- With every other reason the model gave no usable answer. Nothing is known
+  about the options then, so each has the same probability; the fallback is
+  chosen because the caller named it, not because it is likely.
+- A failed call is still stored as failed in `core_llm_request_log`.
+
+A caller that must not act on a guess checks `isFromModel()`.
+
+## Settings
+
+All global; see [`ConfigManager`](../ConfigManager/README.md#typed-choices).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `decisions.enabled` | boolean | `true` | Off means every choice is the caller's fallback, except ambiguous push-to-talk. |
+| `decisions.confidence_floor` | number 0 to 1 | `0.5` | Top probability below this uses the fallback. |
+
+The default whole-call limit is 1500 ms. A caller can supply the question's
+limit, including the time remaining in a larger operation. Cancellation still
+abandons the call. `decisions.timeout_ms` is retired. Tune the confidence floor
+from the request log.
+
+Scene classification has two more global settings. The switch is off and
+the connector is unset by default; see [Scene classification](#scene-classification)
+and [`ConfigManager`](../ConfigManager/README.md#scene-classification).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scene.classifier.enabled` | boolean | `false` | With Decisions on, lets the scene connector give a cue. |
+| `scene.classifier.connector_id` | LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. |
+
+## Logging
+
+Each choice writes one INFO line:
+
+```text
+decision.speaker chose "faendal" (probability 0.70), source model, reason none, 412 ms
+```
+
+Each model call is one row of `core_llm_request_log` with purpose
+`decision.<purpose>` and the caller's `request_id`, so it can be replayed.
+The explicit chat factory and the Jev lane record no row; scene classification
+uses the Jev lane.
+
+## Cost and limits
+
+One short call per choice, at most 12 options (32 for a question that opts
+in, as Quest Engine does) and 4096 response bytes, no retries.
+`decisions.enabled` switches the Decisions model off, except ambiguous
+push-to-talk, which asks its own Jev connector whenever one is set. Scene
+classification also stays off unless its own switch is on. Quest Engine
+progression does not read `decisions.enabled`; its own switches and connector
+decide.
+
+## Tests
+
+`tests/DecisionManager/` (suite `decisions`): `vendor/bin/phpunit --testsuite decisions`.
+`SceneClassifierTest` covers the scene gates, a Jev override, inheritance of
+the Decisions connector, a saved chat ID left unused, the bounded dialogue and
+the cue.

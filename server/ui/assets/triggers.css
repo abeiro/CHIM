@@ -1,0 +1,42 @@
+/* Triggers: a rules table, a recent activity table and an editor dialog. Scoped to .triggers-page; colours follow the shell. */
+.triggers-page .triggers-lead { color: #bbb; margin: 8px 0 8px; max-width: 90ch; }
+.triggers-page .triggers-director { color: #d9c27a; margin: 0 0 10px; }
+.triggers-page .triggers-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
+.triggers-page .triggers-toolbar button, .triggers-page .triggers-heading button { margin: 0; }
+.triggers-page .triggers-status { color: #ccc; margin: 0; }
+.triggers-page .triggers-heading { display: flex; align-items: center; gap: 12px; margin: 18px 0 8px; font-size: 1.1rem; }
+.triggers-page .triggers-table { overflow-x: auto; border: 1px solid #3a3a3a; border-radius: 6px; background: #242424; }
+.triggers-page table { width: 100%; border-collapse: collapse; margin: 0; }
+.triggers-page th, .triggers-page td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid #3a3a3a; color: #d4d4d4; }
+.triggers-page th { background: #1a1a1a; color: #f8f9fa; }
+.triggers-page td small { display: block; color: #999; overflow-wrap: anywhere; }
+.triggers-page .triggers-buttons { white-space: nowrap; }
+.triggers-page .triggers-buttons button { margin: 0 4px 0 0; }
+.triggers-page .triggers-off td:first-child strong { color: #999; }
+.triggers-page .triggers-badge { display: inline-block; border: 1px solid #555; border-radius: 999px; padding: 0 7px; font-size: 11px; color: #ccc; }
+.triggers-page .triggers-muted { color: #999; }
+.triggers-page .triggers-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.triggers-page .triggers-dialog { box-sizing: border-box; width: min(680px, calc(100vw - 20px)); padding: 18px; border: 1px solid #1a1a1a; border-radius: 8px; background: #2d2d2d; color: #e4e4e4; }
+.triggers-page .triggers-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+.triggers-page .triggers-dialog h2 { margin: 0 0 10px; font-size: 1.3rem; }
+.triggers-page .triggers-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
+.triggers-page .triggers-grid label { display: grid; gap: 3px; margin: 0; font-size: 0.85em; color: #bbb; align-content: start; }
+.triggers-page .triggers-grid .triggers-wide { grid-column: 1 / -1; }
+.triggers-page .triggers-grid .triggers-check { display: flex; align-items: center; gap: 6px; }
+.triggers-page .triggers-grid input:not([type="checkbox"]), .triggers-page .triggers-grid select, .triggers-page .triggers-grid textarea { box-sizing: border-box; width: 100%; margin: 0; }
+.triggers-page .triggers-dialog small { color: #999; }
+.triggers-page .triggers-conditions { margin: 12px 0 0; border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 10px; }
+.triggers-page .triggers-condition { display: grid; grid-template-columns: 1.2fr 1fr 1.4fr auto; gap: 6px; margin-bottom: 6px; }
+.triggers-page .triggers-condition input, .triggers-page .triggers-condition select, .triggers-page .triggers-condition button { margin: 0; min-width: 0; }
+.triggers-page .triggers-conditions > button { margin: 0 0 4px; }
+.triggers-page .triggers-dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+/* On a phone each rule becomes a stacked block and the editor uses two columns, so nothing scrolls sideways. */
+@media (max-width: 760px) {
+    .triggers-page thead { display: none; }
+    .triggers-page table, .triggers-page tbody, .triggers-page tr, .triggers-page td { display: block; }
+    .triggers-page tr { border-bottom: 1px solid #3a3a3a; padding: 6px 0; }
+    .triggers-page td { border: 0; padding: 3px 10px; }
+    .triggers-page .triggers-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .triggers-page .triggers-condition { grid-template-columns: 1fr 1fr; }
+}

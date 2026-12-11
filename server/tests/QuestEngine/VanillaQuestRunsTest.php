@@ -1,0 +1,97 @@
+<?php
+
+/**
+ * Tests the live-mode schema on PostgreSQL: the seeded allow rules, the new rule shapes and the
+ * hourly run count the run cap reads.
+ */
+declare(strict_types=1);
+
+namespace Chevo\Tests\QuestEngine;
+
+use Chevo\Core\DbManager\Dao\VanillaQuestDecisionDAO;
+use Chevo\Core\Entities\System\Playthrough;
+use Chevo\Managers\QuestEngine\VanillaQuestRules;
+use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
+use PHPUnit\Framework\TestCase;
+
+final class VanillaQuestRunsTest extends TestCase
+{
+    private const PLAYTHROUGH = '6c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
+    private const OTHER_PLAYTHROUGH = '7d2e3f4a-5b6c-4d7e-8f0a-1b2c3d4e5f6a';
+    private const SESSION = '8e3f4a5b-6c7d-4e8f-9a0b-2c3d4e5f6a7b';
+
+    private ?PostgresTestSchema $schema = null;
+    private Connection $connection;
+
+    protected function setUp(): void
+    {
+        $this->schema = PostgresTestSchema::create();
+        if ($this->schema === null) {
+            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+        }
+        $this->connection = $this->schema->connection;
+        Playthrough::restoreLoad(self::OTHER_PLAYTHROUGH, 10, null, self::SESSION);
+        Playthrough::restoreLoad(self::PLAYTHROUGH, 1000, null, self::SESSION);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->schema?->drop();
+    }
+
+    /**
+     * A fresh install allows side and misc quests and still blocks the story lines; the allowlist scope reads them.
+     */
+    public function testSeededRulesAllowSideAndMiscOnly(): void
+    {
+        $rules = VanillaQuestDecisionDAO::rules();
+        $allowed = array_column(array_filter($rules, static fn (array $rule): bool => $rule['rule_kind'] === 'allow_quest_type'), 'quest_type');
+        sort($allowed);
+        self::assertSame(['misc', 'side'], $allowed);
+        $check = new VanillaQuestRules($rules, VanillaQuestRules::SCOPE_ALLOWLIST);
+        $option = static fn (string $type): array => ['quest' => ['plugin' => 'Skyrim.esm', 'form_id' => '000001', 'editor_id' => 'Q', 'type' => $type, 'stage' => 0], 'sets_stages' => []];
+        self::assertNull($check->refusal($option('side')));
+        self::assertSame(VanillaQuestRules::NOT_ALLOWED, $check->refusal($option('other')));
+        self::assertSame(VanillaQuestRules::BLOCKED_QUEST_TYPE, $check->refusal($option('main')));
+    }
+
+    /**
+     * The new kinds take their shapes; a misshapen allow rule is refused by the table.
+     */
+    public function testAllowRuleShapes(): void
+    {
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin, quest_editor_id) VALUES ('allow_quest', 'Mod.esp', 'ModQuest')");
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin) VALUES ('allow_plugin', 'Mod.esp')");
+        $this->expectException(DriverException::class);
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin, quest_type) VALUES ('allow_plugin', 'Mod.esp', 'side')");
+    }
+
+    /**
+     * Only this playthrough's live runs inside the window count.
+     */
+    public function testRunsSinceCountsRecentRunsOfThePlaythrough(): void
+    {
+        $this->decision(self::PLAYTHROUGH, 1, 'run', '10 minutes');
+        $this->decision(self::PLAYTHROUGH, 2, 'run', '30 minutes');
+        $this->decision(self::PLAYTHROUGH, 3, 'run', '2 hours');
+        $this->decision(self::PLAYTHROUGH, 4, 'shadow', '1 minute');
+        $this->decision(self::OTHER_PLAYTHROUGH, 5, 'run', '1 minute');
+        self::assertSame(2, VanillaQuestDecisionDAO::runsSince(self::PLAYTHROUGH, 3600));
+        self::assertSame(1, VanillaQuestDecisionDAO::runsSince(self::PLAYTHROUGH, 900));
+        self::assertSame(0, VanillaQuestDecisionDAO::runsSince('00000000-0000-4000-8000-000000000000', 3600));
+    }
+
+    /**
+     * Stores one decision row decided the given interval ago.
+     */
+    private function decision(string $playthrough, int $message, string $outcome, string $ago): void
+    {
+        $this->connection->executeStatement(
+            'INSERT INTO core_vanilla_quest_decision (playthrough_id, session_id, message_id, request_id, mode, outcome, options_count, result, decided_at) '
+            . "VALUES (:playthrough, :session, :message, 'req', :mode, :outcome, 1, CAST('{}' AS JSONB), CURRENT_TIMESTAMP - CAST(:ago AS INTERVAL))",
+            ['playthrough' => $playthrough, 'session' => self::SESSION, 'message' => $message, 'mode' => $outcome === 'shadow' ? 'shadow' : 'live', 'outcome' => $outcome, 'ago' => $ago]
+        );
+    }
+}

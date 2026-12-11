@@ -1,0 +1,287 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Chevo\Tests\Plugins;
+
+use Chevo\Managers\ActionsManager\TurnActionSet;
+use Chevo\Managers\PluginManager\Api\ActionCall;
+use Chevo\Managers\PluginManager\Api\ActionContract;
+use Chevo\Managers\PluginManager\Api\ActionOutcome;
+use Chevo\Managers\PluginManager\Api\ActionProvider;
+use Chevo\Managers\PluginManager\Api\Hooks;
+use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chevo\Managers\PluginManager\Api\TurnKind;
+use Chevo\Managers\PluginManager\DialogueTurnHooks;
+use Chevo\Managers\PluginManager\PluginFailures;
+use Chevo\Managers\PluginManager\PluginHost;
+use Chevo\Managers\PluginManager\PluginRegistry;
+use Chevo\Managers\PluginManager\HostContext;
+use Chevo\Managers\PluginManager\HostRegistrar;
+use Chevo\Managers\PluginManager\ManifestReader;
+use Chevo\Tests\Plugins\Support\FixtureLog;
+use Chevo\Tests\Plugins\Support\MemoryEventQueue;
+use Chevo\Tests\Plugins\Support\TextPayload;
+use InvalidArgumentException;
+use LogicException;
+use PHPUnit\Framework\TestCase;
+
+final class PluginHostTest extends TestCase
+{
+    private const FIXTURES = __DIR__ . '/Fixtures/plugins';
+
+    private string $registryFile;
+
+    /** @var list<array{string, string}> */
+    private array $failures = [];
+
+    private int $switchOffAfter = PHP_INT_MAX;
+
+    protected function setUp(): void
+    {
+        FixtureLog::reset();
+        $this->failures = [];
+        $this->switchOffAfter = PHP_INT_MAX;
+        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+    }
+
+    protected function tearDown(): void
+    {
+        TurnActionSet::beginOffers();
+        TurnActionSet::authoritative([]);
+        @unlink($this->registryFile);
+    }
+
+    public function testFiltersRunByPriorityAndUseSettings(): void
+    {
+        $host = $this->host(['alpha', 'beta'], ['alpha' => ['suffix' => ' ALPHA']]);
+
+        $result = $host->filter(Hooks::TTS_TEXT, new TextPayload('Hello'));
+
+        // beta has priority 10, alpha the default 100.
+        self::assertSame('Hello beta ALPHA', $result->text);
+        self::assertSame([], $this->failures);
+    }
+
+    public function testAFailingFilterIsSkippedAndCounted(): void
+    {
+        $host = $this->host(['alpha', 'broken']);
+
+        $result = $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'));
+
+        self::assertSame('Hi alpha', $result->text);
+        self::assertCount(1, $this->failures);
+        self::assertSame('broken', $this->failures[0][0]);
+        self::assertStringContainsString('broken on purpose', $this->failures[0][1]);
+    }
+
+    public function testAFilterReturningAnotherTypeIsDiscarded(): void
+    {
+        $host = $this->host(['alpha', 'wrong-type']);
+
+        self::assertSame('Hi alpha', $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'))->text);
+        self::assertSame('wrong-type', $this->failures[0][0]);
+        self::assertStringContainsString('returned string', $this->failures[0][1]);
+    }
+
+    public function testAnPluginUsingAnUndeclaredHookDoesNotLoad(): void
+    {
+        $host = $this->host(['alpha', 'liar']);
+
+        self::assertSame('Hi alpha', $host->filter(Hooks::TTS_TEXT, new TextPayload('Hi'))->text);
+        self::assertSame('liar', $this->failures[0][0]);
+        self::assertStringContainsString('not listed in the "hooks"', $this->failures[0][1]);
+        $host->filter(Hooks::TTS_TEXT, new TextPayload('Again'));
+        self::assertCount(1, $this->failures, 'A stopped plugin is not loaded again.');
+    }
+
+    public function testASwitchedOffPluginIsNotCalledAgain(): void
+    {
+        $this->switchOffAfter = 2;
+        $host = $this->host(['broken']);
+
+        for ($call = 0; $call < 5; $call++) {
+            $host->filter(Hooks::TTS_TEXT, new TextPayload('x'));
+        }
+
+        self::assertCount(2, $this->failures);
+    }
+
+    public function testPluginsLoadOnlyWhenTheirHookFires(): void
+    {
+        $host = $this->host(['alpha', 'lazy']);
+
+        $host->filter(Hooks::TTS_TEXT, new TextPayload('x'));
+        self::assertSame(['alpha'], FixtureLog::$registered);
+
+        $host->notify(Hooks::SAVE_LOADED);
+        $host->notify(Hooks::SAVE_CREATED);
+        self::assertSame(['alpha', 'lazy'], FixtureLog::$registered);
+        self::assertSame(['lazy:loaded', 'alpha:saved'], FixtureLog::$events);
+    }
+
+    public function testHooksMustBeCalledWithTheirKind(): void
+    {
+        $host = $this->host(['alpha']);
+
+        try {
+            $host->filter(Hooks::SAVE_CREATED, new TextPayload('x'));
+            self::fail('An event cannot be filtered.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+        $this->expectException(LogicException::class);
+        $host->notify(Hooks::DIALOGUE_REPLY_COMPLETED);
+    }
+
+    public function testAShortTurnFiresTheEveryTurnHooksWithItsKind(): void
+    {
+        $queue = new MemoryEventQueue();
+        $reader = new ManifestReader();
+        PluginRegistry::build([$reader->read(self::FIXTURES . '/turn-probe')], [], self::FIXTURES)->writeTo($this->registryFile);
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter(), 50, $queue);
+        $hooks = new DialogueTurnHooks(TurnKind::BORED, 'playthrough-1', 1000, 7, 'Lydia', 'chain-1', $host);
+
+        $messages = $hooks->prompt('request-1', [['role' => 'system', 'content' => 'Speak.'], ['role' => 'user', 'content' => 'Go.']]);
+        $hooks->completed('request-1', 'Quiet today.');
+        [$id, $hook, $payload] = $queue->events[0];
+        $host->deliver($id, $hook, DialogueReplyCompletedEvent::fromArray($payload));
+
+        self::assertSame(['sections:bored', 'messages:bored', 'completed:bored'], FixtureLog::$events);
+        // The plugin section sits before the turn's last message, escaped.
+        self::assertCount(3, $messages);
+        self::assertStringContainsString("<turn_note>
+This is a &lt;bored&gt; turn.
+</turn_note>", $messages[1]['content']);
+        self::assertSame('Go.', $messages[2]['content']);
+        self::assertSame(7, $payload['npc_character_id']);
+        self::assertSame([], $this->failures);
+    }
+
+    public function testAMissingRegistryMeansNoPlugins(): void
+    {
+        $host = new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter());
+
+        self::assertSame('x', $host->filter(Hooks::TTS_TEXT, new TextPayload('x'))->text);
+        self::assertSame([], FixtureLog::$registered);
+    }
+
+    /**
+     * A built-in name is refused, and a later plugin action on the same host still registers.
+     */
+    public function testCollidingActionNamesAreRefusedOneAtATime(): void
+    {
+        $host = $this->host(['watcher']);
+        $registrar = new HostRegistrar(
+            $host,
+            new HostContext('demo', '1.0.0', []),
+            [Hooks::DIALOGUE_CONTEXT_SECTIONS],
+            ['read_book' => self::OFFERED_TO_ALL, 'WaveHello' => self::OFFERED_TO_ALL],
+        );
+        $registrar->action(self::serverAction('read_book', 'Stolen book.'));
+        $registrar->action(self::serverAction('WaveHello', 'Wave.'));
+
+        $books = [['name' => 'read_book', 'description' => 'The real book control.']];
+        TurnActionSet::beginOffers();
+        $payload = $host->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, new ContextSectionsPayload(
+            '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77',
+            7,
+            0,
+            null,
+            ['actions' => $books],
+        ));
+        $rows = TurnActionSet::authoritative($books);
+
+        $this->assertSame(
+            [
+                ['name' => 'read_book', 'description' => 'The real book control.'],
+                ['name' => 'ShareRumor', 'description' => 'Tell the listener a rumor you heard.', 'arguments' => []],
+                ['name' => 'WaveHello', 'description' => 'Wave.', 'arguments' => []],
+            ],
+            $rows
+        );
+        $this->assertNotContains('Stolen book.', array_column($payload->sections['actions'], 'description'));
+        $this->assertFalse($host->claimActionName('demo', 'WaveHello'));
+        $this->assertSame([], $this->failures);
+    }
+
+    // A manifest "actions" entry with every default: offered to NPCs and followers, no cooldown.
+    private const OFFERED_TO_ALL = [
+        'cooldown_seconds' => 0, 'cooldown_scope' => 'actor', 'available_to' => ['npc', 'follower'], 'confirmation' => 'none', 'script' => null,
+    ];
+
+    /**
+     * Returns a server action without arguments that offers one description and accepts the reply as it is.
+     */
+    private static function serverAction(string $name, string $description): ActionProvider
+    {
+        return new class ($name, $description) implements ActionProvider {
+            public function __construct(private readonly string $wireName, private readonly string $text)
+            {
+            }
+
+            public function name(): string
+            {
+                return $this->wireName;
+            }
+
+            public function description(ContextSectionsPayload $context): ?string
+            {
+                return $this->text;
+            }
+
+            public function declaration(): ActionContract
+            {
+                return ActionContract::server($this->wireName);
+            }
+
+            public function execute(ActionCall $call): ActionOutcome
+            {
+                return ActionOutcome::accepted();
+            }
+        };
+    }
+
+    /**
+     * Builds a host for the given fixtures through a registry file written and read back.
+     *
+     * @param list<string> $ids
+     * @param array<string, array<string, mixed>> $settings
+     */
+    private function host(array $ids, array $settings = []): PluginHost
+    {
+        $reader = new ManifestReader();
+        $manifests = array_map(static fn (string $id) => $reader->read(self::FIXTURES . '/' . $id), $ids);
+        PluginRegistry::build($manifests, $settings, self::FIXTURES)->writeTo($this->registryFile);
+
+        return new PluginHost(PluginRegistry::load($this->registryFile), self::FIXTURES, $this->failureCounter());
+    }
+
+    /**
+     * Returns a failure counter that remembers failures and switches off after $switchOffAfter of them.
+     */
+    private function failureCounter(): PluginFailures
+    {
+        return new class ($this) implements PluginFailures {
+            public function __construct(private readonly PluginHostTest $test)
+            {
+            }
+
+            public function record(string $id, string $error): bool
+            {
+                return $this->test->countFailure($id, $error);
+            }
+        };
+    }
+
+    /**
+     * Records a failure for the fake counter and tells whether the plugin is now switched off.
+     */
+    public function countFailure(string $id, string $error): bool
+    {
+        $this->failures[] = [$id, $error];
+
+        return count($this->failures) >= $this->switchOffAfter;
+    }
+}

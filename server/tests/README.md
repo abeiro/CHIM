@@ -1,0 +1,313 @@
+# tests/
+
+The subfolders hold the PHPUnit suites (see `phpunit.xml`), which never call
+real AI providers. The scripts at the root of this folder are manual tools:
+each one exercises a real part of the system (database, LLM, TTS,
+notify-server, the game) so you can see it working or inspect what it does.
+
+Run every script from the project directory, for example
+`php tests/search-memory.php Lydia dragon`. Most of them read
+`config/config.inc.php` and use the real database. An `<npc>` argument is a
+`character_id` or an NPC name.
+
+`bootstrap.php` is not a tool: it is the PHPUnit bootstrap, which clears the
+configured player name so the tests see "Player".
+
+## PostgreSQL test database
+
+Most suites use an in-memory SQLite database. The tests that need PostgreSQL
+(through `SaveState/Support/PostgresTestSchema.php`) use a dedicated test
+database named by the `CHEVO_TEST_DATABASE_URL` environment variable, never
+the database in `config/config.inc.php`. Each test creates a `chevo_test_*`
+schema there and drops it afterwards. An interrupted run can leave schemas
+behind, and the repeated create and drop grows the system catalogs, so keep
+this database apart from real data and recreate it when it gets large.
+
+Those tests are skipped, with a message saying so, when:
+
+- `CHEVO_TEST_DATABASE_URL` is unset or malformed;
+- it names the same database as `config/config.inc.php`;
+- it points at the same PostgreSQL server (host and port) as `config/config.inc.php`
+  or the installed `/opt/chevo/config/config.inc.php`.
+
+The last rule keeps test churn off the live server: every test database
+created, migrated and dropped there goes through the live server's
+write-ahead log and checkpoints. Set `CHEVO_TEST_SHARE_LIVE_SERVER=1` to
+run on the live server anyway.
+
+To set one up, give the tests their own PostgreSQL cluster (here on port
+5433) and an empty database owned by a role that may create schemas, with the
+`vector` extension available for the memory search tests (they skip
+themselves without it):
+
+```
+sudo pg_createcluster 17 test --port 5433 --start
+sudo -u postgres createuser -p 5433 --pwprompt chevo_test
+sudo -u postgres createdb -p 5433 --owner=chevo_test chevo_test
+sudo -u postgres psql -p 5433 -d chevo_test -c 'CREATE EXTENSION IF NOT EXISTS vector'
+```
+
+Then run PHPUnit with the variable set:
+
+```
+CHEVO_TEST_DATABASE_URL='postgresql://chevo_test:secret@127.0.0.1:5433/chevo_test' vendor/bin/phpunit
+```
+
+Percent-encode special characters in the user name and password. Add
+`?sslmode=require` to use SSL; the default is `disable`. To start clean,
+drop and recreate the database:
+`sudo -u postgres dropdb -p 5433 chevo_test && sudo -u postgres createdb -p 5433 --owner=chevo_test chevo_test`.
+
+## What each script needs
+
+| Script | Database | LLM | TTS | notify-server | Apache | Game | Writes |
+|---|---|---|---|---|---|---|---|
+| `dialogue-context-example.php` | yes | | | | | | no |
+| `dialogue-request-example.php` | | | | | yes | | through the API |
+| `global-context-report-example.php` | yes | yes¹ | | | | | LLM log only |
+| `llm-dialogue-queue-example.php` | yes | yes | yes | yes | | | yes |
+| `llm-request-example.php` | yes | yes | | | | | LLM log only |
+| `llm-request.php` | yes | `replay` | | | | | `replay` only |
+| `llm-response-explain.php` | yes | yes | | | | | LLM log only |
+| `llm-transaction-example.php` | yes | yes | | | | | LLM log only |
+| `message-queue-example.php` | yes | | | yes | yes | | yes |
+| `npc-inventory-example.php` | yes | | | `--source=game` | | `--source=game` | no |
+| `npc-profile-generator-example.php` | yes | yes | | | | | yes² |
+| `search-memory.php` | yes | | | | | | no |
+| `tts-connector-update-example.php` | yes | | | | | | **yes** |
+| `tts-request-example.php` | yes | | yes | | | | audio file |
+
+¹ Not with `--no-llm`. ² Not with `--dry-run`.
+
+## Context and dialogue
+
+### dialogue-context-example.php
+
+Prints the context and the messages a dialogue request would send to the LLM
+for one NPC, without calling the LLM or writing anything. Useful to see what
+the prompt looks like.
+
+```
+php tests/dialogue-context-example.php <npc> [--gamets=N] [--gametm=N]
+    [--location="The Bannered Mare"] [--player=Varek] [--text="Hello"]
+```
+
+- `<npc>`: the NPC (required).
+- `--gamets`, `--gametm`: game time of the request. By default, the latest
+  recorded event of the active playthrough.
+- `--location`: location name to put in the request.
+- `--text`: a player line to add, as if the player said it to the NPC.
+- `--player`: name of the speaker of `--text` (default `Player`).
+
+### dialogue-request-example.php
+
+Sends one fixed `dialogue.request` payload (Tonhir the Merchant in The
+Bannered Mare) to the dialogue API, with a new `session_id` each run, as the
+DLL does after each load. Needs Apache running.
+
+```
+php tests/dialogue-request-example.php [--api=http://localhost/chevo/api/v1] [--playthrough=<uuid>]
+```
+
+- `--api`: base URL of the API (default `http://localhost/chevo/api/v1`).
+- `--playthrough`: playthrough UUID. It must be the active one, or the API
+  answers 409 `inactive_playthrough`.
+
+### global-context-report-example.php
+
+Checks that game events are being captured. Reads the newest events of the
+active playthrough for every NPC, with no scoring, prints them with a list of
+problems found in the data, then asks a real LLM to report what happened.
+
+```
+php tests/global-context-report-example.php [--limit=100] [--connector=1] [--no-llm]
+```
+
+- `--limit`: how many events to read (default 100).
+- `--connector`: LLM connector id (default 1).
+- `--no-llm`: only print the events and the problems; nothing is sent or written.
+
+## LLM
+
+### llm-request-example.php
+
+Sends one hard-coded dialogue request (Xana talking about Whiterun) through
+LLM connector #1, streams the message as it arrives, then prints the validated
+reply. No parameters.
+
+```
+php tests/llm-request-example.php
+```
+
+### llm-transaction-example.php
+
+Asks LLM connector #0 to turn a sentence about a trade into a JSON object
+(seller, buyer, item, quantity, price) and prints it. Shows how to use a custom
+`ResponseParser` with a JSON schema, without streaming. No parameters.
+
+```
+php tests/llm-transaction-example.php
+```
+
+### llm-request.php
+
+Inspects and replays the requests logged in `core_llm_request_log`.
+
+```
+php tests/llm-request.php list [--limit=20] [--purpose=dialogue] [--request-id=ID]
+php tests/llm-request.php show <id> [--json]
+php tests/llm-request.php replay <id> [--connector=N]
+```
+
+- `list`: one line per entry, newest first. `--limit` sets how many (default
+  20), `--purpose` filters by purpose, `--request-id` by dialogue request id.
+- `show <id>`: prints one entry with its messages. `--json` prints the request
+  body, connector settings and provider details.
+- `replay <id>`: sends the request again through the same connector, or the
+  one given with `--connector`, prints the new reply and logs it as a new entry
+  that points to the original.
+
+### llm-response-explain.php
+
+Asks a real LLM to explain why a logged request got the reply it got. Each
+claim in the explanation points to the part of the prompt behind it (profile,
+memories, fixed instructions), so a strange NPC line can be traced back. The
+explanation is logged with the purpose `llm_response_explanation`.
+
+```
+php tests/llm-response-explain.php [<log id>|<request_id>] [--connector=N] [--question="Why is it so long?"]
+```
+
+- `<log id>` or `<request_id>`: the request to explain. Without it, the latest
+  dialogue.
+- `--connector`: connector for the explanation (default: the one that produced
+  the reply).
+- `--question`: a specific question to ask about the reply.
+
+### llm-dialogue-queue-example.php
+
+Produces one spoken NPC line end to end, the way a player request is handled:
+queues the work, asks LLM connector #1, stores the reply, voices it with TTS
+connector #4, stores the audio and notifies the DLL of each step. A connected
+DLL gets a `message_available` notification for the text and then the audio.
+Needs notify-server running.
+
+```
+php tests/llm-dialogue-queue-example.php --session-id=<uuid> [--internal-api=http://127.0.0.1:8079]
+```
+
+- `--session-id` (required): the UUID of the DLL's current load session. The
+  DLL drops results from any other session.
+- `--internal-api`: notify-server's internal address (default: from
+  `config/config.inc.php`).
+
+## Message queue
+
+### message-queue-example.php
+
+Walks one message through the whole queue, acting as the DLL: connects to the
+WebSocket, enqueues a message, completes it, waits for the notification and
+fetches it twice with `GET /api/v1/messages/{id}`. Needs notify-server and
+Apache running.
+
+```
+php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8090] [--internal-api=http://127.0.0.1:8079] [--api=http://localhost/chevo/api/v1]
+```
+
+- `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8090`).
+- `--internal-api`: notify-server internal address (default: from config).
+- `--api`: base URL of the API (default `http://localhost/chevo/api/v1`).
+
+## NPCs and memory
+
+### npc-inventory-example.php
+
+Prints an NPC's inventory as a table, read from the database or from the
+running game.
+
+```
+php tests/npc-inventory-example.php <npc> [--source=db|game] [--timeout=3000] [--json]
+```
+
+- `<npc>`: the NPC (required).
+- `--source=db` (default): the inventory stored in the database.
+- `--source=game`: asks the game through notify-server's `/rpc`; notify-server
+  and the game must be running with a save loaded.
+- `--timeout`: milliseconds to wait for the game (default 3000).
+- `--json`: prints the raw result instead of a table.
+
+### npc-profile-generator-example.php
+
+Writes an NPC's profile (personality, background, speech style with
+catchphrases) with a real LLM, from a name and a short description, and stores
+it. The speech style is built around a manner of speaking picked at random. An
+NPC with the same name (ignoring case) is updated; otherwise a new NPC is
+created, with no link to a game actor. Locked profiles are refused. Its
+speech style and catchphrases follow a randomly selected manner of speaking
+and a configurable general speech style. The generator also picks two filler
+words at random, lists them explicitly in the prompt so the speech style uses
+them, and asks for catchphrases covering different emotions or
+situations, labelled by context.
+
+```
+php tests/npc-profile-generator-example.php "<name>" "<short description>" [--connector=1] [--character-id=N] [--speech-general-style=1|2|3] [--speech-terms="<terms>"] [--dry-run]
+```
+
+- `<name>`, `<short description>` (required).
+- `--connector`: LLM connector id (default 1).
+- `--character-id`: which NPC to update when several share the name.
+- `--speech-general-style`: profanity level for the speech style and catchphrases: `1` clean, `2` adult but generally SFW (default), or `3` realistic PEGI-18 language within Skyrim lore.
+- `--speech-terms`: optional user-provided vocabulary for level 3, incorporated where it fits naturally; no example terms are hardcoded.
+- `--dry-run`: prints the profile without saving it.
+
+### search-memory.php
+
+Searches an NPC's long-term memories the way a dialogue line does and prints
+every candidate with its scores, marking which reach the fixed threshold.
+Useful to check what an NPC remembers: each candidate shows its relevance
+score, every bonus and the resulting rank. The thresholds and weights are
+fixed. `memory.recall.limit` still caps how many pass into a prompt. Read
+only; at the end it prints how long each step took.
+
+```
+php tests/search-memory.php <npc> <term or terms...> [--after-reply] [--no-minime] [--at=<gamets>] [--playthrough=<id>] [--show=10]
+    [--now=<gamets>] [--location=<location_id>] [--with=<character_id,...>] [--mood=<word>]
+php tests/search-memory.php <npc> --list [--show=50]
+```
+
+- `<npc>`, `<terms>`: the NPC and the text to search for. Options may go anywhere.
+- `--after-reply`: uses the fixed post-reply hybrid threshold, 0.65, as the
+  search after the reply does.
+- `--no-minime`: searches by full-text rank only, without MiniMe.
+- `--at`: newest game time a memory may have (default: no limit).
+- `--now`: game time of the line, for the recency bonus (default: the
+  playthrough's newest event).
+- `--location`, `--with`, `--mood`: the scene's location ID, the other NPCs'
+  character IDs and the NPC's current mood, for the place, people and emotion
+  bonuses.
+- `--playthrough`: playthrough id (default: the active one).
+- `--show`: how many rows to print (default 10, or 50 with `--list`).
+- `--list`: prints the NPC's newest memories instead of searching.
+
+## TTS
+
+### tts-request-example.php
+
+Produces one line of speech (`femalenord` voice) through TTS connector #4 and
+prints the audio file path, size and duration. Shows the async
+`open` / `process` / `close` lifecycle. No parameters.
+
+```
+php tests/tts-request-example.php
+```
+
+### tts-connector-update-example.php
+
+Shows how to change a stored record: loads TTS connector #4, replaces its
+metadata (toggling `extra_parameters_enabled`) and saves it. **It changes the
+real database**; the original metadata is in the seed migration
+`core/dbmanager/migrations/Version20261027163000.php`. No parameters.
+
+```
+php tests/tts-connector-update-example.php
+```

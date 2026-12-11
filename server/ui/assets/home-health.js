@@ -1,0 +1,215 @@
+/**
+ * Home service status, alerts and the overall status pill. Reads cheap server checks and saved settings only: it
+ * never calls an AI provider, the game or a worker on load. Test LLM is the one live check and runs only when pressed.
+ * Optional services that are not set up show as "Not set up" or "Off", never as errors.
+ */
+(() => {
+    'use strict';
+    if (window.ChimEditorRedirecting) return;
+    const root = document.querySelector('.home-page');
+    const grid = root?.querySelector('[data-home-health]');
+    if (!grid) return;
+    const list = root.querySelector('[data-home-actions]');
+    const overall = root.querySelector('[data-home-overall]');
+    const activity = root.querySelector('[data-home-activity]');
+    const ui = root.dataset.uiBase, apiRoot = root.dataset.apiRoot, apiEdit = root.dataset.apiBase;
+    const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const controller = new AbortController();
+    let disposed = false;
+    window.addEventListener('pagehide', event => { if (!event.persisted) { disposed = true; controller.abort(); } });
+
+    // A failed read resolves to {ok:false}; only an aborted page resolves to null.
+    const read = async url => {
+        const response = await fetch(url, {signal: controller.signal, cache: 'no-store', headers: {Accept: 'application/json'}});
+        let data = null;
+        try { data = await response.json(); } catch { /* non-JSON answer: treated as unavailable */ }
+        return {ok: response.ok, status: response.status, data};
+    };
+    const quiet = promise => promise.catch(error => (error.name === 'AbortError' ? null : {ok: false, status: 0, data: null}));
+
+    const tiles = new Map([...grid.querySelectorAll('[data-health]')].map(tile => [tile.dataset.health, tile]));
+    const set = (key, state, value, sub = '') => {
+        const tile = tiles.get(key);
+        if (!tile || disposed) return;
+        tile.dataset.state = state;
+        tile.querySelector('[data-value]').textContent = value;
+        tile.querySelector('[data-sub]').textContent = sub;
+    };
+
+    // Alerts: problems and setup gaps, most urgent first, each with the page that fixes it.
+    const actions = new Map();
+    const rank = {error: 0, warn: 1, info: 2};
+    let settled = false;
+    const action = (key, state, title, detail, href, label) => { actions.set(key, {state, title, detail, href, label}); paint(); };
+    const clear = key => { if (actions.delete(key)) paint(); };
+    const paint = () => {
+        if (disposed) return;
+        const items = [...actions.values()].sort((a, b) => rank[a.state] - rank[b.state]);
+        list.hidden = items.length === 0;
+        list.innerHTML = items.map(item => `<li data-state="${item.state}"><div><strong>${escape(item.title)}</strong><span>${escape(item.detail)}</span></div>`
+            + (item.href ? `<a class="hd-btn hd-btn-small" href="${escape(ui + item.href)}">${escape(item.label)}</a>` : '') + '</li>').join('');
+        // One overall verdict for the hero: problems first, then setup suggestions, then all good.
+        const problems = items.filter(item => item.state !== 'info').length;
+        let state = 'pending', text = 'Checking…';
+        if (items.some(item => item.state === 'error')) { state = 'error'; text = problems === 1 ? '1 problem' : problems + ' problems'; }
+        else if (problems) { state = 'warn'; text = problems === 1 ? '1 thing needs attention' : problems + ' things need attention'; }
+        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'All systems go'; }
+        overall.dataset.state = state;
+        overall.querySelector('[data-overall-text]').textContent = text;
+    };
+
+    const ago = iso => {
+        const time = Date.parse(iso);
+        if (!Number.isFinite(time)) return null;
+        const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
+        if (minutes < 1) return 'just now';
+        if (minutes < 60) return minutes + ' min ago';
+        const hours = Math.round(minutes / 60);
+        if (hours < 48) return hours + ' h ago';
+        return Math.round(hours / 24) + ' days ago';
+    };
+
+    // Server tile: the application and database health routes together.
+    const server = Promise.all([quiet(read(apiRoot + '/health')), quiet(read(apiRoot + '/health/db'))]).then(([app, db]) => {
+        if (!app || !db) return;
+        const appOk = app.ok && app.data?.status === 'ok', dbOk = db.ok && db.data?.database === 'ok';
+        const build = typeof app.data?.server?.version === 'string' ? app.data.server.version : '';
+        if (appOk && dbOk) set('server', 'ok', 'Online', 'Database connected');
+        else if (!appOk) {
+            set('server', 'error', 'Not responding', build);
+            action('server', 'error', 'The CHIM server is not answering', 'Check that DwemerDistro services are running.', '/?section=control&tab=srvlogs', 'Server Logs');
+        } else {
+            set('server', 'error', 'Database down', 'PostgreSQL unavailable');
+            action('database', 'error', 'The database is unavailable', 'CHIM cannot read or save anything until PostgreSQL is running.', '/?section=control&tab=srvlogs', 'Server Logs');
+        }
+    });
+
+    // Saved settings decide the connector tiles. A missing optional connector is "Not set up", not an error.
+    const connector = async (entity, id) => {
+        if (id === null || id === undefined || id === '' || Number(id) <= 0) return null;
+        const result = await quiet(read(apiEdit + '/' + entity + '/' + encodeURIComponent(String(id))));
+        return result?.ok && result.data?.item ? result.data.item : false;
+    };
+    let llmSelected = null, outcomes = null;
+    const paintLlm = () => {
+        if (!llmSelected || !outcomes) return;
+        const day = outcomes.periods?.['24h'];
+        if (!day || !Number.isSafeInteger(day.total)) return;
+        if (day.total === 0) { set('llm', 'set', llmSelected, 'No requests today'); clear('llm-failures'); return; }
+        const sub = Math.round(day.completed / day.total * 100) + '% ok · ' + day.total + (day.total === 1 ? ' request' : ' requests') + ' today';
+        // A few failures are normal; a high share means the model or its key is not working.
+        if (day.failed > 0 && day.failed / day.total >= .2) {
+            set('llm', 'warn', llmSelected, sub);
+            action('llm-failures', 'warn', day.failed + ' AI requests failed today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
+        } else {
+            set('llm', 'ok', llmSelected, sub);
+            clear('llm-failures');
+        }
+    };
+    root.addEventListener('chimhome:outcomes', event => { outcomes = event.detail; paintLlm(); });
+
+    const connectors = quiet(read(apiEdit + '/config')).then(async result => {
+        if (!result) return;
+        if (!result.ok || !Array.isArray(result.data?.items)) {
+            for (const key of ['llm', 'tts', 'stt', 'bgl']) set(key, 'off', 'Unknown', 'Settings could not be read');
+            return;
+        }
+        const settings = new Map(result.data.items.map(entry => [entry.key, entry.value]));
+        const mode = String(settings.get('llm.conversation_mode') ?? 'standard');
+        const slot = mode === 'rotate' ? 'standard' : mode;
+        const [llm, tts, stt] = await Promise.all([
+            connector('llm-connector', settings.get('dialogue.connector.' + slot)),
+            connector('tts-connector', settings.get('tts.npc_connector_id')),
+            connector('stt-connector', settings.get('stt.connector_id')),
+        ]);
+        if (disposed) return;
+        if (llm) {
+            llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
+            set('llm', 'set', llmSelected, mode + ' mode');
+            paintLlm();
+        } else {
+            set('llm', 'warn', 'Not set up', 'NPCs cannot reply');
+            action('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
+        }
+        if (tts) set('tts', 'set', tts.label || tts.driver, tts.driver);
+        else {
+            set('tts', 'off', 'Not set up', 'Text only');
+            action('tts', 'info', 'Give your NPCs a voice', 'No voice service is selected, so NPC lines are text only. PocketTTS is recommended.', '/configuration?tab=ttscfg', 'Voices');
+        }
+        if (stt) set('stt', 'set', stt.label || stt.driver, stt.driver);
+        else set('stt', 'off', 'Not set up', 'Optional');
+        const bglOn = settings.get('bgl.enabled') === true || settings.get('bgl.enabled') === 'true';
+        set('bgl', bglOn ? 'ok' : 'off', bglOn ? 'On' : 'Off', bglOn ? 'NPCs live between visits' : 'Optional');
+        if (bglOn) root.addEventListener('chimhome:summary', event => {
+            const count = event.detail?.bgl_roster?.count;
+            if (Number.isSafeInteger(count)) set('bgl', count > 0 ? 'ok' : 'warn', 'On', count + ' NPCs enrolled');
+        });
+    });
+    const keys = quiet(read(apiRoot + '/health/api-keys-configured')).then(result => {
+        if (result?.ok && result.data?.api_keys_configured === 0) {
+            action('keys', 'warn', 'No API keys saved', 'Cloud AI services need a key; local services do not.', '/configuration?tab=keys', 'API Keys');
+        }
+    });
+
+    // Game: the latest recorded event of the active playthrough. Recorded activity, not a live connection.
+    const game = new Promise(resolve => {
+        root.addEventListener('chimhome:playthrough', event => {
+            const detail = event.detail ?? {};
+            if (detail.error) set('game', 'off', 'Unknown', 'Playthrough not read');
+            else if (!detail.scope) {
+                set('game', 'off', 'Not running', 'No playthrough yet');
+                action('game', 'info', 'Start Skyrim', 'Load a save with the CHIM plugin installed; Home fills in as you play.', null, '');
+            } else {
+                const when = detail.lastRecordedAt ? ago(detail.lastRecordedAt) : null;
+                const minutes = detail.lastRecordedAt ? (Date.now() - Date.parse(detail.lastRecordedAt)) / 60000 : Infinity;
+                if (minutes <= 10) {
+                    set('game', 'ok', 'Playing', 'Last event ' + when);
+                    if (activity) { activity.textContent = 'Playing now'; activity.dataset.state = 'ok'; }
+                } else if (when) {
+                    set('game', 'set', 'Idle', 'Last event ' + when);
+                    if (activity) { activity.textContent = 'Last played ' + when; activity.dataset.state = 'idle'; }
+                } else set('game', 'off', 'No events yet', 'Load a save');
+            }
+            resolve();
+        }, {once: true});
+    });
+    const gameTimeout = new Promise(resolve => setTimeout(() => {
+        if (tiles.get('game')?.dataset.state === 'pending') set('game', 'off', 'Unknown', 'Playthrough not read');
+        resolve();
+    }, 15000));
+
+    // Locations: raises an alert only when the game should send its location export again. Older servers lack the route.
+    const locations = quiet(read(apiRoot + '/locations/sync-status')).then(result => {
+        const data = result?.data;
+        if (!result?.ok || data?.type !== 'locations.sync_status' || !data.needs_sync) return;
+        const reasons = {
+            empty: 'No game locations synced',
+            never_exported: 'Locations never exported',
+            load_order_changed: 'Load order changed since the last location export',
+        };
+        action('locations', 'warn', reasons[data.reason] ?? 'Locations need a sync', 'Load a save so the game sends its location export again.', '/configuration?tab=locations', 'Locations');
+    });
+
+    Promise.all([server, connectors, keys, locations, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+
+    // Test LLM: one short request to the saved dialogue model, only when pressed.
+    const test = root.querySelector('[data-health-test]'), testResult = root.querySelector('[data-health-test-result]');
+    test?.setAttribute('title', 'Sends one short request to the dialogue model');
+    test?.addEventListener('click', async () => {
+        if (disposed || test.disabled) return;
+        test.disabled = true; testResult.textContent = 'Testing…';
+        const result = await quiet(read(apiRoot + '/health/llm'));
+        if (disposed || !result) return;
+        test.disabled = false;
+        const tile = tiles.get('llm');
+        if (result.ok && result.data?.llm === 'ok') {
+            testResult.textContent = 'AI answered ✓';
+            clear('llm-test');
+            if (tile) { tile.dataset.state = 'ok'; tile.querySelector('[data-sub]').textContent = 'Test passed just now'; }
+        } else {
+            testResult.textContent = 'Test failed';
+            if (tile) { tile.dataset.state = 'error'; tile.querySelector('[data-sub]').textContent = 'Test failed just now'; }
+            action('llm-test', 'error', 'The AI model did not answer', 'Check the connector, its API key and the request log.', '/?section=control&tab=requests', 'Request Logs');
+        }
+    });
+})();
