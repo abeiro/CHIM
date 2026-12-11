@@ -36,12 +36,19 @@
  *
  *   CHIM_TEST_DATABASE_URL=... php tests/memory-eval.php [--minime=<url>] [--dataset=<file>]
  *       [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]
+ *       [--embed-tags] [--rerank=<url> [--rerank-pass=<p,p,...>]]
  *
  * --minime   MiniMe base URL (default: CHIM_MINIME_URL, else http://127.0.0.1:8082)
  * --cache    embedding cache (default: chim-memory-eval-cache.json in the temp directory)
  * --json     writes this run's results, for a later --compare
  * --compare  prints what changed against the results of an earlier run
  * --show     which questions to print in detail (default: failures)
+ * --embed-tags   embeds each memory's text followed by "Tags: <tags>" instead of the text alone
+ * --rerank       a cross-encoder service (POST {query, documents} -> {scores} from 0 to 1) that
+ *                re-scores every candidate with the question; prints, for each --rerank-pass
+ *                value (default 0.1,0.3,0.5,0.7), the totals when only candidates at or above it
+ *                pass ("rerank"), and when the usual passing memories are kept only at or above
+ *                it and ordered by it ("filter")
  */
 declare(strict_types=1);
 
@@ -58,7 +65,8 @@ use Chim\Tests\Workers\Support\WorkerDatabase;
 require __DIR__ . '/bootstrap.php';
 
 const EVAL_USAGE = "Usage: CHIM_TEST_DATABASE_URL=... php tests/memory-eval.php [--minime=<url>] [--dataset=<file>]"
-    . " [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]\n";
+    . " [--cache=<file>] [--json=<file>] [--compare=<file>] [--show=failures|all|none]"
+    . " [--embed-tags] [--rerank=<url> [--rerank-pass=<p,p,...>]]\n";
 // Memories and questions happen at midday, so day boundaries never fall between them.
 const MIDDAY = 5000000;
 const POSITIVE = ['hit', 'wrong', 'miss'];
@@ -119,15 +127,20 @@ try {
         $keys[storeMemory($database, $memory + ['with' => []], $owner, [$owner], 1, "private-{$memory['key']}")] = $memory['key'];
     }
 
-    $texts = $database->connection->fetchAllKeyValue('SELECT id, text FROM core_memory');
-    foreach ($texts as $id => $text) {
-        $vector = cachedEmbedding($cache, $client, (string) $text);
-        Memory::saveEmbedding((int) $id, Memory::EMBEDDING_DIMENSIONS, $vector, Memory::EMBEDDING_MODEL);
+    $rows = $database->connection->fetchAllAssociative('SELECT id, text, tags FROM core_memory');
+    $texts = array_column($rows, 'text', 'id');
+    foreach ($rows as $row) {
+        $input = isset($options['embed-tags']) && $row['tags'] !== '' ? "{$row['text']}\nTags: {$row['tags']}" : (string) $row['text'];
+        $vector = cachedEmbedding($cache, $client, $input);
+        Memory::saveEmbedding((int) $row['id'], Memory::EMBEDDING_DIMENSIONS, $vector, Memory::EMBEDDING_MODEL);
     }
 
     $manager = new MemoryManager(null, false);
     $limit = ConfigManager::getMemoryRecallLimit();
+    $rerankUrl = is_string($options['rerank'] ?? null) ? $options['rerank'] : null;
+    $rerankPasses = array_map('floatval', explode(',', (string) ($options['rerank-pass'] ?? '0.1,0.3,0.5,0.7')));
     $results = [];
+    $reranked = [];
     foreach ($dataset['questions'] as $question) {
         $intent = cachedIntent($cache, $client, $question['text']);
         $scored = [];
@@ -139,6 +152,14 @@ try {
             );
         }
         $results[$question['id']] = grade($question, $scored, $keys, $limit, $intent);
+        if ($rerankUrl !== null) {
+            $scores = rerankScores($rerankUrl, $question['text'], array_column($scored, 'text'));
+            foreach ($rerankPasses as $pass) {
+                foreach (['rerank', 'filter'] as $mode) {
+                    $reranked["{$mode} {$pass}"][$question['id']] = grade($question, withRerank($scored, $scores, $pass, $mode), $keys, $limit, $intent);
+                }
+            }
+        }
     }
     file_put_contents($cacheFile, json_encode($cache));
 
@@ -147,6 +168,15 @@ try {
     if (is_string($options['json'] ?? null)) {
         file_put_contents($options['json'], json_encode(['summary' => $summary, 'questions' => $results], JSON_PRETTY_PRINT));
         echo "\nResults written to {$options['json']}\n";
+    }
+    if ($reranked !== []) {
+        printf("\nWith the reranker (%s):\n%-13s %-8s %-6s %-6s %-6s %-6s %s\n", $rerankUrl, 'mode pass', 'answered', 'top', 'wrong', 'none', 'clean', 'unrelated  mrr');
+        foreach ($reranked as $label => $variant) {
+            $all = summarize($dataset['questions'], $variant)['all'];
+            printf("%-13s %-8d %-6d %-6d %-6d %-6s %s  %.3f\n", $label, $all['hit'], $all['top'], $all['wrong'], $all['miss'],
+                "{$all['clean']}/" . ($all['clean'] + $all['false'] + $all['leak']), ratio($all['unrelated'], $all['returned']),
+                $all['ranked'] === 0 ? 0 : $all['reciprocal'] / $all['ranked']);
+        }
     }
     if (is_string($options['compare'] ?? null)) {
         printComparison(json_decode((string) file_get_contents($options['compare']), true, 32, JSON_THROW_ON_ERROR), $summary, $results);
@@ -259,6 +289,56 @@ function cachedIntent(array &$cache, MiniMeClient $client, string $text): Dialog
     }
 
     return new DialogueIntent($cache[$key]['trigger'], null, $cache[$key]['embedding']);
+}
+
+/**
+ * Asks the rerank service how well each document answers the query, from 0 to 1, in the documents' order.
+ *
+ * @param list<string> $documents
+ * @return list<float>
+ */
+function rerankScores(string $url, string $query, array $documents): array
+{
+    if ($documents === []) {
+        return [];
+    }
+    $handle = curl_init(rtrim($url, '/') . '/rerank');
+    curl_setopt_array($handle, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['query' => $query, 'documents' => $documents]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $answer = json_decode((string) curl_exec($handle), true);
+    if (!is_array($answer['scores'] ?? null) || count($answer['scores']) !== count($documents)) {
+        throw new RuntimeException('The rerank service gave no scores.');
+    }
+
+    return array_map('floatval', $answer['scores']);
+}
+
+/**
+ * Returns the candidates scored by the reranker, best first.
+ *
+ * "rerank": a candidate passes when its rerank score reaches $pass, whatever its usual score.
+ * "filter": a candidate passes when it passed as usual and its rerank score reaches $pass.
+ *
+ * @param array<int, array<string, mixed>> $scored
+ * @param list<float> $scores Rerank score of each candidate, in $scored's order.
+ * @return array<int, array<string, mixed>>
+ */
+function withRerank(array $scored, array $scores, float $pass, string $mode): array
+{
+    $reranked = [];
+    foreach (array_values($scored) as $position => $memory) {
+        $reaches = $scores[$position] >= $pass;
+        $reranked[] = ['score' => $scores[$position], 'threshold' => $pass,
+            'passes' => $mode === 'rerank' ? $reaches : $memory['passes'] && $reaches] + $memory;
+    }
+    usort($reranked, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
+
+    return $reranked;
 }
 
 /**
