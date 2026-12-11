@@ -1,0 +1,274 @@
+<?php
+
+/**
+ * Tests the global vanilla gesture catalog: its 36 donor variants, the playable cues and the pick, against PostgreSQL.
+ *
+ * The table is built by its own migration, not the mapping, so the checks
+ * that keep an untried or recordless variant from being enabled are tested too.
+ */
+declare(strict_types=1);
+
+namespace Chim\Tests\Dialogue;
+
+use Chim\Core\Entities\System\GestureVariant;
+use Chim\Managers\DialogueManager\ResolvedGesture;
+use Chim\Migrations\Version20261122203000;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Schema\Schema;
+use Doctrine\Migrations\Exception\AbortMigration;
+use LogicException;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
+
+final class GestureCatalogTest extends TestCase
+{
+    private ?PostgresTestSchema $schema = null;
+
+    /**
+     * Builds the catalog table with its migration in a temporary schema, or skips without PostgreSQL.
+     */
+    protected function setUp(): void
+    {
+        $this->schema = PostgresTestSchema::create();
+        if ($this->schema === null) {
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        // The schema tool made the table from the mapping; the migration's own table carries the checks.
+        $this->schema->connection->executeStatement('DROP TABLE core_gesture_variant');
+        $this->runMigration('up');
+    }
+
+    /**
+     * Drops the temporary schema.
+     */
+    protected function tearDown(): void
+    {
+        $this->schema?->drop();
+    }
+
+    /**
+     * All 36 donor variants are stored once, disabled and pending, with their provenance.
+     */
+    public function testStoresAllDonorVariantsDisabledAndPending(): void
+    {
+        $variants = GestureVariant::all();
+
+        $this->assertCount(36, $variants);
+        $this->assertSame(range(1, 36), array_map(static fn (GestureVariant $v): int => $v->getDonorRow(), $variants));
+        foreach ($variants as $variant) {
+            $this->assertFalse($variant->isEnabled(), $variant->getDonorIdentity());
+            $this->assertFalse($variant->isPlayable(), $variant->getDonorIdentity());
+            $this->assertSame(GestureVariant::STATUS_PENDING, $variant->getQualificationStatus());
+            $this->assertNotSame('', $variant->getQualificationNote());
+        }
+        $byMatch = [];
+        foreach ($variants as $variant) {
+            $byMatch[$variant->getRecordMatch()][] = $variant->getDonorIdentity();
+        }
+        $this->assertSame(['SarcasticMove', 'HappyDialogue', 'AngryDialogue'], $byMatch[GestureVariant::MATCH_EVENT_ONLY]);
+        $this->assertSame(
+            ['NervousDialogue', 'NervousDialogue1', 'NervousDialogue2', 'NervousDialogue3', 'HandOnChinGesture'],
+            $byMatch[GestureVariant::MATCH_ABSENT]
+        );
+        $this->assertCount(28, $byMatch[GestureVariant::MATCH_EDITOR_ID]);
+
+        $expressive = GestureVariant::findByDonorIdentity('SarcasticMove');
+        $this->assertSame('IdleDialogueExpressiveStart', $expressive->getDonorEvent());
+        $this->assertSame('TalkingExpressive', $expressive->getRecordEditorId());
+        $this->assertSame('Skyrim.esm', $expressive->getPlugin());
+        $this->assertSame('0002A060', $expressive->getLocalFormId());
+        $chin = GestureVariant::findByDonorIdentity('HandOnChinGesture');
+        $this->assertNull($chin->getPlugin());
+        $this->assertNull($chin->getLocalFormId());
+        $this->assertNull($chin->getRecordEditorId());
+    }
+
+    /**
+     * The three cues the answer already allows keep their meaning, and only equivalent variants share a cue.
+     */
+    public function testKeepsExistingCueMeaningsAndGroupsOnlyEquivalentVariants(): void
+    {
+        $cues = [];
+        foreach (GestureVariant::all() as $variant) {
+            $cues[$variant->getCueKey()][] = $variant->getDonorIdentity();
+        }
+
+        $this->assertCount(29, $cues);
+        $this->assertSame(['PointClose'], $cues['point_hand']);
+        $this->assertSame(['Applause1', 'Applause2', 'Applause3', 'Applause4'], $cues['applause']);
+        $this->assertSame(['ArmsRaised'], $cues['hands_up']);
+        $this->assertSame(['ApplauseSarcastic'], $cues['applause_sarcastic']);
+        $this->assertSame(['PointFar', 'PointFar2'], $cues['point_far']);
+        $this->assertSame(['NervousDialogue', 'NervousDialogue1', 'NervousDialogue2', 'NervousDialogue3'], $cues['nervous_talk']);
+        $this->assertSame(['Nervous'], $cues['nervous']);
+        $shared = array_filter($cues, static fn (array $donors): bool => count($donors) > 1);
+        $this->assertSame(['nervous_talk', 'applause', 'point_far'], array_keys($shared));
+    }
+
+    /**
+     * Nothing can be played until an author qualifies and enables a variant.
+     */
+    public function testOffersNoCueBeforeQualification(): void
+    {
+        $this->assertSame([], GestureVariant::enabledCueKeys());
+        $this->assertNull(GestureVariant::pickForCue('applause'));
+        $this->assertNull(GestureVariant::pickForCue('point_hand'));
+
+        $this->expectException(LogicException::class);
+        GestureVariant::findByDonorIdentity('Applause1')->resolvedGesture();
+    }
+
+    /**
+     * The database refuses to enable a pending variant or one without a stock record.
+     */
+    public function testRefusesToEnableAnUntriedOrRecordlessVariant(): void
+    {
+        $connection = $this->schema->connection;
+        foreach (['Applause1', 'HandOnChinGesture'] as $donor) {
+            $status = $donor === 'Applause1' ? 'pending' : 'qualified';
+            try {
+                $connection->executeStatement(
+                    'UPDATE core_gesture_variant SET enabled = TRUE, qualification_status = :status WHERE donor_identity = :donor',
+                    ['status' => $status, 'donor' => $donor]
+                );
+                $this->fail("{$donor} was enabled.");
+            } catch (DriverException $exception) {
+                $this->assertStringContainsString('core_gesture_variant_enabled_check', $exception->getMessage());
+            }
+        }
+        $this->assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM core_gesture_variant WHERE enabled'));
+    }
+
+    /**
+     * Once qualified and enabled, a cue is offered and one of its playable variants is picked.
+     */
+    public function testPicksOneQualifiedVariantOfAnEnabledCue(): void
+    {
+        $this->qualifyAndEnable(['Applause1', 'Applause3', 'SarcasticMove']);
+        $this->schema->connection->executeStatement(
+            "UPDATE core_gesture_variant SET qualification_status = 'qualified' WHERE donor_identity = 'Applause2'"
+        );
+
+        $this->assertSame(['applause', 'sarcastic_move'], GestureVariant::enabledCueKeys());
+        $this->assertSame(['applause'], GestureVariant::enabledCueKeys(1));
+        $picked = [];
+        $randomizer = new Randomizer(new Mt19937(7));
+        for ($i = 0; $i < 40; $i++) {
+            $picked[GestureVariant::pickForCue('applause', $randomizer)->getDonorIdentity()] = true;
+        }
+        ksort($picked);
+        $this->assertSame(['Applause1', 'Applause3'], array_keys($picked));
+
+        $this->assertSame(
+            ['cue' => 'applause', 'variant' => 'Applause3', 'event' => 'IdleApplaud4', 'plugin' => 'Skyrim.esm', 'form_id' => '000D8732'],
+            GestureVariant::findByDonorIdentity('Applause3')->resolvedGesture()
+        );
+        $this->assertSame('event_only', GestureVariant::pickForCue('sarcastic_move')->getRecordMatch());
+        $this->assertNull(GestureVariant::pickForCue('hands_up'));
+        $this->assertNull(GestureVariant::pickForCue('Applause'));
+        $this->assertNull(GestureVariant::pickForCue("applause' OR 1=1"));
+    }
+
+    /**
+     * An opted-in direct audio line receives the picked record; other lines do not.
+     */
+    public function testDeliversAResolvedGestureOnlyForAnOptedInDirectLine(): void
+    {
+        $this->qualifyAndEnable(['Applause3']);
+        $input = [
+            'type' => 'dialogue.request',
+            ResolvedGesture::REQUEST_FIELD => true,
+            'dialogue' => ['input_mode' => 'voice'],
+            'routing' => ['target_mode' => 'direct'],
+        ];
+        $line = static fn (array $request, mixed $cue, bool $audio = true, bool $multipart = false, bool $bound = false, int $index = 0): ?array =>
+            ResolvedGesture::forDeliveredLine($request, $cue, $index, '00000014', '00000014', $audio, $multipart, $bound);
+
+        $this->assertSame(
+            ['cue' => 'applause', 'variant' => 'Applause3', 'event' => 'IdleApplaud4', 'plugin' => 'Skyrim.esm', 'form_id' => '000D8732'],
+            $line($input, 'applause')
+        );
+        $silent = $input;
+        unset($silent[ResolvedGesture::REQUEST_FIELD]);
+        $this->assertNull($line($silent, 'applause'));
+        $this->assertNull($line($input, 'applause', audio: false));
+        $this->assertNull($line($input, 'applause', multipart: true));
+        $this->assertNull($line($input, 'applause', bound: true));
+        $this->assertNull($line($input, 'applause', bound: ResolvedGesture::actionBound('toast', false, false, false)));
+        $this->assertNull($line($input, 'applause', index: 1));
+        $this->assertNull($line($input, 'wave_hand'));
+        $this->assertNull($line($input, 'point_hand'));
+        $grouped = $input;
+        $grouped['routing']['target_mode'] = 'group';
+        $this->assertNull($line($grouped, 'applause'));
+    }
+
+    /**
+     * Running the migration again keeps authored edits and only restores missing donor variants.
+     */
+    public function testRunningTheMigrationAgainKeepsAuthoredEdits(): void
+    {
+        $connection = $this->schema->connection;
+        $this->qualifyAndEnable(['ArmsRaised']);
+        $connection->executeStatement(
+            "UPDATE core_gesture_variant SET record_match = 'equivalent', record_editor_id = 'IdleChinTest', plugin = 'Skyrim.esm', "
+            . "local_form_id = '00ABCDEF', qualification_note = 'Proven equivalent.' WHERE donor_identity = 'HandOnChinGesture'"
+        );
+        $connection->executeStatement("DELETE FROM core_gesture_variant WHERE donor_identity = 'Laugh'");
+
+        $this->runMigration('up');
+
+        $this->assertSame(36, (int) $connection->fetchOne('SELECT COUNT(*) FROM core_gesture_variant'));
+        $this->assertSame(['hands_up'], GestureVariant::enabledCueKeys());
+        $chin = GestureVariant::findByDonorIdentity('HandOnChinGesture');
+        $this->assertSame(GestureVariant::MATCH_EQUIVALENT, $chin->getRecordMatch());
+        $this->assertSame('00ABCDEF', $chin->getLocalFormId());
+        $this->assertSame('Proven equivalent.', $chin->getQualificationNote());
+        $laugh = GestureVariant::findByDonorIdentity('Laugh');
+        $this->assertFalse($laugh->isEnabled());
+        $this->assertSame('00075C5F', $laugh->getLocalFormId());
+    }
+
+    /**
+     * Undoing the migration is refused once a variant carries in-game qualification.
+     */
+    public function testUndoingTheMigrationIsRefusedAfterQualification(): void
+    {
+        $this->qualifyAndEnable(['Salute']);
+
+        $this->expectException(AbortMigration::class);
+        $this->runMigration('down');
+    }
+
+    /**
+     * Marks the given donor variants qualified and enabled, as an author would after trying them in the game.
+     *
+     * @param list<string> $donors
+     */
+    private function qualifyAndEnable(array $donors): void
+    {
+        foreach ($donors as $donor) {
+            $this->schema->connection->executeStatement(
+                "UPDATE core_gesture_variant SET qualification_status = 'qualified', enabled = TRUE, updated_at = NOW() "
+                . 'WHERE donor_identity = :donor',
+                ['donor' => $donor]
+            );
+        }
+    }
+
+    /**
+     * Runs one direction of the catalog migration's SQL on the temporary schema.
+     */
+    private function runMigration(string $direction): void
+    {
+        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261122203000.php';
+        $migration = new Version20261122203000($this->schema->connection, new NullLogger());
+        $migration->{$direction}(new Schema());
+        foreach ($migration->getSql() as $query) {
+            $this->schema->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
+        }
+    }
+}

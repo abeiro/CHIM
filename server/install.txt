@@ -1,0 +1,295 @@
+CHIM Evolution Installation
+============================
+
+This document describes a local Apache, PHP, PostgreSQL, and WebSocket
+installation.
+
+
+1. Requirements
+---------------
+
+Install the following software:
+
+- PHP 8.4 or newer
+- PHP PDO and PostgreSQL extensions
+- PHP GD extension with JPEG, PNG and WebP support for gallery appearance picture conversion
+- Apache 2.4 or newer
+- Composer
+- PostgreSQL
+
+On Debian or Ubuntu, the PHP extensions can be installed with:
+
+    sudo apt install php-cli php-pgsql php-gd
+
+
+2. Install PHP dependencies
+---------------------------
+
+Change to the project directory and install the Composer dependencies:
+
+    cd /var/www/html/chim
+    composer install
+
+
+3. Configure PostgreSQL
+-----------------------
+
+Create a PostgreSQL database and user, then grant the user access to the
+database.
+
+Copy the configuration template:
+
+    cp config/config.inc.tmpl.php config/config.inc.php
+
+Edit config/config.inc.php and set:
+
+- host
+- port
+- database
+- username
+- password
+
+The internal_api setting should point to the notification server:
+
+    'internal_api' => 'http://127.0.0.1:8079',
+
+The database connection is configured with SSL disabled for local use.
+
+
+4. Configure Apache
+-------------------
+
+Make sure the project directory is available as:
+
+    http://localhost/chim/
+
+Enable the Apache modules required by the front controller and WebSocket
+proxy:
+
+    sudo a2enmod rewrite
+    sudo a2enmod proxy
+    sudo a2enmod proxy_http
+    sudo a2enmod proxy_wstunnel
+    sudo systemctl restart apache2
+
+The Apache virtual host must allow overrides for the project directory. For
+example:
+
+    <Directory /var/www/html/chim>
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+The project .htaccess file routes requests through index.php and proxies:
+
+    ws://localhost/chim/ws
+
+to the local notification WebSocket server on port 8090.
+
+
+5. Start the notification server
+---------------------------------
+
+Start the notification server from the project directory:
+
+    php bin/notify-server.php
+
+The server provides:
+
+- WebSocket listener: 0.0.0.0:8090
+- Internal HTTP API: 127.0.0.1:8079
+
+Keep this process running while using the application. A process manager
+such as systemd can be added later for automatic startup.
+
+Start the worker supervisor the same way, in a second terminal:
+
+    php bin/worker-supervisor.php
+
+It keeps running the background workers (NPC memories, deferred plugin
+events) and needs the pcntl extension of the command-line PHP. Only one runs
+at a time; stop it with Ctrl+C or SIGTERM.
+
+
+6. Stamp the build and verify the installation
+-----------------------------------------------
+
+Before live use, record which revision of the code is installed. No
+packaging script does this yet. From the project directory run:
+
+    cd /var/www/html/chim
+    rev="$(git rev-parse --short=12 HEAD)" && [ -n "$rev" ] \
+        && printf '{"version":"git-%s"}\n' "$rev" > build-info.json.tmp \
+        && mv build-info.json.tmp build-info.json
+
+If git fails (not a checkout, or git is missing) nothing is written and an
+earlier stamp, if any, stays; fix the checkout and run it again.
+
+Run it again after every update of the checkout (for example after git
+pull); otherwise the server keeps naming the earlier revision. Without the
+file the server reports its version as "unknown". See api/v1/HEALTH.md.
+
+Open the application:
+
+    http://localhost/chim/
+
+Check the basic application health endpoint:
+
+    curl http://localhost/chim/api/v1/health
+
+Expected response, with the revision from the stamp:
+
+    {"status":"ok","server":{"version":"git-be9d6b8c1f2a","protocol":1,"min_client_protocol":1}}
+
+Check the PostgreSQL connection:
+
+    curl http://localhost/chim/api/v1/health/db
+
+Check the notification server connection:
+
+    curl http://localhost/chim/api/v1/health/internal
+
+Check the notification server directly:
+
+    curl http://127.0.0.1:8079/health
+
+The WebSocket endpoint is:
+
+    ws://localhost/chim/ws
+
+
+7. Diagnostic journal
+---------------------
+
+Server failures can be appended to a journal outside the application tree.
+The fixed installation path is /var/log/chim-diagnostics. Keep it outside
+all web document roots and Apache aliases. The application uses the path
+only when the directory is provisioned directly, without a symlink. A
+missing directory disables the optional journal. An unavailable provisioned
+sink reports a fixed warning through PHP's error log and requests continue.
+
+Create it before use and give it to the shared group of the web server, the
+notification server, and the worker supervisor. The directory needs the
+set-group bit so files created by either account stay in that group:
+
+    sudo mkdir -p /var/log/chim-diagnostics
+    sudo chgrp chim /var/log/chim-diagnostics
+    sudo chmod 2770 /var/log/chim-diagnostics
+
+Replace chim with the shared group those accounts already use. New files are
+mode 0660. The current journal is events.jsonl. It rotates at 8 MiB and three
+older files are kept: events.jsonl.1, events.jsonl.2, and events.jsonl.3.
+events.lock is the cross-user lock. Do not delete or replace it while a
+server process is running. state.json, incident, and identity-http.txt,
+identity-notify.txt, and identity-worker.txt are internal cursors.
+
+The Server Logs reader may read only the journal files above. Each line is
+one JSON object with timestamp (UTC), event, severity, component, reason and message. It may
+also include request_id, message_id, chain_id, session_id, llm_log_id,
+connector_id, and, only for the codes that define them, role, version, worker,
+or count. Lines use fixed sentences. Ignore a partial last line. Do not follow
+paths in the journal; it does not store any. Routine message queueing and
+announcing are not journaled (they are DEBUG lines in the application log), so
+failures stay within the journal's retention.
+
+Logs and retention:
+
+- Application log level: set 'log_level' (error, warn, info, debug) in
+  config/config.inc.php, or the CHIM_LOG_LEVEL environment variable. PHP-FPM
+  pools with clear_env = yes need env[CHIM_LOG_LEVEL] to pass the variable.
+- Runtime text logs (PHP, PHP-FPM, Apache, notification server, worker
+  supervisor) are not rotated by chim. Install
+  examples/services/chim-logrotate as /etc/logrotate.d/chim, adjusting the
+  directory to your runtime.
+- LLM request log: set 'llm_request_log_retention_days' to delete older
+  entries, and run bin/log-maintenance.php daily
+  (examples/services/chim-log-maintenance.cron). 0, the default, keeps every
+  entry, because the AI Responses page, ratings and replays read them; rated
+  entries are always kept.
+- Apache access log: static UI assets make up most of its lines. To leave them
+  out, mark them and log everything else:
+
+      SetEnvIf Request_URI "^/chim/ui/assets/" chim_static
+      CustomLog /path/to/apache-access.log "%h %t %m %U %>s" env=!chim_static
+
+- Development and test runs: run scripts and tests against the runtime with
+  their own error log (for example php -d error_log=/tmp/chim-dev.log ...)
+  so they do not mix into the server's PHP log. Server Logs tags PHP log lines
+  that come from code outside the installation as component "dev-run".
+
+
+8. Configuration and credentials
+--------------------------------
+
+config/config.inc.php contains local database credentials and is excluded
+from version control. Never commit real passwords or other private
+credentials. Use config/config.inc.tmpl.php as the shareable configuration
+template.
+
+Managed release updates use an official stable release and an
+operator-provisioned host lifecycle. See SERVER-RELEASES.md for setup,
+discovery, apply and recovery.
+
+
+9. LAN and WSL configuration access
+-----------------------------------
+
+On the server itself, open the configuration UI at localhost. When the
+browser connects to a WSL or LAN address, use an authenticated HTTPS
+virtual host. Connector tests accept the web server's verified login
+(REMOTE_USER and AUTH_TYPE in PHP). The network address and request
+headers do not supply that login.
+
+Use a dedicated, TLS-enabled virtual host for the browser UI and its API
+requests. Require a login for the entire virtual host, including requests
+routed through index.php. Keep the password file outside the document root.
+On Debian, enable the authentication and TLS modules alongside the modules
+from section 4. Then create the password file.
+
+    sudo apt install apache2-utils
+    sudo a2enmod auth_basic authn_file ssl
+    sudo install -d -m 755 /etc/chim
+    sudo htpasswd -c /etc/chim/config.htpasswd config
+    sudo chown root:www-data /etc/chim/config.htpasswd
+    sudo chmod 640 /etc/chim/config.htpasswd
+
+Use -c only when creating the password file. Add later users without it.
+Example for a separate HTTPS port, with a certificate trusted by the browser
+and valid for the name or address in the URL.
+
+    Listen 8443 https
+    <VirtualHost *:8443>
+        ServerName chim.lan
+        DocumentRoot /var/www/html
+        SSLEngine on
+        SSLCertificateFile /etc/chim/chim.lan.crt
+        SSLCertificateKeyFile /etc/chim/chim.lan.key
+
+        <Directory /var/www/html/chim>
+            AllowOverride All
+            Require all granted
+        </Directory>
+
+        <Location />
+            AuthType Basic
+            AuthName "CHIM configuration"
+            AuthUserFile /etc/chim/config.htpasswd
+            Require valid-user
+        </Location>
+    </VirtualHost>
+
+Check the configuration with sudo apache2ctl configtest and reload the
+service. Open https://chim.lan:8443/chim/ui/configuration and sign in.
+Keep the browser and its API calls on the same scheme, host and port.
+Serve TLS on this virtual host so the application sees that same origin.
+
+The game does not send the web password. Keep its existing listener
+separate. Bind it to loopback for a local game client. If the client
+connects over WSL or LAN, restrict that listener to the game client in the
+host firewall. Anyone who can reach that listener can also reach its
+configuration UI.
+
+An HTTP 401 asks for the web-server login. A 403 forbidden from the test
+means the request reached chim without a verified login or direct localhost
+access. A 403 invalid_origin means the request failed the test's same-origin
+checks. Reopen the configuration UI at its own address and retry.

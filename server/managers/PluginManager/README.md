@@ -1,0 +1,108 @@
+# PluginManager
+
+Loads, runs and manages server plugins (the successor of the old `ext/`
+plugins). Authors should read CHIM_4 `docs/plugins/`;
+this page describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
+
+## Pieces
+
+| Class | Role |
+| --- | --- |
+| `Api\*` | The public API plugins program against: `PluginInterface`, `PluginRegistrar`, `PluginContext`, `InstallablePlugin`, `Hooks`, `PluginApi`. Everything else here is internal. |
+| `ManifestReader`, `PluginManifest` | Read and check `plugin.json`, reporting every problem together (`InvalidManifestException`). |
+| `VersionConstraint` | Composer-style SemVer ranges (`^`, `~`, `>=`, `||`...). |
+| `PluginManager` | Lifecycle: `scan()`, `enable()`, `disable()`, `upgrade()`, `uninstall()`, `changeSettings()`, `describe()`, failure counting (`record()`), `rebuildRegistry()`, and for sync `installCopy()`, `markAbsent()` and `resume()`. Used by `bin/plugins.php` and `/api/v1/plugins`. |
+| `PluginRegistry` | The compiled `cache/plugins.php`: enabled plugins in load order with their hooks, autoload folders and settings, a `generation` the worker supervisor watches, and every known plugin's version, wire state and source for health. |
+| `PluginSync`, `PluginSyncException` | Installing from the game mod: the sync answer, the file list and chunked file uploads into the plugin store, and the install request (`api/v1/plugins-sync.php`). |
+| `PluginStatus` | Maps a row to the state, code and reason the game reads. |
+| `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
+| `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
+| `GuardedWorker` | Wraps a plugin's worker so its exceptions count as plugin failures. |
+| `HostStore`, `HostDatabase` | The context's data services: `core_plugin_store`, and SQL or a plugin EntityManager on its `plugin_` tables. NPC data goes through `HostContext`. All of it reaches the database through the `PluginData` system entity. |
+| `PluginMigrator` | Checks and runs a plugin's `migrations/*.sql` (recorded in `core_plugin_migrations`) and undoes them on a full uninstall. |
+| `PluginLoader` | Registers a plugin's PSR-4 autoloader and creates its entry class. |
+| `PluginWebFolder` | API 1.9: serves a plugin's `web` folder at `/ui/plugin/<id>/web/` for `ui/public/index.php`: keeps each path inside the folder, sends static files and runs PHP files with `Api\PluginWebRequest` and the context `PluginHost::contextOf()` returns. |
+| `HostRegistrar`, `HostContext` | What one plugin receives while it registers. |
+| `Api\Payload\*` | The immutable value of each hook. |
+
+State is stored in `core_plugins` through the `Plugin` system entity.
+Its `source` says where the active copy came from: `bundled` for a folder in
+chim's `plugins/`, `mod` for a copy the game uploaded, which lives in the
+plugin store (`/var/lib/chim/plugins/<id>/<folder hash>/`, or
+`CHIM_PLUGIN_STORE`) and is named by `store_path` and `folder_hash`.
+`scan()` never touches `mod` rows; sync does. `user_disabled` keeps the
+user's "off" across syncs, `state_reason` holds the reason code the game
+shows, and `last_seen_at` the last sync that listed the plugin.
+
+## Installing from the game mod
+
+1. `POST /api/v1/plugins/sync` holds a database advisory lock. For each
+   listed folder it reports the game's own error or missing plugins, resumes
+   the active copy when the hash matches, keeps a newer bundled copy, and
+   otherwise puts the id in `need` and opens `.incoming/<id>-<hash>/` for it.
+   Every `mod` row the game did not list goes through `markAbsent()`: off with
+   reason `absent`, data kept, or back to the bundled folder of the same id.
+2. The game sends its generated file list, then the files chim lacks
+   (`PluginSync::upload()`); files the active copy already holds with the
+   same hash are copied.
+3. The install request checks every hash, moves the copy into the store and
+   calls `installCopy()`. That runs the older copy's undo files for a
+   downgrade (refused without them), the migrations and `install()` or
+   `upgrade()` in one transaction, then enables the plugin unless the user
+   or chim switched it off. A failure leaves the previous copy active. The
+   copy it replaced stays until the next switch, so work started on it can
+   finish.
+
+## How a hook runs
+
+1. Core code calls `PluginHost::shared()->filter(Hooks::TTS_TEXT, $payload)`.
+2. The host reads the compiled registry once per process. Plugins that did
+   not declare the hook are not loaded at all.
+3. The first time one of its hooks fires, a plugin's entry class is
+   created and `register()` runs. Using a hook that is unknown, of the wrong
+   kind, or missing from the manifest stops that plugin for the process.
+4. Handlers run by priority (lower first), then load order (required
+   plugins first), then registration order. Each runs in its own
+   `try/catch`; a failed filter is skipped, a filter that returns another class
+   is discarded, and handlers over 50 ms are logged.
+5. Each failure is logged and counted in `core_plugins`. Five failures in
+   ten minutes switch the plugin to `auto_disabled` and rebuild the
+   registry; the running process stops calling it immediately.
+
+Routes under `/api/v1/plugin/<id>/` go to `PluginHost::handleRoute()`,
+which loads that plugin only. `api/index.php` runs `app.boot` and
+`api.request` before choosing a route, then includes `api/routes.php`, and
+buffers the output for `api.response` only when a plugin uses it and the
+route does not answer the DLL early. API scripts read their body through
+`Chim\Lib\RequestBody` so a changed body reaches them.
+
+Deferred events cannot be notified directly. `defer()` stores one row per
+enabled plugin that declared the hook, without loading any plugin, and
+the `plugin-events` worker (`workers/PluginEvents`) delivers each row
+with `deliver()`: delivered rows are deleted, failed ones wait 1, 2, 4…
+minutes and are given up after 5 attempts, and rows of plugins that are no
+longer enabled are dropped. `WorkerRegistry` lists plugin workers as
+`<id>:<name>` from the compiled registry, and loads the plugin only when
+one is created. The worker supervisor rereads that list whenever the
+registry's generation changes. Actions are filters on `dialogue.context.sections` (adding to
+the `actions` section). A legacy provider is told through `chosen()`. A
+versioned one is told through `execute()` after its declared arguments check
+out; `invokeOfferedAction()` is the only call. A name that fails during
+registration is dropped, and a failed `register()` drops every name that
+plugin reserved.
+
+## States
+
+`disabled` (new plugins start here), `enabled`, `auto_disabled`,
+`needs_upgrade` (the folder holds a newer version), `invalid` (bad manifest,
+failed install, or an older version than installed), `incompatible` (another
+API or PHP version), `missing` (folder removed). Only `disabled` and
+`auto_disabled` can be enabled. A user's `disable` also sets
+`user_disabled`; `enable` clears it. A plugin cannot be enabled before the
+plugins it requires, nor disabled while an enabled plugin requires it.
+
+## NPC data and tables
+
+Plugin data on NPCs lives only in `core_npc.plugins_data`, one key per
+plugin id. Save points copy the whole NPC row, so this column follows
+saves and loads without plugin code. Plugin tables are named `plugin_<id>_*`.

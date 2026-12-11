@@ -1,0 +1,758 @@
+<?php
+
+/**
+ * Reads the game record Gameplay Dynamic Oghma learns from, and writes its rows, contact days and cursors.
+ *
+ * Gameplay rows live in core_oghma_update with source 'gameplay' and a kind
+ * (knows, fact or spread); see Version20261205090000. Every write here is a
+ * plain insert or a cursor move; the worker runs a batch of them inside one
+ * short database-only transaction that holds the active playthrough
+ * (PlaythroughDAO::withActivePlaythrough()), so a load cannot rewind in the
+ * middle of it. Rows are never edited; the only change is a suppression.
+ */
+declare(strict_types=1);
+
+namespace Chim\Core\DbManager\Dao;
+
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use LogicException;
+
+final class OghmaGameplayDAO
+{
+    public const KIND_KNOWS = 'knows';
+    public const KIND_FACT = 'fact';
+    public const KIND_SPREAD = 'spread';
+    private const GAME_DAY = 10000000;
+
+    // The event types the rules read; any other event is read only for its party.
+    public const EVENT_TYPES = ['dialogue', 'menu_dialogue', 'bgl.conversation', 'npc.action', 'player.action', 'location', 'book.read'];
+    // A line still waiting to be spoken holds the cursor this long (real time); an older one is passed over.
+    private const PENDING_HOLD_SECONDS = 600;
+
+    private static ?EntityManagerInterface $entityManager = null;
+
+    /**
+     * Configures the shared DAO with the application's EntityManager.
+     */
+    public static function configure(EntityManagerInterface $entityManager): void
+    {
+        self::$entityManager = $entityManager;
+    }
+
+    /**
+     * Returns the playthrough's cursors, creating them at zero, and locks them until the transaction ends.
+     *
+     * @return array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int,
+     *     last_bgl_letter_id: int, last_party: list<int>}
+     */
+    public static function lockState(string $playthroughId): array
+    {
+        $connection = self::connection();
+        $connection->executeStatement(
+            'INSERT INTO core_oghma_gameplay_state (playthrough_id) VALUES (:playthrough) ON CONFLICT (playthrough_id) DO NOTHING',
+            ['playthrough' => $playthroughId]
+        );
+        $row = $connection->fetchAssociative(
+            'SELECT last_event_id, last_milestone_id, last_relationship_change_id, last_bgl_encounter_id, last_bgl_letter_id, last_party '
+            . 'FROM core_oghma_gameplay_state WHERE playthrough_id = :playthrough FOR UPDATE',
+            ['playthrough' => $playthroughId]
+        );
+
+        return [
+            'last_event_id' => (int) ($row['last_event_id'] ?? 0),
+            'last_milestone_id' => (int) ($row['last_milestone_id'] ?? 0),
+            'last_relationship_change_id' => (int) ($row['last_relationship_change_id'] ?? 0),
+            'last_bgl_encounter_id' => (int) ($row['last_bgl_encounter_id'] ?? 0),
+            'last_bgl_letter_id' => (int) ($row['last_bgl_letter_id'] ?? 0),
+            'last_party' => array_values(array_filter(array_map('intval', self::jsonIds($row['last_party'] ?? null)), static fn (int $id): bool => $id > 0)),
+        ];
+    }
+
+    /**
+     * Moves the playthrough's cursors.
+     *
+     * @param array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int,
+     *     last_bgl_letter_id: int, last_party: list<int>} $state
+     */
+    public static function saveState(string $playthroughId, array $state): void
+    {
+        self::connection()->executeStatement(
+            'UPDATE core_oghma_gameplay_state SET last_event_id = :event, last_milestone_id = :milestone, '
+            . 'last_relationship_change_id = :relationship, last_bgl_encounter_id = :encounter, last_bgl_letter_id = :letter, '
+            . 'last_party = CAST(:party AS jsonb), updated_at = CURRENT_TIMESTAMP WHERE playthrough_id = :playthrough',
+            [
+                'playthrough' => $playthroughId,
+                'event' => $state['last_event_id'],
+                'milestone' => $state['last_milestone_id'],
+                'relationship' => $state['last_relationship_change_id'],
+                'encounter' => $state['last_bgl_encounter_id'],
+                'letter' => $state['last_bgl_letter_id'],
+                'party' => json_encode(array_values($state['last_party']), JSON_THROW_ON_ERROR),
+            ]
+        );
+    }
+
+    /**
+     * Returns the Background Life fights after $afterId, oldest first, stopping before one still being resolved.
+     *
+     * A fight still pending holds the cursor until it is two game days older than $nowGamets; then it is passed over.
+     * A failed fight is returned as such and only moves the cursor.
+     *
+     * @return list<array{id: int, gamets: int, state: string, result: ?string, winning_side: ?string, initiator: int, target: int,
+     *     participants: list<array{character_id: int, side: string, outcome: ?string}>}>
+     */
+    public static function fightsAfter(string $playthroughId, int $afterId, int $nowGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT e.encounter_id, e.gamets, e.state, e.result, e.winning_side, e.initiator_character_id, e.target_character_id, '
+            . "(SELECT json_agg(json_build_object('character_id', p.character_id, 'side', p.side, 'outcome', p.applied_outcome) ORDER BY p.participant_id) "
+            . 'FROM core_bgl_encounter_participant p WHERE p.encounter_id = e.encounter_id) AS participants '
+            . 'FROM core_bgl_encounter e WHERE e.playthrough_id = :playthrough AND e.encounter_id > :after ORDER BY e.encounter_id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit]
+        );
+        $fights = [];
+        foreach ($rows as $row) {
+            $state = (string) $row['state'];
+            $final = in_array($state, ['applied', 'loot_pending', 'complete', 'failed'], true);
+            if (!$final && (int) $row['gamets'] > $nowGamets - 2 * self::GAME_DAY) {
+                break;
+            }
+            $participants = [];
+            foreach (self::jsonList($row['participants']) as $participant) {
+                $participants[] = [
+                    'character_id' => (int) ($participant['character_id'] ?? 0),
+                    'side' => (string) ($participant['side'] ?? ''),
+                    'outcome' => isset($participant['outcome']) ? (string) $participant['outcome'] : null,
+                ];
+            }
+            $fights[] = [
+                'id' => (int) $row['encounter_id'],
+                'gamets' => (int) $row['gamets'],
+                'state' => $final ? $state : 'abandoned',
+                'result' => $row['result'] === null ? null : (string) $row['result'],
+                'winning_side' => $row['winning_side'] === null ? null : (string) $row['winning_side'],
+                'initiator' => (int) $row['initiator_character_id'],
+                'target' => (int) $row['target_character_id'],
+                'participants' => $participants,
+            ];
+        }
+
+        return $fights;
+    }
+
+    /**
+     * Returns the Background Life letters after $afterId between two NPCs, oldest first, stopping before one not yet delivered.
+     *
+     * A letter still stored holds the cursor until it is two game days older than $nowGamets; then it is passed over.
+     *
+     * @return list<array{id: int, gamets: int, author: ?int, recipient: ?int, delivered: bool}>
+     */
+    public static function lettersAfter(string $playthroughId, int $afterId, int $nowGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, gamets, author_character_id, recipient_character_id, delivery FROM core_bgl_letter '
+            . 'WHERE playthrough_id = :playthrough AND id > :after ORDER BY id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit]
+        );
+        $letters = [];
+        foreach ($rows as $row) {
+            $delivered = (string) $row['delivery'] !== 'stored';
+            if (!$delivered && (int) $row['gamets'] > $nowGamets - 2 * self::GAME_DAY) {
+                break;
+            }
+            $letters[] = [
+                'id' => (int) $row['id'],
+                'gamets' => (int) $row['gamets'],
+                'author' => $row['author_character_id'] === null ? null : (int) $row['author_character_id'],
+                'recipient' => $row['recipient_character_id'] === null ? null : (int) $row['recipient_character_id'],
+                'delivered' => $delivered,
+            ];
+        }
+
+        return $letters;
+    }
+
+    /**
+     * Returns a stored book's title and text, or null when there is no such book.
+     *
+     * @return array{title: string, content: string}|null
+     */
+    public static function book(int $bookId): ?array
+    {
+        $row = self::connection()->fetchAssociative('SELECT title, content FROM core_book WHERE id = :id', ['id' => $bookId]);
+
+        return $row === false ? null : ['title' => (string) $row['title'], 'content' => (string) $row['content']];
+    }
+
+    /**
+     * Tells whether the playthrough had an event at this location before the given event.
+     */
+    public static function visitedBefore(string $playthroughId, int $locationId, int $eventId): bool
+    {
+        return self::connection()->fetchOne(
+            'SELECT 1 FROM core_context_event WHERE playthrough_id = :playthrough AND location_id = :location AND id < :event LIMIT 1',
+            ['playthrough' => $playthroughId, 'location' => $locationId, 'event' => $eventId]
+        ) !== false;
+    }
+
+    /**
+     * Counts, up to $cap, the events, deaths and relationship changes after the playthrough's cursors.
+     */
+    public static function pendingCount(string $playthroughId, int $cap): int
+    {
+        $value = self::connection()->fetchOne(
+            'SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM core_context_event e WHERE e.playthrough_id = :playthrough '
+            . 'AND e.id > COALESCE(s.last_event_id, 0) AND ' . self::eventFilter('e') . ' LIMIT :cap) a) '
+            . "+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind = 'actor_death' "
+            . 'AND m.milestone_id > COALESCE(s.last_milestone_id, 0) LIMIT :cap) b) '
+            . '+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_relationship_change c WHERE c.playthrough_id = :playthrough '
+            . 'AND c.id > COALESCE(s.last_relationship_change_id, 0) AND c.target_character_id > 0 LIMIT :cap) c) '
+            . 'FROM (SELECT 1) one LEFT JOIN core_oghma_gameplay_state s ON s.playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId, 'cap' => $cap]
+        );
+
+        return min($cap, (int) $value);
+    }
+
+    /**
+     * Returns the events after $afterId the rules read, oldest first, stopping before a line still waiting to be spoken.
+     *
+     * Lines that were cancelled are returned too, so the cursor passes them; the worker skips them.
+     *
+     * @return list<array{id: int, event_type: string, gamets: int, gametm: int, dialogue_status: ?string,
+     *     characters_present: list<array<string, mixed>>, party: list<array<string, mixed>>, location_id: ?int,
+     *     payload: array<string, mixed>}>
+     */
+    public static function eventsAfter(string $playthroughId, int $afterId, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT e.id, e.event_type, e.gamets, e.gametm, e.dialogue_status, e.characters_present, e.party, e.location_id, e.payload, '
+            . "(e.dialogue_status = 'pending' AND e.recorded_at > CURRENT_TIMESTAMP - make_interval(secs => :hold)) AS waiting "
+            . 'FROM core_context_event e WHERE e.playthrough_id = :playthrough AND e.id > :after AND ' . self::eventFilter('e')
+            . ' ORDER BY e.id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit, 'hold' => self::PENDING_HOLD_SECONDS]
+        );
+        $events = [];
+        foreach ($rows as $row) {
+            if ((bool) $row['waiting']) {
+                break;
+            }
+            $events[] = [
+                'id' => (int) $row['id'],
+                'event_type' => (string) $row['event_type'],
+                'gamets' => (int) $row['gamets'],
+                'gametm' => (int) $row['gametm'],
+                'dialogue_status' => $row['dialogue_status'] === null ? null : (string) $row['dialogue_status'],
+                'characters_present' => self::jsonList($row['characters_present']),
+                'party' => self::jsonList($row['party']),
+                'location_id' => $row['location_id'] === null ? null : (int) $row['location_id'],
+                'payload' => self::jsonObject($row['payload']),
+            ];
+        }
+
+        return $events;
+    }
+
+    /**
+     * Returns the reported deaths after $afterId of NPCs with an article, oldest first, with the article's topic.
+     *
+     * A death of a base record without an article only moves the cursor (topic null).
+     *
+     * @return list<array{milestone_id: int, gamets: int, gametm: int, topic: ?string}>
+     */
+    public static function deathsAfter(string $playthroughId, int $afterId, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT m.milestone_id, m.gamets, m.gametm, (SELECT s.topic FROM core_game_files p '
+            . 'JOIN core_oghma_subject s ON s.plugin = p.canonical_name AND right(upper(s.formid), 6) = m.subject_form_id '
+            . 'WHERE lower(p.reported_name) = lower(m.subject_plugin) ORDER BY s.topic LIMIT 1) AS topic '
+            . "FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind = 'actor_death' AND m.milestone_id > :after "
+            . 'ORDER BY m.milestone_id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'milestone_id' => (int) $row['milestone_id'],
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+            'topic' => $row['topic'] === null ? null : (string) $row['topic'],
+        ], $rows);
+    }
+
+    /**
+     * Returns the relationship changes after $afterId between two NPCs, oldest first, stopping before a recent unsettled one.
+     *
+     * An unsettled change may still be confirmed, so it holds the cursor for a while; an older one is passed over.
+     *
+     * @return list<array{id: int, source: int, target: int, settled: bool, after_affinity: ?int, after_type: ?string, game_time: int}>
+     */
+    public static function relationshipChangesAfter(string $playthroughId, int $afterId, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT id, source_character_id, target_character_id, settled, after_affinity, after_type, COALESCE(game_time, 0) AS game_time, '
+            . '(NOT settled AND created_at > LOCALTIMESTAMP - make_interval(secs => :hold)) AS waiting '
+            . 'FROM core_relationship_change WHERE playthrough_id = :playthrough AND id > :after AND target_character_id > 0 '
+            . 'ORDER BY id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit, 'hold' => self::PENDING_HOLD_SECONDS]
+        );
+        $changes = [];
+        foreach ($rows as $row) {
+            if ((bool) $row['waiting']) {
+                break;
+            }
+            $changes[] = [
+                'id' => (int) $row['id'],
+                'source' => (int) $row['source_character_id'],
+                'target' => (int) $row['target_character_id'],
+                'settled' => (bool) $row['settled'],
+                'after_affinity' => $row['after_affinity'] === null ? null : (int) $row['after_affinity'],
+                'after_type' => $row['after_type'] === null ? null : (string) $row['after_type'],
+                'game_time' => max(0, (int) $row['game_time']),
+            ];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * Returns each NPC's stored name and the topics of its own articles (sorted), by character ID.
+     *
+     * @param list<int> $characterIds
+     * @return array<int, array{name: string, topics: list<string>}>
+     */
+    public static function npcs(array $characterIds): array
+    {
+        $characterIds = array_values(array_unique(array_filter($characterIds, static fn (int $id): bool => $id > 0)));
+        if ($characterIds === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT n.character_id, n.canonical_name, (SELECT string_agg(DISTINCT s.topic, \',\' ORDER BY s.topic) FROM core_npc_actor a '
+            . 'JOIN core_oghma_subject s ON s.plugin = a.base_plugin AND s.formid = a.base_formid WHERE a.character_id = n.character_id) AS topics '
+            . 'FROM core_npc n WHERE n.character_id IN (:ids)',
+            ['ids' => $characterIds],
+            ['ids' => ArrayParameterType::INTEGER]
+        );
+        $npcs = [];
+        foreach ($rows as $row) {
+            $npcs[(int) $row['character_id']] = [
+                'name' => (string) $row['canonical_name'],
+                'topics' => $row['topics'] === null ? [] : explode(',', (string) $row['topics']),
+            ];
+        }
+
+        return $npcs;
+    }
+
+    /**
+     * Returns the characters whose base records an article is about, by topic.
+     *
+     * @param list<string> $topics
+     * @return array<string, list<int>>
+     */
+    public static function charactersForTopics(array $topics): array
+    {
+        if ($topics === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT s.topic, a.character_id FROM core_oghma_subject s '
+            . 'JOIN core_npc_actor a ON a.base_plugin = s.plugin AND a.base_formid = s.formid WHERE s.topic IN (:topics) ORDER BY 1, 2',
+            ['topics' => array_values(array_unique($topics))],
+            ['topics' => ArrayParameterType::STRING]
+        );
+        $byTopic = [];
+        foreach ($rows as $row) {
+            $byTopic[(string) $row['topic']][] = (int) $row['character_id'];
+        }
+
+        return $byTopic;
+    }
+
+    /**
+     * Returns each location's name and its hold's name (null outside a hold), by location ID.
+     *
+     * @param list<int> $locationIds
+     * @return array<int, array{name: string, hold: ?string}>
+     */
+    public static function places(array $locationIds): array
+    {
+        $locationIds = array_values(array_unique($locationIds));
+        if ($locationIds === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT l.location_id, l.name, h.name AS hold FROM core_location l '
+            . 'LEFT JOIN core_location h ON h.location_id = l.hold_location_id WHERE l.location_id IN (:ids)',
+            ['ids' => $locationIds],
+            ['ids' => ArrayParameterType::INTEGER]
+        );
+        $places = [];
+        foreach ($rows as $row) {
+            $places[(int) $row['location_id']] = ['name' => (string) $row['name'], 'hold' => $row['hold'] === null ? null : (string) $row['hold']];
+        }
+
+        return $places;
+    }
+
+    /**
+     * Records that two NPCs had a contact of this kind on this game day; true when the day is new.
+     */
+    public static function addContact(string $playthroughId, int $a, int $b, string $kind, int $gameDay, int $eventId): bool
+    {
+        return self::connection()->executeStatement(
+            'INSERT INTO core_oghma_gameplay_contact (playthrough_id, a_character_id, b_character_id, kind, game_day, source_event_id) '
+            . 'VALUES (:playthrough, :a, :b, :kind, :day, :event) ON CONFLICT DO NOTHING',
+            ['playthrough' => $playthroughId, 'a' => min($a, $b), 'b' => max($a, $b), 'kind' => $kind, 'day' => $gameDay, 'event' => $eventId]
+        ) === 1;
+    }
+
+    /**
+     * Counts the game days on which two NPCs had a contact of this kind.
+     */
+    public static function contactDays(string $playthroughId, int $a, int $b, string $kind): int
+    {
+        return (int) self::connection()->fetchOne(
+            'SELECT COUNT(*) FROM core_oghma_gameplay_contact WHERE playthrough_id = :playthrough AND a_character_id = :a '
+            . 'AND b_character_id = :b AND kind = :kind',
+            ['playthrough' => $playthroughId, 'a' => min($a, $b), 'b' => max($a, $b), 'kind' => $kind]
+        );
+    }
+
+    /**
+     * Returns the gameplay name tags already on each level of an article, active or suppressed.
+     *
+     * @return array{basic: list<string>, advanced: list<string>}
+     */
+    public static function knownTags(string $playthroughId, string $topic): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT basic_tags, advanced_tags FROM core_oghma_update WHERE playthrough_id = :playthrough AND gameplay_kind = 'knows' "
+            . 'AND topic = :topic',
+            ['playthrough' => $playthroughId, 'topic' => $topic]
+        );
+        $tags = ['basic' => [], 'advanced' => []];
+        foreach ($rows as $row) {
+            foreach (['basic', 'advanced'] as $level) {
+                if ($row[$level . '_tags'] !== null) {
+                    $tags[$level][] = (string) $row[$level . '_tags'];
+                }
+            }
+        }
+
+        return $tags;
+    }
+
+    /**
+     * Adds one knows edge: a name tag on one level of an article; false when the edge is already stored.
+     *
+     * @param array<string, mixed> $provenance
+     */
+    public static function addKnows(string $playthroughId, string $topic, string $level, string $tag, int $gamets, int $gametm, ?int $eventId, array $provenance): bool
+    {
+        if (!in_array($level, ['basic', 'advanced'], true)) {
+            throw new LogicException('A knows edge is basic or advanced.');
+        }
+
+        return self::connection()->executeStatement(
+            'INSERT INTO core_oghma_update (playthrough_id, gamets, gametm, topic, ' . $level . '_tags, source, gameplay_kind, '
+            . "source_event_id, provenance) VALUES (:playthrough, :gamets, :gametm, :topic, :tag, 'gameplay', 'knows', :event, CAST(:provenance AS jsonb)) "
+            . 'ON CONFLICT DO NOTHING',
+            [
+                'playthrough' => $playthroughId, 'gamets' => $gamets, 'gametm' => $gametm, 'topic' => $topic, 'tag' => $tag,
+                'event' => $eventId, 'provenance' => json_encode($provenance, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]
+        ) === 1;
+    }
+
+    /**
+     * Adds one fact at the basic level of an article, readable by its audience tags; returns its ID.
+     *
+     * @param array<string, mixed> $provenance
+     */
+    public static function addFact(
+        string $playthroughId,
+        string $topic,
+        string $text,
+        string $audience,
+        int $gamets,
+        int $gametm,
+        ?int $eventId,
+        ?int $milestoneId,
+        array $provenance
+    ): int {
+        return (int) self::connection()->fetchOne(
+            'INSERT INTO core_oghma_update (playthrough_id, milestone_id, gamets, gametm, topic, basic_text, audience_tags, source, '
+            . "gameplay_kind, source_event_id, provenance) VALUES (:playthrough, :milestone, :gamets, :gametm, :topic, :text, :audience, 'gameplay', "
+            . "'fact', :event, CAST(:provenance AS jsonb)) RETURNING update_id",
+            [
+                'playthrough' => $playthroughId, 'milestone' => $milestoneId, 'gamets' => $gamets, 'gametm' => $gametm, 'topic' => $topic,
+                'text' => $text, 'audience' => $audience, 'event' => $eventId,
+                'provenance' => json_encode($provenance, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]
+        );
+    }
+
+    /**
+     * Counts the gameplay facts written on an article between two game times (one game day), suppressed ones included.
+     */
+    public static function factsBetween(string $playthroughId, string $topic, int $fromGamets, int $toGamets): int
+    {
+        return (int) self::connection()->fetchOne(
+            "SELECT COUNT(*) FROM core_oghma_update WHERE playthrough_id = :playthrough AND gameplay_kind = 'fact' AND topic = :topic "
+            . 'AND gamets >= :from AND gamets < :to',
+            ['playthrough' => $playthroughId, 'topic' => $topic, 'from' => $fromGamets, 'to' => $toGamets]
+        );
+    }
+
+    /**
+     * Returns the active death facts about one person, oldest first: the update, its kind of death and its event key.
+     *
+     * @return list<array{update_id: int, topic: string, death: string, event_key: string}>
+     */
+    public static function deathFacts(string $playthroughId, string $victimTopic): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT update_id, topic, provenance ->> 'death' AS death, provenance ->> 'event_key' AS event_key FROM core_oghma_update "
+            . "WHERE playthrough_id = :playthrough AND gameplay_kind = 'fact' AND status = 'active' AND provenance ->> 'rule' = 'death' "
+            . "AND provenance ->> 'subject_topic' = :victim ORDER BY update_id",
+            ['playthrough' => $playthroughId, 'victim' => $victimTopic]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'update_id' => (int) $row['update_id'],
+            'topic' => (string) $row['topic'],
+            'death' => (string) $row['death'],
+            'event_key' => (string) $row['event_key'],
+        ], $rows);
+    }
+
+    /**
+     * Tells whether the quest rules already wrote the plain death line of an NPC (rule subject-death, before deaths moved here).
+     */
+    public static function hasQuestDeathLine(string $playthroughId, string $victimTopic): bool
+    {
+        return self::connection()->fetchOne(
+            "SELECT 1 FROM core_oghma_update WHERE playthrough_id = :playthrough AND source = 'rule' AND rule_id = 'subject-death' "
+            . "AND topic = :topic AND status = 'active' LIMIT 1",
+            ['playthrough' => $playthroughId, 'topic' => $victimTopic]
+        ) !== false;
+    }
+
+    /**
+     * Suppresses gameplay rows, such as a plain death line a fuller one replaces.
+     *
+     * @param list<int> $updateIds
+     */
+    public static function suppress(string $playthroughId, array $updateIds): void
+    {
+        if ($updateIds === []) {
+            return;
+        }
+        self::connection()->executeStatement(
+            "UPDATE core_oghma_update SET status = 'suppressed' WHERE playthrough_id = :playthrough AND source = 'gameplay' "
+            . "AND status = 'active' AND update_id IN (:ids)",
+            ['playthrough' => $playthroughId, 'ids' => $updateIds],
+            ['ids' => ArrayParameterType::INTEGER]
+        );
+    }
+
+    /**
+     * Returns the active facts written since $sinceGamets that have spread steps still to come, oldest first.
+     *
+     * @return list<array{update_id: int, topic: string, gamets: int, source_event_id: ?int, milestone_id: ?int,
+     *     provenance: array<string, mixed>, steps: list<string>}>
+     */
+    public static function factsToSpread(string $playthroughId, int $sinceGamets, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT f.update_id, f.topic, f.gamets, f.source_event_id, f.milestone_id, f.provenance, '
+            . "(SELECT string_agg(s.provenance ->> 'step', ',') FROM core_oghma_update s WHERE s.parent_update_id = f.update_id "
+            . "AND s.gameplay_kind = 'spread') AS steps FROM core_oghma_update f WHERE f.playthrough_id = :playthrough "
+            . "AND f.gameplay_kind = 'fact' AND f.status = 'active' AND f.gamets >= :since AND jsonb_exists(f.provenance, 'spread') "
+            . 'ORDER BY f.gamets, f.update_id LIMIT :limit',
+            ['playthrough' => $playthroughId, 'since' => $sinceGamets, 'limit' => $limit]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'update_id' => (int) $row['update_id'],
+            'topic' => (string) $row['topic'],
+            'gamets' => (int) $row['gamets'],
+            'source_event_id' => $row['source_event_id'] === null ? null : (int) $row['source_event_id'],
+            'milestone_id' => $row['milestone_id'] === null ? null : (int) $row['milestone_id'],
+            'provenance' => self::jsonObject($row['provenance']),
+            'steps' => $row['steps'] === null ? [] : explode(',', (string) $row['steps']),
+        ], $rows);
+    }
+
+    /**
+     * Adds one spread step to a fact: more audience tags from a game time on; false when that step is already stored.
+     */
+    public static function addSpread(
+        string $playthroughId,
+        int $parentId,
+        string $topic,
+        string $tags,
+        int $gamets,
+        ?int $eventId,
+        ?int $milestoneId,
+        string $step
+    ): bool {
+        return self::connection()->executeStatement(
+            'INSERT INTO core_oghma_update (playthrough_id, milestone_id, gamets, gametm, topic, audience_tags, source, gameplay_kind, '
+            . "parent_update_id, source_event_id, provenance) VALUES (:playthrough, :milestone, :gamets, 0, :topic, :tags, 'gameplay', 'spread', "
+            . ':parent, :event, CAST(:provenance AS jsonb)) ON CONFLICT DO NOTHING',
+            [
+                'playthrough' => $playthroughId, 'milestone' => $milestoneId, 'gamets' => $gamets, 'topic' => $topic, 'tags' => $tags,
+                'parent' => $parentId, 'event' => $eventId,
+                'provenance' => json_encode(['rule' => 'spread', 'step' => $step], JSON_THROW_ON_ERROR),
+            ]
+        ) === 1;
+    }
+
+    /**
+     * Describes the active playthrough's Gameplay Dynamic Oghma for its admin page: rows by kind and status, and how
+     * far the worker has read; null without an active playthrough.
+     *
+     * @return array{playthrough_id: string, rows: array<string, array<string, int>>, contact_days: int,
+     *     last_event_id: int, latest_event_id: int, latest_gamets: int, updated_at: ?string}|null
+     */
+    public static function status(): ?array
+    {
+        $connection = self::connection();
+        $playthrough = $connection->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        if (!is_string($playthrough)) {
+            return null;
+        }
+        $rows = [];
+        foreach ($connection->fetchAllAssociative(
+            "SELECT gameplay_kind, status, COUNT(*) AS n FROM core_oghma_update WHERE playthrough_id = :p AND source = 'gameplay' GROUP BY 1, 2",
+            ['p' => $playthrough]
+        ) as $row) {
+            $rows[(string) $row['gameplay_kind']][(string) $row['status']] = (int) $row['n'];
+        }
+        $state = $connection->fetchAssociative(
+            'SELECT last_event_id, updated_at FROM core_oghma_gameplay_state WHERE playthrough_id = :p',
+            ['p' => $playthrough]
+        );
+
+        return [
+            'playthrough_id' => $playthrough,
+            'rows' => $rows,
+            'contact_days' => (int) $connection->fetchOne('SELECT COUNT(*) FROM core_oghma_gameplay_contact WHERE playthrough_id = :p', ['p' => $playthrough]),
+            'last_event_id' => (int) ($state['last_event_id'] ?? 0),
+            'latest_event_id' => (int) $connection->fetchOne('SELECT COALESCE(MAX(id), 0) FROM core_context_event WHERE playthrough_id = :p', ['p' => $playthrough]),
+            'latest_gamets' => (int) $connection->fetchOne('SELECT COALESCE(MAX(gamets), 0) FROM core_context_event WHERE playthrough_id = :p', ['p' => $playthrough]),
+            'updated_at' => is_string($state['updated_at'] ?? null) ? $state['updated_at'] : null,
+        ];
+    }
+
+    /**
+     * Returns the game time of the playthrough's newest event, or null when it has none.
+     */
+    public static function latestGamets(string $playthroughId): ?int
+    {
+        $value = self::connection()->fetchOne(
+            'SELECT MAX(gamets) FROM core_context_event WHERE playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId]
+        );
+
+        return $value === null || $value === false ? null : (int) $value;
+    }
+
+    /**
+     * Returns the newest facts of the active playthrough an NPC with these tags may read, one per happening.
+     *
+     * A fact is readable when its audience (its own tags and those of its spread steps) names one of the tags, or
+     * names common. Facts on the excluded topics, about them, or about a killing one of them did are left out. One
+     * happening (a death) writes facts on several articles; only its first is returned.
+     *
+     * @param list<string> $tags
+     * @param list<string> $excludedTopics
+     * @return list<array{update_id: int, topic: string, text: string, gamets: int}>
+     */
+    public static function readableFacts(array $tags, int $sinceGamets, array $excludedTopics, int $limit): array
+    {
+        $tags = array_values(array_unique([...$tags, 'common']));
+        $excludedTopics = $excludedTopics === [] ? [''] : array_values($excludedTopics);
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT update_id, topic, basic_text, gamets FROM (SELECT DISTINCT ON (COALESCE(f.provenance ->> \'event_key\', f.update_id::text)) '
+            . 'f.update_id, f.topic, f.basic_text, f.gamets FROM core_oghma_update f '
+            . 'JOIN core_playthrough p ON p.playthrough_id = f.playthrough_id AND p.active '
+            . "WHERE f.gameplay_kind = 'fact' AND f.status = 'active' AND f.gamets >= :since "
+            . 'AND f.topic NOT IN (:excluded) AND COALESCE(f.provenance ->> \'subject_topic\', \'\') NOT IN (:excluded) '
+            . 'AND COALESCE(f.provenance ->> \'killer_topic\', \'\') NOT IN (:excluded) '
+            . "AND (string_to_array(replace(COALESCE(f.audience_tags, ''), ' ', ''), ',') && CAST(:tags AS text[]) "
+            . "OR EXISTS (SELECT 1 FROM core_oghma_update s WHERE s.parent_update_id = f.update_id AND s.gameplay_kind = 'spread' "
+            . "AND s.status = 'active' AND string_to_array(replace(s.audience_tags, ' ', ''), ',') && CAST(:tags AS text[]))) "
+            . 'ORDER BY COALESCE(f.provenance ->> \'event_key\', f.update_id::text), f.update_id) d '
+            . 'ORDER BY gamets DESC, update_id DESC LIMIT :limit',
+            ['since' => $sinceGamets, 'excluded' => $excludedTopics, 'tags' => '{' . implode(',', $tags) . '}', 'limit' => $limit],
+            ['excluded' => ArrayParameterType::STRING]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'update_id' => (int) $row['update_id'],
+            'topic' => (string) $row['topic'],
+            'text' => (string) $row['basic_text'],
+            'gamets' => (int) $row['gamets'],
+        ], $rows);
+    }
+
+    /**
+     * Returns the SQL condition for the events the worker reads: the rule types, or any event with two or more in the party.
+     */
+    private static function eventFilter(string $alias): string
+    {
+        return "({$alias}.event_type IN ('" . implode("', '", self::EVENT_TYPES) . "') "
+            . "OR (jsonb_typeof({$alias}.party) = 'array' AND jsonb_array_length({$alias}.party) >= 2))";
+    }
+
+    /**
+     * Decodes a JSON list column; anything else is an empty list.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function jsonList(mixed $value): array
+    {
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($decoded) && array_is_list($decoded)
+            ? array_values(array_filter($decoded, 'is_array'))
+            : [];
+    }
+
+    /**
+     * Decodes a JSON list of IDs; anything else is an empty list.
+     *
+     * @return list<mixed>
+     */
+    private static function jsonIds(mixed $value): array
+    {
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($decoded) && array_is_list($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Decodes a JSON object column; anything else is an empty array.
+     *
+     * @return array<string, mixed>
+     */
+    private static function jsonObject(mixed $value): array
+    {
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($decoded) && !array_is_list($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Returns the connection behind the shared EntityManager.
+     */
+    private static function connection(): Connection
+    {
+        return (self::$entityManager ?? throw new LogicException('Database::boot() must be called first.'))->getConnection();
+    }
+}

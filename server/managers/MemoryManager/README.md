@@ -1,0 +1,234 @@
+# MemoryManager
+
+`MemoryManager` fills the `memories` section of a dialogue prompt and recalls
+long-term memories (`core_memory`) that fit the conversation. It uses the
+MiniMe service ([abeiro/minimev2](https://github.com/abeiro/minimev2)) when
+it is enabled, and full-text search alone when it is not.
+
+## The memories section
+
+In this order:
+
+1. The NPC's newest middle-term summary that does not reach past the line's
+   game time (written by the `middle-term` worker). It is included when
+   `memory.middle_term.enabled` is missing or on for that NPC. An explicit
+   false at the NPC, its profile, the NPC defaults profile or global leaves
+   it out. The stored summaries stay.
+1b. With the standard history, the memories that fill the gap between that
+   summary and the first history line: the newest
+   `memory.gap_memories.limit` (default 2, 0 to 10, every scope; 0 adds none)
+   of the NPC's scene episodes after the summary's key (all of them before
+   the history when there is no summary) and before the history, oldest
+   first. They are chosen as Compact Chat's scene episodes are (the NPC saw
+   the whole window, no event of it is in the history, not a memory already
+   recalled), and the recall after the reply does not carry them again. In
+   Compact Chat they are left out, since its scene episodes fill that gap.
+2. The memory recalled after the NPC's previous reply: only the latest
+   `memory.recall` context event of that NPC. Older recalls are never added,
+   so a wrong recall cannot keep feeding itself.
+3. The memories found for the player's line, at most `memory.recall.limit`.
+
+When the answering NPC's `context.prompt_excluded_sections` lists
+`character.middle_term_memory`, the dialogue route passes
+`includeMiddleTermMemory: false` and part 1 is not read for that prompt; parts
+2 and 3 and the recall after the reply are unchanged. `promptMemoryCoverage()`
+then reports no digest (`digestEnd` -1) and keeps the recalled IDs, so Compact
+Chat scene episodes are chosen as if the NPC had no summary yet.
+
+## Flow of a `dialogue.request`
+
+All of it runs after the DLL already has its HTTP answer.
+
+1. `intentFor()` sends the player's line to MiniMe's `/memory-trigger`,
+   `/action-trigger` and `/embed` in parallel, within a 400 ms budget. A
+   caller may pass a tighter remaining limit or a longer background timeout.
+   A call that fails, times out or answers `INVALID` counts as no answer.
+   MiniMe is not called while it is off. An embedding must match the bundled
+   model’s 384-value format.
+2. The prompt is built. If `/memory-trigger` said `NO_TRIGGER`, no memory is
+   searched; otherwise (including no answer, or MiniMe off) the NPC's memories
+   are searched. If `/action-trigger` said `NO_TRIGGER`, the actions section
+   stays empty. No answer still offers actions. The dialogue route still
+   authorizes which actions a line may offer.
+   Without an embedding the search uses full-text ranking.
+3. After the reply has reached the game, `recallAfterReply()` searches again
+   with the player's line and the reply (a new `/embed` call when MiniMe is
+   on). The best memory
+   at or above the post threshold that the prompt did not already have is
+   recorded as a `memory.recall` context event of that NPC, with payload
+   `{memory_id, text, memory_gamets, score}`. Its next line shows it (step 2 of
+   the section above); other NPCs never see it.
+
+`memory.recall` events follow the timeline like every context event (loading
+an earlier save removes them), they are not history lines, the game cannot
+send them, and the `memory-context` worker does not summarize them.
+
+## Search and score
+
+Only memories the NPC remembers are searched: shared memories that list it,
+and its own private ones, of the same playthrough, up to the line's game time
+and older than the first history line in the prompt (those are already told).
+
+The candidates are the 20 best by vector distance and the 20 best by
+full-text rank. Each gets a score from 0 to 1:
+
+- with a compatible `minime-384` vector: `0.7 × cosine similarity + 0.3 × full-text rank`,
+  compared with 0.55 before the LLM call or 0.65 after the reply;
+- with a missing or differently tagged vector: the full-text rank, compared with 0.55.
+
+When MiniMe's `/memory-trigger` says `TRIGGER` (the player asks the NPC to
+remember), the search before the LLM call trusts the order more than the
+score: a hybrid score passes from 0.25 if it is at least 60% of the best
+hybrid score, and never needs more than 0.55. Full-text-only candidates keep
+0.55.
+
+These cutoffs are fixed. Rows still stored under the old
+`memory.recall.threshold`, `memory.recall.post_threshold`,
+`memory.recall.trigger_floor` and `memory.fts.threshold` keys are ignored.
+
+The full-text query matches any meaningful word of the text (`word:* | word`,
+words of three letters or more, common English and Spanish words and words
+about remembering itself left out), with the `simple` configuration, so it
+does not depend on the language. Words of four letters or more also match
+longer forms (`farm:*` finds "farms" and "farmer"), because `simple` does not
+reduce words to their root. The listening NPC's name and the player's name are
+left out too: nearly all of that NPC's memories contain them, so they would
+raise every candidate alike. The rank is `ts_rank_cd(..., 32)`, which is 0 to
+1; the memory text counts more than its tags.
+
+Every search logs its five best candidates with both signals at DEBUG level
+(`MemoryManager`).
+
+## Order of the memories that pass
+
+The score above is the only test a memory must pass. The memories that pass
+are then ordered by a rank: the score plus five bonuses, each a value from 0
+to 1 times its fixed weight. A bonus never lets in a memory that did not
+pass, so a recent or important memory that has nothing to do with the line
+stays out. On equal ranks the newer memory comes first.
+
+The weights are recency, people and importance 0.10, and place and emotion
+0.05. Which memories pass does not change, but with `memory.recall.limit` at
+3 a different 3 can reach the prompt than the three with the highest scores.
+Stored `memory.recall.weight.*` rows are ignored.
+
+| Bonus | Weight | Value |
+| --- | --- | --- |
+| recency | 0.10 | 1 for a memory of this moment, halving every 30 game days. The half-life is multiplied by `0.5 + importance`, so an important memory fades more slowly. A stored half-life is ignored. |
+| people | 0.10 | 0.5 with one NPC of the scene in the memory, 0.75 with two, 0.875 with three, and so on. The NPC who remembers does not count. |
+| place | 0.05 | 1 when the memory happened at the line's location, 0.5 in another place of the same hold (`core_location.hold_location_id`). The holds are read in one query when the scene has a location. |
+| emotion | 0.05 | 1 when the memory's emotion is the mood of the NPC's newest reply in the prompt's history, mapped onto the emotion list (see below). |
+| importance | 0.10 | The memory's importance. |
+
+The scene comes with the `MemoryRecallQuery`: the request's `locationId`, its
+`relationshipTargetIds` (the placed NPCs of the scene) and the mood of the
+NPC's newest own line in the selected history. `recallAfterReply()` orders
+its candidates for the scene of the prompt just built, with the mood of the
+reply itself as the current mood when the reply gave one, so the memory it
+carries to the next line is chosen the same way.
+
+## Fields of a memory
+
+Each memory has an `emotion` (one of `Memory::EMOTIONS`, or empty), an
+`importance` from 0 to 1 and a `memory_type` (one of `Memory::TYPES`). The
+`memory-context` worker asks the LLM for them with each episode. Copied
+entries and memories stored before these columns keep the defaults: no
+emotion, importance 0.5 and type `experience`. The edit API can change the
+three fields, for example to raise the importance of a memory an NPC must not
+forget; it accepts only an emotion of `Memory::EMOTIONS` or `''`, a type of
+`Memory::TYPES` and an importance from 0 to 1.
+
+A dialogue reply keeps its free emotion word (voices and expressions use it),
+so the reply format is unchanged. `Memory::emotionOf()` maps such a word onto
+`Memory::EMOTIONS`: the word itself when it is on the list, else a small
+synonym map (`irritated`, `annoyed` and `furious` count as `angry`, `anxious`
+as `worried`, and so on), else no emotion. `neutral`, the reply's usual word,
+is no emotion on purpose. The same mapping reads the memory worker's answer,
+so both sides of the emotion bonus use one list.
+
+## Time labels
+
+Each memory in the prompt starts with how long before the line it happened,
+in game days: `- (earlier today) ...`, `- (about 3 days ago) ...`,
+`- (over a year ago) ...` (`NarrativeText::ago()`). The middle-term summary
+is labelled with the time of the last memory it includes. A stored
+`memory.recall.time_labels` value is ignored. History timestamps stay on
+`context.exact_timestamps` and `context.rough_timestamps`.
+
+## Storage
+
+The migration `Version20261104090000` adds to `core_memory`, needing the
+pgvector extension:
+
+- `search_fts`, a `tsvector` PostgreSQL generates from `text` and `tags`;
+- `embedding_384` and `embedding_768` (`vector`), with `embedding_model` and
+  `embedded_at`. The `memory-embedding` worker fills `embedding_384` for
+  `minime-384` only. `embedding_768` stays in place and is not searched or
+  rewritten; a 768-number model needs its own stable name and storage kept
+  apart from these vectors;
+- a GIN index on `search_fts` and HNSW indexes on both vectors.
+
+These columns are not mapped on the entity; only `MemoryDAO` reads and writes
+them.
+
+The migration `Version20261120170000` adds `emotion`, `importance` and
+`memory_type`, which are mapped on the entity. It rewrites no row.
+
+## Editing and forgetting
+
+`MemoryEditor` is the only writer of existing memories outside the workers
+(the generic `/edit/memory` entity is read-only). The Memories page and the
+MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
+
+- **Forget** sets `status = 'forgotten'` (migration `Version20261204090500`).
+  `rememberedBy()` and the individual-bank branch of `bankRecallSql()` only
+  match active memories, so a forgotten memory is never recalled, carried
+  after a reply, read by the middle-term worker or shown in Compact Chat
+  history, and the embedding worker skips it. The row stays on purpose:
+  `memory-context` continues after the newest stored window and
+  `memory-sources` copies only entries with no row, so deleting it would
+  make a worker write it again.
+- **Edit** changes text, tags, emotion, importance and type at the expected
+  `revision`. New text or tags clear `embedding_384`, `embedding_768`,
+  `embedding_model` and `embedded_at`, so the memory is embedded again;
+  `search_fts` follows the text.
+- **Clear an NPC** forgets its private memories and takes it off shared ones
+  (a shared memory nobody remembers any more is forgotten).
+- **Forget all** forgets every remembered memory of the playthrough.
+- **Undo** puts back one change if none of its memories changed since.
+
+**Sync now and digests** (`MemorySync`): Sync now only writes the memory
+workers' wake signals (`WorkerWake`), so the supervisor runs the chain at
+once; the workers do only what is missing, so repeating it costs nothing. The
+page shows each worker's `pendingUnits()` and whether the supervisor
+heartbeat is fresh. Rebuild digests removes every stored middle-term digest
+of one NPC at the witnessed latest key (`MemoryRecordDAO::clearAllDigests()`,
+the removed texts go to the audit as entity `digest`) and wakes the
+middle-term worker. Both serve the active playthrough only.
+
+Each change writes one `core_edit_audit` row (entity `memory`) with every
+memory's changed fields before and after and its new revision. Private
+memories are in-fiction and are shown and edited in full.
+
+## Trying the search
+
+`tests/search-memory.php` runs this same search from the command line and
+prints every candidate with its rank, score, threshold, similarity, full-text
+rank and each bonus, marking the ones the prompt would take, and how long each
+step took (each MiniMe call apart). It only reads.
+
+```text
+php tests/search-memory.php Lydia dragon Whiterun     # as before the LLM call
+php tests/search-memory.php Lydia dragon --after-reply # with the post threshold
+php tests/search-memory.php 12 dragon --no-minime      # full-text rank only
+php tests/search-memory.php Lydia --list               # the memories Lydia remembers
+php tests/search-memory.php Lydia dragon --location=41 --with=12,15 --mood=angry
+```
+
+`--location`, `--with` and `--mood` give the scene the bonuses are computed
+for, and `--now=<gamets>` the moment (default: the playthrough's newest
+event).
+
+The NPC is a name (exact, else part of it, ignoring case) or a
+`character_id`; `--at=<gamets>` limits the memories to a game time and
+`--playthrough=<id>` searches another playthrough than the active one.

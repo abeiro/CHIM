@@ -1,0 +1,70 @@
+{#
+  Triggers: rules that react to game events or quiet moments with a narrator line, an NPC comment, a task or a scene,
+  and the latest rule fires and automatic director moments. triggers.js reads and writes /api/v1/edit/trigger-rules.
+  See managers/TriggerManager/README.md.
+#}
+{% extends 'herika-shell.twig' %}
+{% import 'components/ui.twig' as ui %}
+{% block title %}Triggers · CHIM{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/triggers.css">{% endblock %}
+{% block content %}
+<div class="herika-embed-main triggers-page" tabindex="-1" data-page="triggers" data-api-base="{{ api_base_path|e }}/trigger-rules" data-ui-base="{{ ui_base_path|e }}">
+    {{ ui.page_head('Triggers', 'Rules that react to game events, and the automatic scene director') }}
+    <p class="triggers-lead">A rule watches one game event or the quiet moments between them. When its conditions match, its chance rolls and its
+        cooldown has passed, it queues a <strong>narrator line</strong> for the narrator's next random or bored line, asks an <strong>NPC comment</strong>
+        or a <strong>scene</strong> at the next quiet moment, or gives the NPC a <strong>task</strong> at once. Nothing speaks during combat, menus or a
+        conversation, and a waiting line is dropped when the load changes.</p>
+    <p class="triggers-director" data-trigger-director role="status"></p>
+    <div class="triggers-toolbar">
+        <button type="button" class="btn-save" data-trigger-new>New rule</button>
+        <p class="triggers-status" data-trigger-status role="status" tabindex="-1">Loading rules…</p>
+    </div>
+    <div class="triggers-table" tabindex="0" role="region" aria-label="Trigger rules">
+        <table>
+            <thead><tr><th scope="col">Rule</th><th scope="col">When</th><th scope="col">Does</th><th scope="col">Last fired</th><th scope="col"><span class="triggers-sr">Change</span></th></tr></thead>
+            <tbody data-trigger-list></tbody>
+        </table>
+    </div>
+    <h2 class="triggers-heading">Recent activity <button type="button" data-trigger-refresh>Refresh</button></h2>
+    <div class="triggers-table" tabindex="0" role="region" aria-label="Recent activity">
+        <table>
+            <thead><tr><th scope="col">Time</th><th scope="col">Source</th><th scope="col">What</th><th scope="col">Outcome</th></tr></thead>
+            <tbody data-trigger-activity></tbody>
+        </table>
+    </div>
+    <datalist id="trigger-npcs" data-trigger-npcs></datalist>
+    <dialog class="triggers-dialog" data-trigger-dialog aria-labelledby="trigger-dialog-title">
+        <form data-trigger-form>
+            <h2 id="trigger-dialog-title" data-trigger-title>New rule</h2>
+            <div class="triggers-grid">
+                <label class="triggers-wide">Name<input name="name" type="text" maxlength="120" required autocomplete="off"></label>
+                <label class="triggers-check"><input name="enabled" type="checkbox" checked> Enabled</label>
+                <label>When<select name="trigger" data-trigger-choices="triggers"></select></label>
+                <label>Then<select name="action" data-trigger-choices="actions"></select></label>
+                <label class="triggers-wide">Text<textarea name="action_text" rows="3" maxlength="1000"></textarea>
+                    <small data-trigger-text-hint></small></label>
+                <label class="triggers-wide">NPC<input name="npc" type="text" list="trigger-npcs" autocomplete="off" placeholder="Any NPC">
+                    <small>A comment, scene or task names who acts; leave empty for anyone present. Tasks need an NPC.</small></label>
+                <label class="triggers-wide">Location contains<input name="location_text" type="text" maxlength="120" autocomplete="off" placeholder="Anywhere"></label>
+                <label>From hour<input name="hour_from" type="number" min="0" max="23" placeholder="Any"></label>
+                <label>To hour<input name="hour_to" type="number" min="0" max="23" placeholder="Any"></label>
+                <label>Chance %<input name="chance" type="number" min="1" max="100" required></label>
+                <label>Priority<input name="priority" type="number" min="-100" max="100" required></label>
+                <label>Cooldown (s)<input name="cooldown_seconds" type="number" min="0" max="604800" required></label>
+                <label>Cooldown per<select name="cooldown_scope" data-trigger-choices="cooldown_scopes"></select></label>
+                <label>Wait up to (s)<input name="wait_seconds" type="number" min="10" max="600" required>
+                    <small>How long a line waits for a quiet moment.</small></label>
+            </div>
+            <fieldset class="triggers-conditions">
+                <legend>Conditions on the event</legend>
+                <div data-trigger-conditions></div>
+                <button type="button" data-trigger-add-condition>Add condition</button>
+                <small>A field of the game event such as <code>action</code> or <code>item.name</code>. All conditions must hold.</small>
+            </fieldset>
+            <p data-trigger-form-status role="status"></p>
+            <div class="triggers-dialog-buttons"><button type="submit" class="btn-save">Save</button><button type="button" data-trigger-close>Cancel</button></div>
+        </form>
+    </dialog>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/triggers.js"></script>{% endblock %}

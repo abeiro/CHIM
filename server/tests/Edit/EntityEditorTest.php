@@ -1,0 +1,2116 @@
+<?php
+
+/**
+ * Checks the generic entity editor behind /api/v1/edit on an in-memory database.
+ */
+declare(strict_types=1);
+
+namespace Chim\Tests\Edit;
+
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\OghmaValues;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\SettingsMigration;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Tools\SchemaTool;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+final class EntityEditorTest extends TestCase
+{
+    private EntityEditor $editor;
+
+    /**
+     * Builds a fresh database holding the tables of every exposed entity.
+     */
+    protected function setUp(): void
+    {
+        Database::registerTypes();
+        $configuration = ORMSetup::createAttributeMetadataConfiguration(
+            [__DIR__ . '/../../core/entities/base'],
+            true
+        );
+        $configuration->enableNativeLazyObjects(true);
+        $entityManager = new EntityManager(
+            DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration),
+            $configuration
+        );
+        $classes = array_map(
+            static fn (string $name) => $entityManager->getClassMetadata(EntityCatalog::get($name)['class']),
+            EntityCatalog::names()
+        );
+        // NPC Custom text is stored beside core_npc, in a table that is not an entity of its own.
+        $classes[] = $entityManager->getClassMetadata(AbstractNpcCustom::class);
+        $classes[] = $entityManager->getClassMetadata(AbstractNpcProfileRevision::class);
+        $classes[] = $entityManager->getClassMetadata(\Chim\Core\Entities\Base\AbstractConfigSetting::class);
+        (new SchemaTool($entityManager))->createSchema($classes);
+        Database::bootWith($entityManager);
+        $this->editor = new EntityEditor($entityManager);
+    }
+
+    /**
+     * Every entity is described with its key, fields and a schema a client can validate against.
+     */
+    public function testDescribesEveryEntity(): void
+    {
+        $descriptions = $this->editor->describeAll();
+        self::assertSame(EntityCatalog::names(), array_column($descriptions, 'name'));
+
+        $npc = $this->editor->describe('npc');
+        self::assertSame(['character_id'], $npc['key']);
+        self::assertContains('update', $npc['operations']);
+        self::assertSame(['canonical_name'], $npc['json_schema']['required']);
+        self::assertSame(['string', 'null'], $npc['json_schema']['properties']['personality']['type']);
+        self::assertTrue($npc['json_schema']['properties']['character_id']['readOnly']);
+        self::assertSame('profile', $npc['json_schema']['properties']['profile_id']['x-references']);
+
+        self::assertSame(['refid', 'plugin'], $this->editor->describe('npc-actor')['key']);
+        self::assertSame(['list', 'read'], $this->editor->describe('llm-request-log')['operations']);
+        self::assertTrue($this->editor->describe('api-badge')['json_schema']['properties']['api_key']['writeOnly']);
+
+        $sttConnector = $this->editor->describe('stt-connector');
+        self::assertContains('create', $sttConnector['operations']);
+        self::assertSame('api-badge', $sttConnector['json_schema']['properties']['api_badge_id']['x-references']);
+
+        self::assertSame(['list', 'read'], $this->editor->describe('oghma-article')['operations']);
+        self::assertNotContains('oghma-catalog-state', EntityCatalog::names());
+        $custom = $this->editor->describe('oghma-custom');
+        self::assertSame(['topic'], $custom['key']);
+        self::assertSame(['topic'], $custom['json_schema']['required']);
+        $fields = array_column($custom['fields'], null, 'name');
+        self::assertTrue($fields['topic']['writable_on_create']);
+        self::assertFalse($fields['topic']['writable_on_update']);
+        foreach (['kind', 'source', 'provenance', 'created_at', 'updated_at'] as $column) {
+            self::assertFalse($fields[$column]['writable_on_create'], $column);
+            self::assertFalse($fields[$column]['writable_on_update'], $column);
+            self::assertTrue($custom['json_schema']['properties'][$column]['readOnly'], $column);
+        }
+        self::assertTrue($fields['basic_text']['writable_on_update']);
+        self::assertSame('text', $fields['basic_text']['db_type']);
+
+        // The player background has its own route; the playthrough itself stays read-only.
+        $playthrough = $this->editor->describe('playthrough');
+        self::assertSame(['list', 'read'], $playthrough['operations']);
+        self::assertSame(PlaythroughDAO::BACKGROUND_MAX_LENGTH, $playthrough['background']['max_length']);
+        self::assertSame('background', $playthrough['background']['path']);
+        self::assertSame(
+            ['method' => 'DELETE', 'marker' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER],
+            $playthrough['relationships']['bulk_removal']
+        );
+        self::assertArrayNotHasKey('background', $this->editor->describe('oghma-custom'));
+        self::assertFalse($this->editor->hasPlayerBackground('npc-actor'));
+    }
+
+    /**
+     * Supplied Oghma articles cannot be written through the editor.
+     */
+    public function testOghmaArticlesAreReadOnly(): void
+    {
+        $this->assertEditError(405, fn () => $this->editor->create('oghma-article', ['topic' => 'whiterun']));
+        $this->assertEditError(405, fn () => $this->editor->update('oghma-article', ['whiterun'], ['basic_text' => 'Changed.']));
+        $this->assertEditError(405, fn () => $this->editor->delete('oghma-article', ['whiterun']));
+    }
+
+    /**
+     * Oghma additions are written through their own rules: server-set columns, validation, PATCH and delete.
+     *
+     * Their writes use PostgreSQL SQL, so this runs on a temporary PostgreSQL schema.
+     */
+    public function testOghmaAdditionsKeepTheirRulesOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $original = 'Whiterun is a city of the plains.';
+
+            // Before a catalog is imported, kind cannot be decided.
+            $schema->connection->executeStatement('INSERT INTO core_oghma_catalog_state (id) VALUES (1)');
+            $this->assertEditError(409, fn () => $editor->create('oghma-custom', ['topic' => 'whiterun', 'basic_text' => 'Early.']));
+            $schema->importOghmaCatalog([['topic' => 'whiterun', 'basic_text' => $original, 'basic_tags' => 'common']]);
+
+            $addition = $editor->create('oghma-custom', ['topic' => '  Whiterun ', 'basic_text' => 'Lydia lives here.', 'basic_tags' => 'Housecarl']);
+            self::assertSame(
+                ['whiterun', 'addition', 'manual', 'housecarl'],
+                [$addition['topic'], $addition['kind'], $addition['source'], $addition['basic_tags']]
+            );
+            $own = $editor->create('oghma-custom', ['topic' => 'my cave', 'advanced_text' => 'A cave only I know.']);
+            self::assertSame(['my_cave', 'custom_only'], [$own['topic'], $own['kind']]);
+            self::assertSame('common', $own['advanced_tags']);
+            self::assertSame('common', $editor->update('oghma-custom', ['my_cave'], ['advanced_tags' => null])['advanced_tags']);
+
+            // Refusals carry a clear status and never database text.
+            $refusals = [
+                400 => [
+                    fn () => $editor->create('oghma-custom', ['topic' => 'riverwood', 'basic_text' => 'x', 'kind' => 'custom_only']),
+                    fn () => $editor->create('oghma-custom', ['topic' => 'riverwood', 'basic_tags' => 'not a tag!']),
+                    fn () => $editor->create('oghma-custom', ['topic' => '!!', 'basic_text' => 'x']),
+                    fn () => $editor->update('oghma-custom', ['whiterun'], ['advanced_text' => 'x', 'advanced_tags' => 'common']),
+                    fn () => $editor->create('oghma-custom', ['topic' => 'riverwood', 'basic_text' => str_repeat('a', OghmaValues::MAX_TEXT_LENGTH + 1)]),
+                    fn () => $editor->create('oghma-custom', ['topic' => 'empty_topic']),
+                    fn () => $editor->update('oghma-custom', ['whiterun'], ['source' => 'legacy']),
+                    fn () => $editor->update('oghma-custom', ['whiterun'], ['basic_text' => 42]),
+                    fn () => $editor->update('oghma-custom', ['my_cave'], ['advanced_text' => null]),
+                    fn () => $editor->update('oghma-custom', ['whiterun', 'extra'], ['basic_text' => 'x']),
+                ],
+                404 => [
+                    fn () => $editor->update('oghma-custom', ['Whiterun'], ['basic_text' => 'x']),
+                    fn () => $editor->delete('oghma-custom', ['nowhere']),
+                ],
+                409 => [fn () => $editor->create('oghma-custom', ['topic' => 'whiterun', 'basic_text' => 'Again.'])],
+            ];
+            foreach ($refusals as $status => $edits) {
+                foreach ($edits as $edit) {
+                    $message = $this->assertEditError($status, $edit);
+                    self::assertDoesNotMatchRegularExpression('/SQLSTATE|SELECT |INSERT |UPDATE |core_oghma/i', $message);
+                }
+            }
+
+            // PATCH changes only what is given; read-back values may be sent unchanged and the times are ignored.
+            $read = $editor->read('oghma-custom', ['whiterun']);
+            $updated = $editor->update('oghma-custom', ['whiterun'], ['basic_tags' => null, 'kind' => 'addition', 'created_at' => 'ignored']);
+            self::assertNull($updated['basic_tags']);
+            self::assertSame('Lydia lives here.', $updated['basic_text']);
+            self::assertSame($read['created_at'], $updated['created_at']);
+            self::assertNull($editor->list('oghma-custom', ['filter' => ['topic' => 'whiterun']])['items'][0]['basic_tags']);
+            self::assertSame($original, $editor->read('oghma-article', ['whiterun'])['basic_text']);
+
+            // Retired retrieval columns are absent from reads and do not change a text save.
+            foreach (['known_by_races', 'known_by_factions', 'always_include', 'version_key', 'version_priority'] as $retired) {
+                self::assertArrayNotHasKey($retired, $read);
+            }
+            $limited = $editor->update('oghma-custom', ['whiterun'], [
+                'basic_text' => 'Lydia still lives here.',
+                'known_by_races' => ' NordRace, nordrace ',
+                'known_by_factions' => 'The Companions',
+                'always_include' => 'yes',
+            ]);
+            self::assertSame('Lydia still lives here.', $limited['basic_text']);
+            self::assertArrayNotHasKey('known_by_races', $limited);
+            $version = $editor->update('oghma-custom', ['my_cave'], ['version_key' => '!!', 'version_priority' => 1001, 'advanced_text' => 'Still mine.']);
+            self::assertSame('Still mine.', $version['advanced_text']);
+            self::assertArrayNotHasKey('version_key', $version);
+            $created = $editor->create('oghma-custom', ['topic' => 'riverwood', 'basic_text' => 'x', 'known_by_races' => str_repeat('a', 80)]);
+            self::assertSame(['riverwood', 'x'], [$created['topic'], $created['basic_text']]);
+            self::assertArrayNotHasKey('always_include', $created);
+
+            // Deleting a custom-only topic removes it, even right after it was read.
+            $editor->read('oghma-custom', ['my_cave']);
+            $editor->delete('oghma-custom', ['my_cave']);
+            $this->assertEditError(404, fn () => $editor->read('oghma-custom', ['my_cave']));
+            $editor->delete('oghma-custom', ['whiterun']);
+            $editor->delete('oghma-custom', ['riverwood']);
+            self::assertSame(0, $editor->list('oghma-custom', [])['total']);
+            self::assertSame($original, $editor->read('oghma-article', ['whiterun'])['basic_text']);
+        } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * The player background of exactly one playthrough is read and replaced with its revision check, on PostgreSQL.
+     */
+    public function testPlayerBackgroundIsRevisionCheckedOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
+            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
+                $schema->connection->executeStatement(
+                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
+                    ['id' => $id]
+                );
+            }
+
+            $text = "\nA Nord from Riverwood.\r\n  ";
+            $saved = $editor->updatePlayerBackground('playthrough', [$other], ['background' => $text, 'expected_revision' => 0]);
+            self::assertTrue($saved['changed']);
+            self::assertSame($text, $saved['item']['background']);
+            self::assertSame(1, $saved['item']['revision']);
+            self::assertSame($text, $editor->readPlayerBackground('playthrough', [$other])['background']);
+            self::assertSame('', $editor->readPlayerBackground('playthrough', [$active])['background']);
+            self::assertFalse($editor->updatePlayerBackground('playthrough', [$other], ['background' => $text, 'expected_revision' => 1])['changed']);
+
+            $refusals = [
+                400 => [
+                    fn () => $editor->readPlayerBackground('playthrough', [strtoupper($other)]),
+                    fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => 'x']),
+                    fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => 'x', 'expected_revision' => 1, 'active' => true]),
+                    fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => 'x', 'expected_revision' => 1.0]),
+                    fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => "a\0b", 'expected_revision' => 1]),
+                    fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => str_repeat('é', EntityEditor::BACKGROUND_MAX_LENGTH + 1), 'expected_revision' => 1]),
+                ],
+                404 => [fn () => $editor->readPlayerBackground('playthrough', ['2b3c4d5e-6f70-4b1c-9d2e-3f4a5b6c7d8e'])],
+                409 => [fn () => $editor->updatePlayerBackground('playthrough', [$other], ['background' => $text, 'expected_revision' => 0])],
+            ];
+            foreach ($refusals as $status => $edits) {
+                foreach ($edits as $edit) {
+                    self::assertDoesNotMatchRegularExpression('/SQLSTATE|SELECT |UPDATE |core_playthrough/i', $this->assertEditError($status, $edit));
+                }
+            }
+            $this->assertEditError(405, fn () => $editor->update('playthrough', [$other], ['player_background' => 'x']));
+            self::assertSame(1, $editor->readPlayerBackground('playthrough', [$other])['revision']);
+        } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * One directed relationship is edited by its exact key with its revision check, and private notes never leave the editor.
+     *
+     * Covers the route's key and body checks, the refusals and their
+     * statuses, orphan rows, and the bounded prompt read, on PostgreSQL.
+     */
+    public function testRelationshipIsEditedByExactKeyOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        $holder = null;
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
+            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
+                $schema->connection->executeStatement(
+                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
+                    ['id' => $id]
+                );
+            }
+            $npc = fn (string $name, string $metadata): int => (int) $schema->connection->fetchOne(
+                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
+                ['name' => $name, 'metadata' => $metadata]
+            );
+            $lydia = $npc('Lydia', '{"active": true}');
+            $faendal = $npc(str_repeat('F', RelationshipConfig::PROMPT_NAME_MAX + 5), '{"active": true}');
+            $sven = $npc('Sven', '{"active": "true"}');
+            $camilla = $npc('Camilla', '{"active": true}');
+            $key = static fn (string $playthrough, int|string $source, int|string $target): array => [$playthrough, 'relationships', (string) $source, (string) $target];
+            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
+            $fields = [
+                'relation_detail' => str_repeat('d', 300),
+                'custom_info' => str_repeat('é', 300),
+                'private_notes' => $secret,
+                'automatic_updates_locked' => true,
+                'baseline_affinity' => -40,
+                'baseline_type' => 'lovers',
+            ];
+
+            $description = $editor->describe('playthrough')['relationships'];
+            self::assertSame('relationships', $description['path']);
+            self::assertSame(RelationshipConfig::RELATION_DETAIL_MAX_LENGTH, $description['max_length']['relation_detail']);
+            self::assertSame(RelationshipConfig::TYPES, $description['types']);
+            self::assertSame(
+                ['method' => 'DELETE', 'body' => ['expected_revision'], 'marker' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER],
+                $description['removal']
+            );
+            self::assertArrayNotHasKey('relationships', $editor->describe('npc'));
+
+            // A -> B is created in the inactive playthrough too; B -> A stays at its defaults.
+            $saved = $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 0]);
+            self::assertTrue($saved['changed']);
+            self::assertSame(1, $saved['item']['revision']);
+            self::assertSame('romantic', $saved['item']['baseline_type']);
+            $read = $editor->readRelationship('playthrough', $key($active, $lydia, $faendal));
+            self::assertSame($secret, $read['item']['private_notes']);
+            self::assertTrue($read['exists']['target_character']);
+            $reverse = $editor->readRelationship('playthrough', $key($active, $faendal, $lydia))['item'];
+            self::assertSame([false, 0, ''], [$reverse['stored'], $reverse['revision'], $reverse['relation_detail']]);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $lydia, $faendal), $fields + ['expected_revision' => 0])['changed']);
+            self::assertFalse($editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1])['changed']);
+
+            $missing = '2b3c4d5e-6f70-4b1c-9d2e-3f4a5b6c7d8e';
+            $refusals = [
+                400 => [
+                    fn () => $editor->readRelationship('playthrough', $key(strtoupper($active), $lydia, $faendal)),
+                    fn () => $editor->readRelationship('playthrough', $key($active, '0' . $lydia, $faendal)),
+                    fn () => $editor->readRelationship('playthrough', $key($active, '-1', $faendal)),
+                    fn () => $editor->readRelationship('playthrough', $key($active, $lydia, '2147483648')),
+                    fn () => $editor->readRelationship('playthrough', $key($active, $lydia, $lydia)),
+                    fn () => $editor->readRelationship('playthrough', [$active, 'relationships', (string) $lydia]),
+                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields),
+                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1.0]),
+                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 1, 'stored' => true]),
+                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), ['private_notes' => str_repeat('é', RelationshipConfig::PRIVATE_NOTES_MAX_LENGTH + 1)] + $fields + ['expected_revision' => 1]),
+                ],
+                404 => [
+                    fn () => $editor->readRelationship('playthrough', $key($missing, $lydia, $faendal)),
+                    fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, 2147483647), $fields + ['expected_revision' => 0]),
+                    fn () => $editor->readRelationship('npc', $key($active, $lydia, $faendal)),
+                ],
+                409 => [fn () => $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), $fields + ['expected_revision' => 0])],
+            ];
+            foreach ($refusals as $status => $edits) {
+                foreach ($edits as $edit) {
+                    self::assertStringNotContainsString($secret, $this->assertEditError($status, $edit));
+                }
+            }
+
+            // A creation while a load or a delete holds a character is busy: a 409, with nothing written.
+            $holder = DriverManager::getConnection($schema->connection->getParams());
+            $holder->executeStatement('SET search_path TO ' . $schema->connection->fetchOne('SHOW search_path'));
+            $holder->beginTransaction();
+            $holder->executeStatement("SELECT 1 FROM core_npc WHERE character_id = {$camilla} FOR UPDATE");
+            self::assertStringStartsWith('busy', $this->assertEditError(409, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($active, $lydia, $camilla),
+                $fields + ['expected_revision' => 0]
+            )));
+            $holder->rollBack();
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $lydia, $camilla))['item']['stored']);
+
+            // A database failure reaches neither client nor log with the row it failed on.
+            $schema->connection->executeStatement("ALTER TABLE core_relationship_config ADD CONSTRAINT no_sentinel CHECK (private_notes <> 'FAIL-{$secret}')");
+            try {
+                $editor->updateRelationship('playthrough', $key($active, $lydia, $faendal), ['private_notes' => "FAIL-{$secret}"] + $fields + ['expected_revision' => 1]);
+                self::fail('The failing write should have thrown.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('relationship_storage_failed', $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
+
+            // Only A's own stored, non-default view of active NPCs in the active playthrough reaches a prompt, cut to its limits.
+            $editor->updateRelationship('playthrough', $key($active, $lydia, $sven), $fields + ['expected_revision' => 0]);
+            $defaults = ['relation_detail' => '', 'custom_info' => '', 'automatic_updates_locked' => true, 'baseline_affinity' => 0, 'baseline_type' => 'neutral'];
+            $editor->updateRelationship('playthrough', $key($active, $lydia, $camilla), $defaults + ['private_notes' => $secret, 'expected_revision' => 0]);
+            $pairs = RelationshipConfig::readForPrompt($active, $lydia, [$camilla, $sven, $faendal]);
+            self::assertSame([$faendal], array_column($pairs, 'target_character_id'));
+            self::assertSame(RelationshipConfig::PROMPT_PAIR_TEXT_MAX, mb_strlen($pairs[0]['relation_detail'] . $pairs[0]['custom_info']));
+            self::assertStringEndsWith('…', $pairs[0]['custom_info']);
+            self::assertSame(RelationshipConfig::PROMPT_NAME_MAX, mb_strlen($pairs[0]['target_name']));
+            self::assertStringNotContainsString($secret, json_encode($pairs, JSON_THROW_ON_ERROR));
+            self::assertArrayNotHasKey('private_notes', $pairs[0]);
+            self::assertArrayNotHasKey('signals', $pairs[0]);
+            self::assertSame([], RelationshipConfig::readForPrompt($active, $faendal, [$lydia]));
+            self::assertSame([], RelationshipConfig::readForPrompt($other, $lydia, [$faendal]));
+            $this->expectException(InvalidArgumentException::class);
+            RelationshipConfig::readForPrompt($active, $lydia, range(100, 100 + RelationshipConfig::PROMPT_MAX_TARGETS));
+        } finally {
+            if ($holder?->isTransactionActive()) {
+                $holder->rollBack();
+            }
+            $holder?->close();
+            $schema->drop();
+        }
+    }
+
+    /**
+     * Outgoing relationship rows page by target id for a verified playthrough and source, without private notes.
+     */
+    public function testListsConfiguredOutgoingRelationshipsOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
+            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
+                $schema->connection->executeStatement(
+                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
+                    ['id' => $id]
+                );
+            }
+            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
+                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
+                ['name' => $name, 'metadata' => '{"active": true}']
+            );
+            $source = $npc('Lydia');
+            $zeta = $npc('Zeta');
+            $alpha = $npc('Alpha');
+            $middle = $npc('Middle');
+            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
+            $fields = [
+                'relation_detail' => 'Sees them clearly',
+                'custom_info' => 'secret-context',
+                'private_notes' => $secret,
+                'automatic_updates_locked' => true,
+                'baseline_affinity' => -40,
+                'baseline_type' => 'lovers',
+            ];
+            $key = static fn (string $playthrough, int $from, int $to): array => [$playthrough, 'relationships', (string) $from, (string) $to];
+            $listKey = [$active, 'relationships', (string) $source];
+            foreach ([$zeta, $alpha, $middle] as $target) {
+                self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $target), $fields + ['expected_revision' => 0])['changed']);
+            }
+            $notesOnly = ['relation_detail' => '', 'custom_info' => '', 'private_notes' => $secret, 'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral'];
+            $quiet = $npc('Quiet');
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $quiet), $notesOnly + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $alpha, $source), $fields + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $source, $alpha), $fields + ['expected_revision' => 0])['changed']);
+
+            $page = $editor->listRelationships('playthrough', $listKey, ['limit' => '2', 'offset' => '1']);
+            $ordered = [$zeta, $alpha, $middle, $quiet];
+            self::assertSame($active, $page['playthrough_id']);
+            self::assertSame($source, $page['source_character_id']);
+            self::assertSame(4, $page['total']);
+            self::assertSame([2, 1], [$page['limit'], $page['offset']]);
+            self::assertSame([$alpha, $middle], array_column($page['items'], 'target_character_id'));
+            self::assertSame(
+                ['target_character_id', 'target_name', 'affinity', 'relation_type', 'relation_detail', 'signals', 'automatic_signals', 'effective_signals'],
+                array_keys($page['items'][0])
+            );
+            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['signals']);
+            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['automatic_signals']);
+            self::assertSame(RelationshipConfig::EMPTY_SIGNALS, $page['items'][0]['effective_signals']);
+            self::assertSame([-40, 'romantic', 'Sees them clearly', 'Alpha'], [
+                $page['items'][0]['affinity'], $page['items'][0]['relation_type'], $page['items'][0]['relation_detail'], $page['items'][0]['target_name'],
+            ]);
+            self::assertStringNotContainsString($secret, json_encode($page, JSON_THROW_ON_ERROR));
+            self::assertStringNotContainsString('secret-context', json_encode($page, JSON_THROW_ON_ERROR));
+            $all = $editor->listRelationships('playthrough', $listKey, []);
+            self::assertSame($ordered, array_column($all['items'], 'target_character_id'));
+            self::assertSame([0, 'neutral', '', 'Quiet'], [
+                $all['items'][3]['affinity'], $all['items'][3]['relation_type'], $all['items'][3]['relation_detail'], $all['items'][3]['target_name'],
+            ]);
+            self::assertStringNotContainsString($secret, json_encode($all, JSON_THROW_ON_ERROR));
+            $inactive = $editor->listRelationships('playthrough', [$other, 'relationships', (string) $source], []);
+            self::assertSame([50, 0, 1, $alpha], [$inactive['limit'], $inactive['offset'], $inactive['total'], $inactive['items'][0]['target_character_id']]);
+
+            $kept = $npc('Kept');
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $kept), $notesOnly + ['expected_revision' => 0])['changed']);
+            $pair = new RelationshipPair($source, 'npc', $kept);
+            $before = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
+            self::assertNotNull($before);
+            $override = new RelationshipState(5, null, 0, 0);
+            self::assertSame(5, $override->effective($before['affinity'], $before['type'], $before['affinity_revision'], $before['type_revision'])['affinity']);
+            self::assertStringContainsString('expected_revision', $this->assertEditError(400, fn () => $editor->removeRelationship('playthrough', $key($active, $source, $kept), [])));
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->removeRelationship(
+                'playthrough',
+                $key($active, $source, $kept),
+                ['expected_revision' => 0]
+            )));
+            $removed = $editor->removeRelationship('playthrough', $key($active, $source, $kept), ['expected_revision' => 1]);
+            self::assertTrue($removed['changed']);
+            self::assertSame([true, true, 2, 2, 2, 0, 'neutral', ''], [
+                $removed['item']['stored'], $removed['item']['removed'], $removed['item']['revision'],
+                $removed['item']['affinity_baseline_revision'], $removed['item']['type_baseline_revision'],
+                $removed['item']['baseline_affinity'], $removed['item']['baseline_type'], $removed['item']['private_notes'],
+            ]);
+            $again = $editor->removeRelationship('playthrough', $key($active, $source, $kept), ['expected_revision' => 2]);
+            self::assertFalse($again['changed']);
+            self::assertSame(2, $again['item']['revision']);
+            $after = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
+            self::assertNotNull($after);
+            self::assertTrue($after['locked']);
+            self::assertSame(2, $after['affinity_revision']);
+            self::assertSame(0, $override->effective($after['affinity'], $after['type'], $after['affinity_revision'], $after['type_revision'])['affinity']);
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($active, $source, $kept),
+                $notesOnly + ['expected_revision' => 0]
+            )));
+            $hidden = $editor->listRelationships('playthrough', $listKey, []);
+            self::assertNotContains($kept, array_column($hidden['items'], 'target_character_id'));
+            self::assertContains($quiet, array_column($hidden['items'], 'target_character_id'));
+            $restored = $editor->updateRelationship('playthrough', $key($active, $source, $kept), $notesOnly + ['expected_revision' => 2]);
+            self::assertTrue($restored['changed']);
+            self::assertSame([false, 3, 2], [$restored['item']['removed'], $restored['item']['revision'], $restored['item']['affinity_baseline_revision']]);
+            self::assertSame(0, $override->effective(0, 'neutral', $restored['item']['affinity_baseline_revision'], $restored['item']['type_baseline_revision'])['affinity']);
+            self::assertContains($kept, array_column($editor->listRelationships('playthrough', $listKey, [])['items'], 'target_character_id'));
+            $unused = $npc('Unused');
+            $absent = $editor->removeRelationship('playthrough', $key($active, $source, $unused), ['expected_revision' => 0]);
+            self::assertSame([false, false, false, 0], [$absent['changed'], $absent['item']['stored'], $absent['item']['removed'], $absent['item']['revision']]);
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->removeRelationship(
+                'playthrough',
+                $key($active, $source, $unused),
+                ['expected_revision' => 1]
+            )));
+
+            $schema->connection->executeStatement('DELETE FROM core_npc WHERE character_id = :id', ['id' => $zeta]);
+            $orphan = $editor->listRelationships('playthrough', $listKey, ['limit' => 1, 'offset' => 0]);
+            self::assertSame([$zeta, 'NPC #' . $zeta], [$orphan['items'][0]['target_character_id'], $orphan['items'][0]['target_name']]);
+            self::assertSame($secret, $editor->readRelationship('playthrough', $key($active, $source, $zeta))['item']['private_notes']);
+
+            $missing = '2b3c4d5e-6f70-4b1c-9d2e-3f4a5b6c7d8e';
+            foreach ([
+                fn () => $editor->listRelationships('playthrough', [strtoupper($active), 'relationships', (string) $source], []),
+                fn () => $editor->listRelationships('playthrough', [$active, 'relationships', '0' . $source], []),
+                fn () => $editor->listRelationships('playthrough', $listKey, ['limit' => '0']),
+                fn () => $editor->listRelationships('playthrough', $listKey, ['limit' => '501']),
+                fn () => $editor->listRelationships('playthrough', $listKey, ['offset' => '1000001']),
+                fn () => $editor->listRelationships('playthrough', $listKey, ['q' => 'Lydia']),
+            ] as $edit) {
+                self::assertStringNotContainsString($secret, $this->assertEditError(400, $edit));
+            }
+            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->listRelationships('playthrough', [$missing, 'relationships', (string) $source], [])));
+            $this->assertEditError(404, fn () => $editor->listRelationships('npc', $listKey, []));
+            $schema->connection->executeStatement('DELETE FROM core_npc WHERE character_id = :id', ['id' => $source]);
+            self::assertStringContainsString('source character', $this->assertEditError(404, fn () => $editor->listRelationships('playthrough', $listKey, [])));
+            self::assertSame($secret, $editor->readRelationship('playthrough', $key($active, $source, $zeta))['item']['private_notes']);
+        } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * A record can be created, read, changed and deleted, and the change is visible to the system classes.
+     */
+    public function testCreatesReadsUpdatesAndDeletesAnNpc(): void
+    {
+        $created = $this->editor->create('npc', ['canonical_name' => 'Lydia', 'personality' => 'Loyal']);
+        $id = $created['character_id'];
+        self::assertIsInt($id);
+        self::assertSame(0, $created['npc_favorite']);
+        self::assertNull($created['occupation']);
+
+        $updated = $this->editor->update('npc', [(string) $id], [
+            'character_id' => $id,
+            'occupation' => 'Housecarl',
+            'metadata' => ['active' => true],
+            'expected_metadata' => $created['metadata_revision'],
+        ]);
+        self::assertSame('Housecarl', $updated['occupation']);
+        self::assertSame('Loyal', $updated['personality']);
+        self::assertSame(['active' => true], $this->editor->read('npc', [(string) $id])['metadata']);
+        self::assertSame('Lydia', Npc::findByCharacterId($id)?->getCanonicalName());
+
+        $this->editor->delete('npc', [(string) $id]);
+        $this->assertEditError(404, fn () => $this->editor->read('npc', [(string) $id]));
+    }
+
+    /**
+     * An NPC's voice filter is saved only in its voicefilter column, from a catalogue ID; legacy metadata is inert.
+     */
+    public function testSavesAnNpcVoiceFilterInItsColumn(): void
+    {
+        $id = (string) $this->editor->create('npc', [
+            'canonical_name' => 'Lydia',
+            'metadata' => ['active' => true, 'tts_filter_preset' => 'haunted'],
+        ])['character_id'];
+        $voiceFilter = $this->editor->describe('npc')['voice_filter'];
+        self::assertSame(['voicefilter', 'voice_filter_preset', 'none'], [$voiceFilter['field'], $voiceFilter['alias'], $voiceFilter['default']]);
+        self::assertSame('none', $voiceFilter['options'][0]['id']);
+        self::assertContains('warm', array_column($voiceFilter['options'], 'id'));
+        self::assertArrayNotHasKey('filters', $voiceFilter['options'][0]);
+        // A legacy metadata value is never a fallback.
+        self::assertNull($this->editor->read('npc', [$id])['voicefilter']);
+        self::assertSame('none', Npc::findVoiceFilter((int) $id));
+
+        // The older name writes the same column and leaves metadata alone.
+        $saved = $this->editor->update('npc', [$id], ['voice_filter_preset' => 'warm', 'occupation' => 'Housecarl']);
+        self::assertSame(['warm', ['active' => true, 'tts_filter_preset' => 'haunted'], 'Housecarl'], [$saved['voicefilter'], $saved['metadata'], $saved['occupation']]);
+        self::assertArrayNotHasKey('voice_filter_preset', $saved);
+        self::assertSame('warm', Npc::findVoiceFilter((int) $id));
+        self::assertSame('deep', $this->editor->update('npc', [$id], ['voicefilter' => 'deep'])['voicefilter']);
+        self::assertSame('radio', $this->editor->update('npc', [$id], ['voicefilter' => 'radio', 'voice_filter_preset' => 'radio'])['voicefilter']);
+
+        // Only exact catalogue IDs are accepted under either name, the two must agree, and a refusal changes nothing.
+        foreach (['WARM', ' warm', 'book_reading', 'highpass=f=70', '', 42, ['warm']] as $invalid) {
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voice_filter_preset' => $invalid]));
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voicefilter' => $invalid]));
+        }
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voice_filter_preset' => null]));
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voicefilter' => 'warm', 'voice_filter_preset' => 'deep']));
+        $this->assertEditError(404, fn () => $this->editor->update('npc', ['999999'], ['voice_filter_preset' => 'warm']));
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'Aela', 'voice_filter_preset' => 'warm']));
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'Aela', 'voicefilter' => 'Warm']));
+        self::assertSame('radio', $this->editor->read('npc', [$id])['voicefilter']);
+
+        // Metadata is written as given and never changes the filter, even from an older copy of the record.
+        $stale = $this->editor->update('npc', [$id], [
+            'metadata' => ['active' => false, 'tts_filter_preset' => 'warm'],
+            'expected_metadata' => $saved['metadata_revision'],
+            'character_id' => $saved['character_id'],
+        ]);
+        self::assertSame([['active' => false, 'tts_filter_preset' => 'warm'], 'radio'], [$stale['metadata'], $stale['voicefilter']]);
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['metadata' => 'text', 'voicefilter' => 'deep']));
+        self::assertSame('radio', $this->editor->read('npc', [$id])['voicefilter']);
+        self::assertNull($this->editor->update('npc', [$id], [
+            'metadata' => null, 'expected_metadata' => $stale['metadata_revision'],
+        ])['metadata']);
+
+        // A clear is stored as "none", never NULL; a null voicefilter, as sent back from a NULL read, is a clear too.
+        self::assertSame('none', $this->editor->update('npc', [$id], ['voice_filter_preset' => 'none'])['voicefilter']);
+        self::assertSame('none', Npc::findVoiceFilter((int) $id));
+        $this->editor->update('npc', [$id], ['voicefilter' => 'warm']);
+        self::assertSame('none', $this->editor->update('npc', [$id], ['voicefilter' => null])['voicefilter']);
+        $created = $this->editor->create('npc', ['canonical_name' => 'Aela', 'voicefilter' => 'deep']);
+        self::assertSame('deep', Npc::findVoiceFilter((int) $created['character_id']));
+
+        // Stored values that are not catalogue IDs are normalized when read, unknown ones to "none",
+        // and survive a whole record sent back unchanged; a different unknown one is still refused.
+        $entityManager = Database::getEntityManager();
+        $connection = $entityManager->getConnection();
+        foreach ([' Warm ' => 'warm', '' => 'none', 'book_reading' => 'none'] as $stored => $expected) {
+            $connection->executeStatement('UPDATE core_npc SET voicefilter = :filter WHERE character_id = :id', ['filter' => $stored, 'id' => $id]);
+            $entityManager->clear();
+            self::assertSame($expected, Npc::findVoiceFilter((int) $id));
+            $record = $this->editor->read('npc', [$id]);
+            self::assertSame((string) $stored, $this->editor->update('npc', [$id], $record)['voicefilter']);
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voicefilter' => 'book_reading2']));
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voice_filter_preset' => (string) $stored]));
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['voicefilter' => (string) $stored, 'voice_filter_preset' => 'warm']));
+            self::assertSame((string) $stored, $this->editor->read('npc', [$id])['voicefilter']);
+        }
+        self::assertSame('none', Npc::findVoiceFilter(999999));
+    }
+
+    /**
+     * Long-term memories are readable with their references, but only the Memories page edits them (MemoryEditor).
+     */
+    public function testMemoriesAreReadOnlyInTheGenericEditor(): void
+    {
+        Database::getEntityManager()->getConnection()->insert('core_memory', [
+            'playthrough_id' => '00000000-0000-0000-0000-000000000001', 'gamets' => 100, 'gametm' => 101, 'from_gamets' => 90,
+            'source_type' => 'context', 'source_key' => '10-20', 'episode' => 1, 'character_ids' => '[]',
+            'text' => 'The group reached the old tower.', 'tags' => 'tower,journey', 'emotion' => '', 'importance' => 0.5,
+            'memory_type' => 'experience', 'status' => 'active', 'revision' => 0, 'created_at' => '2026-12-03 00:00:00.000000+00:00',
+        ]);
+        $id = (string) Database::getEntityManager()->getConnection()->lastInsertId();
+        self::assertSame('The group reached the old tower.', $this->editor->read('memory', [$id])['text']);
+        $playthroughField = array_values(array_filter(
+            $this->editor->describe('memory')['fields'],
+            static fn (array $field): bool => $field['name'] === 'playthrough_id'
+        ));
+        self::assertSame('playthrough', $playthroughField[0]['references']);
+
+        $this->assertEditError(405, fn () => $this->editor->update('memory', [$id], ['text' => 'The group reached the ruined tower.']));
+        $this->assertEditError(405, fn () => $this->editor->create('memory', [
+            'playthrough_id' => '00000000-0000-0000-0000-000000000001', 'gamets' => 1, 'gametm' => 1, 'from_gamets' => 1,
+            'source_type' => 'context', 'source_key' => '30-40', 'text' => 'New.',
+        ]));
+        $this->assertEditError(405, fn () => $this->editor->delete('memory', [$id]));
+        self::assertSame('The group reached the old tower.', $this->editor->read('memory', [$id])['text']);
+    }
+
+    /**
+     * Books are available to the generic editor with their required text fields.
+     */
+    public function testCreatesReadsUpdatesAndDeletesABook(): void
+    {
+        $book = $this->editor->create('book', [
+            'source' => 'dynamic',
+            'source_key' => 'test-book',
+            'kind' => 'book',
+            'title' => 'A Test Book',
+            'content' => 'The first edition.',
+            'metadata' => ['topic' => 'testing'],
+        ]);
+        $id = $book['id'];
+        self::assertIsInt($id);
+        self::assertSame(['topic' => 'testing'], $book['metadata']);
+
+        $updated = $this->editor->update('book', [(string) $id], ['content' => 'The revised edition.']);
+        self::assertSame('The revised edition.', $updated['content']);
+
+        $this->editor->delete('book', [(string) $id]);
+        $this->assertEditError(404, fn () => $this->editor->read('book', [(string) $id]));
+    }
+
+    /**
+     * Lists support paging, exact filters, text search and ordering.
+     */
+    public function testListsWithFiltersSearchAndOrder(): void
+    {
+        foreach (['Lydia', 'Aela', 'Serana'] as $index => $name) {
+            $this->editor->create('npc', ['canonical_name' => $name, 'npc_favorite' => $index % 2]);
+        }
+
+        $page = $this->editor->list('npc', ['order' => '-canonical_name', 'limit' => '2']);
+        self::assertSame(3, $page['total']);
+        self::assertSame(['Serana', 'Lydia'], array_column($page['items'], 'canonical_name'));
+
+        $favorites = $this->editor->list('npc', ['filter' => ['npc_favorite' => '1']]);
+        self::assertSame(['Aela'], array_column($favorites['items'], 'canonical_name'));
+
+        $search = $this->editor->list('npc', ['q' => 'ER']);
+        self::assertSame(['Serana'], array_column($search['items'], 'canonical_name'));
+    }
+
+    /**
+     * NPC card lists add one nullable portrait race from the actors already on the page.
+     *
+     * Ordinary lists and a single NPC read stay without that field. Totals and card order stay as they were.
+     */
+    public function testNpcCardListAddsAgreedPortraitRace(): void
+    {
+        $this->editor->create('game-file', ['canonical_name' => 'fixture.esm', 'reported_name' => 'Fixture.esm']);
+        $names = [
+            'Aela' => ['Nord', 'Imperial'],
+            'Balgruuf' => [' Nord-Race ', 'nord race', 'nordracechild', 'nordracevampire'],
+            'Cicero' => ['Imperial'],
+            'Lydia' => [],
+            'Serana' => [null, '   ', '---'],
+        ];
+        $ref = 1;
+        foreach ($names as $name => $races) {
+            $npc = $this->editor->create('npc', ['canonical_name' => $name]);
+            foreach ($races as $race) {
+                $this->editor->create('npc-actor', [
+                    'character_id' => $npc['character_id'],
+                    'refid' => sprintf('%08X', $ref++),
+                    'plugin' => 'fixture.esm',
+                    'race' => $race,
+                ]);
+            }
+        }
+
+        $cards = $this->editor->list('npc', ['npc_order' => 'cards']);
+        self::assertSame(5, $cards['total']);
+        self::assertSame(['Aela', 'Balgruuf', 'Cicero', 'Lydia', 'Serana'], array_column($cards['items'], 'canonical_name'));
+        $portraits = array_column($cards['items'], 'portrait_race', 'canonical_name');
+        self::assertSame([
+            'Aela' => null,
+            'Balgruuf' => 'Nord-Race',
+            'Cicero' => 'Imperial',
+            'Lydia' => null,
+            'Serana' => null,
+        ], $portraits);
+        self::assertArrayHasKey('character_id', $cards['items'][0]);
+        self::assertArrayHasKey('custom', $cards['items'][0]);
+
+        $page = $this->editor->list('npc', ['npc_order' => 'cards', 'limit' => '1', 'offset' => '1']);
+        self::assertSame(5, $page['total']);
+        self::assertSame('Balgruuf', $page['items'][0]['canonical_name']);
+        self::assertSame('Nord-Race', $page['items'][0]['portrait_race']);
+
+        $plain = $this->editor->list('npc', ['order' => 'canonical_name', 'limit' => '1']);
+        self::assertSame('Aela', $plain['items'][0]['canonical_name']);
+        self::assertArrayNotHasKey('portrait_race', $plain['items'][0]);
+        self::assertSame(5, $plain['total']);
+        $read = $this->editor->read('npc', [(string) $cards['items'][2]['character_id']]);
+        self::assertSame('Cicero', $read['canonical_name']);
+        self::assertArrayNotHasKey('portrait_race', $read);
+        self::assertArrayNotHasKey('portrait_race', array_column($this->editor->describe('npc')['fields'], null, 'name'));
+    }
+
+    /**
+     * Records with a composite key are addressed by one key value per key column.
+     */
+    public function testHandlesCompositeKeysAndTimestamps(): void
+    {
+        $plugin = $this->editor->create('game-file', ['canonical_name' => 'skyrim.esm', 'reported_name' => 'Skyrim.esm']);
+        self::assertNotEmpty($plugin['updated_at']);
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Lydia']);
+
+        $this->editor->create('npc-actor', [
+            'character_id' => $npc['character_id'],
+            'refid' => '000A2C94',
+            'plugin' => 'skyrim.esm',
+        ]);
+        $actor = $this->editor->update('npc-actor', ['000A2C94', 'skyrim.esm'], ['race' => 'Nord']);
+        self::assertSame('Nord', $actor['race']);
+
+        $this->assertEditError(400, fn () => $this->editor->read('npc-actor', ['000A2C94']));
+        $this->assertEditError(400, fn () => $this->editor->update('npc-actor', ['000A2C94', 'skyrim.esm'], ['refid' => 'X']));
+    }
+
+    /**
+     * Wrong values, unknown columns and read-only entities are refused with a clear status.
+     */
+    public function testRejectsInvalidChanges(): void
+    {
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['personality' => 'No name']));
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'A', 'npc_favorite' => '1']));
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'A', 'nickname' => 'B']));
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => null]));
+        $this->assertEditError(405, fn () => $this->editor->create('server', ['version' => '1', 'release_name' => 'x']));
+        $this->assertEditError(404, fn () => $this->editor->list('dragon', []));
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['limit' => '9999']));
+    }
+
+    /**
+     * API keys can be stored and changed but never come back in a response.
+     */
+    public function testNeverReturnsApiKeys(): void
+    {
+        $badge = $this->editor->create('api-badge', ['label' => 'openrouter', 'api_key' => 'secret']);
+        self::assertArrayNotHasKey('api_key', $badge);
+        self::assertArrayNotHasKey('api_key', $this->editor->list('api-badge', [])['items'][0]);
+        $this->assertEditError(400, fn () => $this->editor->list('api-badge', ['filter' => ['api_key' => 'secret']]));
+
+        $connector = $this->editor->create('llm-connector', [
+            'label' => 'Main',
+            'api_badge_id' => $badge['id'],
+            'temperature' => 0.7,
+        ]);
+        self::assertSame($badge['id'], $connector['api_badge_id']);
+        self::assertEqualsWithDelta(0.7, (float) $connector['temperature'], 0.0001);
+    }
+
+    /** Readiness uses the selected shared key without exposing its value or changing records. */
+    public function testConnectorReadinessUsesSharedKeysAndRejectsEmptySelections(): void
+    {
+        $key = 'UNIQUE-credential-body-TAIL';
+        $empty = $this->editor->create('api-badge', ['label' => 'Empty', 'api_key' => " \t\n"]);
+        $shared = $this->editor->create('api-badge', ['label' => 'Shared', 'api_key' => $key]);
+        $connector = $this->editor->create('llm-connector', [
+            'label' => 'Dialogue', 'driver' => 'openrouterjson', 'url' => 'https://openrouter.ai',
+            'model' => 'example/model', 'api_badge_id' => $empty['id'],
+        ]);
+        $id = [(string) $connector['id']];
+        $status = $this->editor->connectorSetup('llm-connector', $id);
+        self::assertSame('incomplete', $status['connector']['readiness']['status']);
+        self::assertSame($empty['id'], $status['connector']['badge']['id']);
+        self::assertFalse($status['badges'][0]['configured']);
+        self::assertTrue($status['badges'][1]['configured']);
+        // Changing the reference reuses the existing key, without copying it into the connector.
+        $this->editor->update('llm-connector', $id, ['api_badge_id' => $shared['id']]);
+        \Chim\Lib\Logger::setLevel(\Chim\Lib\Logger::DEBUG);
+        try {
+            $status = $this->editor->connectorSetup('llm-connector', $id);
+        } finally {
+            \Chim\Lib\Logger::setLevel(\Chim\Lib\Logger::INFO);
+        }
+        self::assertSame('configured', $status['connector']['readiness']['status']);
+        self::assertFalse($status['connector']['readiness']['provider_tested']);
+        self::assertSame($shared['id'], $status['connector']['badge']['id']);
+        $output = json_encode($status) . implode('', array_map('file_get_contents', glob(__DIR__ . '/../../log/*.log')));
+        foreach ([$key, 'UNIQ', 'TAIL'] as $secret) {
+            self::assertStringNotContainsString($secret, $output);
+        }
+        self::assertCount(2, $this->editor->list('api-badge', [])['items']);
+        self::assertSame($shared['id'], $this->editor->read('llm-connector', $id)['api_badge_id']);
+    }
+
+    /** All connector families use their runtime validators, including optional local authentication. */
+    public function testConnectorReadinessChecksAllFamiliesWithoutProviderRequests(): void
+    {
+        foreach ([
+            ['llm', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9/v1/chat/completions', 'model' => 'local'], 'configured'],
+            ['llm', ['driver' => 'openaijson', 'url' => 'http:missing-host', 'model' => 'local'], 'incomplete'],
+            ['tts', ['driver' => 'pockettts', 'url' => 'http://127.0.0.1:9'], 'configured'],
+            ['stt', ['driver' => 'openai', 'url' => 'http://127.0.0.1:9/v1/audio/transcriptions', 'metadata' => ['model' => 'parakeet']], 'configured'],
+            ['itt', ['driver' => 'local', 'url' => 'http://127.0.0.1:9/v1/chat/completions', 'metadata' => ['model' => 'vision']], 'configured'],
+            ['itt', ['driver' => 'openrouter', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'metadata' => ['model' => 'vision']], 'incomplete'],
+            ['stt', ['driver' => 'openai', 'url' => 'http://127.0.0.1:9'], 'incomplete'],
+            ['tts', ['driver' => 'deepgram', 'url' => 'http://127.0.0.1:9'], 'incomplete'],
+            ['itt', ['driver' => 'local', 'url' => 'http://127.0.0.1:9', 'metadata' => ['model' => 'vision']], 'incomplete'],
+        ] as [$type, $values, $expected]) {
+            $record = $this->editor->create($type . '-connector', ['label' => 'Fixture'] + $values);
+            $status = $this->editor->connectorSetup($type . '-connector', [(string) $record['id']])['connector'];
+            self::assertSame($expected, $status['readiness']['status'], $type);
+            self::assertFalse($status['readiness']['provider_tested']);
+        }
+        $readiness = new \Chim\Core\DbManager\Editor\ConnectorReadiness(Database::getEntityManager()->getConnection());
+        self::assertSame('disabled', $readiness->inspect('itt', null)['readiness']['status']);
+        self::assertTrue($readiness->inspect('llm', 9999)['missing']);
+        $this->assertEditError(404, fn () => $this->editor->connectorSetup('api-badge'));
+    }
+
+    /**
+     * STT metadata reads and writes omit timeout_seconds and keep every other key.
+     * A value already stored is hidden. The same key on another connector stays.
+     */
+    public function testSttMetadataOmitsOnlyTheRetiredTimeout(): void
+    {
+        $created = $this->editor->create('stt-connector', [
+            'label' => 'Speech',
+            'driver' => 'openai',
+            'url' => 'http://127.0.0.1:9/v1/audio/transcriptions',
+            'metadata' => [
+                'model' => 'whisper-1',
+                'language' => 'en',
+                'timeout_seconds' => 20,
+                'vocabulary' => ['Dragonborn'],
+                'note' => 'keep',
+            ],
+        ]);
+        self::assertSame([
+            'model' => 'whisper-1',
+            'language' => 'en',
+            'vocabulary' => ['Dragonborn'],
+            'note' => 'keep',
+        ], $created['metadata']);
+
+        $updated = $this->editor->update('stt-connector', [(string) $created['id']], [
+            'metadata' => [
+                'model' => 'whisper-1',
+                'timeout_seconds' => 9,
+                'vocabulary' => ['Whiterun'],
+                'note' => 'still',
+            ],
+        ]);
+        self::assertSame([
+            'model' => 'whisper-1',
+            'vocabulary' => ['Whiterun'],
+            'note' => 'still',
+        ], $updated['metadata']);
+
+        $onlyTimeout = $this->editor->create('stt-connector', [
+            'label' => 'Local',
+            'driver' => 'localwhisper',
+            'url' => 'http://127.0.0.1:9876/api/v0/transcribe',
+            'metadata' => ['timeout_seconds' => 15],
+        ]);
+        self::assertNull($onlyTimeout['metadata']);
+
+        $entityManager = Database::getEntityManager();
+        $entityManager->getConnection()->update('core_stt_connector', [
+            'metadata' => json_encode(['model' => 'whisper-1', 'timeout_seconds' => 4, 'language' => 'en', 'extra' => true]),
+        ], ['id' => $created['id']]);
+        $entityManager->clear();
+        $stored = $this->editor->read('stt-connector', [(string) $created['id']]);
+        self::assertSame(['model' => 'whisper-1', 'language' => 'en', 'extra' => true], $stored['metadata']);
+
+        $vision = $this->editor->create('itt-connector', [
+            'label' => 'Vision',
+            'driver' => 'local',
+            'url' => 'http://127.0.0.1:9/v1/chat/completions',
+            'metadata' => ['model' => 'vision', 'timeout_seconds' => 3],
+        ]);
+        self::assertSame(['model' => 'vision', 'timeout_seconds' => 3], $vision['metadata']);
+    }
+
+
+    /** Rotation is scoped, skips empty/duplicate slots, and leaves explicit role choices authoritative. */
+    public function testRotateDialogueRoleUsesOptInAndConfiguredSlots(): void
+    {
+        $makeConnector = fn (string $model): int => $this->editor->create('llm-connector', [
+            'driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => $model,
+        ])['id'];
+        $standard = $makeConnector('default');
+        $fast = $makeConnector('fast');
+        $profile = $this->editor->create('profile', [
+            'label' => 'Rotating profile',
+            'llm_primary_id' => $standard,
+            'llm_secondary_id' => $fast,
+            'llm_quaternary_id' => $fast,
+        ]);
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC', 'profile_id' => $profile['id']]);
+        $id = $npc['character_id'];
+        $manager = new ConfigManager();
+
+        self::assertSame(['standard', 'fast'], NpcDialogueModel::eligibleRotationRoles($id));
+        $manager->set(ConfigManager::CONVERSATION_MODE, 'rotate');
+        self::assertSame('standard', NpcDialogueModel::exchangeMode($id));
+        $manager->set(ConfigManager::DIALOGUE_CONNECTOR_ROTATE, true);
+        self::assertSame('standard', NpcDialogueModel::exchangeMode(null));
+        self::assertContains(NpcDialogueModel::exchangeMode($id), ['standard', 'fast']);
+        $selection = $this->editor->globalConnectors()['Default dialogue model'];
+        self::assertSame('rotate', $selection['requested_mode']);
+        self::assertSame('standard', $selection['effective_mode']);
+
+        foreach (array_keys(NpcDialogueModel::SLOTS) as $mode) {
+            $manager->set(ConfigManager::CONVERSATION_MODE, $mode);
+            self::assertSame($mode, NpcDialogueModel::exchangeMode($id));
+        }
+    }
+
+    /** Malformed stored settings must not look enabled or select a silently coerced connector. */
+    public function testEffectiveConnectorsPreserveRuntimeTypesAndInheritance(): void
+    {
+        $llm = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'local']);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $llm['id']]);
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Fixture', 'profile_id' => $profile['id']]);
+        $selection = $this->editor->readSettings('npc', [(string) $npc['character_id']]);
+        self::assertSame('default_profile', $selection['connectors']['Dialogue model']['source']);
+        self::assertSame('configured', $selection['connectors']['Dialogue model']['readiness']['status']);
+        self::assertFalse($selection['connectors']['Player voice']['enabled']);
+
+        $em = Database::getEntityManager();
+        foreach (['player.tts' => 'false', 'player.tts_connector_id' => '4'] as $key => $value) {
+            $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting($key, $value, new \DateTimeImmutable()));
+        }
+        $em->flush();
+        $summary = $this->editor->globalConnectors();
+        self::assertSame('incomplete', $summary['Player voice']['readiness']['status']);
+        self::assertNull($summary['Player voice']['connector_id']);
+        $stored = $em->find(\Chim\Core\Entities\Base\AbstractConfigSetting::class, 'player.tts_connector_id');
+        $stored->setValue(4, new \DateTimeImmutable());
+        $em->flush();
+        self::assertFalse($this->editor->globalConnectors()['Player voice']['enabled']);
+
+        $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
+        $manager = new \Chim\Managers\ConfigManager\ConfigManager();
+        $manager->set('llm.background.default_connector_id', $global['id']);
+        $profileKey = [(string) $profile['id']];
+        $selection = fn () => $this->editor->globalConnectors()['Default dialogue model'];
+        self::assertSame('default_profile', $selection()['source']);
+        self::assertSame($llm['id'], $selection()['connector_id']);
+
+        foreach (['fast' => 'llm_secondary_id', 'powerful' => 'llm_tertiary_id', 'experimental' => 'llm_quaternary_id'] as $mode => $column) {
+            $manager->set('llm.conversation_mode', $mode);
+            self::assertSame('standard', $selection()['effective_mode']);
+            $this->editor->update('profile', $profileKey, [$column => $global['id'], 'expected_' . $column => null]);
+            self::assertSame($global['id'], $selection()['connector_id']);
+            self::assertSame($mode, $selection()['effective_mode']);
+            $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, [
+                $column => null, 'expected_' . $column => null,
+            ]));
+        }
+
+        $manager->set('llm.conversation_mode', 'standard');
+        $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, ['llm_primary_id' => null]));
+        $this->editor->update('profile', $profileKey, ['llm_primary_id' => null, 'expected_llm_primary_id' => $llm['id']]);
+        $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, [
+            'llm_primary_id' => $global['id'], 'expected_llm_primary_id' => $llm['id'],
+        ]));
+        self::assertSame('unset', $selection()['source']);
+        self::assertNull($selection()['connector_id']);
+        $eventSummaries = fn (): array => $this->editor->llmRouting()['memory']['Event summaries'];
+        $summary = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'summary']);
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
+            ConfigManager::MEMORY_SUMMARY_LLM_CONNECTOR_ID, (string) $summary['id'], new \DateTimeImmutable()
+        ));
+        $em->flush();
+        self::assertSame($summary['id'], $eventSummaries()['connector_id']);
+        $this->assertEditError(409, fn () => $this->editor->delete('llm-connector', [(string) $summary['id']]));
+        $manager->set(ConfigManager::MEMORY_SUMMARY_ENABLED, false);
+        self::assertSame($summary['id'], $eventSummaries()['connector_id']);
+        self::assertSame('disabled', $eventSummaries()['source']);
+        $this->editor->delete('llm-connector', [(string) $summary['id']]);
+        self::assertNull(ConfigManager::storedMemorySummaryConnectorId());
+        $this->assertEditError(409, fn () => $this->editor->delete('llm-connector', [(string) $global['id']]));
+        self::assertSame('disabled', $this->editor->llmRouting()['memory']['Event summaries']['source']);
+    }
+
+    /**
+     * Relationship evaluation and biography generation show their own connector or the fallback their runtime uses,
+     * and the Background Life switch shows a pause without dropping its connector.
+     */
+    public function testTaskConnectorPreviewsFollowTheirRuntimeFallbacks(): void
+    {
+        $create = fn (string $model): int => $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => $model])['id'];
+        [$default, $characters, $own] = [$create('default'), $create('characters'), $create('own')];
+        $manager = new ConfigManager();
+        $route = fn (string $key): array => $this->editor->llmRouting()['background'][$key];
+        $view = static fn (array $summary): array => [$summary['connector_id'], $summary['source'], $summary['resolved_from'], $summary['enabled']];
+        $relationships = ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID;
+        $biography = ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID;
+
+        self::assertSame([null, 'unset', null, true], $view($route($relationships)));
+        self::assertSame([null, 'unset', null, true], $view($route($biography)));
+        $manager->set(ConfigManager::LLM_DEFAULT, $default);
+        self::assertSame([$default, 'llm_global', 'default_background', true], $view($route($relationships)));
+        // Biography generation never used the default background model, and still does not.
+        self::assertSame([null, 'unset', null, true], $view($route($biography)));
+        $manager->set(ConfigManager::LLM_CHARACTER, $characters);
+        self::assertSame([$characters, 'characters', 'characters', true], $view($route($relationships)));
+        self::assertSame([$characters, 'characters', 'characters', true], $view($route($biography)));
+        $manager->set($relationships, $own);
+        $manager->set($biography, $own);
+        $manager->set(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED, false);
+        self::assertSame([$own, 'category', null, false], $view($route($relationships)));
+        self::assertSame([$own, 'category', null, true], $view($route($biography)));
+        // A connector a task names cannot be deleted from under it.
+        $this->assertEditError(409, fn () => $this->editor->delete('llm-connector', [(string) $own]));
+
+        $manager->set(ConfigManager::BGL_LLM_CONNECTOR_ID, $own);
+        self::assertSame('global', $this->editor->llmRouting()['memory']['Background Life']['source']);
+        $manager->set(ConfigManager::BGL_LLM_ENABLED, false);
+        $life = $this->editor->llmRouting()['memory']['Background Life'];
+        self::assertSame([$own, 'disabled', 'disabled'], [$life['connector_id'], $life['source'], $life['readiness']['status']]);
+        self::assertSame($own, $manager->get(ConfigManager::BGL_LLM_CONNECTOR_ID));
+    }
+
+    public function testEditingGlobalDialogueModeTakesOwnershipWithoutChangingProfile(): void
+    {
+        $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
+        $fast = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'fast']);
+        $chosen = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'chosen']);
+        $profile = $this->editor->create('profile', [
+            'label' => 'Existing', 'llm_primary_id' => $standard['id'], 'llm_secondary_id' => $fast['id'],
+        ]);
+        $manager = new ConfigManager();
+        $key = ConfigManager::DIALOGUE_CONNECTORS['fast'];
+        self::assertSame($fast['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
+        $manager->setDialogueConnector($key, $chosen['id'], ['present' => false], true);
+        self::assertSame($chosen['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
+        self::assertSame($standard['id'], NpcDialogueModel::forProfile($profile['id'], 'standard')['connector_id']);
+        $manager->setDialogueConnector($key, null, ['present' => true, 'value' => $chosen['id']], false);
+        self::assertSame($fast['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
+        self::assertSame($fast['id'], $this->editor->read('profile', [(string) $profile['id']])['llm_secondary_id']);
+        self::assertFalse(NpcDialogueModel::globalOnly());
+    }
+
+    /**
+     * The fresh marker reports dialogue_global_only and answers from the Global chat rows.
+     *
+     * Small supplies player respeech. Large stays empty.
+     */
+    public function testFreshGlobalOnlyUsesGlobalChatConnectors(): void
+    {
+        $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $standard['id']]);
+        $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
+        $small = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'small']);
+        $manager = new ConfigManager();
+        $manager->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $global['id']);
+        $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
+        $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
+            ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new \DateTimeImmutable()
+        ));
+        $em->flush();
+
+        $routing = $this->editor->llmRouting();
+        self::assertTrue($routing['dialogue_global_only']);
+        self::assertSame($profile['id'], $routing['legacy_fallback_profile_id']);
+        self::assertSame($global['id'], $routing['conversation']['llm_primary_id']['connector_id']);
+        self::assertSame('global', $routing['conversation']['llm_primary_id']['source']);
+        self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_BACKGROUND_SMALL]['connector_id']);
+        self::assertNull($routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
+        self::assertSame('unset', $routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['source']);
+        self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_PLAYER_RESPEECH]['connector_id']);
+        self::assertNotContains(ConfigManager::DIALOGUE_GLOBAL_ONLY, array_column($manager->definitions(), 'key'));
+        try {
+            $manager->set(ConfigManager::DIALOGUE_GLOBAL_ONLY, false);
+            self::fail('The fresh marker was accepted as a setting.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(NpcDialogueModel::globalOnly());
+        }
+    }
+
+    /**
+     * Once the settings migration is applied, NPCs without a profile show the Global connector settings, in every mode, and nothing when none is chosen.
+     *
+     * Without a Global connector no connector is made up (source unset, vision
+     * disabled), before or after the migration. With the dialogue settings the
+     * apply seeds, the editor shows those connectors from Global. An empty NPC
+     * voice stays empty. The migration row is not a setting: it is neither
+     * listed nor writable.
+     */
+    public function testSettingsMigrationShowsGlobalConnectorsAndHidesItsRow(): void
+    {
+        $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
+        $fast = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'fast']);
+        // Before the migration, with the fallback profile row missing: no profile, but its configured ID is still reported.
+        $missing = $this->editor->llmRouting();
+        self::assertNull($missing['profile']);
+        self::assertSame(ConfigManager::defaultProfileId(), $missing['legacy_fallback_profile_id']);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $standard['id'], 'llm_secondary_id' => $fast['id']]);
+        self::assertSame(ConfigManager::defaultProfileId(), $profile['id']);
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Unassigned']);
+        self::assertNull($npc['profile_id']);
+        $read = fn (): array => [$this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'], $this->editor->globalConnectors()];
+        [$connectors, $global] = $read();
+        self::assertSame([$standard['id'], 'default_profile'], [$connectors['Dialogue model']['connector_id'], $connectors['Dialogue model']['source']]);
+        $ids = static fn (array $summaries): array => array_map(static fn (array $s): array => [$s['connector_id'] ?? null, $s['effective_mode'] ?? null], $summaries);
+        $before = [$ids($connectors), $ids($global)];
+        self::assertSame($profile['id'], $this->editor->llmRouting()['legacy_fallback_profile_id']);
+
+        $em = Database::getEntityManager();
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
+            ['version' => SettingsMigration::VERSION], new \DateTimeImmutable()));
+        $em->flush();
+        self::assertNull(ConfigManager::settingsFallbackProfileId());
+        // Summaries no longer call the old default profile the default; it stays protected from deletion.
+        self::assertNull($this->editor->readSettings('profile', [(string) $profile['id']])['default_profile_id']);
+        self::assertNull($this->editor->llmRouting()['profile']);
+        self::assertNull($this->editor->llmRouting()['legacy_fallback_profile_id']);
+
+        // Nothing chosen: nothing is made up.
+        [$connectors, $global] = $read();
+        foreach (['Dialogue model', 'llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id', 'NPC voice'] as $label) {
+            self::assertSame([null, 'unset', 'unset'], [$connectors[$label]['connector_id'], $connectors[$label]['source'], $connectors[$label]['readiness']['status']], $label);
+        }
+        self::assertSame([null, 'disabled'], [$connectors['Vision']['connector_id'], $connectors['Vision']['source']]);
+        self::assertSame([null, 'unset'], [$global['Default dialogue model']['connector_id'], $global['Default dialogue model']['source']]);
+
+        // The Global settings the apply seeds from the default profile give the same connectors, from Global.
+        $config = new ConfigManager();
+        $config->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $standard['id']);
+        $config->set(ConfigManager::DIALOGUE_CONNECTORS['fast'], $fast['id']);
+        [$connectors, $global] = $read();
+        self::assertSame($before, [$ids($connectors), $ids($global)]);
+        self::assertSame([$fast['id'], 'fast', 'global'], [$connectors['llm_secondary_id']['connector_id'],
+            $connectors['llm_secondary_id']['effective_mode'], $connectors['llm_secondary_id']['source']]);
+        // A mode Global leaves empty still falls back to its Standard connector.
+        self::assertSame([$standard['id'], 'standard', 'global'], [$connectors['llm_tertiary_id']['connector_id'],
+            $connectors['llm_tertiary_id']['effective_mode'], $connectors['llm_tertiary_id']['source']]);
+        self::assertSame('global', $global['Default dialogue model']['source']);
+        self::assertSame([null, 'unset'], [$connectors['NPC voice']['connector_id'], $connectors['NPC voice']['source']]);
+        // A profile's preview shows what its NPCs inherit; the default profile's own row is its own.
+        $preview = $this->editor->readSettings('profile', [(string) $profile['id']])['connectors'];
+        self::assertSame([null, 'unset'], [$preview['NPC voice']['connector_id'], $preview['NPC voice']['source']]);
+        self::assertSame([$fast['id'], 'npc_profile'], [$preview['llm_secondary_id']['connector_id'], $preview['llm_secondary_id']['source']]);
+        // The Global connector settings are ordinary editable settings.
+        self::assertContains(ConfigManager::NPC_TTS_CONNECTOR_ID, array_column($config->definitions(), 'key'));
+
+        self::assertNotContains(ConfigManager::SETTINGS_MIGRATION_KEY, array_column($config->definitions(), 'key'));
+        $this->expectException(\InvalidArgumentException::class);
+        $config->set(ConfigManager::SETTINGS_MIGRATION_KEY, []);
+    }
+
+    /**
+     * An NPC's diary connector is only the one stored on its assigned ordinary profile.
+     *
+     * The default profile, a dialogue slot, a Global dialogue setting, NPC Defaults
+     * and a diary id left in profile metadata do not fill it in.
+     */
+    public function testNpcSettingsDiaryConnectorFollowsTheAssignedProfileOnly(): void
+    {
+        $dialogue = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'dialogue']);
+        $diary = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'diary']);
+        $other = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'other-diary']);
+        $router = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'typesafe/jev-router']);
+        $legacy = $this->editor->create('profile', [
+            'label' => 'Legacy default', 'llm_primary_id' => $dialogue['id'], 'diary_connector_id' => $other['id'],
+        ]);
+        self::assertSame(ConfigManager::defaultProfileId(), $legacy['id']);
+        $assigned = $this->editor->create('profile', [
+            'label' => 'Assigned', 'llm_primary_id' => $dialogue['id'], 'diary_connector_id' => $diary['id'],
+        ]);
+        $defaults = $this->editor->create('profile', ['label' => 'Hollow defaults', 'diary_connector_id' => $other['id']]);
+        $connection = Database::getEntityManager()->getConnection();
+        $connection->executeStatement(
+            "UPDATE core_profiles SET settings_role = 'npc_defaults', metadata = :metadata WHERE id = :id",
+            ['metadata' => json_encode(['diary_connector_id' => $other['id']], JSON_THROW_ON_ERROR), 'id' => $defaults['id']]
+        );
+        $connection->executeStatement(
+            'UPDATE core_profiles SET metadata = :metadata WHERE id = :id',
+            ['metadata' => json_encode(['diary_connector_id' => $other['id']], JSON_THROW_ON_ERROR), 'id' => $assigned['id']]
+        );
+        Database::getEntityManager()->clear();
+        (new ConfigManager())->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $dialogue['id']);
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Diary', 'profile_id' => $assigned['id']]);
+        $bare = $this->editor->create('npc', ['canonical_name' => 'Bare']);
+
+        $connectors = $this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'];
+        $summary = $connectors['diary_connector_id'];
+        self::assertSame([
+            $diary['id'], 'npc_profile', $assigned['id'], 'llm', 'configured', false,
+        ], [
+            $summary['connector_id'], $summary['source'], $summary['profile_id'], $summary['type'],
+            $summary['readiness']['status'], $summary['readiness']['provider_tested'],
+        ]);
+        self::assertSame($dialogue['id'], $connectors['llm_primary_id']['connector_id']);
+        foreach (['url', 'api_key', 'prompt', 'driver', 'requested_mode'] as $hidden) {
+            self::assertArrayNotHasKey($hidden, $summary);
+        }
+
+        $none = $this->editor->readSettings('npc', [(string) $bare['character_id']])['connectors']['diary_connector_id'];
+        self::assertSame([null, 'unset', null, 'unset'], [
+            $none['connector_id'], $none['source'], $none['profile_id'], $none['readiness']['status'],
+        ]);
+
+        $this->editor->update('profile', [(string) $assigned['id']], ['diary_connector_id' => null]);
+        $cleared = $this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'];
+        self::assertSame([null, 'unset', 'unset'], [
+            $cleared['diary_connector_id']['connector_id'], $cleared['diary_connector_id']['source'],
+            $cleared['diary_connector_id']['readiness']['status'],
+        ]);
+        self::assertSame($dialogue['id'], $cleared['Dialogue model']['connector_id']);
+
+        $this->editor->update('profile', [(string) $assigned['id']], ['diary_connector_id' => $router['id']]);
+        $decision = $this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors']['diary_connector_id'];
+        self::assertSame([$router['id'], 'incomplete'], [$decision['connector_id'], $decision['readiness']['status']]);
+
+        self::assertArrayNotHasKey('diary_connector_id', $this->editor->readSettings('profile', [(string) $assigned['id']])['connectors']);
+        self::assertArrayNotHasKey('diary_connector_id', $this->editor->globalConnectors());
+    }
+
+    /**
+     * The retired skills column is kept in the table but never described, returned, searched, ordered on or written.
+     */
+    public function testRetiredSkillsColumnIsInvisibleAndUnwritable(): void
+    {
+        $npc = $this->editor->describe('npc');
+        self::assertNotContains('skills', array_column($npc['fields'], 'name'));
+        self::assertArrayNotHasKey('skills', $npc['json_schema']['properties']);
+
+        $created = $this->editor->create('npc', ['canonical_name' => 'Lydia']);
+        $id = $created['character_id'];
+        self::assertArrayNotHasKey('skills', $created);
+        $connection = Database::getEntityManager()->getConnection();
+        $connection->executeStatement("UPDATE core_npc SET skills = 'Legacy archery' WHERE character_id = :id", ['id' => $id]);
+        Database::getEntityManager()->clear();
+        self::assertArrayNotHasKey('skills', $this->editor->read('npc', [(string) $id]));
+        self::assertArrayNotHasKey('skills', $this->editor->list('npc', [])['items'][0]);
+        self::assertSame(0, $this->editor->list('npc', ['q' => 'archery'])['total']);
+
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'B', 'skills' => 'x']));
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [(string) $id], ['skills' => null]));
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['filter' => ['skills' => 'x']]));
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['order' => 'skills']));
+
+        // Saving the whole record as read keeps the legacy text, which the prompt shows after the background.
+        $this->editor->update('npc', [(string) $id], ['personality' => 'Loyal'] + $this->editor->read('npc', [(string) $id]));
+        self::assertSame('Legacy archery', $connection->fetchOne('SELECT skills FROM core_npc WHERE character_id = :id', ['id' => $id]));
+        Database::getEntityManager()->clear();
+        self::assertSame("Expertise:\nLegacy archery", Npc::findByCharacterId($id)?->getProfileTexts()['bio']);
+    }
+
+    /**
+     * Background Life goals are their own text column. Dialogue goals, metadata and extended_data stay as saved beside them.
+     */
+    public function testBackgroundLifeGoalsStayApartFromDialogueGoalsAndRawMetadata(): void
+    {
+        $npc = $this->editor->describe('npc');
+        $field = array_column($npc['fields'], null, 'name')['background_life_goals'];
+        self::assertSame([
+            'string', true, true, true, NpcProfileValues::MAX_BACKGROUND_LIFE_GOALS_LENGTH,
+        ], [
+            $field['type'], $field['nullable'], $field['writable_on_create'], $field['writable_on_update'], $field['max_length'],
+        ]);
+        self::assertSame(
+            ['type' => ['string', 'null'], 'maxLength' => NpcProfileValues::MAX_BACKGROUND_LIFE_GOALS_LENGTH],
+            $npc['json_schema']['properties']['background_life_goals']
+        );
+
+        $goals = [['id' => 'brother', 'text' => 'Find my brother.', 'status' => 'active']];
+        $created = $this->editor->create('npc', [
+            'canonical_name' => 'Lydia',
+            'goals' => $goals,
+            'personality' => 'Loyal',
+            'background_life_goals' => 'Mind the forge.',
+            'metadata' => ['active' => true, 'voice_type_rid' => 'Skyrim.esm:123', 'background_life_goals' => 'From metadata'],
+            'extended_data' => ['state' => ['activity' => 'Idle'], 'kept' => 1, 'background_life_goals' => 'From extended data'],
+        ]);
+        $id = (string) $created['character_id'];
+        self::assertSame('Mind the forge.', $created['background_life_goals']);
+        self::assertSame($goals, $created['goals']);
+        self::assertSame(['active' => true, 'voice_type_rid' => 'Skyrim.esm:123'], $created['metadata']);
+        self::assertSame(['state' => ['activity' => 'Idle'], 'kept' => 1], $created['extended_data']);
+        self::assertArrayNotHasKey('background_life_goals', Npc::findByCharacterId((int) $id)?->getProfileTexts() ?? []);
+        self::assertSame('- Find my brother.', Npc::findByCharacterId((int) $id)?->getProfileTexts()['goals']);
+        self::assertSame('Mind the forge.', Npc::findByCharacterId((int) $id)?->getBackgroundLifeGoals());
+
+        $cleared = $this->editor->update('npc', [$id], ['background_life_goals' => '   ']);
+        self::assertNull($cleared['background_life_goals']);
+        self::assertSame($goals, $cleared['goals']);
+        self::assertSame(['active' => true, 'voice_type_rid' => 'Skyrim.esm:123'], $cleared['metadata']);
+        self::assertSame(['state' => ['activity' => 'Idle'], 'kept' => 1], $cleared['extended_data']);
+        self::assertNull($this->editor->update('npc', [$id], ['background_life_goals' => null])['background_life_goals']);
+
+        $saved = $this->editor->update('npc', [$id], ['background_life_goals' => 'Sell the hides.']);
+        $stale = $this->editor->update('npc', [$id], [
+            'metadata' => ['active' => false, 'background_life_goals' => 'Stale metadata'],
+            'expected_metadata' => $saved['metadata_revision'],
+            'extended_data' => ['state' => ['activity' => 'Idle'], 'kept' => 1, 'background_life_goals' => 'Stale document'],
+            'goals' => $goals,
+        ]);
+        self::assertSame('Sell the hides.', $stale['background_life_goals']);
+        self::assertSame(['active' => false], $stale['metadata']);
+        self::assertSame(['state' => ['activity' => 'Idle'], 'kept' => 1], $stale['extended_data']);
+        self::assertSame($goals, $stale['goals']);
+
+        $replaced = $this->editor->update('npc', [$id], [
+            'background_life_goals' => 'New plan',
+            'metadata' => ['active' => false, 'background_life_goals' => 'Still stale'],
+            'expected_metadata' => $stale['metadata_revision'],
+        ]);
+        self::assertSame(['New plan', ['active' => false], 'Loyal'], [$replaced['background_life_goals'], $replaced['metadata'], $replaced['personality']]);
+
+        $long = str_repeat('é', NpcProfileValues::MAX_BACKGROUND_LIFE_GOALS_LENGTH);
+        self::assertSame($long, $this->editor->update('npc', [$id], ['background_life_goals' => $long])['background_life_goals']);
+        $storedLong = $long . 'é';
+        Database::getEntityManager()->getConnection()->executeStatement(
+            'UPDATE core_npc SET background_life_goals = :goals WHERE character_id = :id',
+            ['goals' => $storedLong, 'id' => (int) $id]
+        );
+        Database::getEntityManager()->clear();
+        $roundTrip = $this->editor->read('npc', [$id]);
+        self::assertSame($storedLong, $this->editor->update('npc', [$id], $roundTrip)['background_life_goals']);
+        self::assertSame($goals, $this->editor->read('npc', [$id])['goals']);
+
+        foreach ([$long . 'extra', 12, ['Mind the forge.'], true] as $invalid) {
+            $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['background_life_goals' => $invalid]));
+        }
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['background_life_goals' => "Mind\0the forge."]));
+        $unchanged = $this->editor->read('npc', [$id]);
+        self::assertSame($storedLong, $unchanged['background_life_goals']);
+        self::assertSame($goals, $unchanged['goals']);
+        self::assertSame(['active' => false], $unchanged['metadata']);
+        self::assertArrayNotHasKey('background_life_goals', $unchanged['metadata']);
+        self::assertArrayNotHasKey('background_life_goals', $unchanged['extended_data']);
+    }
+
+    /**
+     * Goals are a validated list of {id, text, status}; legacy free text can only be kept unchanged.
+     */
+    public function testGoalsAreStructuredAndValidated(): void
+    {
+        $schema = $this->editor->describe('npc')['json_schema']['properties']['goals'];
+        self::assertSame('array', $schema['oneOf'][1]['type']);
+        self::assertSame(['active', 'completed', 'abandoned'], $schema['oneOf'][1]['items']['properties']['status']['enum']);
+
+        $goals = [['id' => 'find-brother', 'text' => 'Find my brother.', 'status' => 'active']];
+        $created = $this->editor->create('npc', ['canonical_name' => 'Lydia', 'goals' => $goals]);
+        $id = (string) $created['character_id'];
+        self::assertSame($goals, $created['goals']);
+        self::assertSame("- Find my brother.", Npc::findByCharacterId((int) $id)?->getProfileTexts()['goals']);
+
+        $done = [['status' => 'completed', 'text' => 'Find my brother.', 'id' => 'find-brother']];
+        self::assertSame(
+            [['id' => 'find-brother', 'text' => 'Find my brother.', 'status' => 'completed']],
+            $this->editor->update('npc', [$id], ['goals' => $done])['goals']
+        );
+        // Only active goals reach the prompt; the others stay stored and editable.
+        self::assertNull(Npc::findByCharacterId((int) $id)?->getProfileTexts()['goals']);
+        foreach ([
+            'free text' => 'Find my brother',
+            'object' => ['id' => 'a', 'text' => 'b', 'status' => 'active'],
+            'missing status' => [['id' => 'a', 'text' => 'b']],
+            'extra key' => [['id' => 'a', 'text' => 'b', 'status' => 'active', 'note' => 'x']],
+            'bad id' => [['id' => 'Bad Id', 'text' => 'b', 'status' => 'active']],
+            'duplicate id' => [['id' => 'a', 'text' => 'b', 'status' => 'active'], ['id' => 'a', 'text' => 'c', 'status' => 'active']],
+            'blank text' => [['id' => 'a', 'text' => '  ', 'status' => 'active']],
+            'long text' => [['id' => 'a', 'text' => str_repeat('x', 501), 'status' => 'active']],
+            'unknown status' => [['id' => 'a', 'text' => 'b', 'status' => 'done']],
+            'too many' => array_map(static fn (int $n): array => ['id' => "g{$n}", 'text' => 't', 'status' => 'active'], range(1, 21)),
+        ] as $case => $value) {
+            $message = $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['goals' => $value]));
+            self::assertStringContainsString("Column 'goals'", $message, $case);
+        }
+        $this->assertEditError(400, fn () => $this->editor->create('npc', ['canonical_name' => 'B', 'goals' => 'free text']));
+        self::assertNull($this->editor->update('npc', [$id], ['goals' => null])['goals']);
+
+        // Free text from before the upgrade is read back as a string, saved unchanged, and never changed into other text.
+        Database::getEntityManager()->getConnection()->executeStatement(
+            'UPDATE core_npc SET goals = :goals WHERE character_id = :id',
+            ['goals' => json_encode("Legacy\nfree text"), 'id' => $id]
+        );
+        Database::getEntityManager()->clear();
+        $record = $this->editor->read('npc', [$id]);
+        self::assertSame("Legacy\nfree text", $record['goals']);
+        self::assertSame("Legacy\nfree text", $this->editor->update('npc', [$id], $record)['goals']);
+        self::assertSame("Legacy\nfree text", Npc::findByCharacterId((int) $id)?->getProfileTexts()['goals']);
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['goals' => 'Legacy free text, edited']));
+    }
+
+    /**
+     * Custom is a described, nullable text field of an NPC: omitted it is kept, null or blank clears it, bad text writes nothing.
+     */
+    public function testNpcCustomIsAVirtualFieldKeptUnlessGiven(): void
+    {
+        $npc = $this->editor->describe('npc');
+        $field = array_values(array_filter($npc['fields'], static fn (array $field): bool => $field['name'] === 'custom'))[0];
+        self::assertSame(['text', true, true, true, 4000], [$field['db_type'], $field['nullable'], $field['writable_on_create'], $field['writable_on_update'], $field['max_length']]);
+        self::assertSame(['type' => ['string', 'null'], 'maxLength' => 4000], $npc['json_schema']['properties']['custom']);
+
+        $id = (string) $this->editor->create('npc', ['canonical_name' => 'Lydia', 'custom' => 'Calls the player "my Thane".'])['character_id'];
+        $other = (string) $this->editor->create('npc', ['canonical_name' => 'Lydia'])['character_id'];
+        self::assertNull($this->editor->read('npc', [$other])['custom']);
+        self::assertSame('Calls the player "my Thane".', $this->editor->read('npc', [$id])['custom']);
+        self::assertSame('Calls the player "my Thane".', $this->editor->update('npc', [$id], ['personality' => 'Loyal'])['custom']);
+        // A whole record read back saves unchanged, as the UI form sends it.
+        self::assertSame('Calls the player "my Thane".', $this->editor->update('npc', [$id], $this->editor->read('npc', [$id]))['custom']);
+        // Two NPCs of the same name each list their own Custom text.
+        self::assertSame(
+            [(int) $id => 'Calls the player "my Thane".', (int) $other => null],
+            array_column($this->editor->list('npc', ['order' => 'character_id'])['items'], 'custom', 'character_id')
+        );
+        self::assertSame(0, $this->editor->list('npc', ['q' => 'Thane'])['total']);
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['filter' => ['custom' => 'x']]));
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['order' => 'custom']));
+
+        foreach (['too long' => str_repeat('é', 4001), 'NUL' => "a\0b", 'not UTF-8' => "\xC3\x28", 'not text' => ['x']] as $case => $value) {
+            $message = $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], ['personality' => 'Changed', 'custom' => $value]));
+            self::assertStringContainsString("Column 'custom'", $message, $case);
+        }
+        self::assertSame('Loyal', $this->editor->read('npc', [$id])['personality']);
+        self::assertSame(str_repeat('é', 4000), $this->editor->update('npc', [$id], ['custom' => str_repeat('é', 4000)])['custom']);
+
+        self::assertNull($this->editor->update('npc', [$id], ['custom' => " \n "])['custom']);
+        $this->editor->update('npc', [$id], ['custom' => 'Again']);
+        self::assertNull($this->editor->update('npc', [$id], ['custom' => null])['custom']);
+        self::assertNull(Npc::findByCharacterId((int) $id)?->getProfileTexts()['custom']);
+    }
+
+    /**
+     * The individual memory bank is a typed NPC boolean. True stores 1, false removes the key, and leaving it out keeps the key.
+     */
+    public function testIndividualMemoryEnabledIsTypedOnTheNpcSave(): void
+    {
+        $npc = $this->editor->describe('npc');
+        $field = array_column($npc['fields'], null, 'name')['individual_memory_enabled'];
+        self::assertSame(
+            ['boolean', false, false, true, true, false],
+            [$field['type'], $field['nullable'], $field['required_on_create'], $field['writable_on_create'], $field['writable_on_update'], $field['default']]
+        );
+        self::assertSame(['type' => 'boolean', 'default' => false], $npc['json_schema']['properties']['individual_memory_enabled']);
+
+        $profile = $this->editor->create('profile', [
+            'label' => 'House',
+            'metadata' => ['individual_memory_enabled' => 1],
+        ]);
+        $created = $this->editor->create('npc', [
+            'canonical_name' => 'Lydia',
+            'profile_id' => $profile['id'],
+            'extended_data' => ['individual_memory_enabled' => 1, 'note' => 'keep'],
+        ]);
+        $id = (string) $created['character_id'];
+        self::assertFalse($created['individual_memory_enabled']);
+        self::assertSame(['note' => 'keep'], $created['extended_data']);
+
+        $enabled = $this->editor->create('npc', [
+            'canonical_name' => 'Aela',
+            'individual_memory_enabled' => true,
+            'extended_data' => ['individual_memory_enabled' => false, 'note' => 'keep', 'dynamic_biography' => ['text' => 'Current']],
+        ]);
+        self::assertTrue($enabled['individual_memory_enabled']);
+        self::assertSame(1, $enabled['extended_data']['individual_memory_enabled']);
+        self::assertSame('keep', $enabled['extended_data']['note']);
+        self::assertSame(['text' => 'Current'], $enabled['extended_data']['dynamic_biography']);
+
+        $connection = Database::getEntityManager()->getConnection();
+        $stored = static function (int $characterId) use ($connection): ?object {
+            $raw = $connection->fetchOne('SELECT extended_data FROM core_npc WHERE character_id = :id', ['id' => $characterId]);
+            if (!is_string($raw)) {
+                return null;
+            }
+            $document = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+
+            return is_object($document) ? $document : null;
+        };
+        $worker = (object) [
+            'note' => 'Stay',
+            'middle_term_memory' => (object) ['0' => 'Kept', '1' => 'Latest'],
+            'dynamic_biography' => (object) ['text' => 'Current'],
+            'individual_memory_enabled' => true,
+        ];
+        $connection->executeStatement(
+            'UPDATE core_npc SET extended_data = :document WHERE character_id = :id',
+            ['document' => json_encode($worker, JSON_THROW_ON_ERROR), 'id' => (int) $id]
+        );
+        Database::getEntityManager()->clear();
+        $legacy = $this->editor->read('npc', [$id]);
+        self::assertFalse($legacy['individual_memory_enabled']);
+        self::assertTrue($legacy['extended_data']['individual_memory_enabled']);
+
+        // A biography save, the same route reset and import use, does not touch the key.
+        $biography = $this->editor->update('npc', [$id], [
+            'personality' => 'Loyal',
+            'npc_static_bio' => 'Sworn to carry burdens.',
+            'goals' => [['id' => 'watch', 'text' => 'Watch the door.', 'status' => 'active']],
+        ]);
+        self::assertFalse($biography['individual_memory_enabled']);
+        self::assertSame('Loyal', $biography['personality']);
+        self::assertTrue($stored((int) $id)->individual_memory_enabled);
+        self::assertSame('Kept', $stored((int) $id)->middle_term_memory->{'0'});
+
+        // An older editor can post the whole raw document. Its copy of the switch is ignored.
+        // Worker documents already locked on the row stay, including one the posted document omits.
+        $turnedOn = $this->editor->update('npc', [$id], ['individual_memory_enabled' => true]);
+        self::assertTrue($turnedOn['individual_memory_enabled']);
+        self::assertSame(1, $stored((int) $id)->individual_memory_enabled);
+        self::assertSame('Latest', $stored((int) $id)->middle_term_memory->{'1'});
+        self::assertSame('Current', $stored((int) $id)->dynamic_biography->text);
+        $draft = $this->editor->read('npc', [$id])['extended_data'];
+        $connection->executeStatement(
+            'UPDATE core_npc SET extended_data = :document WHERE character_id = :id',
+            ['document' => json_encode([
+                'note' => 'Stay',
+                'middle_term_memory' => (object) ['0' => 'Kept', '1' => 'Edited meanwhile'],
+                'dynamic_biography' => (object) ['text' => 'Newer'],
+                'individual_memory_enabled' => 1,
+            ], JSON_THROW_ON_ERROR), 'id' => (int) $id]
+        );
+        Database::getEntityManager()->clear();
+        $draft['note'] = 'Copied';
+        $draft['individual_memory_enabled'] = false;
+        unset($draft['dynamic_biography']);
+        $copied = $this->editor->update('npc', [$id], ['extended_data' => $draft]);
+        self::assertTrue($copied['individual_memory_enabled']);
+        self::assertSame(1, $copied['extended_data']['individual_memory_enabled']);
+        self::assertSame('Copied', $copied['extended_data']['note']);
+        self::assertSame('Edited meanwhile', $stored((int) $id)->middle_term_memory->{'1'});
+        self::assertSame('Newer', $stored((int) $id)->dynamic_biography->text);
+
+        $cleared = $this->editor->update('npc', [$id], [
+            'individual_memory_enabled' => false,
+            'extended_data' => ['individual_memory_enabled' => 1, 'note' => 'After'],
+        ]);
+        self::assertFalse($cleared['individual_memory_enabled']);
+        self::assertSame('After', $cleared['extended_data']['note']);
+        self::assertArrayNotHasKey('individual_memory_enabled', $cleared['extended_data']);
+        self::assertSame('Edited meanwhile', $stored((int) $id)->middle_term_memory->{'1'});
+        self::assertSame('After', $stored((int) $id)->note);
+
+        self::assertTrue($this->editor->update('npc', [$id], ['individual_memory_enabled' => true])['individual_memory_enabled']);
+        $roundTrip = $this->editor->read('npc', [$id]);
+        self::assertSame(1, $this->editor->update('npc', [$id], $roundTrip)['extended_data']['individual_memory_enabled']);
+        self::assertSame(
+            [(int) $id => true, (int) $enabled['character_id'] => true],
+            array_column($this->editor->list('npc', ['order' => 'character_id'])['items'], 'individual_memory_enabled', 'character_id')
+        );
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['filter' => ['individual_memory_enabled' => '1']]));
+        $this->assertEditError(400, fn () => $this->editor->list('npc', ['order' => 'individual_memory_enabled']));
+
+        foreach (['number' => 1, 'null' => null, 'text' => 'true'] as $case => $value) {
+            $message = $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], [
+                'personality' => 'Changed',
+                'individual_memory_enabled' => $value,
+            ]));
+            self::assertStringContainsString("Column 'individual_memory_enabled'", $message, $case);
+        }
+        self::assertSame('Loyal', $this->editor->read('npc', [$id])['personality']);
+        self::assertTrue($this->editor->read('npc', [$id])['individual_memory_enabled']);
+        $this->assertEditError(400, fn () => $this->editor->update('npc', [$id], [
+            'individual_memory_enabled' => true,
+            'goals' => 'free text',
+        ]));
+        self::assertSame('Watch the door.', $this->editor->read('npc', [$id])['goals'][0]['text']);
+        $this->assertEditError(400, fn () => $this->editor->create('npc', [
+            'canonical_name' => 'Balgruuf',
+            'individual_memory_enabled' => true,
+            'extended_data' => ['a list'],
+        ]));
+        self::assertSame(0, $this->editor->list('npc', ['q' => 'Balgruuf'])['total']);
+    }
+
+    /**
+     * Runs an edit that must fail, checks the status it reports, and returns its message.
+     */
+    /**
+     * DELETE and PATCH need the npc-relationships marker. GET and PUT do not, so the existing editor keeps working.
+     */
+    public function testRelationshipDeleteAndRetargetNeedSameOrigin(): void
+    {
+        $local = [
+            'HTTP_HOST' => 'localhost:8081',
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ORIGIN' => 'http://localhost:8081',
+            'HTTP_SEC_FETCH_SITE' => 'same-origin',
+            'HTTP_X_CHIM_REQUEST' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER,
+        ];
+
+        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'GET'));
+        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'PUT'));
+        self::assertNull(EntityEditor::relationshipOriginRefusal([], 'PUT'));
+        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'DELETE'));
+        self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'PATCH'));
+        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'DELETE'));
+        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'PATCH'));
+        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_X_CHIM_REQUEST' => 'npc-schedules'] + $local, 'DELETE'));
+        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_ORIGIN' => 'http://evil.example'] + $local, 'PATCH'));
+    }
+
+    /**
+     * Authored signals stay off the six fields, and a retarget tombs the old key in the same transaction.
+     */
+    public function testRelationshipSignalsAndRetargetOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
+            $schema->connection->executeStatement(
+                'INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, true, NOW(), NOW())',
+                ['id' => $active]
+            );
+            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
+                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
+                ['name' => $name, 'metadata' => '{"active": true}']
+            );
+            $source = $npc('Lydia');
+            $target = $npc('Faendal');
+            $destination = $npc('Camilla');
+            $occupied = $npc('Sven');
+            $key = static fn (int $to): array => [$active, 'relationships', (string) $source, (string) $to];
+            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
+            $fields = [
+                'relation_detail' => 'Sees them clearly',
+                'custom_info' => 'secret-context',
+                'private_notes' => $secret,
+                'automatic_updates_locked' => false,
+                'baseline_affinity' => -40,
+                'baseline_type' => 'rival',
+            ];
+            $signals = [
+                'last' => 'Shared a watch',
+                'best' => 'Stood together at the gate',
+                'worst' => 'Left without a word',
+                'best_delta' => 12,
+                'worst_delta' => -7,
+            ];
+            $empty = RelationshipConfig::EMPTY_SIGNALS;
+
+            $created = $editor->updateRelationship('playthrough', $key($target), $fields + ['expected_revision' => 0]);
+            self::assertSame([false, false, 1, 1, 1], [
+                $created['item']['removed'], $created['item']['stored'] === false, $created['item']['revision'],
+                $created['item']['affinity_baseline_revision'], $created['item']['type_baseline_revision'],
+            ]);
+            self::assertFalse($created['item']['removed']);
+            self::assertSame($empty, $created['item']['signals']);
+
+            $withSignals = $editor->updateRelationship('playthrough', $key($target), $fields + ['signals' => $signals, 'expected_revision' => 1]);
+            self::assertTrue($withSignals['changed']);
+            self::assertSame([2, 1, 1, $signals], [
+                $withSignals['item']['revision'], $withSignals['item']['affinity_baseline_revision'],
+                $withSignals['item']['type_baseline_revision'], $withSignals['item']['signals'],
+            ]);
+            $kept = $editor->updateRelationship('playthrough', $key($target), ['relation_detail' => 'Sees them still'] + $fields + ['expected_revision' => 2]);
+            self::assertSame([3, 1, $signals, $secret], [
+                $kept['item']['revision'], $kept['item']['affinity_baseline_revision'], $kept['item']['signals'], $kept['item']['private_notes'],
+            ]);
+            $cleared = $editor->updateRelationship('playthrough', $key($target), $fields + ['relation_detail' => 'Sees them still', 'signals' => $empty, 'expected_revision' => 3]);
+            self::assertSame($empty, $cleared['item']['signals']);
+            self::assertSame(1, $cleared['item']['affinity_baseline_revision']);
+            $restoredSignals = $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['relation_detail' => 'Sees them still', 'signals' => $signals, 'expected_revision' => 4]
+            );
+            self::assertSame(5, $restoredSignals['item']['revision']);
+            self::assertSame(1, $restoredSignals['item']['type_baseline_revision']);
+
+            $listed = $editor->listRelationships('playthrough', [$active, 'relationships', (string) $source], []);
+            self::assertSame($signals, $listed['items'][0]['signals']);
+            self::assertStringNotContainsString($secret, json_encode($listed, JSON_THROW_ON_ERROR));
+            self::assertStringNotContainsString('secret-context', json_encode($listed, JSON_THROW_ON_ERROR));
+
+            self::assertStringContainsString('exactly last', $this->assertEditError(400, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['last' => 'Only one'], 'expected_revision' => 5]
+            )));
+            self::assertStringContainsString('UTF-8', $this->assertEditError(400, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['last' => "\xC3\x28"] + $signals, 'expected_revision' => 5]
+            )));
+            self::assertStringContainsString('best_delta', $this->assertEditError(400, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['relation_detail' => 'Sees them still', 'signals' => ['best_delta' => 1.5] + $signals, 'expected_revision' => 5]
+            )));
+
+            $pair = new RelationshipPair($source, 'npc', $target);
+            $override = new RelationshipState(5, null, 1, 1);
+            $before = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
+            self::assertSame(-35, $override->effective($before['affinity'], $before['type'], $before['affinity_revision'], $before['type_revision'])['affinity']);
+            $removed = $editor->removeRelationship('playthrough', $key($target), ['expected_revision' => 5]);
+            self::assertSame([true, 6, 6, 6, '', $empty], [
+                $removed['item']['removed'], $removed['item']['revision'], $removed['item']['affinity_baseline_revision'],
+                $removed['item']['type_baseline_revision'], $removed['item']['private_notes'], $removed['item']['signals'],
+            ]);
+            $after = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
+            self::assertTrue($after['locked']);
+            self::assertSame(0, $override->effective($after['affinity'], $after['type'], $after['affinity_revision'], $after['type_revision'])['affinity']);
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['relation_detail' => 'Sees them still', 'signals' => $signals, 'expected_revision' => 5]
+            )));
+            $defaults = [
+                'relation_detail' => '', 'custom_info' => '', 'private_notes' => '',
+                'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral',
+            ];
+            $revived = $editor->updateRelationship('playthrough', $key($target), $defaults + ['signals' => $signals, 'expected_revision' => 6]);
+            self::assertSame([false, 7, 6, $signals, ''], [
+                $revived['item']['removed'], $revived['item']['revision'], $revived['item']['affinity_baseline_revision'],
+                $revived['item']['signals'], $revived['item']['private_notes'],
+            ]);
+
+            self::assertTrue($editor->updateRelationship('playthrough', $key($occupied), $fields + ['expected_revision' => 0])['changed']);
+            self::assertStringStartsWith('target_exists', $this->assertEditError(409, fn () => $editor->retargetRelationship(
+                'playthrough',
+                $key($target),
+                ['target_character_id' => $occupied, 'expected_revision' => 7]
+            )));
+            self::assertSame(7, $editor->readRelationship('playthrough', $key($target))['item']['revision']);
+            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->retargetRelationship(
+                'playthrough',
+                $key($target),
+                ['target_character_id' => 2147483647, 'expected_revision' => 7]
+            )));
+            self::assertStringContainsString('target_character_id', $this->assertEditError(400, fn () => $editor->retargetRelationship(
+                'playthrough',
+                $key($target),
+                ['target_character_id' => $destination, 'expected_revision' => 7, 'signals' => $signals]
+            )));
+            self::assertStringStartsWith('not_stored', $this->assertEditError(409, fn () => $editor->retargetRelationship(
+                'playthrough',
+                $key($destination),
+                ['target_character_id' => $occupied, 'expected_revision' => 0]
+            )));
+
+            $moved = $editor->retargetRelationship('playthrough', $key($target), ['target_character_id' => $destination, 'expected_revision' => 7]);
+            self::assertTrue($moved['changed']);
+            self::assertSame([$destination, 1, 1, $signals, '', false], [
+                $moved['item']['target_character_id'], $moved['item']['revision'], $moved['item']['affinity_baseline_revision'],
+                $moved['item']['signals'], $moved['item']['private_notes'], $moved['item']['removed'],
+            ]);
+            self::assertSame([$target, true, 8, 8, $empty, ''], [
+                $moved['previous_item']['target_character_id'], $moved['previous_item']['removed'], $moved['previous_item']['revision'],
+                $moved['previous_item']['type_baseline_revision'], $moved['previous_item']['signals'], $moved['previous_item']['relation_detail'],
+            ]);
+            self::assertTrue($moved['exists']['target_character']);
+            $oldBaseline = (new RelationshipBatchDAO($schema->connection))->baseline($active, $pair);
+            self::assertTrue($oldBaseline['locked']);
+            self::assertSame(8, $oldBaseline['affinity_revision']);
+            $newBaseline = (new RelationshipBatchDAO($schema->connection))->baseline($active, new RelationshipPair($source, 'npc', $destination));
+            self::assertFalse($newBaseline['locked']);
+            self::assertSame(1, $newBaseline['affinity_revision']);
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($target),
+                $fields + ['expected_revision' => 7]
+            )));
+            self::assertStringStartsWith('stale_revision', $this->assertEditError(409, fn () => $editor->retargetRelationship(
+                'playthrough',
+                $key($target),
+                ['target_character_id' => $destination, 'expected_revision' => 7]
+            )));
+            $page = $editor->listRelationships('playthrough', [$active, 'relationships', (string) $source], []);
+            $shown = array_column($page['items'], 'target_character_id');
+            self::assertContains($destination, $shown);
+            self::assertNotContains($target, $shown);
+            self::assertSame($signals, $page['items'][array_search($destination, $shown, true)]['signals']);
+        } finally {
+            $schema->drop();
+        }
+    }
+
+    /**
+     * Confirmed clear tombstones every current outgoing row of one scope, including rows outside the page.
+     *
+     * A held row lock or an exhausted revision leaves every sibling unchanged.
+     * An advisory lock on the same scope stops the clear and a new insert.
+     * Incoming rows, other playthroughs, checkpoints and an NPC delete stay put.
+     */
+    public function testClearsAllOutgoingRelationshipsOnPostgres(): void
+    {
+        $schema = PostgresTestSchema::create();
+        if ($schema === null) {
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
+        }
+        $holder = null;
+        try {
+            $editor = new EntityEditor(Database::getEntityManager());
+            $active = '0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b';
+            $other = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+            foreach ([$active => 'true', $other => 'false'] as $id => $flag) {
+                $schema->connection->executeStatement(
+                    "INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (:id, {$flag}, NOW(), NOW())",
+                    ['id' => $id]
+                );
+            }
+            $npc = fn (string $name): int => (int) $schema->connection->fetchOne(
+                'INSERT INTO core_npc (canonical_name, metadata) VALUES (:name, CAST(:metadata AS jsonb)) RETURNING character_id',
+                ['name' => $name, 'metadata' => '{"active": true}']
+            );
+            $source = $npc('Lydia');
+            $alpha = $npc('Alpha');
+            $beta = $npc('Beta');
+            $gamma = $npc('Gamma');
+            $quiet = $npc('Quiet');
+            $incoming = $npc('Incoming');
+            $secret = 'PRIVATE-NOTE-SENTINEL-7f3a';
+            $fields = [
+                'relation_detail' => 'Sees them clearly',
+                'custom_info' => 'secret-context',
+                'private_notes' => $secret,
+                'automatic_updates_locked' => true,
+                'baseline_affinity' => -40,
+                'baseline_type' => 'lovers',
+            ];
+            $signals = ['last' => 'met', 'best' => 'helped', 'worst' => 'argued', 'best_delta' => 4, 'worst_delta' => -3];
+            $notesOnly = [
+                'relation_detail' => '', 'custom_info' => '', 'private_notes' => $secret,
+                'automatic_updates_locked' => false, 'baseline_affinity' => 0, 'baseline_type' => 'neutral',
+            ];
+            $key = static fn (string $playthrough, int $from, int $to): array => [$playthrough, 'relationships', (string) $from, (string) $to];
+            $listKey = [$active, 'relationships', (string) $source];
+            $clear = fn (array $values = ['confirm' => true], array $query = []) => $editor->clearOutgoingRelationships(
+                'playthrough',
+                $listKey,
+                $values,
+                $query
+            );
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $alpha), $fields + ['signals' => $signals, 'expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $beta), $notesOnly + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $gamma), $fields + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $quiet), $fields + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->removeRelationship('playthrough', $key($active, $source, $quiet), ['expected_revision' => 1])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $incoming, $source), $fields + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($other, $source, $alpha), $fields + ['expected_revision' => 0])['changed']);
+            $schema->connection->executeStatement(
+                'INSERT INTO core_relationship_checkpoint (token, playthrough_id, version, state) VALUES (:token, :playthrough, 1, CAST(:state AS jsonb))',
+                ['token' => '11111111-1111-4111-8111-111111111111', 'playthrough' => $active, 'state' => '{"pair":"kept"}']
+            );
+            $storedRows = (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config');
+            $quietBefore = $editor->readRelationship('playthrough', $key($active, $source, $quiet))['item'];
+
+            self::assertStringContainsString('confirm', $this->assertEditError(400, fn () => $clear(['confirm' => false])));
+            self::assertStringContainsString('confirm', $this->assertEditError(400, fn () => $clear(['confirm' => true, 'expected_revision' => 1])));
+            self::assertStringContainsString('query', $this->assertEditError(400, fn () => $clear(['confirm' => true], ['limit' => '1'])));
+            $page = $editor->listRelationships('playthrough', $listKey, ['limit' => '1', 'offset' => '0']);
+            self::assertSame(3, $page['total']);
+            self::assertSame([$alpha], array_column($page['items'], 'target_character_id'));
+            self::assertSame($storedRows, (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config'));
+
+            $holder = DriverManager::getConnection($schema->connection->getParams());
+            $holder->executeStatement('SET search_path TO ' . $schema->connection->fetchOne('SHOW search_path'));
+            $holder->beginTransaction();
+            $holder->executeStatement(
+                'SELECT 1 FROM core_relationship_config WHERE playthrough_id = :playthrough AND source_character_id = :source '
+                . 'AND target_character_id = :target FOR UPDATE',
+                ['playthrough' => $active, 'source' => $source, 'target' => $alpha],
+                ['source' => ParameterType::INTEGER, 'target' => ParameterType::INTEGER]
+            );
+            $schema->connection->executeStatement("SET lock_timeout = '1s'");
+            try {
+                $clear();
+                self::fail('A clear should wait for the held outgoing row.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('relationship_storage_failed', $exception->getMessage());
+                self::assertStringNotContainsString($secret, $exception->getMessage());
+            }
+            $holder->rollBack();
+            $schema->connection->executeStatement('SET lock_timeout = 0');
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $gamma))['item']['removed']);
+            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item']['relation_detail']);
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $beta))['item']['removed']);
+            self::assertSame(1, $editor->readRelationship('playthrough', $key($active, $source, $beta))['item']['revision']);
+
+            $alphaPair = new RelationshipPair($source, 'npc', $alpha);
+            $betaPair = new RelationshipPair($source, 'npc', $beta);
+            $batch = new RelationshipBatchDAO($schema->connection);
+            $alphaOverride = new RelationshipState(5, null, 1, 1);
+            $betaOverride = new RelationshipState(9, null, 0, 0);
+            $alphaBefore = $batch->baseline($active, $alphaPair);
+            $betaBefore = $batch->baseline($active, $betaPair);
+            self::assertSame(-35, $alphaOverride->effective($alphaBefore['affinity'], $alphaBefore['type'], $alphaBefore['affinity_revision'], $alphaBefore['type_revision'])['affinity']);
+            self::assertFalse($betaBefore['locked']);
+            self::assertSame(9, $betaOverride->effective($betaBefore['affinity'], $betaBefore['type'], $betaBefore['affinity_revision'], $betaBefore['type_revision'])['affinity']);
+
+            $cleared = $clear();
+            self::assertSame(
+                ['playthrough_id' => $active, 'source_character_id' => $source, 'removed_count' => 3],
+                $cleared
+            );
+            self::assertStringNotContainsString($secret, json_encode($cleared, JSON_THROW_ON_ERROR));
+            self::assertSame(0, $editor->listRelationships('playthrough', $listKey, ['limit' => '1'])['total']);
+            self::assertSame($storedRows, (int) $schema->connection->fetchOne('SELECT COUNT(*) FROM core_relationship_config'));
+            $alphaAfter = $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item'];
+            $betaAfter = $editor->readRelationship('playthrough', $key($active, $source, $beta))['item'];
+            $gammaAfter = $editor->readRelationship('playthrough', $key($active, $source, $gamma))['item'];
+            self::assertSame([true, 2, 2, 2, '', RelationshipConfig::EMPTY_SIGNALS, ''], [
+                $alphaAfter['removed'], $alphaAfter['revision'], $alphaAfter['affinity_baseline_revision'],
+                $alphaAfter['type_baseline_revision'], $alphaAfter['private_notes'], $alphaAfter['signals'], $alphaAfter['relation_detail'],
+            ]);
+            self::assertSame([true, 2, 2, 2, ''], [
+                $betaAfter['removed'], $betaAfter['revision'], $betaAfter['affinity_baseline_revision'],
+                $betaAfter['type_baseline_revision'], $betaAfter['private_notes'],
+            ]);
+            self::assertTrue($gammaAfter['removed']);
+            self::assertSame(2, $gammaAfter['affinity_baseline_revision']);
+            $alphaBaseline = $batch->baseline($active, $alphaPair);
+            $betaBaseline = $batch->baseline($active, $betaPair);
+            self::assertTrue($alphaBaseline['locked']);
+            self::assertSame(0, $alphaOverride->effective($alphaBaseline['affinity'], $alphaBaseline['type'], $alphaBaseline['affinity_revision'], $alphaBaseline['type_revision'])['affinity']);
+            self::assertTrue($betaBaseline['locked']);
+            self::assertSame(2, $betaBaseline['affinity_revision']);
+            self::assertSame(0, $betaOverride->effective($betaBaseline['affinity'], $betaBaseline['type'], $betaBaseline['affinity_revision'], $betaBaseline['type_revision'])['affinity']);
+            self::assertSame($quietBefore['revision'], $editor->readRelationship('playthrough', $key($active, $source, $quiet))['item']['revision']);
+            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $incoming, $source))['item']['relation_detail']);
+            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($other, $source, $alpha))['item']['relation_detail']);
+            self::assertSame(['pair' => 'kept'], json_decode((string) $schema->connection->fetchOne(
+                'SELECT state::text FROM core_relationship_checkpoint WHERE token = :token',
+                ['token' => '11111111-1111-4111-8111-111111111111']
+            ), true, 8, JSON_THROW_ON_ERROR));
+            self::assertSame(0, $clear()['removed_count']);
+            self::assertSame($alphaAfter['revision'], $editor->readRelationship('playthrough', $key($active, $source, $alpha))['item']['revision']);
+
+            $epsilon = $npc('Epsilon');
+            $delta = $npc('Delta');
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $epsilon), $fields + ['expected_revision' => 0])['changed']);
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $source, $delta), $fields + ['expected_revision' => 0])['changed']);
+            $max = PHP_INT_MAX;
+            $schema->connection->executeStatement(
+                'UPDATE core_relationship_config SET revision = :revision, affinity_baseline_revision = :revision, type_baseline_revision = :revision '
+                . 'WHERE playthrough_id = :playthrough AND source_character_id = :source AND target_character_id = :target',
+                ['revision' => $max, 'playthrough' => $active, 'source' => $source, 'target' => $delta],
+                ['revision' => ParameterType::INTEGER, 'source' => ParameterType::INTEGER, 'target' => ParameterType::INTEGER]
+            );
+            self::assertStringStartsWith('revision_exhausted', $this->assertEditError(409, $clear));
+            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['relation_detail']);
+            self::assertSame(1, $editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['revision']);
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $source, $epsilon))['item']['removed']);
+            self::assertSame($max, $editor->readRelationship('playthrough', $key($active, $source, $delta))['item']['revision']);
+
+            $doomed = $npc('Doomed');
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $doomed, $alpha), $fields + ['expected_revision' => 0])['changed']);
+            $schema->connection->executeStatement(
+                'DELETE FROM core_npc WHERE character_id = :id',
+                ['id' => $doomed],
+                ['id' => ParameterType::INTEGER]
+            );
+            self::assertStringStartsWith('not_found', $this->assertEditError(404, fn () => $editor->clearOutgoingRelationships(
+                'playthrough',
+                [$active, 'relationships', (string) $doomed],
+                ['confirm' => true],
+                []
+            )));
+            self::assertSame('Sees them clearly', $editor->readRelationship('playthrough', $key($active, $doomed, $alpha))['item']['relation_detail']);
+
+            $blocked = $npc('Blocked');
+            $kept = $npc('Kept');
+            $extra = $npc('Extra');
+            self::assertTrue($editor->updateRelationship('playthrough', $key($active, $blocked, $kept), $fields + ['expected_revision' => 0])['changed']);
+            $holder->beginTransaction();
+            $holder->executeStatement(
+                'SELECT pg_advisory_xact_lock(hashtext(:playthrough), :source)',
+                ['playthrough' => $active, 'source' => $blocked],
+                ['source' => ParameterType::INTEGER]
+            );
+            $schema->connection->executeStatement("SET lock_timeout = '1s'");
+            try {
+                $editor->clearOutgoingRelationships('playthrough', [$active, 'relationships', (string) $blocked], ['confirm' => true], []);
+                self::fail('A clear should wait for the outgoing scope lock.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('relationship_storage_failed', $exception->getMessage());
+            }
+            self::assertStringStartsWith('busy', $this->assertEditError(409, fn () => $editor->updateRelationship(
+                'playthrough',
+                $key($active, $blocked, $extra),
+                $fields + ['expected_revision' => 0]
+            )));
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $blocked, $extra))['item']['stored']);
+            self::assertFalse($editor->readRelationship('playthrough', $key($active, $blocked, $kept))['item']['removed']);
+            $holder->rollBack();
+            $schema->connection->executeStatement('SET lock_timeout = 0');
+            self::assertSame(1, $editor->clearOutgoingRelationships(
+                'playthrough',
+                [$active, 'relationships', (string) $blocked],
+                ['confirm' => true],
+                []
+            )['removed_count']);
+        } finally {
+            if ($holder?->isTransactionActive()) {
+                $holder->rollBack();
+            }
+            $holder?->close();
+            $schema->connection->executeStatement('SET lock_timeout = 0');
+            $schema->drop();
+        }
+    }
+
+    private function assertEditError(int $status, callable $edit): string
+    {
+        try {
+            $edit();
+        } catch (EditError $error) {
+            self::assertSame($status, $error->getStatus(), $error->getMessage());
+
+            return $error->getMessage();
+        }
+        self::fail("The edit should have failed with status {$status}.");
+    }
+}

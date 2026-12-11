@@ -1,0 +1,147 @@
+{#
+  Animations (Configuration > World & Behavior): a read-only browser of the global vanilla gesture catalog
+  (core_gesture_variant), in the shared library shell. The router supplies gesture_catalog from one bounded
+  GestureVariant::all() read: state ok / empty / unavailable, the cues in alphabetical order with their variants in
+  donor order, and totals. Like the Oghma table, the catalog is one flat row per
+  variant. Rows are grouped by the router's cue.category (the precise model-readable category label, or null when the
+  cue has no valid mapping); categories sort by label and null-category cues form a final Unmapped group. The Category
+  column shows the category with the precise cue key below it, and rows carry data-category ('c:' + label, or
+  'unmapped') separately from data-cue (the unchanged dialogue cue and DB key). Nothing here plays or previews
+  an animation; animations.js only filters the rendered rows by category, Source and search. The Enabled column is one switch per row (animations-enabled.js):
+  PATCH api_base_path + /gesture-variants/enabled with {key: v.identity, enabled}. Turning a variant off is always
+  allowed; turning it on needs v.can_enable (a structurally valid mapped idle that is not rejected), otherwise the
+  switch stays focusable but unavailable and names the reason. The catalog is vanilla-only: there are no upload or
+  reset cards (library_cards is empty). The Source column and filter match the other library pages: a row is Stock,
+  or Manual while the author's Enabled choice differs from the stock default (kept apart from the stock row).
+#}
+{% extends 'library-page.twig' %}
+{% set library_page_class = 'animations-page' %}
+{% block title %}Animations · CHIM{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/animations.css">{% endblock %}
+{% block library_toast %}{% endblock %}
+{% block library_title %}Animations{% endblock %}
+{% block library_intro %}Choose which gestures NPCs can play during conversation{% endblock %}
+{% block library_notices %}
+    {% if gesture_catalog.capped %}<p class="anim-notice" role="note">The catalog read stopped at its {{ gesture_catalog.totals.variants }}-variant limit, so some variants may be missing from this page.</p>{% endif %}
+{% endblock %}
+{% block library_cards %}{% endblock %}
+{% block library_database_title %}Gesture Catalog{% endblock %}
+{% block library_database_body %}
+    {% if gesture_catalog.state == 'unavailable' %}
+        <div class="anim-state" role="alert">
+            <p><strong>The gesture catalog cannot be read now.</strong></p>
+            <p>Reload the page once the database is available.</p>
+        </div>
+    {% elseif gesture_catalog.state == 'empty' %}
+        <div class="anim-state">
+            <p><strong>The gesture catalog has no rows.</strong></p>
+            <p>No gesture variants are stored, so there is nothing to browse.</p>
+        </div>
+    {% else %}
+        {% set t = gesture_catalog.totals %}
+        {% set category_labels = [] %}
+        {% for c in gesture_catalog.cues %}
+            {% set c_label = (c.category ?? '')|trim %}
+            {% if c_label != '' and c_label not in category_labels %}{% set category_labels = category_labels|merge([c_label]) %}{% endif %}
+        {% endfor %}
+        {% set family_groups = [] %}
+        {% for c_label in category_labels|sort((a, b) => a|lower <=> b|lower) %}
+            {% set f_cues = gesture_catalog.cues|filter(c => (c.category ?? '')|trim == c_label) %}
+            {% set family_groups = family_groups|merge([{'key': 'c:' ~ c_label, 'label': c_label, 'cues': f_cues, 'n': f_cues|reduce((n, c) => n + c.variants|length, 0)}]) %}
+        {% endfor %}
+        {% set unmapped_cues = gesture_catalog.cues|filter(c => (c.category ?? '')|trim == '') %}
+        {% if unmapped_cues|length > 0 %}
+            {% set family_groups = family_groups|merge([{'key': 'unmapped', 'label': 'Unmapped', 'cues': unmapped_cues, 'n': unmapped_cues|reduce((n, c) => n + c.variants|length, 0)}]) %}
+        {% endif %}
+        <div class="chim-library-toolbar">
+            <div class="chim-library-filters">
+                <div class="chim-library-filter">
+                    <strong class="chim-library-filter-label" id="anim-category-label">Filter by Category:</strong>
+                    <div class="filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
+                        <button type="button" class="alphabet-button" aria-pressed="true" data-anim-category="">All Categories</button>
+                        {% for g in family_groups %}
+                        <button type="button" class="alphabet-button" aria-pressed="false" data-anim-category="{{ g.key|e('html_attr') }}">{{ g.label }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                {# Source, as on every library page (library-source.js): every variant ships with the install (Stock); one
+                   whose Enabled switch you changed from its stock default is Manual. Animations cannot be uploaded, so Custom lists none. #}
+                <div class="chim-library-filter chim-library-filter--fixed">
+                    <strong class="chim-library-filter-label" id="anim-source-label">Source:</strong>
+                    <div class="filter-buttons" role="group" aria-labelledby="anim-source-label" data-anim-sources>
+                        <button type="button" class="alphabet-button" aria-pressed="true" data-anim-source="">All</button>
+                        <button type="button" class="alphabet-button" aria-pressed="false" data-anim-source="stock" title="Shipped with this install">Stock</button>
+                        <button type="button" class="alphabet-button" aria-pressed="false" data-anim-source="custom" title="Added by uploading a file">Custom</button>
+                        <button type="button" class="alphabet-button" aria-pressed="false" data-anim-source="manual" title="Your own Enabled choice">Manual</button>
+                    </div>
+                </div>
+            </div>
+            <div class="action-container">
+                <form class="search-container" role="search" data-anim-search>
+                    <input type="text" id="anim-q" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, event or FormID" aria-label="Search category, variant, event, EditorID, plugin or FormID">
+                    <button type="submit" class="action-button">Search</button>
+                    <button type="button" class="action-button" data-anim-reset>Reset</button>
+                </form>
+            </div>
+        </div>
+        <p class="anim-count" role="status" aria-live="polite" data-anim-count data-categories="{{ family_groups|length }}" data-variants="{{ t.variants }}" data-playable="{{ t.playable }}"><strong>{{ t.variants }}</strong> variants · <strong>{{ family_groups|length }}</strong> categories · <strong>{{ t.playable }}</strong> catalog-eligible</p>
+        <p class="anim-status anim-toggle-status" role="status" aria-live="polite" data-anim-toggle-status></p>
+        <div class="table-container anim-table-wrap" role="region" aria-label="Gesture variants" tabindex="0" data-anim-table>
+            <table class="anim-entries">
+                <caption class="sr-only">Gesture variants, one row each, grouped by category (Unmapped last), then by gesture cue, variants in donor order</caption>
+                <thead>
+                    <tr><th scope="col">Variant</th><th scope="col">Category</th><th scope="col">Donor event</th><th scope="col">Record</th><th scope="col">Source</th><th scope="col">Enabled</th></tr>
+                </thead>
+                <tbody>
+                {% set cue_index = 0 %}
+                {% for g in family_groups %}
+                {% for cue in g.cues %}
+                {% set label = cue.key|replace({'_': ' '})|capitalize %}
+                {% set cue_index = cue_index + 1 %}
+                {% set family_first = loop.first %}
+                {% for v in cue.variants %}
+                {% set has_record = v.plugin is not null and v.form_id is not null %}
+                {% set row_id = 'anim-v-' ~ cue_index ~ '-' ~ loop.index %}
+                {% set can_enable = v.can_enable ?? false %}
+                {% set enable_reason = v.status == 'rejected' ? 'rejected in qualification' : (not has_record or v.match == 'absent' ? 'no mapped idle record' : 'not a valid mapped idle') %}
+                <tr class="{{ cue_index is even ? 'is-alt' : '' }}{{ loop.first ? ' is-group-start' : '' }}{{ loop.first and family_first and cue_index > 1 ? ' is-family-start' : '' }}" data-anim-variant data-source="{{ v.chosen ? 'manual' : 'stock' }}" data-category="{{ g.key|e('html_attr') }}" data-cue="{{ cue.key|e('html_attr') }}" data-playable="{{ v.playable ? '1' : '0' }}" data-eligible-when-on="{{ can_enable ? '1' : '0' }}" data-search="{{ [g.label, cue.key, label, v.identity, v.event, v.editor_id, v.plugin, v.form_id, has_record ? v.plugin ~ ':' ~ v.form_id : ''] |join('|')|e('html_attr') }}">
+                    <th scope="row">
+                        <span class="anim-mono anim-variant-name" id="{{ row_id }}-name">{{ v.identity }}</span>
+                    </th>
+                    <td>
+                        <span class="anim-cue-label">{{ g.label }}</span>
+                        <code class="anim-cue-key" title="Dialogue cue">{{ cue.key }}</code>
+                    </td>
+                    <td class="anim-mono">{{ v.event }}</td>
+                    <td>
+                        {% if has_record %}
+                        <span class="anim-mono">{{ v.editor_id ?? '—' }}</span>
+                        <span class="anim-sub anim-mono">{{ v.plugin }} · {{ v.form_id }}</span>
+                        {% if v.conditions is not null %}<span class="anim-sub">{{ v.conditions }} record {{ v.conditions == 1 ? 'condition' : 'conditions' }}</span>{% endif %}
+                        {% else %}
+                        <span class="anim-none">No game record</span>
+                        {% endif %}
+                    </td>
+                    <td data-anim-source-cell>{% if v.chosen %}<span class="library-source library-source--manual" title="Your own Enabled choice">Manual</span><span class="library-source-note">stock is {{ v.enabled ? 'off' : 'on' }}</span>{% else %}<span class="library-source library-source--stock" title="Shipped with this install">Stock</span>{% endif %}</td>
+                    <td class="anim-enabled-cell">
+                        <button type="button" class="anim-toggle" role="switch" aria-checked="{{ v.enabled ? 'true' : 'false' }}" aria-labelledby="{{ row_id }}-name"{% if not can_enable %} aria-describedby="{{ row_id }}-why"{% endif %}{% if not v.enabled and not can_enable %} aria-disabled="true"{% endif %} data-anim-toggle data-key="{{ v.identity|e('html_attr') }}" data-can-enable="{{ can_enable ? '1' : '0' }}" data-reason="{{ enable_reason|e('html_attr') }}">
+                            <span class="anim-toggle-track" aria-hidden="true"><span class="anim-toggle-thumb"></span></span>
+                            <span class="anim-toggle-text" aria-hidden="true" data-anim-toggle-text>{{ v.enabled ? 'Enabled' : 'Disabled' }}</span>
+                        </button>
+                        {% if not can_enable %}<span class="anim-sub anim-why" id="{{ row_id }}-why">Can’t enable: {{ enable_reason }}</span>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endfor %}
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="anim-state" data-anim-none hidden>
+            <p data-anim-none-text>No variant matches.</p>
+            <button type="button" class="action-button" data-anim-reset>Reset search and filter</button>
+        </div>
+        <noscript><style>.animations-page .chim-library-toolbar { display: none !important; }</style></noscript>
+    {% endif %}
+{% endblock %}
+{% block scripts %}{% if gesture_catalog.state == 'ok' %}<script src="{{ ui_base_path|e }}/assets/animations.js"></script><script src="{{ ui_base_path|e }}/assets/animations-enabled.js"></script>{% endif %}{% endblock %}

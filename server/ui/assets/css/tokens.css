@@ -1,0 +1,61 @@
+/*
+  chim design tokens: the one place each shared value is defined.
+  Both shells load this file before chim's own CSS (herika-shell.twig after the donor files, shell.twig first).
+  The 26 --chim-* values are the HerikaServer values, identical to ui/assets/herika/chim-theme.css:13-40.
+  That donor copy stays untouched; because the values match, load order between the two does not matter.
+  Every other token names a value already in use in chim CSS. Add no new colours here:
+  replace a literal with a token only when the value is identical.
+*/
+:root {
+    /* Surfaces, text and accent (HerikaServer chim-theme.css). */
+    --chim-bg: #171717;
+    --chim-surface-1: #232323;
+    --chim-surface-2: #2b2b2b;
+    --chim-surface-3: #1d1d1d;
+    --chim-border: #404040;
+    --chim-border-soft: #343434;
+    --chim-text: #f5f1e8;
+    --chim-text-muted: #aaa69e;
+    --chim-accent: #f27c11;
+    --chim-accent-bright: #ff9738;
+    --chim-accent-dark: #a95109;
+    --chim-accent-soft: rgba(242, 124, 17, 0.13);
+    --chim-gold: #ddb574;
+    --chim-success: #42a36d;
+    --chim-success-dark: #176529;
+    --chim-danger: #c65353;
+    --chim-danger-dark: #8f3939;
+    --chim-warning: #d5a849;
+    --chim-info: #5d91bd;
+    --chim-radius-sm: 6px;
+    --chim-radius-md: 10px;
+    --chim-radius-lg: 14px;
+    --chim-control-sm: 30px;
+    --chim-control: 36px;
+    --chim-control-lg: 44px;
+    --chim-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+
+    /* Names for the most repeated colour literals in chim CSS (same values, no new colours). */
+    --chim-line: #3a3a3a;
+    --chim-line-strong: #4a4a4a;
+    --chim-text-cool: #9fb1c9;
+    --chim-text-bright: #e9efff;
+
+    /* Spacing: the six most used gap, padding and margin steps. */
+    --chim-space-1: 4px;
+    --chim-space-2: 6px;
+    --chim-space-3: 8px;
+    --chim-space-4: 10px;
+    --chim-space-5: 12px;
+    --chim-space-6: 16px;
+
+    /* Radius steps in use alongside --chim-radius-sm/md/lg. */
+    --chim-radius-xs: 4px;
+    --chim-radius: 8px;
+    --chim-radius-pill: 999px;
+
+    /* Fonts. */
+    --chim-font-title: 'MagicCards', serif;
+    --chim-font-body: 'Futura CondensedLight', Arial, sans-serif;
+    --chim-font-mono: Consolas, 'Courier New', monospace;
+}

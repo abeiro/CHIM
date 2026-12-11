@@ -1,0 +1,37 @@
+{#
+  Server Plugins: HerikaServer 47eaae92 ui/server_plugins.php, rendered in the pilot shell.
+  Donor layout: Refresh Plugins, the installed plugins, then the CHIM Plugins Repository browser of GitHub
+  repositories tagged chim4-plugin or (the CHIM toggle) chim-plugin. Plugins install from their Skyrim mod when the
+  game connects, so each installed card shows its picture, version, Open (the plugin's own page), Download,
+  Enable/Disable and Uninstall (the folder is kept), and the browser's Download opens each plugin's GitHub releases
+  page instead of the donor's server-side installer. The small advanced Scan link under the cards reads the
+  plugins folder for bundled or hand-copied plugins. plugins.js fills both card grids from /api/v1/plugins and
+  asks before every lifecycle change.
+#}
+{% extends 'herika-shell.twig' %}
+{% import 'components/ui.twig' as ui %}
+{% block title %}Server Plugins · CHIM{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/plugins.css">{% endblock %}
+{% block content %}
+<div class="herika-embed-main plugins-page" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
+    {% set actions %}<div class="chim-page-head-actions" data-plugins-actions><button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button></div>{% endset %}
+    {{ ui.page_head('Server Plugins', 'Plugins install automatically when you launch Skyrim with the plugin\'s mod enabled', {actions_html: actions}) }}
+    <p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
+
+    <section class="plugins-section" data-plugins-installed aria-labelledby="plugins-installed-title">
+        <h2 id="plugins-installed-title">Installed</h2>
+        <div id="plugin-list" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading plugins…</p></div>
+        <p class="plugins-advanced"><button type="button" class="plugins-scan" data-plugins-scan title="Advanced: install plugins bundled with the server or copied into its plugins folder by hand. Plugins from Skyrim mods do not need this.">Scan server folder (advanced)…</button></p>
+    </section>
+
+    <section class="plugins-section" data-plugins-browser aria-labelledby="plugins-browser-title">
+        <h2 id="plugins-browser-title">Plugin Browser</h2>
+        <div class="plugins-browser-head">
+            <div class="plugins-topics" role="group" aria-label="Plugin list"><button type="button" class="btn-base btn-primary" data-topic="chim4" aria-pressed="true">CHIM 4</button><button type="button" class="btn-base btn-secondary" data-topic="chim" aria-pressed="false">CHIM</button></div>
+            <p class="plugins-lead">Plugins tagged <code data-plugins-topic>chim4-plugin</code> on GitHub. Download a plugin's Skyrim mod from its releases page.</p>
+        </div>
+        <div id="plugin-catalog" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading the plugin list…</p></div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/plugins.js"></script>{% endblock %}

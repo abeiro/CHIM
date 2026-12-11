@@ -1,0 +1,1002 @@
+<?php
+
+/**
+ * Lists the global connector routes a user may test, reports whether one saved LLM
+ * connector can be tested, and runs one bounded live test of a chosen route or connector.
+ *
+ * The listing reuses the editor's connector previews (EntityEditor::globalConnectors() and
+ * EntityEditor::llmRouting()) and adds a fixed route ID, a live-test capability and a revision
+ * for each route. Chat routes send one short, non-streamed request with the saved connector,
+ * no request log, no payload logging, no redirects and, on OpenRouter, no fallback to another
+ * upstream provider. Default vision sends the checked-in sample image through the saved
+ * IttConnector and SceneDescription::describe(); its success includes only that short
+ * description. Speech, voice and Decisions routes show their configuration status and say
+ * that a live test is not available. Nothing here changes settings or connectors. A route test
+ * returns no chat reply. A dedicated connector test also returns diagnostic.request (the synthetic
+ * messages, model and safe test options) and diagnostic.response (bounded completion text and safe
+ * usage, timing and finish). Vision text is not logged.
+ */
+declare(strict_types=1);
+
+namespace Chim\Core\DbManager\Editor;
+
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\ConnectorHealth;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMResponse;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
+use InvalidArgumentException;
+use JsonException;
+use RuntimeException;
+use Throwable;
+
+final class GlobalConnectorTest
+{
+    /**
+     * Every route this service knows, by stable ID. Nothing outside this list can be listed or tested.
+     *
+     * "live" is true for a route that may be tested: one plain chat request, or for default vision
+     * one description of the checked-in sample. False means the route is shown with its status
+     * only, and "unsupported" gives the fixed reason. "note" says which runtime resolver the route stands
+     * for where that is not obvious, and "off" replaces the generic message for a disabled route.
+     * "ready" replaces the generic message for a route that can be tested.
+     */
+    private const ROUTES = [
+        'dialogue.active' => ['label' => 'Default dialogue model (active mode)', 'type' => 'llm', 'live' => true],
+        'dialogue.standard' => ['label' => 'Default dialogue model: Standard', 'type' => 'llm', 'live' => true, 'mode' => 'standard'],
+        'dialogue.fast' => ['label' => 'Default dialogue model: Fast', 'type' => 'llm', 'live' => true, 'mode' => 'fast'],
+        'dialogue.powerful' => ['label' => 'Default dialogue model: Powerful', 'type' => 'llm', 'live' => true, 'mode' => 'powerful'],
+        'dialogue.experimental' => ['label' => 'Default dialogue model: Experimental', 'type' => 'llm', 'live' => true, 'mode' => 'experimental'],
+        'background.default' => ['label' => 'Default background model', 'type' => 'llm', 'live' => true,
+            'setting' => ConfigManager::LLM_DEFAULT],
+        // Its consumers differ when it is empty, so only the explicit assignment is shown and tested.
+        'background.characters' => ['label' => 'Characters & World (explicit assignment)', 'type' => 'llm', 'live' => true,
+            'setting' => ConfigManager::LLM_CHARACTER,
+            'note' => 'Tests only the saved Characters & World assignment. Dynamic biographies use nothing else, and biography '
+                . 'generation uses it when it has no connector of its own; reply insights use the default background model when it '
+                . 'is empty, and player respeech and relationship evaluation use it when they have no assignment of their own.',
+            'off' => 'Characters & World has no assignment of its own. Dynamic biographies do not run; test the default background model '
+                . 'for the tasks that fall back to it.'],
+        // Mirrors PlayerRespeech::capture(): its own assignment, then Characters & World, then the default background model.
+        'background.player_respeech' => ['label' => 'Player respeech', 'type' => 'llm', 'live' => true,
+            'setting' => ConfigManager::LLM_PLAYER_RESPEECH,
+            'note' => 'Runs only while Player respeech and Player voice are both on. Uses its own assignment, else Characters & World, '
+                . 'else the default background model.',
+            'off' => 'Player respeech runs only while Player respeech and Player voice are both on, and needs a connector.'],
+        // Mirror RelationshipWorkState::connector() and BiographyGenerator: their own connector, then their fallbacks.
+        'background.relationships' => ['label' => 'Relationship evaluation', 'type' => 'llm', 'live' => true,
+            'setting' => ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
+            'note' => 'Runs only while Relationship evaluation is on and the relationship worker is scheduled. Uses its own connector, '
+                . 'else Characters & World, else the default background model.',
+            'off' => 'Relationship evaluation is off or has no connector.'],
+        'background.biography' => ['label' => 'Biography generation', 'type' => 'llm', 'live' => true,
+            'setting' => ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID,
+            'note' => 'Runs only when an author asks for a biography while Biography generation is on. Uses its own connector, '
+                . 'else Characters & World; never the default background model.',
+            'off' => 'Biography generation is off or has no connector.'],
+        'background.decisions' => ['label' => 'Decisions', 'type' => 'llm', 'live' => false,
+            'setting' => ConfigManager::LLM_DECISIONS,
+            'unsupported' => 'Decisions ask typed choices, so a plain chat test would not show whether they work.'],
+        'speech.input' => ['label' => 'Speech input', 'type' => 'stt', 'live' => false, 'summary' => 'Speech input',
+            'unsupported' => 'A live speech-to-text test is not available yet.'],
+        'voice.player' => ['label' => 'Player voice', 'type' => 'tts', 'live' => false, 'summary' => 'Player voice',
+            'unsupported' => 'A live voice test is not available here yet.'],
+        'voice.npc_default' => ['label' => 'Default NPC voice', 'type' => 'tts', 'live' => false, 'summary' => 'Default NPC voice',
+            'unsupported' => 'A live voice test is not available here yet.'],
+        'vision.default' => ['label' => 'Default vision', 'type' => 'itt', 'live' => true, 'summary' => 'Default vision',
+            'ready' => 'Sends one small test image to the saved vision connector.'],
+    ];
+
+    // Limits of the one test request: short, small and never longer than this.
+    private const CONNECT_SECONDS = 5.0;
+    private const READ_SECONDS = 15.0;
+    private const TOTAL_SECONDS = 20.0;
+    private const MAX_RESPONSE_BYTES = 65536;
+    private const MAX_TOKENS = 64;
+    // Reasoning models spend tokens before any text; they get more room, still bounded.
+    private const MAX_REASONING_TOKENS = 1024;
+    // Completion text returned to the connector test UI. Longer valid text is cut on a UTF-8 boundary.
+    private const DIAGNOSTIC_TEXT_BYTES = 4096;
+    // A saved model or provider name longer than this is left out rather than cut, so it stays exact.
+    private const DIAGNOSTIC_LABEL_BYTES = 512;
+    // Shorter secrets cannot be stripped with an exact replacement without eating ordinary words.
+
+    private const REVISION_PATTERN = '/\A[0-9a-f]{64}\z/';
+    private const CONNECTOR_ID_MAX = 2147483647;
+    public const UNKNOWN_CONNECTOR = 'Unknown LLM connector.';
+    public const STALE_CONNECTOR = 'This connector changed after it was shown. Reload it and try again.';
+    public const CONNECTOR_REVISION = 'Supply the revision shown for this connector.';
+    public const CONNECTOR_ID = 'Supply connector_id as one positive integer.';
+    // ConnectorReadiness messages are fixed. Anything else is replaced so a future detail cannot leave this service.
+    private const READINESS_MESSAGES = [
+        'Disabled.',
+        'The selected connector is missing.',
+        'The selected connector is a decision router.',
+        'The selected connector is not a decision router.',
+        'The linked global key is unavailable for this connector. Check it in DwemerDistro or choose another key.',
+        'The selected shared API key is empty or missing. Choose an existing populated key record.',
+        'Use a full HTTP or HTTPS endpoint without embedded credentials or a fragment.',
+        'Check the driver, endpoint, model, options and required shared API key.',
+        'Configuration valid; provider not tested.',
+    ];
+    // Which saved setting PlayerRespeech::capture() takes its connector from.
+    private const RESPEECH_SOURCES = [
+        ConfigManager::LLM_PLAYER_RESPEECH => 'player_respeech',
+        ConfigManager::LLM_CHARACTER => 'characters',
+        ConfigManager::LLM_DEFAULT => 'default_background',
+    ];
+
+    /**
+     * Uses the editor's previews. Test requests use the wrapper's cURL transport unless a test passes another.
+     */
+    public function __construct(
+        private readonly EntityEditor $editor,
+        private readonly ?HttpTransportInterface $transport = null,
+    ) {
+    }
+
+    /**
+     * Creates the service with the application database and the real network transport.
+     */
+    public static function createDefault(): self
+    {
+        return new self(EntityEditor::createDefault());
+    }
+
+    /**
+     * Shows each route's saved assignment, configuration status and revision; no provider is contacted.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function status(): array
+    {
+        $entries = array_values(array_map(
+            static fn (array $route): array => $route['entry'],
+            $this->inspectQuietly(array_keys(self::ROUTES))
+        ));
+        // Health comes from the request log (ConnectorHealth); it is not part of the revision, so a test stays valid.
+        $llmIds = [];
+        foreach ($entries as $entry) {
+            if ($entry['type'] === 'llm' && is_int($entry['connector_id'])) {
+                $llmIds[] = $entry['connector_id'];
+            }
+        }
+        $health = ConnectorHealth::summaries($llmIds);
+
+        return array_map(static function (array $entry) use ($health): array {
+            $id = $entry['type'] === 'llm' && is_int($entry['connector_id']) ? $entry['connector_id'] : null;
+            $entry['health'] = $id === null ? null : ($health[$id] ?? null);
+
+            return $entry;
+        }, $entries);
+    }
+
+    /**
+     * Runs one live test of a listed route and reports a fixed outcome; settings are never changed.
+     *
+     * The revision must be the one status() showed for this route, so a test never silently checks a
+     * connector the user did not see. Outcomes: success, rejected, timeout, failure, not_ready and
+     * unsupported. Messages are fixed text. A chat test returns no provider reply, model or error
+     * detail. A vision success also returns the description as text, at most
+     * SceneDescription::MAX_TEXT_BYTES, and nothing else the provider sent. Only the one preview
+     * this route needs is read.
+     *
+     * @throws EditError For an unknown route (404), a malformed revision (400), a changed assignment (409)
+     *                   or a vision lock that cannot be used (503).
+     */
+    public function test(string $routeId, string $revision): array
+    {
+        if (!array_key_exists($routeId, self::ROUTES)) {
+            throw EditError::notFound('Unknown connector test route.');
+        }
+        if (preg_match(self::REVISION_PATTERN, $revision) !== 1) {
+            throw EditError::invalid('Supply the revision shown with the route.');
+        }
+        ['entry' => $entry, 'connector' => $connector] = $this->inspectQuietly([$routeId])[$routeId];
+        if (!hash_equals($entry['revision'], $revision)) {
+            throw EditError::conflict('This assignment changed after it was shown. Reload the routes and try again.');
+        }
+
+        $result = ['route' => $routeId, 'connector_id' => $entry['connector_id'], 'provider_tested' => false,
+            'http_status' => null, 'elapsed_ms' => 0];
+        if (!$entry['live']['available'] || $connector === null) {
+            $unsupported = in_array($entry['live']['reason'], ['unsupported_capability', 'decision_router'], true);
+            return ['outcome' => $unsupported ? 'unsupported' : 'not_ready', 'message' => $entry['live']['message']] + $result;
+        }
+        if ($connector instanceof IttConnector) {
+            if (!is_int($entry['connector_id'])) {
+                return ['outcome' => 'not_ready', 'message' => 'The assigned connector no longer exists.'] + $result;
+            }
+            return $this->runVisionTest($routeId, $connector, $entry['connector_id']) + $result;
+        }
+
+        return $this->runChatTest($routeId, $connector) + $result;
+    }
+
+    /**
+     * Shows whether one saved LLM connector can take a chat test, and the revision of that saved state.
+     *
+     * No provider is contacted. The id must already be a positive integer up to 2147483647.
+     * A missing row is not found. Decision routers and drivers outside the chat catalog are
+     * not available; a row that fails the editor's configuration check is not available either.
+     *
+     * @return array<string, mixed>
+     * @throws EditError For an id outside the saved range (400) or a missing connector (404).
+     */
+    public function connectorAvailability(int $connectorId): array
+    {
+        $this->assertConnectorId($connectorId);
+        $described = $this->describeSavedConnector($connectorId);
+        if ($described === null) {
+            throw EditError::notFound(self::UNKNOWN_CONNECTOR);
+        }
+
+        return $described['entry'] + ['health' => ConnectorHealth::summaries([$connectorId])[$connectorId] ?? null];
+    }
+
+    /**
+     * Runs one live chat test of a saved LLM connector, or refuses it without contacting a provider.
+     *
+     * The revision must be the one connectorAvailability() showed, so a test never runs against
+     * settings the caller did not see. A missing row, a stale revision, a decision router, a
+     * driver outside the chat catalog, and a row the configuration check rejects are all refused
+     * before a request. A test that does run is the same single bounded request as a route test.
+     * Its outcome is unchanged. It also returns diagnostic.request and diagnostic.response:
+     * the synthetic messages, model and safe options, and bounded completion text with safe
+     * usage, timing and finish. Auth, URLs, headers, raw errors, raw provider JSON, reasoning
+     * text, metadata and request IDs are not returned. A route test still returns none of this.
+     *
+     * @return array<string, mixed>
+     * @throws EditError For a bad id (400), a malformed revision (400), a missing connector (404)
+     *                   or a changed connector (409).
+     */
+    public function testConnector(int $connectorId, string $revision): array
+    {
+        $this->assertConnectorId($connectorId);
+        if (preg_match(self::REVISION_PATTERN, $revision) !== 1) {
+            throw EditError::invalid(self::CONNECTOR_REVISION);
+        }
+        $described = $this->describeSavedConnector($connectorId);
+        if ($described === null) {
+            throw EditError::notFound(self::UNKNOWN_CONNECTOR);
+        }
+        if (!hash_equals($described['entry']['revision'], $revision)) {
+            throw EditError::conflict(self::STALE_CONNECTOR);
+        }
+
+        $entry = $described['entry'];
+        $result = ['connector_id' => $connectorId, 'provider_tested' => false, 'http_status' => null, 'elapsed_ms' => 0];
+        if (!$entry['live']['available'] || $described['connector'] === null) {
+            $unsupported = in_array($entry['live']['reason'], ['unsupported_driver', 'decision_router'], true);
+
+            return ['outcome' => $unsupported ? 'unsupported' : 'not_ready', 'message' => $entry['live']['message']] + $result;
+        }
+
+        return $this->runChatTest('connector.' . $connectorId, $described['connector'], true) + $result;
+    }
+
+    /**
+     * Refuses a connector id that cannot be a saved core_llm_connector primary key.
+     *
+     * @throws EditError When the id is outside 1..2147483647.
+     */
+    private function assertConnectorId(int $connectorId): void
+    {
+        if ($connectorId < 1 || $connectorId > self::CONNECTOR_ID_MAX) {
+            throw EditError::invalid(self::CONNECTOR_ID);
+        }
+    }
+
+    /**
+     * Builds one saved connector's public availability entry and keeps the row a chat test would use.
+     *
+     * Logging is off while the row and the configuration check are read: those constructors report
+     * saved endpoints. The entry carries the id, revision and live-test availability only.
+     *
+     * @return array{entry: array<string, mixed>, connector: LlmConnector}|null Null when the row does not exist.
+     */
+    private function describeSavedConnector(int $connectorId): ?array
+    {
+        return Logger::withoutLogging(function () use ($connectorId): ?array {
+            $connector = LlmConnector::findById($connectorId);
+            if ($connector === null) {
+                return null;
+            }
+            $inspection = (new ConnectorReadiness(Database::getEntityManager()->getConnection()))
+                ->inspect('llm', $connectorId, true);
+            if (($inspection['missing'] ?? false) === true) {
+                return null;
+            }
+            $driver = strtolower(trim((string) $connector->getDriver()));
+            $knownDriver = in_array($driver, LLMWrapper::driverNames(), true);
+            $parts = parse_url(trim((string) $connector->getUrl()));
+            $decisionOnly = LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []);
+            $readiness = is_array($inspection['readiness'] ?? null) ? $inspection['readiness'] : [];
+            $configured = ($readiness['status'] ?? '') === 'configured';
+            $live = match (true) {
+                !$knownDriver => ['reason' => 'unsupported_driver',
+                    'message' => 'This connector uses a driver that cannot run a chat test.'],
+                $decisionOnly => ['reason' => 'decision_router',
+                    'message' => 'The assigned connector is a decision router; a chat test is not run.'],
+                !$configured => ['reason' => 'incomplete', 'message' => self::readinessMessage($readiness)],
+                default => ['reason' => 'ready', 'message' => 'Sends one short test request to the provider.'],
+            };
+            $live = ['supported' => $knownDriver && !$decisionOnly, 'available' => $live['reason'] === 'ready'] + $live;
+            $badge = is_array($inspection['badge'] ?? null) ? $inspection['badge'] : [];
+            $entry = [
+                'connector_id' => $connectorId,
+                'available' => $live['available'],
+                'live' => $live,
+            ];
+            $entry['revision'] = hash('sha256', json_encode([
+                'connector_id' => $connectorId,
+                'driver_known' => $knownDriver,
+                'decision_only' => $decisionOnly,
+                'readiness' => $readiness['status'] ?? null,
+                'badge' => [
+                    is_int($badge['id'] ?? null) ? $badge['id'] : null,
+                    array_key_exists('configured', $badge) ? $badge['configured'] : null,
+                    is_string($badge['source'] ?? null) ? $badge['source'] : null,
+                ],
+                'settings' => self::connectorSettings($connector),
+            ], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
+
+            return ['entry' => $entry, 'connector' => $connector];
+        });
+    }
+
+    /**
+     * Returns a configuration message only when it is one of the editor's fixed sentences.
+     *
+     * @param array<mixed> $readiness
+     */
+    private static function readinessMessage(array $readiness): string
+    {
+        $message = $readiness['message'] ?? null;
+
+        return is_string($message) && in_array($message, self::READINESS_MESSAGES, true)
+            ? $message
+            : 'Fix this connector before testing it.';
+    }
+
+    /**
+     * Runs inspectRoutes() with logging off.
+     *
+     * The previews reuse the runtime constructors, which log configuration errors with the saved
+     * endpoint (an API key in a query string, say) or voice metadata. This service writes only its
+     * own fixed lines, so those are not written while it inspects.
+     *
+     * @param list<string> $ids Known route IDs.
+     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}>
+     */
+    private function inspectQuietly(array $ids): array
+    {
+        return Logger::withoutLogging(fn (): array => $this->inspectRoutes($ids));
+    }
+
+    /**
+     * Builds the public entry of each given route and keeps the saved connector a chat test would use.
+     *
+     * Each preview is read at most once, and only when a given route needs it, so all routes describe
+     * the same moment and a single test does not read the other preview. Both previews still compute
+     * the readiness of their other routes internally; that is left to them rather than copied here.
+     *
+     * @param list<string> $ids Known route IDs.
+     * @return array<string, array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}>
+     */
+    private function inspectRoutes(array $ids): array
+    {
+        $fromRouting = static fn (array $route): bool => isset($route['mode']) || isset($route['setting']);
+        $routes = array_intersect_key(self::ROUTES, array_flip($ids));
+        // Default dialogue, speech, voice and vision come from globalConnectors(); modes and background routes from llmRouting().
+        $globals = array_filter($routes, static fn (array $route): bool => !$fromRouting($route)) === []
+            ? [] : $this->editor->globalConnectors(true);
+        $routing = array_filter($routes, $fromRouting) === [] ? [] : $this->editor->llmRouting();
+
+        $inspected = [];
+        foreach ($routes as $id => $route) {
+            $summary = match (true) {
+                $id === 'dialogue.active' => $globals['Default dialogue model'],
+                isset($route['mode']) => $routing['conversation'][NpcDialogueModel::SLOTS[$route['mode']]],
+                isset($route['setting']) => $routing['background'][$route['setting']],
+                default => $globals[$route['summary']],
+            };
+            $enabled = $summary['enabled'] ?? null;
+            $resolvedFrom = $summary['resolved_from'] ?? null;
+            if ($id === 'background.player_respeech') {
+                // The dialogue request captures respeech only with Player voice on; capture() then needs Player respeech.
+                $enabled = (new ConfigManager())->get(ConfigManager::PLAYER_RESPEECH) === true && ConfigManager::getPlayerTts();
+                $resolvedFrom = self::RESPEECH_SOURCES[ConfigManager::playerRespeechRoute(
+                    ConfigSetting::readValues(ConfigManager::LLM_ROUTING_KEYS)
+                )];
+            }
+            if ($id === 'background.characters') {
+                if ($summary['source'] === 'category') {
+                    $resolvedFrom = 'characters';
+                } else {
+                    // The preview shows the default background model here; that is not what every consumer uses.
+                    $summary = ['connector_id' => null, 'source' => 'unset', 'label' => null, 'model' => null, 'missing' => false,
+                        'readiness' => ['status' => 'unset', 'message' => 'No explicit Characters & World assignment.', 'provider_tested' => false]];
+                }
+            }
+            if ($id === 'background.decisions' && $summary['source'] !== 'category') {
+                // An empty Decisions setting is off. It does not use a chat model.
+                $summary = ['connector_id' => null, 'source' => 'unset', 'label' => null, 'model' => null, 'missing' => false,
+                    'readiness' => ['status' => 'unset', 'message' => 'Off.', 'provider_tested' => false]];
+            }
+            $inspected[$id] = $this->describeRoute($id, $route, $summary, $enabled, $resolvedFrom);
+        }
+        return $inspected;
+    }
+
+    /**
+     * Turns one preview into the public entry, with its state, live-test availability and revision.
+     *
+     * The revision covers the route, the selection and the saved connector settings (never a key),
+     * so changing the assignment or editing the connector makes an older revision stale.
+     * Vision uses the saved label and IttConnector::settings() (driver, endpoint, model and badge
+     * id). Other metadata is left out: the vision request does not use it, and it can hold a secret.
+     *
+     * @return array{entry: array<string, mixed>, connector: LlmConnector|IttConnector|null}
+     */
+    private function describeRoute(string $id, array $route, array $summary, ?bool $enabled, ?string $resolvedFrom): array
+    {
+        $readiness = $summary['readiness'];
+        $state = match (true) {
+            $enabled === false, in_array($readiness['status'], ['disabled', 'unset'], true) => 'disabled',
+            $readiness['status'] === 'configured' => 'configured',
+            ($summary['missing'] ?? false) === true => 'missing',
+            default => 'incomplete',
+        };
+        $connectorId = is_int($summary['connector_id'] ?? null) ? $summary['connector_id'] : null;
+
+        $connector = null;
+        $settings = null;
+        if ($route['type'] === 'llm' && $connectorId !== null) {
+            $connector = LlmConnector::findById($connectorId);
+            $settings = $connector === null ? null : self::connectorSettings($connector);
+        } elseif ($route['type'] === 'itt' && $connectorId !== null) {
+            $connector = IttConnector::findById($connectorId);
+            $settings = $connector === null ? null : self::ittConnectorSettings($connector, $summary['label'] ?? null);
+        }
+
+        // reason: unsupported_capability, decision_router, disabled, missing, incomplete or ready.
+        // Only a chat connector can be a decision router; vision settings have no getModel().
+        $parts = $connector instanceof LlmConnector ? parse_url(trim((string) $connector->getUrl())) : false;
+        $live = match (true) {
+            $route['live'] === false => ['reason' => 'unsupported_capability', 'message' => $route['unsupported']],
+            // Jev decision routers never receive a generic chat request.
+            $connector instanceof LlmConnector && LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : [])
+                => ['reason' => 'decision_router', 'message' => 'The assigned connector is a decision router; a chat test is not run.'],
+            $state === 'disabled' => ['reason' => 'disabled', 'message' => $route['off'] ?? 'This route is turned off or has no connector.'],
+            $state === 'missing' || ($state === 'configured' && $connector === null)
+                => ['reason' => 'missing', 'message' => 'The assigned connector no longer exists.'],
+            $state === 'incomplete' => ['reason' => 'incomplete', 'message' => 'Fix this route before testing it.'],
+            default => ['reason' => 'ready', 'message' => $route['ready'] ?? 'Sends one short test request to the provider.'],
+        };
+        $live = ['supported' => $route['live'], 'available' => $live['reason'] === 'ready'] + $live;
+
+        $provider = $connector instanceof LlmConnector ? trim((string) $connector->getProvider()) : null;
+        $entry = [
+            'id' => $id,
+            'label' => $route['label'],
+            'type' => $route['type'],
+            'connector_id' => $connectorId,
+            'connector_label' => $summary['label'] ?? null,
+            'model' => $summary['model'] ?? null,
+            'provider' => $provider === '' ? null : $provider,
+            'source' => $summary['source'] ?? null,
+            'resolved_from' => $resolvedFrom,
+            'effective_mode' => $summary['effective_mode'] ?? null,
+            'feature_enabled' => $enabled,
+            'state' => $state,
+            'readiness' => $readiness,
+            'badge' => $summary['badge'] ?? null,
+            'live' => $live,
+            'note' => $route['note'] ?? null,
+        ];
+        if ($connector instanceof IttConnector) {
+            $entry['connector_driver'] = $connector->settings()['driver'];
+        }
+        $entry['revision'] = hash('sha256', json_encode([
+            'route' => $id,
+            'connector_id' => $connectorId,
+            'source' => $entry['source'],
+            'resolved_from' => $resolvedFrom,
+            'profile_id' => $summary['profile_id'] ?? null,
+            'effective_mode' => $entry['effective_mode'],
+            'requested_mode' => $summary['requested_mode'] ?? null,
+            'state' => $state,
+            'badge' => [$entry['badge']['id'] ?? null, $entry['badge']['source'] ?? null],
+            'settings' => $settings,
+        ], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
+
+        return ['entry' => $entry, 'connector' => $connector];
+    }
+
+    /**
+     * Lists the saved connector settings a test depends on; the badge is named by ID only, never by key.
+     */
+    private static function connectorSettings(LlmConnector $connector): array
+    {
+        return [
+            $connector->getLabel(), $connector->getDriver(), $connector->getUrl(), $connector->getModel(),
+            $connector->getProvider(), $connector->getService(), $connector->getApiBadgeId(), $connector->getMaxTokens(),
+            $connector->getReasoningModel(), $connector->getEnforceJson(), $connector->getPrefillJson(), $connector->getJsonSchema(),
+            $connector->getTemperature(), $connector->getTopP(), $connector->getTopK(), $connector->getMinP(), $connector->getTopA(),
+            $connector->getPresencePenalty(), $connector->getFrequencyPenalty(), $connector->getRepetitionPenalty(),
+            $connector->getMetadata(),
+        ];
+    }
+
+    /**
+     * Lists the saved vision settings a test depends on. The badge is an id, never a key.
+     *
+     * @return list<mixed>
+     */
+    private static function ittConnectorSettings(IttConnector $connector, mixed $label): array
+    {
+        $saved = $connector->settings();
+
+        return [
+            is_string($label) ? $label : null,
+            $saved['driver'] ?? null,
+            $saved['url'] ?? null,
+            $saved['model'] ?? null,
+            $saved['badgeId'] ?? null,
+        ];
+    }
+
+    /**
+     * Sends exactly one short chat request through the runtime wrapper and sorts the result into a fixed outcome.
+     *
+     * The wrapper resolves the key as runtime does and no option from the caller is passed on. Only
+     * the token limit is capped and, on OpenRouter, upstream fallbacks are turned off (see
+     * openRouterRouting()). The request is not recorded and nothing is logged while the wrapper is
+     * built and the request runs. A reply with no text is a failure. A route test drops the reply
+     * inside that closure, so it is neither returned nor logged. A dedicated connector test keeps
+     * it only long enough to build diagnostic.request and diagnostic.response, which are not logged.
+     */
+    private function runChatTest(string $routeId, LlmConnector $connector, bool $withDiagnostic = false): array
+    {
+        $cap = $connector->getReasoningModel() === 1 ? self::MAX_REASONING_TOKENS : self::MAX_TOKENS;
+        $saved = $connector->getMaxTokens();
+        $request = new LLMRequest(
+            messages: [
+                ['role' => 'system', 'content' => 'This is a connection test. Reply with the single word OK.'],
+                ['role' => 'user', 'content' => 'Connection test.'],
+            ],
+            stream: false,
+            connectTimeout: self::CONNECT_SECONDS,
+            readTimeout: self::READ_SECONDS,
+            totalTimeout: self::TOTAL_SECONDS,
+            maxResponseBytes: self::MAX_RESPONSE_BYTES,
+            options: ['max_tokens' => $saved !== null && $saved > 0 ? min($saved, $cap) : $cap] + self::openRouterRouting($connector),
+            meta: ['purpose' => 'connector_test', 'omit_payload_logs' => true],
+        );
+
+        $started = hrtime(true);
+        $httpStatus = null;
+        // Dedicated tests only. Holds the key list used for redaction and the parsed reply; never logged.
+        $captured = null;
+        try {
+            // Logging is off for the wrapper and the request: their lines can hold the saved endpoint or provider text.
+            // It is back on before any catch below, so only this method's fixed lines are written.
+            $answered = Logger::withoutLogging(function () use ($connector, $request, $withDiagnostic, &$captured): bool {
+                $wrapper = LLMWrapper::fromConnector($connector, $this->transport, recorder: new DatabaseLlmRequestRecorder());
+                if ($withDiagnostic) {
+                    $captured = ['wrapper' => $wrapper];
+                }
+                $response = $wrapper->fastRequest($request);
+                if ($withDiagnostic) {
+                    $captured['response'] = $response;
+                }
+
+                return trim($response->content) !== '';
+            });
+            $result = $answered
+                ? ['outcome' => 'success', 'message' => 'The provider answered the test request.', 'provider_tested' => true]
+                : ['outcome' => 'failure', 'message' => 'The provider answered without any text.', 'provider_tested' => true];
+        } catch (DriverConfigurationException) {
+            $result = ['outcome' => 'not_ready', 'message' => 'The connector could not be prepared. Check its shared API key and settings.'];
+        } catch (DriverTimeoutException) {
+            $result = ['outcome' => 'timeout', 'message' => 'The provider did not answer in time.', 'provider_tested' => true];
+        } catch (DriverRequestException $exception) {
+            $httpStatus = $exception->getHttpStatus();
+            $outcome = match (true) {
+                $httpStatus === 408, $httpStatus === 504 => 'timeout',
+                $httpStatus !== null && $httpStatus >= 400 && $httpStatus < 500 => 'rejected',
+                default => 'failure',
+            };
+            $result = ['outcome' => $outcome, 'message' => self::requestMessage($httpStatus), 'provider_tested' => true];
+        } catch (DriverException) {
+            $result = ['outcome' => 'failure', 'message' => 'The provider reply could not be read.', 'provider_tested' => true];
+        } catch (Throwable $exception) {
+            // Exception text can hold endpoints or provider replies; only its class is logged.
+            Logger::log(Logger::ERROR, 'GlobalConnectorTest', ['route' => $routeId, 'error' => $exception::class]);
+            $result = ['outcome' => 'failure', 'message' => 'The test could not be completed.'];
+        }
+
+        $result['http_status'] = $httpStatus;
+        $result['elapsed_ms'] = intdiv(hrtime(true) - $started, 1000000);
+        Logger::log(Logger::INFO, 'GlobalConnectorTest', ['route' => $routeId, 'connector_id' => $connector->getId(),
+            'outcome' => $result['outcome'], 'http_status' => $httpStatus, 'elapsed_ms' => $result['elapsed_ms']]);
+        if ($withDiagnostic) {
+            $wrapper = $captured['wrapper'] ?? null;
+            $response = is_array($captured) && ($captured['response'] ?? null) instanceof LLMResponse ? $captured['response'] : null;
+            $result['diagnostic'] = [
+                'request' => self::diagnosticRequest($connector, $request, $wrapper),
+                'response' => self::diagnosticResponse($response, $wrapper, $result['elapsed_ms']),
+            ];
+            $captured = null;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Describes the synthetic chat test: its messages, model, stream flag, capped max tokens and routing.
+     *
+     * Messages are the request's own. The model and a routing name are returned only when they are
+     * short valid UTF-8 and, when the outbound secrets are known, do not still contain one.
+     * When those secrets cannot be proved, the model and routing names are left out. Timeouts,
+     * the endpoint, headers and sampling metadata are not included.
+     *
+     * @return array<string, mixed>
+     */
+    private static function diagnosticRequest(LlmConnector $connector, LLMRequest $request, ?LLMWrapper $wrapper): array
+    {
+        $messages = [];
+        foreach ($request->messages as $message) {
+            $messages[] = ['role' => $message['role'], 'content' => $message['content']];
+        }
+        $diagnostic = [
+            'messages' => $messages,
+            'model' => null,
+            'stream' => $request->stream,
+            'max_tokens' => is_int($request->options['max_tokens'] ?? null) ? $request->options['max_tokens'] : self::MAX_TOKENS,
+        ];
+        if ($wrapper !== null) {
+            $diagnostic['model'] = self::exactLabel(trim((string) $connector->getModel()), $wrapper);
+            $routing = self::diagnosticRouting($request->options['provider'] ?? null, $wrapper);
+            if ($routing !== null) {
+                $diagnostic['provider'] = $routing;
+            }
+        }
+
+        return $diagnostic;
+    }
+
+    /**
+     * Copies OpenRouter test routing as an order of short names and the fallback flag, or null when it was not set.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function diagnosticRouting(mixed $provider, LLMWrapper $wrapper): ?array
+    {
+        if (!is_array($provider) || !array_key_exists('allow_fallbacks', $provider)) {
+            return null;
+        }
+        $routing = ['allow_fallbacks' => $provider['allow_fallbacks'] === true];
+        $order = [];
+        foreach (is_array($provider['order'] ?? null) ? $provider['order'] : [] as $name) {
+            if (!is_string($name)) {
+                continue;
+            }
+            $label = self::exactLabel($name, $wrapper);
+            if ($label !== null) {
+                $order[] = $label;
+            }
+        }
+        if ($order !== []) {
+            $routing = ['order' => $order] + $routing;
+        }
+
+        return $routing;
+    }
+
+    /**
+     * Returns bounded completion text and the safe finish, usage and elapsed time, with nothing else from the reply.
+     *
+     * Text is the parsed completion only. It is omitted when it is blank, not valid UTF-8, or an
+     * outbound secret cannot be stripped from it. Finish is a known reason or "unknown", never
+     * free text. Usage is the standard numeric counters and boolean flags. The envelope's id,
+     * model, reasoning, metadata and raw body are not copied.
+     *
+     * @return array{text: string|null, finish: string|null, usage: array<string, mixed>|null, elapsed_ms: int, truncated: bool}
+     */
+    private static function diagnosticResponse(?LLMResponse $response, ?LLMWrapper $wrapper, int $elapsedMs): array
+    {
+        $text = null;
+        $truncated = false;
+        if ($response !== null && $wrapper !== null && trim($response->content) !== '') {
+            $redacted = $wrapper->redactConnectorTestText($response->content);
+            if (is_string($redacted) && preg_match('//u', $redacted) === 1) {
+                if (strlen($redacted) > self::DIAGNOSTIC_TEXT_BYTES) {
+                    $truncated = true;
+                    $redacted = self::cutUtf8($redacted, self::DIAGNOSTIC_TEXT_BYTES);
+                }
+                if (is_string($redacted)) {
+                    $text = $redacted;
+                }
+            }
+        }
+
+        return [
+            'text' => $text,
+            'finish' => $response === null ? null : self::diagnosticFinish($response),
+            'usage' => $response === null ? null : self::diagnosticUsage($response),
+            'elapsed_ms' => $elapsedMs,
+            'truncated' => $truncated,
+        ];
+    }
+
+    /**
+     * Returns a known finish reason, "unknown" for any other text, or null when the reply has none.
+     */
+    private static function diagnosticFinish(LLMResponse $response): ?string
+    {
+        $envelope = $response->envelope;
+        $reason = PrivateReplyAudit::finishReason($envelope['finish_reason'] ?? null);
+        if ($reason === null && is_array($envelope['choices'][0] ?? null)) {
+            $reason = PrivateReplyAudit::finishReason($envelope['choices'][0]['finish_reason'] ?? null);
+        }
+
+        return $reason;
+    }
+
+    /**
+     * Returns standard usage counters only, or null when none remain or a value is not a scalar.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function diagnosticUsage(LLMResponse $response): ?array
+    {
+        $usage = $response->getUsage();
+        $kept = PrivateReplyAudit::usage($usage === [] ? null : $usage);
+
+        return self::scalarTree($kept);
+    }
+
+    /**
+     * Keeps a tree of integers, finite floats and booleans, or null when a value is anything else.
+     *
+     * @param array<mixed>|null $values
+     * @return array<string, mixed>|null
+     */
+    private static function scalarTree(?array $values): ?array
+    {
+        if ($values === null) {
+            return null;
+        }
+        $clean = [];
+        foreach ($values as $key => $value) {
+            if (!is_string($key)) {
+                return null;
+            }
+            if (is_array($value)) {
+                $nested = self::scalarTree($value);
+                if ($nested === null) {
+                    return null;
+                }
+                $clean[$key] = $nested;
+                continue;
+            }
+            if (is_int($value) || is_bool($value) || (is_float($value) && is_finite($value))) {
+                $clean[$key] = $value;
+                continue;
+            }
+
+            return null;
+        }
+
+        return $clean === [] ? null : $clean;
+    }
+
+    /**
+     * Returns a short valid UTF-8 label with outbound secrets removed, or null when it cannot be shown exactly.
+     *
+     */
+    private static function exactLabel(string $label, LLMWrapper $wrapper): ?string
+    {
+        $label = trim($label);
+        if ($label === '') {
+            return null;
+        }
+        return strlen($label) <= self::DIAGNOSTIC_LABEL_BYTES && $wrapper->redactConnectorTestText($label) === $label
+            ? $label
+            : null;
+    }
+
+    /**
+     * Returns a valid UTF-8 prefix of at most $maxBytes, or null when nothing valid remains.
+     */
+    private static function cutUtf8(string $text, int $maxBytes): ?string
+    {
+        if (preg_match('//u', $text) !== 1) {
+            return null;
+        }
+        if (strlen($text) <= $maxBytes) {
+            return $text;
+        }
+        $slice = substr($text, 0, $maxBytes);
+        while ($slice !== '' && preg_match('//u', $slice) !== 1) {
+            $slice = substr($slice, 0, -1);
+        }
+
+        return $slice === '' ? null : $slice;
+    }
+
+    /**
+     * Keeps an OpenRouter test to one upstream attempt.
+     *
+     * The OpenRouter driver sends a saved provider as the provider order; that order is kept, and
+     * without it OpenRouter still chooses the upstream provider itself. In both cases
+     * allow_fallbacks is false, so a failing upstream is reported instead of hidden by another one.
+     * A request option replaces the driver's own "provider" value, which is why the order is repeated
+     * here. An OpenAI-compatible connector aimed at OpenRouter gets no order, as at runtime.
+     *
+     * @return array<string, mixed>
+     */
+    private static function openRouterRouting(LlmConnector $connector): array
+    {
+        $driver = strtolower(trim((string) $connector->getDriver()));
+        $host = strtolower((string) parse_url(trim((string) $connector->getUrl()), PHP_URL_HOST));
+        if ($driver !== 'openrouterjson' && $host !== 'openrouter.ai') {
+            return [];
+        }
+        $provider = $driver === 'openrouterjson' ? trim((string) $connector->getProvider()) : '';
+
+        return ['provider' => ($provider === '' ? [] : ['order' => [$provider]]) + ['allow_fallbacks' => false]];
+    }
+
+    /**
+     * Gives a fixed explanation for a failed request, chosen only by its HTTP status.
+     */
+    private static function requestMessage(?int $httpStatus): string
+    {
+        return match (true) {
+            $httpStatus === 401, $httpStatus === 403 => 'The provider refused the API key.',
+            $httpStatus === 404 => 'The provider did not find this endpoint or model.',
+            $httpStatus === 408, $httpStatus === 504 => 'The provider did not answer in time.',
+            $httpStatus === 429 => 'The provider is rate limiting or out of credit.',
+            $httpStatus !== null && $httpStatus >= 400 && $httpStatus < 500 => 'The provider rejected the test request.',
+            $httpStatus !== null && $httpStatus >= 500 => 'The provider reported a server error.',
+            default => 'The provider could not be reached or sent no usable reply.',
+        };
+    }
+
+    /**
+     * Describes the checked-in sample with the saved vision connector and returns a fixed outcome.
+     *
+     * The image is not chosen by the request. The call is SceneDescription::describe(), so the
+     * runtime instruction, size, time and reply bounds stay there. Logging is off while it runs.
+     * The description is returned only on success and is never logged. A held runtime vision lock
+     * is not waited on; background vision keeps its own lock and is not taken here.
+     *
+     * @return array<string, mixed>
+     */
+    private function runVisionTest(string $routeId, IttConnector $connector, int $connectorId): array
+    {
+        $started = hrtime(true);
+        try {
+            $jpeg = $this->readVisionSample();
+            $result = $jpeg === null
+                ? ['outcome' => 'failure', 'message' => 'The vision test image is not available.']
+                : $this->requestVisionDescription($connector, $jpeg);
+        } catch (EditError $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            // Exception text can hold endpoints or provider replies; only its class is logged.
+            Logger::log(Logger::ERROR, 'GlobalConnectorTest', ['route' => $routeId, 'error' => $exception::class]);
+            $result = ['outcome' => 'failure', 'message' => 'The test could not be completed.'];
+        }
+
+        $result['http_status'] = null;
+        $result['elapsed_ms'] = intdiv(hrtime(true) - $started, 1000000);
+        Logger::log(Logger::INFO, 'GlobalConnectorTest', ['route' => $routeId, 'connector_id' => $connectorId,
+            'outcome' => $result['outcome'], 'http_status' => null, 'elapsed_ms' => $result['elapsed_ms']]);
+        return $result;
+    }
+
+    /**
+     * Reads the installation's vision sample, or null when it is missing or not a bounded JPEG.
+     *
+     * The path is fixed. A link is refused so the sample cannot be pointed at another file.
+     */
+    private function readVisionSample(): ?string
+    {
+        $path = dirname(__DIR__, 3) . '/ui/assets/itt-test-sample.jpg';
+        if (is_link($path) || !is_file($path)) {
+            return null;
+        }
+        $size = filesize($path);
+        if (!is_int($size) || $size < 1 || $size > SceneDescription::MAX_IMAGE_BYTES) {
+            return null;
+        }
+        $jpeg = @file_get_contents($path);
+        if (!is_string($jpeg) || strlen($jpeg) !== $size) {
+            return null;
+        }
+        try {
+            SceneDescription::validateImage($jpeg);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        return $jpeg;
+    }
+
+    /**
+     * Holds the key-press vision lock (cache/itt.lock) without waiting, then describes the sample.
+     *
+     * The same file and non-blocking exclusive lock as the runtime vision route. Busy means
+     * no image is sent. A lock that cannot be opened or taken is unavailable. Provider
+     * configuration and request failures stay fixed messages; their details are not returned.
+     *
+     * @return array<string, mixed>
+     */
+    private function requestVisionDescription(IttConnector $connector, string $jpeg): array
+    {
+        $lockFile = dirname(__DIR__, 3) . '/cache/itt.lock';
+        $lock = @fopen($lockFile, 'c');
+        if ($lock === false && is_file($lockFile)) {
+            $lock = @fopen($lockFile, 'r');
+        }
+        if ($lock === false) {
+            throw EditError::unavailable('The vision test lock could not be used.');
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB, $heldElsewhere)) {
+                if ($heldElsewhere === 1) {
+                    return ['outcome' => 'not_ready', 'message' => 'Vision is in use. Try again when it finishes.'];
+                }
+                throw EditError::unavailable('The vision test lock could not be used.');
+            }
+            try {
+                // Logging is off for the request: configuration and the provider can reveal an endpoint or the reply.
+                $description = Logger::withoutLogging(
+                    static fn (): string => SceneDescription::describe($connector, $jpeg)
+                );
+            } catch (InvalidArgumentException) {
+                return ['outcome' => 'not_ready', 'message' => 'The connector could not be prepared. Check its shared API key and settings.'];
+            } catch (RuntimeException | JsonException) {
+                return ['outcome' => 'failure', 'message' => 'The provider could not describe the test image.', 'provider_tested' => true];
+            }
+            $description = trim($description);
+            if (!self::boundedVisionText($description)) {
+                return ['outcome' => 'failure', 'message' => 'The provider could not describe the test image.', 'provider_tested' => true];
+            }
+
+            return ['outcome' => 'success', 'message' => 'The provider described the test image.',
+                'text' => $description, 'provider_tested' => true];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Accepts only a short UTF-8 description within the vision runtime's text bound.
+     */
+    private static function boundedVisionText(string $description): bool
+    {
+        return $description !== ''
+            && strlen($description) <= SceneDescription::MAX_TEXT_BYTES
+            && preg_match('//u', $description) === 1;
+    }
+}
