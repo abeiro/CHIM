@@ -18,6 +18,7 @@
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/narrator/NarratorObject.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
@@ -1358,6 +1359,34 @@ namespace chim {
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
+        } else if (action == "objectNpcCreate") {
+            // Make this an NPC: only the object this opening was aimed at, revalidated while the game is paused.
+            if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
+                return;
+            }
+            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
+            const auto* selection = objectSelection();
+            if (!session || !selection || !NarratorObject::revalidate(*selection)) {
+                setStatus(openingObjectReason.empty() ? "Aim at one object, then open chat to make it an NPC." : openingObjectReason);
+                return;
+            }
+            // A talking object keeps its private definition; the two are never the same object.
+            if (const auto view = NarratorCheckpoint::view(*session)) {
+                for (const auto& entry : view->narrators) {
+                    if (entry.is_object() && entry.contains("object") && entry["object"] == selection->binding) {
+                        setStatus("This object is a talking object already.");
+                        return;
+                    }
+                }
+            }
+            const auto name = readText("name");
+            const auto problem = ObjectNpcs::create(*session, selection->binding, name, readText("bio"));
+            if (!problem.empty()) {
+                setStatus(problem);
+                return;
+            }
+            RE::DebugNotification(("CHIM: making " + name + " an NPC...").c_str(), nullptr, false);
+            close();
         } else if (action == "narratorTarget" || action == "narratorSelect" || action == "narratorEdit" || action == "narratorCommentary" ||
                    action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
@@ -1438,6 +1467,10 @@ namespace chim {
                         }
                         if (object.is_null()) {
                             setStatus(reason);
+                            return;
+                        }
+                        if (ObjectNpcs::isBound(object)) {
+                            setStatus("This object is already an NPC.");
                             return;
                         }
                         // The server refuses a duplicate too; asking here explains it before anything is sent.

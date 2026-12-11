@@ -211,6 +211,9 @@
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
+ * Object NPCs (page version 37): Make this an NPC sends {"action": "objectNpcCreate", "name", "bio", "token", "opening"}.
+ * The plugin binds the single object aimed at when this chat opened, registers it as an NPC and closes the chat; when it
+ * refuses, the chat stays open and the status line says why. See docs/design/object-npcs.md.
  */
 (function () {
     'use strict';
@@ -223,7 +226,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 36;
+    window.chim4ChatVersion = 37;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -1841,6 +1844,21 @@
         });
         var bindObject = narratorDefinition.value === '' && narratorObject.checked;
         narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings, bindObject: bindObject});
+    });
+
+    // Make this an NPC (page version 37): the plugin binds the object aimed at when this chat opened.
+    var objectNpcForm = document.getElementById('object-npc-form');
+    objectNpcForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (draftToken === '') {
+            showStatus('Load a game before making an object an NPC.');
+            return;
+        }
+        var command = {action: 'objectNpcCreate', token: draftToken, opening: opening,
+            name: document.getElementById('object-npc-name').value, bio: document.getElementById('object-npc-bio').value};
+        if (sendCommand(command) !== 'sent') {
+            showStatus('The request did not reach CHIM.');
+        }
     });
 
     // A random id for this page load; crypto when the browser has it.

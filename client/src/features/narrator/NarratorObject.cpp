@@ -216,4 +216,28 @@ namespace chim {
         }
         return Located{reference->GetFormID(), base->GetFormID()};
     }
+
+    std::optional<NarratorObject::Located> NarratorObject::find(const Json& argBinding, bool& argHeld) {
+        // The same exact-reference rules as locate(), without the crosshair: a held object counts only as the one
+        // count-1 entry naming it, and a world object only while it is loaded, enabled and a single item.
+        argHeld = false;
+        if (!ActorCondition::onMainThread()) {
+            return std::nullopt;
+        }
+        RE::TESBoundObject* base = nullptr;
+        auto* reference = resolve(argBinding, base);
+        if (!reference) {
+            return std::nullopt;
+        }
+        const auto* cell = reference->GetParentCell();
+        const bool placed = !reference->IsDisabled() && !reference->IsDeleted() && reference->Is3DLoaded() && cell && cell->IsAttached() &&
+                            reference->extraList.GetCount() == 1;
+        if (!placed) {
+            argHeld = held(reference, base);
+            if (!argHeld) {
+                return std::nullopt;
+            }
+        }
+        return Located{reference->GetFormID(), base->GetFormID()};
+    }
 }

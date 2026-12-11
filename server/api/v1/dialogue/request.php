@@ -8811,6 +8811,10 @@ function buildPromptMessages(
             $replyInstructions = trim($replyInstructions . ' ' . implode(' ', $turnInstructions));
         }
     }
+    // An object the player turned into an NPC can talk but never act, so it is offered no action at all.
+    if ($npcId !== null && Npc::isObject($npcId)) {
+        $offeredRows = [];
+    }
     $sections = $context->sections;
     $sections['actions'] = $offeredRows;
     $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);

@@ -1,0 +1,120 @@
+// World objects the player turned into NPCs (Make this an NPC in the chat). Each one is bound once to one exact
+// reference with the talking-object binding (NarratorObject), registered through npc.add with kind "object", and
+// kept per save in the SKSE co-save, so a save made before it was created does not have it. See
+// docs/design/object-npcs.md.
+
+#pragma once
+
+#include "core/LoadEpoch.h"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace chim {
+    struct NarratorObjectSelection;
+
+    // One object NPC found in this load, as plain values that may leave the game thread.
+    struct ObjectNpcPresence {
+        RE::FormID  reference = 0;
+        RE::FormID  base = 0;
+        std::string rid;
+        std::string name;
+        // The player holds it: it hears from and speaks through the player.
+        bool        held = false;
+        float       distance = 0.0f;
+    };
+
+    // Game thread for every method that reads game objects; onObjectChanged and onLineEnded take only plain IDs and
+    // may run on any thread. One mutex guards the saved entries and the reply watch.
+    class ObjectNpcs {
+    public:
+        static constexpr std::uint32_t RECORD_TYPE = 'ONPC';
+        static constexpr std::uint32_t RECORD_VERSION = 1;
+        // Most object NPCs one save keeps; Make this an NPC is refused beyond it.
+        static constexpr std::size_t MAX_ENTRIES = 32;
+        static constexpr std::size_t MAX_NAME_BYTES = 120;
+        static constexpr std::size_t MAX_BIO_BYTES = 2000;
+        // Largest co-save record read back; anything longer is skipped.
+        static constexpr std::uint32_t MAX_RECORD_BYTES = 256 * 1024;
+        // A reply addressed to an object stays watched for unloads, moves and container changes this long at most.
+        static constexpr auto REPLY_WATCH = std::chrono::seconds(120);
+
+        // Turns the object of argBinding (NarratorObject::capture) into an NPC named argName with argBio, and sends
+        // npc.add. Returns the reason shown to the player when it is refused, or an empty string once it is queued.
+        // A talking object, an object that is already an NPC and a name the server could not take are refused.
+        static std::string create(const LoadSession& argSession, const nlohmann::json& argBinding, std::string argName, std::string argBio);
+
+        // True when argBinding already belongs to an object NPC of this save, so a talking object refuses it.
+        static bool isBound(const nlohmann::json& argBinding);
+
+        // Registers every saved object NPC whose exact reference resolves in this load (session ready). One that does
+        // not resolve is absent from this load and is kept, never deleted.
+        static void registerAll();
+
+        // The object NPC the player addresses now: under the crosshair, held, or the object the paused chat opened on
+        // (argSelection). Nothing when none is.
+        static std::optional<ObjectNpcPresence> addressed(const NarratorObjectSelection* argSelection);
+
+        // Object NPCs loaded within argRadius of the player, or held, for actors.present and event witnesses.
+        static std::vector<ObjectNpcPresence> around(float argRadius);
+
+        // The reference that voices object NPC argSpeakerId (its world object, or the player while held) and its name;
+        // nullptr when argSpeakerId is no object NPC present in this load.
+        static RE::TESObjectREFR* speaker(RE::FormID argSpeakerId, std::string& argName);
+
+        // A line was sent to argObject in argSession: its reply is cancelled if the object unloads, moves or its base
+        // changes container before the reply ends or REPLY_WATCH passes. A newer line replaces the watch.
+        static void watchReply(const ObjectNpcPresence& argObject, const LoadSession& argSession);
+
+        // Any thread, plain IDs only: argReference was unloaded or detached, or a reference of argBase changed
+        // container. Cancels the watched reply and its playback when it matches.
+        static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
+
+        // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.
+        static void onLineEnded(RE::FormID argSpeakerId);
+
+        // Co-save: writes {binding, name, bio, character_id} of every object NPC of this save.
+        static void write(SKSE::SerializationInterface& argInterface);
+
+        // Co-save: reads the object NPCs of the save being loaded.
+        static void read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength);
+
+        // Forgets every object NPC and the watch: another game is about to load or start.
+        static void reset();
+
+    private:
+        // One saved object NPC. rid is this load's runtime ID of its reference, filled once it resolved.
+        struct Entry {
+            nlohmann::json binding;
+            std::string    name;
+            std::string    bio;
+            std::int64_t   characterId = 0;
+            std::string    rid;
+        };
+
+        // The reply being watched, by plain IDs and the load it belongs to.
+        struct Watch {
+            RE::FormID                            reference = 0;
+            RE::FormID                            base = 0;
+            std::uint64_t                         epoch = 0;
+            std::chrono::steady_clock::time_point deadline;
+        };
+
+        // Game thread: where argEntry is now, or nothing when it is not loaded and not held.
+        static std::optional<ObjectNpcPresence> presence(const Entry& argEntry);
+
+        // Game thread: sends npc.add for argEntry, found as argReference/argBase, and remembers its rid.
+        static bool registerEntry(Entry& argEntry, RE::FormID argReference, RE::FormID argBase);
+
+        static inline std::mutex           mutex;
+        static inline std::vector<Entry>   entries;
+        static inline std::optional<Watch> watch;
+    };
+}

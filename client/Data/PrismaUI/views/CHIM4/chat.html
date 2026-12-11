@@ -473,6 +473,20 @@
                             </div>
                         </div>
                     </details>
+                    <!-- CHIM 4 addition: turns the single object aimed at when the chat opened into a real NPC (page version 37). -->
+                    <details class="chat-fold" data-fold="object-npc">
+                        <summary><span class="chatbox-control-label">Make this an NPC</span></summary>
+                        <div class="chat-fold-body">
+                            <form id="object-npc-form" class="profile-menu-section narrator-form" autocomplete="off">
+                                <label class="profile-menu-label">Name <input id="object-npc-name" required maxlength="120"></label>
+                                <label class="profile-menu-label">Short bio <textarea id="object-npc-bio" maxlength="2000" rows="3"></textarea></label>
+                                <p class="narrator-web-note">Aim at one object, then open chat. The name cannot be changed later.</p>
+                                <div class="narrator-actions">
+                                    <button type="submit" class="focus-btn focus-btn-compact">Make this an NPC</button>
+                                </div>
+                            </form>
+                        </div>
+                    </details>
                     <details class="chat-fold" data-fold="window" open>
                         <summary><span class="chatbox-control-label">Window &amp; history</span><span class="chat-fold-summary" id="chat-fold-window"></span></summary>
                         <div class="chat-fold-body">

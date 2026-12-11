@@ -1,0 +1,318 @@
+// Object NPCs: saved bindings, registration, presence and the reply watch. See ObjectNpcs.h.
+
+#include "features/npcs/ObjectNpcs.h"
+
+#include "core/AgentRegistry.h"
+#include "core/Text.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorObject.h"
+#include "features/npcs/NpcRegistration.h"
+#include "features/references/ReferenceResolver.h"
+#include "features/saves/SaveState.h"
+#include "features/speech/SpeakerManager.h"
+#include "skyrim/ActorCondition.h"
+#include "skyrim/GameTask.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace chim {
+    namespace {
+        using Json = nlohmann::json;
+
+        // Trims spaces and refuses control characters (line breaks only where argLines allows them), text that is
+        // not valid UTF-8 and text longer than argLimit bytes. Returns nothing for a refused or empty text.
+        std::optional<std::string> cleanText(std::string argText, std::size_t argLimit, bool argLines) {
+            std::erase(argText, '\r');
+            const auto first = argText.find_first_not_of(" \t\n");
+            if (first == std::string::npos) {
+                return std::nullopt;
+            }
+            argText = argText.substr(first, argText.find_last_not_of(" \t\n") - first + 1);
+            const bool control = std::ranges::any_of(argText, [argLines](char argCharacter) {
+                const auto byte = static_cast<unsigned char>(argCharacter);
+                return (byte < 0x20 && !(argLines && argCharacter == '\n')) || byte == 0x7F;
+            });
+            if (control || argText.size() > argLimit) {
+                return std::nullopt;
+            }
+            try {
+                // The strict dump refuses text that is not valid UTF-8, which the server could not store.
+                (void)Json(argText).dump();
+            } catch (const Json::type_error&) {
+                return std::nullopt;
+            }
+            return argText;
+        }
+
+        // Distance from the player to argReference in game units; 0 when either position is unusable.
+        float distanceToPlayer(const RE::TESObjectREFR& argReference) {
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player) {
+                return 0.0f;
+            }
+            const auto distance = player->GetPosition().GetDistance(argReference.GetPosition());
+            return std::isfinite(distance) ? distance : 0.0f;
+        }
+    }
+
+    std::string ObjectNpcs::create(const LoadSession& argSession, const Json& argBinding, std::string argName, std::string argBio) {
+        // 1. The texts the player typed; the name is locked from now on, so it must be usable as written.
+        const auto name = cleanText(std::move(argName), MAX_NAME_BYTES, false);
+        if (!name) {
+            return "Type a name of up to 120 characters for the new NPC.";
+        }
+        const bool bioTyped = argBio.find_first_not_of(" \t\r\n") != std::string::npos;
+        const auto cleanedBio = cleanText(std::move(argBio), MAX_BIO_BYTES, true);
+        if (bioTyped && !cleanedBio) {
+            return "The bio is too long or holds characters CHIM cannot keep.";
+        }
+        const std::string bio = cleanedBio.value_or(std::string());
+        if (!LoadEpoch::matches(argSession)) {
+            return DialogueRequests::NOT_READY_NOTICE;
+        }
+        // 2. The exact object must still be there; its binding never changes afterwards.
+        bool held = false;
+        const auto found = NarratorObject::find(argBinding, held);
+        if (!found) {
+            return "The object is no longer available. Reopen chat while aiming at it.";
+        }
+        Entry entry{argBinding, *name, bio};
+        {
+            std::lock_guard lock(mutex);
+            if (std::ranges::any_of(entries, [&argBinding](const Entry& argEntry) { return argEntry.binding == argBinding; })) {
+                return "This object is already an NPC.";
+            }
+            if (entries.size() >= MAX_ENTRIES) {
+                return "This save already has the most object NPCs CHIM keeps.";
+            }
+        }
+        // 3. Registered like any NPC; activation "manual" makes the server activate it at once.
+        if (!registerEntry(entry, found->reference, found->base)) {
+            return "CHIM could not send the new NPC to the server. Try again.";
+        }
+        {
+            std::lock_guard lock(mutex);
+            entries.push_back(std::move(entry));
+        }
+        spdlog::info("object_npc_created reference={:08X} base={:08X} held={}", found->reference, found->base, held);
+        return {};
+    }
+
+    bool ObjectNpcs::isBound(const Json& argBinding) {
+        // Plain comparison of the stored binding; no game object is read.
+        std::lock_guard lock(mutex);
+        return std::ranges::any_of(entries, [&argBinding](const Entry& argEntry) { return argEntry.binding == argBinding; });
+    }
+
+    void ObjectNpcs::registerAll() {
+        // Each load starts with an empty agent registry, so every resolvable object NPC is registered again. One that
+        // does not resolve keeps its entry and stays absent from this load.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        std::size_t registered = 0;
+        for (auto& entry : entries) {
+            entry.rid.clear();
+            bool held = false;
+            const auto found = NarratorObject::find(entry.binding, held);
+            if (found && registerEntry(entry, found->reference, found->base)) {
+                ++registered;
+            }
+        }
+        if (!entries.empty()) {
+            spdlog::info("object_npcs_registered count={} saved={}", registered, entries.size());
+        }
+    }
+
+    bool ObjectNpcs::registerEntry(Entry& argEntry, RE::FormID argReference, RE::FormID argBase) {
+        // The stored name is always sent, never the item's display name, so a runtime reference keeps its NPC.
+        Agent agent;
+        agent.rid = ReferenceResolver::toRid(argReference);
+        agent.baseRid = ReferenceResolver::toRid(argBase);
+        if (!ReferenceResolver::isRuntimeForm(argReference)) {
+            agent.plugin = ReferenceResolver::owningPlugin(argReference);
+        }
+        agent.name = argEntry.name;
+        agent.kind = NpcRegistration::OBJECT_KIND;
+        agent.bio = argEntry.bio;
+        agent.activation = NpcRegistration::MANUAL_ACTIVATION;
+        agent.gamets = SaveState::currentGamets();
+        argEntry.rid = agent.rid;
+        if (const auto known = AgentRegistry::get().find(agent.rid); known && known->kind == NpcRegistration::OBJECT_KIND) {
+            return true;
+        }
+        return NpcRegistration::registerObject(agent);
+    }
+
+    std::optional<ObjectNpcPresence> ObjectNpcs::presence(const Entry& argEntry) {
+        // Only an entry registered in this load, found again as the same reference, is present.
+        if (argEntry.rid.empty()) {
+            return std::nullopt;
+        }
+        bool held = false;
+        const auto found = NarratorObject::find(argEntry.binding, held);
+        if (!found || ReferenceResolver::toRid(found->reference) != argEntry.rid) {
+            return std::nullopt;
+        }
+        auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+        if (!reference) {
+            return std::nullopt;
+        }
+        return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference)};
+    }
+
+    std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection) {
+        // The talking-object rules decide: the crosshair, the one held entry, or the paused chat's own object.
+        if (!ActorCondition::onMainThread()) {
+            return std::nullopt;
+        }
+        std::lock_guard lock(mutex);
+        for (const auto& entry : entries) {
+            if (entry.rid.empty() || !NarratorObject::locate(entry.binding, argSelection)) {
+                continue;
+            }
+            if (auto found = presence(entry)) {
+                return found;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<ObjectNpcPresence> ObjectNpcs::around(float argRadius) {
+        // A held object is always within hearing; a world object only within argRadius.
+        std::vector<ObjectNpcPresence> found;
+        if (!ActorCondition::onMainThread()) {
+            return found;
+        }
+        std::lock_guard lock(mutex);
+        for (const auto& entry : entries) {
+            if (auto object = presence(entry); object && (object->held || object->distance <= argRadius)) {
+                found.push_back(std::move(*object));
+            }
+        }
+        return found;
+    }
+
+    RE::TESObjectREFR* ObjectNpcs::speaker(RE::FormID argSpeakerId, std::string& argName) {
+        // Matched by this load's rid first, so only the one entry is located for each spoken frame.
+        if (!ActorCondition::onMainThread() || argSpeakerId == 0) {
+            return nullptr;
+        }
+        const auto rid = ReferenceResolver::toRid(argSpeakerId);
+        std::lock_guard lock(mutex);
+        const auto entry = std::ranges::find(entries, rid, &Entry::rid);
+        if (entry == entries.end()) {
+            return nullptr;
+        }
+        const auto found = presence(*entry);
+        if (!found) {
+            return nullptr;
+        }
+        argName = entry->name;
+        if (found->held) {
+            return RE::PlayerCharacter::GetSingleton();
+        }
+        return RE::TESForm::LookupByID<RE::TESObjectREFR>(found->reference);
+    }
+
+    void ObjectNpcs::watchReply(const ObjectNpcPresence& argObject, const LoadSession& argSession) {
+        // One watch at a time, as only the newest player line is answered.
+        std::lock_guard lock(mutex);
+        watch = Watch{argObject.reference, argObject.base, argSession.localEpoch, std::chrono::steady_clock::now() + REPLY_WATCH};
+    }
+
+    void ObjectNpcs::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
+        // Same rule as a talking object: the exact reference leaving, or any container change of its base.
+        RE::FormID reference = 0;
+        {
+            std::lock_guard lock(mutex);
+            if (!watch || ((argReference == 0 || argReference != watch->reference) && (argBase == 0 || argBase != watch->base))) {
+                return;
+            }
+            const bool current = watch->epoch == LoadEpoch::ready() && std::chrono::steady_clock::now() < watch->deadline;
+            reference = watch->reference;
+            watch.reset();
+            if (!current) {
+                return;
+            }
+        }
+        SpeakerManager::get().stopSpeaker(reference);
+        // The server is asked from the game thread, as every other reply cancel is.
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, []() { DialogueRequests::cancelObjectReply(); });
+        }
+        spdlog::info("object_npc_reply_cancelled reference={:08X} reason=object_changed", reference);
+    }
+
+    void ObjectNpcs::onLineEnded(RE::FormID argSpeakerId) {
+        // The reply was heard (or stopped); later moves of the object no longer cancel anything.
+        std::lock_guard lock(mutex);
+        if (watch && watch->reference == argSpeakerId) {
+            watch.reset();
+        }
+    }
+
+    void ObjectNpcs::write(SKSE::SerializationInterface& argInterface) {
+        // One JSON text: [{binding, name, bio, character_id}]. Nothing is written while the save has no object NPC.
+        Json saved = Json::array();
+        {
+            std::lock_guard lock(mutex);
+            for (auto& entry : entries) {
+                if (const auto agent = entry.rid.empty() ? std::nullopt : AgentRegistry::get().find(entry.rid);
+                    agent && agent->state == Agent::State::MANAGED && agent->characterId > 0) {
+                    entry.characterId = agent->characterId;
+                }
+                saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId}});
+            }
+        }
+        if (saved.empty()) {
+            return;
+        }
+        const auto text = saved.dump();
+        const auto length = static_cast<std::uint32_t>(text.size());
+        if (!argInterface.OpenRecord(RECORD_TYPE, RECORD_VERSION) || !argInterface.WriteRecordData(&length, sizeof(length)) ||
+            !argInterface.WriteRecordData(text.data(), length)) {
+            spdlog::error("object_npcs_write_failed count={}", saved.size());
+        }
+    }
+
+    void ObjectNpcs::read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength) {
+        // A malformed record loads no object NPC rather than a guessed one.
+        std::lock_guard lock(mutex);
+        entries.clear();
+        watch.reset();
+        std::uint32_t length = 0;
+        if (argVersion != RECORD_VERSION || argLength < sizeof(length) || argInterface.ReadRecordData(&length, sizeof(length)) != sizeof(length) ||
+            length > MAX_RECORD_BYTES || argLength != sizeof(length) + length) {
+            spdlog::warn("object_npcs_record_skipped version={} length={}", argVersion, argLength);
+            return;
+        }
+        std::string text(length, '\0');
+        if (argInterface.ReadRecordData(text.data(), length) != length) {
+            spdlog::error("object_npcs_read_failed length={}", length);
+            return;
+        }
+        const auto saved = Json::parse(text, nullptr, false);
+        if (!saved.is_array()) {
+            spdlog::warn("object_npcs_record_skipped reason=not_a_list");
+            return;
+        }
+        for (const auto& row : saved) {
+            if (entries.size() >= MAX_ENTRIES || !row.is_object() || !row.contains("binding") || !row["binding"].is_object() ||
+                !row.value("name", Json()).is_string() || !row.value("bio", Json()).is_string() || !row.value("character_id", Json()).is_number_integer()) {
+                continue;
+            }
+            entries.push_back(Entry{row["binding"], row["name"].get<std::string>(), row["bio"].get<std::string>(), row["character_id"].get<std::int64_t>()});
+        }
+        spdlog::info("object_npcs_loaded count={}", entries.size());
+    }
+
+    void ObjectNpcs::reset() {
+        // The entries belong to the game being left.
+        std::lock_guard lock(mutex);
+        entries.clear();
+        watch.reset();
+    }
+}

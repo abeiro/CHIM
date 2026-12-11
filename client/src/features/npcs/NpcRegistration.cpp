@@ -334,6 +334,18 @@ namespace chim {
         RE::DebugNotification(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
     }
 
+    bool NpcRegistration::registerObject(const Agent& argAgent) {
+        // An object NPC is never read from an actor; its stored name always wins, so a runtime reference keeps its NPC.
+        auto& registry = AgentRegistry::get();
+        if (!registry.add(argAgent)) {
+            const auto known = registry.find(argAgent.rid);
+            if (!known || known->state != Agent::State::UNSENT) {
+                return false;
+            }
+        }
+        return send(argAgent);
+    }
+
     void NpcRegistration::reportActivation(const nlohmann::json& argNpc, const std::string& argRid, const LoadSession& argSession, const std::string& argRequestId) {
         // Socket thread: onResult already stored the activation with the state; only a manual request
         // is answered on screen, from the game thread. The task checks again, as a later attempt or a
@@ -605,6 +617,12 @@ namespace chim {
         }
         if (!argPreviousName.empty()) {
             npc[PREVIOUS_NAME_FIELD] = argPreviousName;
+        }
+        if (argAgent.kind == OBJECT_KIND) {
+            npc[KIND_FIELD] = OBJECT_KIND;
+            if (!argAgent.bio.empty()) {
+                npc[BIO_FIELD] = argAgent.bio;
+            }
         }
         if (!argAgent.voiceId.empty()) {
             npc[VOICE_FIELD] = argAgent.voiceId;
