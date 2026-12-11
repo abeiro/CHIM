@@ -228,14 +228,27 @@ the Memories page or counted as an individual-memory window, and the next
 window still gets the newest summarized window as its previous memory. Quest
 lines of such a window are still stored as their own memory.
 
-Each closed window with dialogue is sent, with the previous summarized window's memories as reference,
+Every memory belongs to one NPC. The NPCs of a closed window are grouped by
+the exact events each could see or hear, by the same rule as the individual
+bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
+locations and other switched types by presence or party, time skips for
+everyone). Each group that heard something said is sent once, with only its
+own events and the previous window's memories that every member remembers,
 to the positive connector ID stored in `memory.summary.llm_connector_id`.
-An unset or zero ID leaves the run idle, even with a default background
-model. The summary connector answers 1 to 12
-episodes as JSON. They are stored together as `source_type = context`,
-`source_key = <first event id>-<last event id>`, with the characters present
-or in the party as `character_ids`. Windows are stored in order, so the whole
+At most 6 groups are sent per window, the ones that saw the most first; NPCs
+past that get no memory of the window. An unset or zero ID leaves the run
+idle, even with a default background model. The summary connector answers
+1 to 12 episodes as JSON. Every member of the group gets its own copy of each
+episode, stored as `source_type = context`,
+`source_key = <first event id>-<last event id>`, with the member as
+`owner_character_id` and the group as `character_ids`, so only that member
+recalls it. An NPC that arrived late is in a different group and never owns
+what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
+
+Context memories stored before memories had one owner list everyone who was
+in the window. The migration `Version20261223100000` keeps in their
+`character_ids` only the NPCs present at every spoken line of the window.
 
 `memory.summary.enabled` (default true) switches new summaries off when it is
 stored as `false`; a missing row counts as on. It is read fresh, with no lock,

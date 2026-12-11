@@ -4,16 +4,23 @@
  * Turns closed windows of context events into long-term memories, with an LLM.
  *
  * The equivalent of the old "compact" step. Windows are taken in timeline
- * order after the last stored one; each is summarized into 1 to 12 episodes
- * and stored all at once. Each episode also says how it felt, how much it
- * mattered and what kind of event it was. The windows follow from the events alone, so a run
- * that stops halfway, or a second run, picks up exactly where the stored
- * memories end. Only one run works on a playthrough at a time.
+ * order after the last stored one and stored all at once. Each episode also
+ * says how it felt, how much it mattered and what kind of event it was. The
+ * windows follow from the events alone, so a run that stops halfway, or a
+ * second run, picks up exactly where the stored memories end. Only one run
+ * works on a playthrough at a time.
  *
- * Quest progress is never given to the LLM, because a window's memories are
- * remembered by everyone in it and only some may know a quest. Its lines are
- * stored as they are, folded, in one more memory per audience that only the
- * followers who learned them remember.
+ * Every memory belongs to one NPC (owner_character_id). The NPCs of a window
+ * are grouped by the exact events each could see or hear (visibility()), and
+ * each group with something said is summarized once, from its own events
+ * only, into 1 to 12 episodes. Each member of the group gets its own copy of
+ * every episode, so an NPC that arrived late never remembers what was said
+ * before it came. At most MAX_GROUPS groups are summarized per window, the
+ * ones that saw the most first; NPCs past that get no memory of the window.
+ *
+ * Quest progress is never given to the LLM, because only some NPCs may know
+ * a quest. Its lines are stored as they are, folded, in one more memory for
+ * each follower who learned them.
  *
  * A window in which nobody said anything (no spoken line, only actions such
  * as NPCs moving around while the player slept) is not summarized: the LLM is
@@ -35,6 +42,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\ContextManager\QuestProgressText;
 use Chim\Managers\WorldManager\WorldManager;
@@ -56,6 +64,8 @@ final class MemoryContextWorker implements WorkerInterface
     // Largest estimated size of a window sent to the LLM.
     private const MAX_WINDOW_TOKENS = 12000;
     private const MAX_EPISODES = 12;
+    // Most LLM calls one window makes: one per group of NPCs who saw the same events.
+    private const MAX_GROUPS = 6;
     private const MAX_TAGS = 24;
     // The previous memory is only a reference; long ones are cut.
     private const MAX_PREVIOUS_CHARACTERS = 16000;
@@ -320,46 +330,55 @@ final class MemoryContextWorker implements WorkerInterface
     }
 
     /**
-     * Builds the prompt and the stored fields of one window, from the captured names and previous memory.
+     * Builds the prompts and the stored fields of one window, from the captured names and previous memory.
+     *
+     * The window's NPCs are grouped by the events each could see; a group
+     * gets a prompt only when it heard something said.
      *
      * @param array<int, ContextEvent> $window
      * @param array<int, ?string> $names
-     * @param array<int, string> $previousTexts
+     * @param list<array{text: string, owner: ?int, characters: list<int>}> $previousRows
      * @return array<string, mixed>
      */
-    private function prepare(array $window, array $names, array $previousTexts): array
+    private function prepare(array $window, array $names, array $previousRows): array
     {
         $this->characterNames = $names;
         $first = $window[0];
         $last = $window[count($window) - 1];
         $quests = array_values(array_filter($window, self::isQuest(...)));
-        $shared = array_values(array_filter($window, static fn (ContextEvent $event): bool => !self::isQuest($event)));
-
-        $messages = [['role' => 'system', 'content' => PromptWording::worker('context_episodes', $this->template('system'))]];
-        $previous = implode("\n\n", $previousTexts);
-        if ($previous !== '') {
-            $previous = mb_substr($previous, 0, self::MAX_PREVIOUS_CHARACTERS);
-            $messages[] = ['role' => 'user', 'content' => "#PREVIOUS MEMORY (for reference only)#\n{$previous}\n#END OF PREVIOUS MEMORY#"];
-        }
-        $history = implode("\n", array_map(fn (ContextEvent $event): string => $this->describe($event), $shared));
-        $messages[] = ['role' => 'user', 'content' => "#CHAT HISTORY#\n{$history}\n#END OF CHAT HISTORY#"];
-        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), [
-            '{{emotions}}' => implode(', ', Memory::EMOTIONS),
-            '{{types}}' => implode(', ', Memory::TYPES),
-        ])];
+        $scene = array_values(array_filter($window, static fn (ContextEvent $event): bool => !self::isQuest($event)));
 
         $characterIds = [];
         $locationId = null;
-        foreach ($shared as $event) {
+        foreach ($scene as $event) {
             $characterIds = [...$characterIds, ...$event->characterIds()];
             $locationId = $event->getLocationId() ?? $locationId;
         }
         $characterIds = array_values(array_unique(array_filter($characterIds, 'is_int')));
         sort($characterIds);
 
+        $groups = [];
+        $eventTypes = $this->eventTypes ?? EventTypeRegistry::createDefault();
+        foreach ($characterIds as $characterId) {
+            $visibility = self::visibility($characterId, $eventTypes);
+            $seen = array_values(array_filter($scene, static fn (ContextEvent $event): bool => self::canSee($event, $characterId, $visibility)));
+            if (!self::hasDialogue($seen)) {
+                continue;
+            }
+            $key = implode(',', array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $seen));
+            $groups[$key]['events'] ??= $seen;
+            $groups[$key]['members'][] = $characterId;
+        }
+        // The groups that saw the most are summarized first, and only MAX_GROUPS of them.
+        $groups = array_values($groups);
+        usort($groups, static fn (array $a, array $b): int => [count($b['events']), count($b['members'])] <=> [count($a['events']), count($a['members'])]);
+        $groups = array_slice($groups, 0, self::MAX_GROUPS);
+
         return [
-            // A window of quest progress only, or of actions with nothing said, asks the LLM nothing.
-            'messages' => self::hasDialogue($shared) ? $messages : [],
+            'groups' => array_map(fn (array $group): array => [
+                'members' => $group['members'],
+                'messages' => $this->messages($group['events'], self::sharedPrevious($previousRows, $group['members'])),
+            ], $groups),
             'quest_episodes' => $this->questEpisodes($quests),
             'unit_key' => self::unitKey($window),
             'first_id' => (int) $first->getId(),
@@ -370,6 +389,114 @@ final class MemoryContextWorker implements WorkerInterface
             'character_ids' => $characterIds,
             'location_id' => $locationId,
         ];
+    }
+
+    /**
+     * Builds the summary prompt of one group from the events it saw and the previous memory all its members share.
+     *
+     * @param list<ContextEvent> $events
+     * @param list<string> $previousTexts
+     * @return list<array{role: string, content: string}>
+     */
+    private function messages(array $events, array $previousTexts): array
+    {
+        $messages = [['role' => 'system', 'content' => PromptWording::worker('context_episodes', $this->template('system'))]];
+        $previous = implode("\n\n", $previousTexts);
+        if ($previous !== '') {
+            $previous = mb_substr($previous, 0, self::MAX_PREVIOUS_CHARACTERS);
+            $messages[] = ['role' => 'user', 'content' => "#PREVIOUS MEMORY (for reference only)#\n{$previous}\n#END OF PREVIOUS MEMORY#"];
+        }
+        $history = implode("\n", array_map(fn (ContextEvent $event): string => $this->describe($event), $events));
+        $messages[] = ['role' => 'user', 'content' => "#CHAT HISTORY#\n{$history}\n#END OF CHAT HISTORY#"];
+        $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), [
+            '{{emotions}}' => implode(', ', Memory::EMOTIONS),
+            '{{types}}' => implode(', ', Memory::TYPES),
+        ])];
+
+        return $messages;
+    }
+
+    /**
+     * Returns the previous window's texts that every member of a group remembers, so no member's memory reaches another.
+     *
+     * @param list<array{text: string, owner: ?int, characters: list<int>}> $rows
+     * @param list<int> $members
+     * @return list<string>
+     */
+    private static function sharedPrevious(array $rows, array $members): array
+    {
+        $holders = [];
+        foreach ($rows as $row) {
+            // An owned row is remembered by its owner; an older unowned one by everyone it lists.
+            foreach ($row['owner'] === null ? $row['characters'] : [$row['owner']] as $characterId) {
+                $holders[$row['text']][$characterId] = true;
+            }
+        }
+        $texts = [];
+        foreach ($holders as $text => $characterIds) {
+            if (array_diff($members, array_keys($characterIds)) === []) {
+                $texts[] = (string) $text;
+            }
+        }
+
+        return $texts;
+    }
+
+    /**
+     * Returns the event types an NPC can witness, using the same switches as compact scene history.
+     *
+     * Types that must never become memories stay out, so a private thought or a recall cannot enter a memory.
+     * The individual memory bank uses the same rule.
+     *
+     * @return array{visible: list<string>, party: list<string>, everyone: list<string>}
+     */
+    public static function visibility(int $characterId, EventTypeRegistry $eventTypes): array
+    {
+        $config = new ConfigManager();
+        $never = array_map(static fn (ContextEventType $type): string => $type->value, ContextEventType::NEVER_SUMMARIZED);
+        $visible = [];
+        foreach (ContextManager::SPOKEN_EVENT_TYPES as $type) {
+            $switch = ContextManager::SPOKEN_SWITCHES[$type] ?? null;
+            if (!in_array($type, $never, true) && ($switch === null || $config->isOn($switch, $characterId))) {
+                $visible[] = $type;
+            }
+        }
+        $party = [];
+        foreach (ContextManager::SWITCHED_EVENT_TYPES as $type => $switch) {
+            if (in_array($type, $never, true) || !$config->isOn($switch, $characterId)) {
+                continue;
+            }
+            $visible[] = $type;
+            $party[] = $type;
+        }
+        foreach ($eventTypes->offeredPluginTypes() as $type) {
+            if (!in_array($type, $never, true)) {
+                $visible[] = $type;
+                $party[] = $type;
+            }
+        }
+        $everyone = array_values(array_intersect(ContextManager::EVERYONE_EVENT_TYPES, $visible));
+
+        return ['visible' => array_values(array_unique($visible)), 'party' => array_values(array_unique($party)), 'everyone' => $everyone];
+    }
+
+    /**
+     * Tells whether an NPC saw or heard an event, by the same rule as the individual bank's SQL (MemoryDAO::visibleEventSql()).
+     *
+     * @param array{visible: list<string>, party: list<string>, everyone: list<string>} $visibility
+     */
+    private static function canSee(ContextEvent $event, int $characterId, array $visibility): bool
+    {
+        $type = $event->getEventType();
+        if (!in_array($type, $visibility['visible'], true)) {
+            return false;
+        }
+        if (in_array($type, $visibility['everyone'], true)
+            || in_array($characterId, array_column($event->getCharactersPresent(), 'character_id'), true)) {
+            return true;
+        }
+
+        return in_array($type, $visibility['party'], true) && in_array($characterId, array_column($event->getParty(), 'character_id'), true);
     }
 
     /**
@@ -388,11 +515,24 @@ final class MemoryContextWorker implements WorkerInterface
     {
         $work = $capture['input'];
         $playthroughId = (string) $capture['playthrough_id'];
-        $episodes = $work['messages'] === [] ? [] : self::parseEpisodes($completion->complete($work['messages'], true, [
-            'purpose' => 'worker.' . self::NAME,
-            'request_id' => $work['unit_key'],
-        ]));
-        $episodes = [...$episodes, ...$work['quest_episodes']];
+        $episodes = [];
+        foreach ($work['groups'] as $index => $group) {
+            $answer = $completion->complete($group['messages'], true, [
+                'purpose' => 'worker.' . self::NAME,
+                'request_id' => $work['unit_key'] . ($index === 0 ? '' : "#{$index}"),
+            ]);
+            // Each member gets its own copy, which only it remembers.
+            foreach (self::parseEpisodes($answer) as $episode) {
+                foreach ($group['members'] as $characterId) {
+                    $episodes[] = $episode + ['owner' => $characterId, 'character_ids' => $group['members']];
+                }
+            }
+        }
+        foreach ($work['quest_episodes'] as $episode) {
+            foreach ($episode['character_ids'] as $characterId) {
+                $episodes[] = $episode + ['owner' => $characterId];
+            }
+        }
         if ($episodes === []) {
             // Nothing was said: the marker stores no memory and only closes the window.
             $episodes = [['text' => '', 'tags' => '', 'character_ids' => [], 'status' => Memory::STATUS_SKIPPED]];
