@@ -125,6 +125,9 @@ final class AssistantTools
     public static function step(string $conversationId, string $turnId, string $tool, array $args, array $context, array $collected, ?\Closure $call = null): array
     {
         $definitions = self::definitions($context);
+        if (!array_key_exists($tool, $definitions) && in_array($tool, ['game_action', 'console'], true)) {
+            return ['ok' => false, 'text' => "Refused: {$tool} works only when the player talks from inside Skyrim, with a game that can run it.", 'collected' => $collected];
+        }
         if (!array_key_exists($tool, $definitions)) {
             AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Asked for an unknown tool');
 
