@@ -116,6 +116,7 @@ try {
                     allowNone: true,
                     timeoutMs: 2500,
                     meta: ['chain_id' => $momentId],
+                    noneDescription: 'No pair has a clear reason to talk right now.',
                 ));
             } catch (Throwable $exception) {
                 Logger::log(Logger::WARN, 'DirectorMomentApi', 'Director moment decision failed (' . $exception::class . ').');
