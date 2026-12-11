@@ -156,11 +156,17 @@ while (true) {
     $except = null;
     // Without waiting calls the loop sleeps until a socket is ready; with them it wakes up in time to expire them.
     $waitMicroseconds = rpcSelectWait($pendingRpc + $pendingNarration);
+    error_clear_last();
     $ready = $waitMicroseconds === null
-        ? stream_select($read, $write, $except, null)
-        : stream_select($read, $write, $except, intdiv($waitMicroseconds, 1000000), $waitMicroseconds % 1000000);
+        ? @stream_select($read, $write, $except, null)
+        : @stream_select($read, $write, $except, intdiv($waitMicroseconds, 1000000), $waitMicroseconds % 1000000);
     if ($ready === false) {
-        fwrite(STDERR, "stream_select failed; stopping server." . PHP_EOL);
+        $selectError = error_get_last()['message'] ?? 'unknown error';
+        // A signal that arrives while select waits interrupts it (EINTR, errno 4); nothing failed, so wait again.
+        if (str_contains($selectError, '[4]') || stripos($selectError, 'Interrupted system call') !== false) {
+            continue;
+        }
+        fwrite(STDERR, "stream_select failed ({$selectError}); stopping server." . PHP_EOL);
         DiagnosticEvents::failure(DiagnosticEvents::NOTIFY_STOPPED);
         break;
     }
