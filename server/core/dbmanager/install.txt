@@ -208,16 +208,6 @@ Review the SQL without changing the database:
         --db-configuration=core/dbmanager/migrations-db.php \
         --dry-run
 
-A database that comes from chevo, the server's name before it moved into the
-CHIM_4 repository, recorded its applied migrations as Chevo\Migrations\...;
-the code now names them Chim\Migrations\..., so the commands below would see
-every one of them as unknown and as new. The status page's "Run migrations"
-button and this command rename those rows first (see LegacyMigrationNames.php)
-and then apply what is pending, so use one of them at least once on such a
-database:
-
-    php bin/migrate.php
-
 Apply all pending migrations:
 
     vendor/bin/doctrine-migrations migrate \

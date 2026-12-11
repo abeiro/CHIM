@@ -29,6 +29,8 @@
 #include <nlohmann/json.hpp>
 #include <format>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace chim {
@@ -149,6 +151,8 @@ namespace chim {
         if (ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
             return;
         }
+        // A handoff still waiting from an earlier opening must not open a window over this one.
+        handoffTicket.fetch_add(1);
         ++openingSequence;
         openEpoch = LoadEpoch::current();
         sendState();
@@ -161,8 +165,18 @@ namespace chim {
         isOpen = true;
     }
 
+    void MasterMenuView::openAfterHandoff() {
+        // The window that asked has closed and given up the keyboard; its pause lifts a little later.
+        afterPauseLifts("menu", []() { openFromWindow(); });
+    }
+
     bool MasterMenuView::releaseFocus() {
         // The window that takes over focuses itself right after; if it cannot, the game simply goes on.
+        if (handingOver) {
+            // The menu checked its focus when the button was pressed and has closed since.
+            handingOver = false;
+            return true;
+        }
         if (!isOpen) {
             return false;
         }
@@ -174,6 +188,7 @@ namespace chim {
 
     void MasterMenuView::onGameEnding() {
         // No child is opened when its game ends; closing also retires the opening receipt.
+        handoffTicket.fetch_add(1);
         if (isOpen) {
             close();
         }
@@ -218,6 +233,16 @@ namespace chim {
             return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
         };
         const auto action = readText("action");
+        // A window button closes the menu now, while it still owns the keyboard, and opens its window
+        // once the menu's pause has lifted. The window's own openFromMenu() runs then, as before.
+        const auto handOff = [](const char* argTo, std::function<void()> argOpen) {
+            close();
+            afterPauseLifts(argTo, [argOpen = std::move(argOpen)]() {
+                handingOver = true;
+                argOpen();
+                handingOver = false;
+            });
+        };
         if (argGeneration != domGeneration || argGeneration != latestDomGeneration.load()) {
             spdlog::info("master_menu_command_ignored reason=other_page");
             return;
@@ -236,31 +261,33 @@ namespace chim {
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
         } else if (action == "chat") {
-            ChatView::openFromMenu();
+            handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
-            UtilitiesView::openFromMenu();
+            handOff("utilities", []() { UtilitiesView::openFromMenu(); });
         } else if (action == "history") {
-            HistoryView::openFromMenu();
+            handOff("history", []() { HistoryView::openFromMenu(); });
         } else if (action == "browserHome") {
-            BrowserView::openFromMenu(BrowserView::Page::HOME);
+            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
         } else if (action == "requestLogs") {
-            BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS);
+            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS); });
         } else if (action == "diaries") {
-            BrowserView::openFromMenu(BrowserView::Page::DIARIES);
+            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::DIARIES); });
         } else if (action == "backgroundLife") {
-            BackgroundLifeView::openFromMenu();
+            handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
         } else if (action == "questManager") {
-            BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER);
+            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER); });
         } else if (action == "infoHud") {
             StatusHudView::toggleFromMenu();
         } else if (action == "actions") {
-            SettingsView::openFromMenu();
+            handOff("actions", []() { SettingsView::openFromMenu(); });
         } else if (action == "interact") {
-            if (releaseFocus()) {
-                InteractView::openFromCurrentCrosshair();
-            }
+            handOff("interact", []() {
+                if (releaseFocus()) {
+                    InteractView::openFromCurrentCrosshair();
+                }
+            });
         } else if (action == "settings") {
-            ConfigManagerView::openFromMenu();
+            handOff("settings", []() { ConfigManagerView::openFromMenu(); });
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -268,5 +295,68 @@ namespace chim {
         } else {
             spdlog::warn("master_menu_command_ignored reason=unknown_action");
         }
+    }
+
+    void MasterMenuView::afterPauseLifts(const char* argTo, std::function<void()> argOpen) {
+        // A short wait off the game thread asks the game thread to look again; it touches no game
+        // object and ends as soon as the handoff was started, dropped or replaced. The check queued
+        // last runs after the deadline and reports that the game did not come back in time.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            return;
+        }
+        const auto ticket = handoffTicket.fetch_add(1) + 1;
+        const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
+        const auto origin = *session;
+        try {
+            std::thread([ticket, argTo, argOpen = std::move(argOpen), origin, deadline]() {
+                while (handoffTicket.load() == ticket) {
+                    std::this_thread::sleep_for(SETTLE_INTERVAL);
+                    ViewSupport::onGameThread([ticket, argTo, argOpen, origin, deadline]() { settleHandoff(ticket, argTo, argOpen, origin, deadline); });
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        break;
+                    }
+                }
+            }).detach();
+        } catch (const std::system_error&) {
+            handoffTicket.fetch_add(1);
+            spdlog::warn("master_menu_handoff_failed to={} reason=thread_start", argTo);
+            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+        }
+    }
+
+    void MasterMenuView::settleHandoff(std::uint64_t argTicket, const char* argTo, const std::function<void()>& argOpen,
+        const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline) {
+        // A newer handoff, an opening or a load changed the ticket: this handoff is over. Every way out
+        // below except waiting changes the ticket too, so the checks still queued do nothing.
+        if (handoffTicket.load() != argTicket) {
+            return;
+        }
+        // The clock decides first, so a check that waited in the queue never acts late.
+        if (std::chrono::steady_clock::now() >= argDeadline) {
+            handoffTicket.fetch_add(1);
+            spdlog::warn("master_menu_handoff_dropped to={} reason=release_not_settled", argTo);
+            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+            return;
+        }
+        // The game the menu was opened in must still be played; after a load nothing is said.
+        if (!LoadEpoch::matches(argSession)) {
+            handoffTicket.fetch_add(1);
+            spdlog::info("master_menu_handoff_dropped to={} reason=game_changed", argTo);
+            return;
+        }
+        // A game menu opened meanwhile keeps the keyboard and the screen.
+        if (ViewSupport::isGameMenuBlocking()) {
+            handoffTicket.fetch_add(1);
+            spdlog::info("master_menu_handoff_dropped to={} reason=game_menu_open", argTo);
+            return;
+        }
+        // Still paused or focused: the next check looks again.
+        auto* ui = RE::UI::GetSingleton();
+        if ((ui && ui->GameIsPaused()) || (prisma && api(prisma)->HasAnyActiveFocus())) {
+            return;
+        }
+        handoffTicket.fetch_add(1);
+        argOpen();
     }
 }

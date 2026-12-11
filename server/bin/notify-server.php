@@ -162,9 +162,8 @@ while (true) {
         : @stream_select($read, $write, $except, intdiv($waitMicroseconds, 1000000), $waitMicroseconds % 1000000);
     if ($ready === false) {
         $selectError = error_get_last()['message'] ?? 'unknown error';
-        // EINTR: a signal only interrupted the wait (seen under WSL when the shell that started the server
-        // exits). Nothing is wrong with the sockets, so wait again instead of stopping.
-        if (str_contains($selectError, 'Interrupted system call')) {
+        // A signal that arrives while select waits interrupts it (EINTR, errno 4); nothing failed, so wait again.
+        if (str_contains($selectError, '[4]') || stripos($selectError, 'Interrupted system call') !== false) {
             continue;
         }
         fwrite(STDERR, "stream_select failed ({$selectError}); stopping server." . PHP_EOL);

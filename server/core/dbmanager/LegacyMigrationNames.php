@@ -1,92 +1,76 @@
 <?php
 
 /**
- * Renames the applied migrations a database recorded under chevo's namespace,
- * Chevo\Migrations, to the Chim\Migrations namespace the code uses now.
+ * Renames the migrations a chevo installation recorded so the chim code recognises them.
  *
- * The server was called chevo before it moved into the CHIM_4 repository. Its
- * migrations kept their version numbers but changed namespace, so a database
- * that comes from chevo lists every applied migration under the old name:
- * Doctrine then reports all of them as unknown and all of them as new, and
- * would run them again. Renaming the rows first lets Doctrine see them as
- * applied.
+ * The server was called chevo until it moved into CHIM_4, and Doctrine stored every
+ * executed migration under the Chevo\Migrations namespace. The same classes are now
+ * Chim\Migrations, so without this rename Doctrine sees all of them as new and would
+ * run them again on a database that already has them.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\ParameterType;
 
 final class LegacyMigrationNames
 {
-    // Doctrine Migrations' default table, which core/dbmanager/migrations.php keeps.
     private const TABLE = 'doctrine_migration_versions';
-    private const OLD_NAMESPACE = 'Chevo\\Migrations\\';
-    private const NEW_NAMESPACE = 'Chim\\Migrations\\';
+    private const OLD_PREFIX = 'Chevo\\Migrations\\';
+    private const NEW_PREFIX = 'Chim\\Migrations\\';
 
     /**
-     * Counts the applied migrations still recorded under chevo's namespace.
+     * Counts the executed migrations still recorded under the chevo namespace.
      *
-     * A database that never ran a migration has none. It only reads.
+     * Only reads. Returns 0 when the migration table does not exist yet.
      */
-    public static function countOld(Connection $connection): int
+    public static function count(Connection $connection): int
     {
         if (!self::tableExists($connection)) {
             return 0;
         }
 
         return (int) $connection->fetchOne(
-            'SELECT count(*) FROM ' . self::TABLE . ' WHERE left(version, :length) = :old',
-            ['length' => strlen(self::OLD_NAMESPACE), 'old' => self::OLD_NAMESPACE],
-            ['length' => ParameterType::INTEGER]
+            'SELECT count(*) FROM ' . self::TABLE . ' WHERE left(version, ?) = ?',
+            [strlen(self::OLD_PREFIX), self::OLD_PREFIX]
         );
     }
 
     /**
-     * Moves every applied migration from chevo's namespace to chim's and returns how many it moved.
+     * Renames every Chevo\Migrations row to Chim\Migrations in one transaction and returns how many it renamed.
      *
-     * Everything happens in one transaction, and running it again changes
-     * nothing. A migration recorded under both names keeps only its chim row,
-     * so the rename never collides with the table's primary key.
+     * A chevo row whose chim twin is already recorded is removed instead, so the rename
+     * never hits the table's primary key. Running it again changes nothing.
      */
     public static function rename(Connection $connection): int
     {
-        if (!self::tableExists($connection)) {
+        if (self::count($connection) === 0) {
             return 0;
         }
-        $parameters = [
-            'length' => strlen(self::OLD_NAMESPACE),
-            'old' => self::OLD_NAMESPACE,
-            'new' => self::NEW_NAMESPACE,
-        ];
-        $types = ['length' => ParameterType::INTEGER];
 
-        return $connection->transactional(static function (Connection $connection) use ($parameters, $types): int {
-            $duplicates = $connection->executeStatement(
-                'DELETE FROM ' . self::TABLE . ' legacy'
-                    . ' WHERE left(legacy.version, :length) = :old'
-                    . ' AND EXISTS (SELECT 1 FROM ' . self::TABLE . ' renamed'
-                    . ' WHERE renamed.version = :new || substr(legacy.version, :length + 1))',
-                $parameters,
-                $types
-            );
-            $renamed = $connection->executeStatement(
-                'UPDATE ' . self::TABLE . ' SET version = :new || substr(version, :length + 1)'
-                    . ' WHERE left(version, :length) = :old',
-                $parameters,
-                $types
+        $length = strlen(self::OLD_PREFIX);
+
+        return (int) $connection->transactional(static function (Connection $db) use ($length): int {
+            $db->executeStatement(
+                'DELETE FROM ' . self::TABLE . ' AS legacy WHERE left(legacy.version, ?) = ?'
+                    . ' AND EXISTS (SELECT 1 FROM ' . self::TABLE . ' AS current'
+                    . ' WHERE current.version = ? || substr(legacy.version, ?))',
+                [$length, self::OLD_PREFIX, self::NEW_PREFIX, $length + 1]
             );
 
-            return (int) $duplicates + (int) $renamed;
+            return $db->executeStatement(
+                'UPDATE ' . self::TABLE . ' SET version = ? || substr(version, ?) WHERE left(version, ?) = ?',
+                [self::NEW_PREFIX, $length + 1, $length, self::OLD_PREFIX]
+            );
         });
     }
 
     /**
-     * Tells whether the migrations table exists in the connection's search path.
+     * Tells whether the Doctrine migration table exists in the current schema.
      */
     private static function tableExists(Connection $connection): bool
     {
-        return (bool) $connection->fetchOne('SELECT to_regclass(:table) IS NOT NULL', ['table' => self::TABLE]);
+        return $connection->fetchOne('SELECT to_regclass(?)', [self::TABLE]) !== null;
     }
 }

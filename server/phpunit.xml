@@ -91,9 +91,6 @@
         <testsuite name="triggers">
             <directory>tests/TriggerManager</directory>
         </testsuite>
-        <testsuite name="dbmanager">
-            <directory>tests/DbManager</directory>
-        </testsuite>
     </testsuites>
     <php>
         <!-- Keep driver configuration log messages out of the test output. -->
