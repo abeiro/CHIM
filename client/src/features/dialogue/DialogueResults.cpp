@@ -1522,10 +1522,14 @@ namespace chim {
     void DialogueResults::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
         // Same rule as an object NPC's direct reply (ObjectNpcs::onObjectChanged): its exact reference leaving, or any
         // container change of its base. Matched by plain IDs; the reset runs on the game thread, for this exchange only.
+        // A base match alone may be another copy (an NPC eating the same food), so it ends the exchange only when the
+        // member itself is gone.
         if (!rechatHasObject.load()) {
             return;
         }
         RE::FormID  reference = 0;
+        std::string memberRid;
+        bool        exact = false;
         std::string chain;
         std::string sessionId;
         {
@@ -1536,6 +1540,8 @@ namespace chim {
             for (const auto& [rid, member] : exchange->audience) {
                 if (member.object && ((argReference != 0 && argReference == member.formId) || (argBase != 0 && argBase == member.base))) {
                     reference = member.formId;
+                    memberRid = rid;
+                    exact = argReference != 0 && argReference == member.formId;
                     break;
                 }
             }
@@ -1545,14 +1551,22 @@ namespace chim {
             chain = exchange->chain;
             sessionId = exchange->session.sessionId;
         }
-        SpeakerManager::get().stopSpeaker(reference);
+        if (exact) {
+            SpeakerManager::get().stopSpeaker(reference);
+        }
         if (const auto* tasks = SKSE::GetTaskInterface()) {
-            GameTask::add(tasks, [reference, chain, sessionId]() {
+            GameTask::add(tasks, [reference, memberRid, exact, chain, sessionId]() {
                 {
                     std::lock_guard lock(rechatMutex);
                     if (!exchange || exchange->chain != chain || exchange->session.sessionId != sessionId) {
                         return;
                     }
+                    if (!exact && currentRechatVoice(*exchange, memberRid)) {
+                        return;
+                    }
+                }
+                if (!exact) {
+                    SpeakerManager::get().stopSpeaker(reference);
                 }
                 spdlog::info("rechat_ended reason=object_changed reference={:08X} chain={}", reference, chain);
                 resetRechat(true);

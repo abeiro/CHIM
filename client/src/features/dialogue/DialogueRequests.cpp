@@ -775,8 +775,14 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.session.localEpoch);
             return false;
         }
-        // An object NPC must still be the same reference within hearing or held; looking away does not matter.
+        // An object NPC must still be the same reference within hearing or held; looking away does not matter. An object
+        // picked only as the nearest fallback never answers inside a group conversation started since the take began.
         if (!argTarget.objectRid.empty()) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || (std::string_view(argTarget.reason) == "nearest" && !currentGroup(argTarget.session, *player).empty())) {
+                spdlog::info("dialogue_request_dropped reason=group_started listener={:08X}", argTarget.listenerId);
+                return false;
+            }
             for (const auto& object : ObjectNpcs::around(MAX_LISTENER_DISTANCE)) {
                 if (object.rid == argTarget.objectRid && object.reference == argTarget.listenerId) {
                     sendToObject(object, argText, argTarget.reason, "voice", argTarget.session, argTakeId);
