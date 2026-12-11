@@ -3,10 +3,12 @@
 #include "features/dialogue/DialogueActions.h"
 #include "skyrim/GameTask.h"
 
+#include "core/Config.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/actions/CastSpellReceipt.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
 #include "core/Text.h"
@@ -17,6 +19,9 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
+#include "features/dialogue/CheatConsole.h"
+#include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
 #include "features/dialogue/EquipGear.h"
 #include "features/dialogue/ConsumeItem.h"
@@ -26,6 +31,7 @@
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/NpcTasks.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -33,7 +39,9 @@
 #include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/orders/FollowActor.h"
+#include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
@@ -42,6 +50,7 @@
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "skyrim/NpcSurroundings.h"
+#include "skyrim/PerceptionScan.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
@@ -336,6 +345,39 @@ namespace chim {
             }
             return;
         }
+        if (action == TakeHeldItem::ACTION) {
+            // The captured NPC and reference are checked again on the game thread before anything moves.
+            const auto taken = result.find(TakeHeldItem::RESULT_FIELD);
+            if (taken != result.end() && taken->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                TakeHeldItem::get().onAction(argMessageId, *session, argPayload);
+            } else {
+                spdlog::info("take_held_item_rejected message_id={} reason=binding_mismatch", argMessageId);
+            }
+            if (receipt) {
+                // The server does not mark this action; a stray mark is not answered.
+                spdlog::info("take_held_item_receipt_not_sent message_id={} reason=not_in_slice", argMessageId);
+            }
+            return;
+        }
+        if (action == PickUpItem::ACTION) {
+            // The captured NPC and one offered reference are checked again on the game thread before anything moves.
+            const auto picked = result.find(PickUpItem::RESULT_FIELD);
+            if (picked != result.end() && picked->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                PickUpItem::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else {
+                spdlog::info("pick_up_item_rejected message_id={} reason=binding_mismatch", argMessageId);
+                if (receipt) {
+                    ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+                }
+            }
+            return;
+        }
+        if (action == CheatConsole::ACTION) {
+            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the player confirms
+            // the exact command before it runs once. The receipt follows the player's answer.
+            CheatConsole::get().onAction(argMessageId, *session, argPayload, receipt);
+            return;
+        }
         if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
             const auto flag = result.find(Toast::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
@@ -401,6 +443,36 @@ namespace chim {
             }
             return;
         }
+        if (CombatActions::isCombat(action)) {
+            const auto combat = result.find(action);
+            if (combat != result.end() && combat->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The player confirms first. The captured actor and target are checked again on the game thread.
+                CombatActions::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == ComeCloser::MOVE_ACTION) {
+            const auto move = result.find(ComeCloser::MOVE_RESULT_FIELD);
+            if (move != result.end() && move->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The frozen target and the listener are checked again on the game thread before the walk.
+                ComeCloser::get().onMoveAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == FollowPace::ACTION) {
+            const auto pace = result.find(FollowPace::RESULT_FIELD);
+            if (pace != result.end() && pace->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The order and the offered pace are checked again on the game thread before the package changes.
+                FollowPace::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
         if (action == FollowActor::ACTION) {
             const auto follow = result.find(FollowActor::RESULT_FIELD);
             if (follow != result.end() && follow->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
@@ -416,6 +488,15 @@ namespace chim {
             if (gift != result.end() && gift->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The captured recipient, base and amount are checked again on the game thread.
                 GiveItemTo::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION) {
+            // Nothing runs in the game. NpcTasks checks the shape and ignores a message without a receipt.
+            if (!result.contains(CompanionOrders::RESULT_FIELD)) {
+                NpcTasks::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }
@@ -571,6 +652,9 @@ namespace chim {
             }
             return;
         }
+        if (!argScene && !directChainCurrent(argMessageId, "inspect", argChainId, argReceipt)) {
+            return;
+        }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
         const auto targetId = ReferenceResolver::parseRid(argTargetRid);
         auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
@@ -581,6 +665,35 @@ namespace chim {
             spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=actors_unavailable", argMessageId);
             if (argReceipt) {
                 ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        // A direct inspect may name only an actor its own line sent. A scene line already checked its frozen actor.
+        if (!argScene) {
+            bool offered = false;
+            {
+                std::lock_guard lock(mutex);
+                offered = candidateChain == argChainId && inspectCandidates.contains(ReferenceResolver::toRid(*targetId));
+            }
+            if (!offered) {
+                spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=target_unavailable target={:08X}", argMessageId, *targetId);
+                if (argReceipt) {
+                    ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "target_unavailable");
+                }
+                return;
+            }
+        }
+        // The target must share the NPC's cell or worldspace and stay within a sane walk, and, unless it is the
+        // player, within the distance the line scanned around the player.
+        const auto gap = ActorApproach::distance(npc, target);
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto scan = std::max(Config::get().listenDistance, Config::get().nearbyDistance) + ActorApproach::ARRIVED_DISTANCE;
+        const auto fromPlayer = target->IsPlayerRef() ? 0.0f : ActorApproach::distance(player, target);
+        if (gap < 0.0f || gap > MAX_INSPECT_DISTANCE || fromPlayer < 0.0f || fromPlayer > scan) {
+            spdlog::info("dialogue_action_rejected message_id={} action=inspect reason=out_of_reach gap={:.0f} from_player={:.0f}", argMessageId, gap,
+                fromPlayer);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::REFUSED, "out_of_reach");
             }
             return;
         }
@@ -758,6 +871,9 @@ namespace chim {
             }
             return;
         }
+        if (!argScene && !directChainCurrent(argMessageId, SURROUNDINGS_ACTION, argChainId, argReceipt)) {
+            return;
+        }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
         auto* npc = npcId ? RE::TESForm::LookupByID<RE::Actor>(*npcId) : nullptr;
         const auto agent = AgentRegistry::get().find(argOwnerRid);
@@ -800,7 +916,20 @@ namespace chim {
             }
             return;
         }
-        const auto observation = describeSurroundings(scan);
+        auto observation = describeSurroundings(scan);
+        // What the NPC can actually see from its eyes (people and objects in its line of sight), after the roster.
+        if (Config::get().perceptionEnabled) {
+            const auto& config = Config::get();
+            const auto* cell = npc->GetParentCell();
+            const auto view = PerceptionScan::read(npc, config.perceptionFovDegrees,
+                cell && cell->IsInteriorCell() ? config.perceptionInteriorRange : config.perceptionExteriorRange);
+            if (view && !view->tags.empty()) {
+                const auto seen = "In your line of sight: " + view->toText() + ".";
+                if (observation.size() + seen.size() + 1 <= 4000) {
+                    observation += (observation.empty() ? "" : "\n") + seen;
+                }
+            }
+        }
         spdlog::info("dialogue_action_observed message_id={} action=inspect_surroundings npc={:08X} actors={} truncated={} bytes={}",
             argMessageId, *npcId, scan.actors.size(), scan.truncated, observation.size());
         if (argReceipt) {
@@ -822,6 +951,9 @@ namespace chim {
             if (argReceipt) {
                 ActionReceipts::get().discard(*argReceipt);
             }
+            return;
+        }
+        if (!argScene && !directChainCurrent(argMessageId, CHECK_INVENTORY_ACTION, argChainId, argReceipt)) {
             return;
         }
         const auto npcId = ReferenceResolver::parseRid(argOwnerRid);
@@ -1168,6 +1300,95 @@ namespace chim {
         }
     }
 
+    void DialogueActions::noteDirectLine(const std::string& argChainId, const char* argReason) {
+        // Same rule as the other direct-line actions: a new line or a cancel ends what an older line started.
+        struct Ended {
+            RE::FormID npcId = 0;
+            std::string helperToken;
+            std::optional<ActionReceipt> receipt;
+            bool current = false;
+        };
+        std::vector<Ended> ended;
+        {
+            std::lock_guard lock(mutex);
+            activeChain = argChainId;
+            if (argChainId.empty() || candidateChain != argChainId) {
+                candidateChain.clear();
+                inspectCandidates.clear();
+            }
+            for (auto entry = pending.begin(); entry != pending.end();) {
+                if (entry->second.scene || entry->second.chainId == argChainId) {
+                    ++entry;
+                    continue;
+                }
+                ended.push_back(Ended{entry->second.npcId, entry->second.helperToken, takeReceipt(entry->second),
+                    LoadEpoch::matches(entry->second.session)});
+                spdlog::info("dialogue_action_cancelled message_id={} action=inspect chain_id={} reason={}", entry->second.messageId,
+                    entry->second.chainId, argReason);
+                entry = pending.erase(entry);
+            }
+        }
+        // A combat question or a confirmed combat action still waiting for the dialog is hard-cancelled too.
+        CombatActions::get().cancelOtherLines(argChainId, argReason);
+        for (auto& action : ended) {
+            releaseInspectApproach(action.npcId, action.helperToken);
+            if (!action.receipt) {
+                continue;
+            }
+            if (action.current) {
+                ActionReceipts::get().report(*action.receipt, ActionReceipts::Outcome::CANCELLED, argReason);
+            } else {
+                ActionReceipts::get().discard(*action.receipt);
+            }
+        }
+    }
+
+    namespace {
+        // The player's reference, the speaker of every direct line.
+        constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+    }
+
+    void DialogueActions::freezeInspectCandidates(const std::string& argChainId, const nlohmann::json& argActors) {
+        // The same lists the server builds its inspect choices from. The player is always the speaker of a direct line.
+        std::unordered_set<std::string> frozen{ReferenceResolver::toRid(PLAYER_FORM_ID)};
+        if (argActors.is_object()) {
+            for (const char* list : {"present", "companions", "nearby"}) {
+                const auto found = argActors.find(list);
+                if (found == argActors.end() || !found->is_array()) {
+                    continue;
+                }
+                for (const auto& row : *found) {
+                    const auto rid = row.is_object() ? row.find("rid") : row.end();
+                    if (row.is_object() && rid != row.end() && rid->is_string()) {
+                        frozen.insert(rid->get<std::string>());
+                    }
+                }
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (argChainId.empty() || !activeChain || *activeChain != argChainId) {
+            return;
+        }
+        candidateChain = argChainId;
+        inspectCandidates = std::move(frozen);
+    }
+
+    bool DialogueActions::directChainCurrent(std::int64_t argMessageId, const char* argAction, const std::string& argChainId,
+        std::optional<ActionReceipt>& argReceipt) {
+        {
+            std::lock_guard lock(mutex);
+            if (!activeChain || *activeChain == argChainId) {
+                return true;
+            }
+        }
+        spdlog::info("dialogue_action_rejected message_id={} action={} reason=superseded chain_id={}", argMessageId, argAction, argChainId);
+        if (argReceipt) {
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "superseded");
+            argReceipt.reset();
+        }
+        return false;
+    }
+
     void DialogueActions::clear() {
         // A load drops every inspect locally and forgets approach slots without clearing the new game.
         ActionReceipts::get().invalidate();
@@ -1175,6 +1396,9 @@ namespace chim {
         std::vector<ActionReceipt> dropped;
         {
             std::lock_guard lock(mutex);
+            activeChain.reset();
+            candidateChain.clear();
+            inspectCandidates.clear();
             for (auto& entry : pending) {
                 if (auto receipt = takeReceipt(entry.second)) {
                     dropped.push_back(std::move(*receipt));

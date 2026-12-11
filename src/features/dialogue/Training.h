@@ -73,9 +73,10 @@ namespace chim {
         // stock-menu slot.
         void clear();
 
-        // Qualified thread. CHIM_Helpers calls this once, immediately before Game.ShowTrainingMenu.
+        // Any thread. CHIM_Helpers calls this once, immediately before Game.ShowTrainingMenu.
         // True only for the token just issued for argNpc. A false result must not open a menu.
-        // An unqualified call settles that unissued token and releases the shared menu slot.
+        // Off the game thread only the state checks and the trainer's FormID are compared; request() read the
+        // trainer and the open menus on the game thread just before it queued the helper.
         bool begin(RE::Actor* argNpc, const std::string& argToken);
 
     private:

@@ -271,7 +271,12 @@ namespace chim {
     }
 
     bool SeatFinder::isSeatedOn(RE::Actor& argNpc, const RE::TESObjectREFR& argSeat) {
-        // The AI process records the furniture an actor sits on.
+        // The AI process records the furniture an actor sits on. The record can be there while the actor
+        // stands, so the normal posture never counts as seated.
+        const auto* state = argNpc.AsActorState();
+        if (!state || state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal) {
+            return false;
+        }
         const auto occupied = argNpc.GetOccupiedFurniture().get();
         return occupied && occupied.get() == &argSeat;
     }
@@ -297,6 +302,17 @@ namespace chim {
         const auto playerPosition = argPlayer.GetPosition();
         return SeatCandidate{seat->GetHandle(), seat->GetFormID(), Text::from(display ? display : ""), playerPosition.GetDistance(seat->GetPosition()),
             std::fabs(seat->GetPositionZ() - playerPosition.z), freeMarkers(*seat, argNpc)};
+    }
+
+    bool SeatFinder::hasCloserSeat(const SeatScan& argScan, const RE::PlayerCharacter& argPlayer, const RE::TESObjectREFR& argSeat) {
+        // The scan is sorted, so its first seat is the best one; the NPC's own seat is never an improvement.
+        if (argScan.seats.empty() || argScan.seats.front().formId == argSeat.GetFormID()) {
+            return false;
+        }
+        const auto& best = argScan.seats.front();
+        const auto position = argPlayer.GetPosition();
+        const auto current = position.GetDistance(argSeat.GetPosition()) + std::fabs(argSeat.GetPositionZ() - position.z);
+        return best.playerDistance + best.heightDifference + MIN_CLOSER <= current;
     }
 
     void SeatFinder::log(const SeatScan& argScan, RE::FormID argNpc) {

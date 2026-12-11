@@ -13,8 +13,11 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
+#include "features/dialogue/ConversationManners.h"
+#include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/Crosshair.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -27,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -149,6 +153,32 @@ namespace chim {
                 }
             }
             return true;
+        }
+
+        // The open mic microphone setting, shown as a list of this PC's recording devices.
+        constexpr auto OPEN_MIC_DEVICE_KEY = "speech.open_mic.device_id";
+
+        // The choices for the open mic microphone: the fallback (empty), each recording device open mic last
+        // listed, and a saved device that is not connected now, so it is shown rather than replaced. Null when
+        // no list is known yet; the setting then stays read only.
+        Json microphoneOptions(const Json& argValue) {
+            const auto devices = OpenMic::get().devices();
+            if (devices.empty() || devices.size() + 2 > ConfigManagerView::MAX_OPTIONS) {
+                return nullptr;
+            }
+            auto options = Json::array();
+            options.push_back({{"value", ""}, {"label", "chim.ini MicrophoneDeviceId, else the Windows default"}});
+            bool listed = !argValue.is_string() || argValue.get_ref<const std::string&>().empty();
+            for (const auto& device : devices) {
+                const auto name = device.name.empty() ? std::string("Unnamed microphone") : device.name;
+                options.push_back({{"value", device.id},
+                    {"label", Text::limit(device.isDefault ? name + " (Windows default)" : name, ConfigManagerView::MAX_LABEL_LENGTH)}});
+                listed = listed || (argValue.is_string() && argValue.get_ref<const std::string&>() == device.id);
+            }
+            if (!listed) {
+                options.push_back({{"value", argValue}, {"label", "Saved microphone (not connected)"}});
+            }
+            return options;
         }
 
         // The connectors the server lists for one global connector setting, as {"value", "label"}.
@@ -519,6 +549,8 @@ namespace chim {
             return;
         }
         session = *current;
+        // Open mic lists the microphones again for the picker; the list is ready by the next opening at the latest.
+        OpenMic::get().requestDeviceList();
         ++opening;
         ++request;
         isOpen = true;
@@ -534,6 +566,73 @@ namespace chim {
             return;
         }
         readGlobals();
+    }
+
+    void ConfigManagerView::openNpcEditorFromKey() {
+        // The same gates as the menu's Settings button, but without a menu to take the focus from: any
+        // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
+        auto* ui = RE::UI::GetSingleton();
+        if (isOpen) {
+            return;
+        }
+        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
+            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+            spdlog::info("npc_editor_key_ignored reason=unavailable");
+            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            return;
+        }
+        const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!current) {
+            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            return;
+        }
+        // The crosshair actor first; with nobody there, the NPC the player spoke to last.
+        const auto* pick = RE::CrosshairPickData::GetSingleton();
+        const auto target = Crosshair::target(pick);
+        auto* actor = target ? target->As<RE::Actor>() : nullptr;
+        const char* source = "crosshair";
+        if (!actor || actor->IsPlayerRef()) {
+            const auto last = ConversationManners::lastListener();
+            actor = last != 0 ? RE::TESForm::LookupByID<RE::Actor>(last) : nullptr;
+            source = "last_listener";
+        }
+        if (!actor || actor->IsDeleted() || actor->IsPlayerRef()) {
+            spdlog::info("npc_editor_key_ignored reason=no_npc");
+            RE::DebugNotification("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
+            return;
+        }
+        // Only an NPC the server manages in this load has a record to edit; the record checks are those
+        // of the Info HUD's profile read.
+        const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(actor->GetFormID()));
+        const bool isManaged = agent && agent->state == Agent::State::MANAGED && agent->sessionId == current->sessionId &&
+            agent->characterId > 0 && agent->characterId <= MAX_RECORD_ID &&
+            !(ReferenceResolver::isRuntimeForm(actor->GetFormID()) && agent->name != Text::from(actor->GetDisplayFullName()));
+        if (!isManaged) {
+            spdlog::info("npc_editor_key_ignored reason=not_registered actor={:08X} source={}", actor->GetFormID(), source);
+            const auto notice = "CHIM: " + Text::from(actor->GetDisplayFullName()) + " is not registered with the CHIM server yet.";
+            RE::DebugNotification(notice.c_str(), nullptr, false);
+            return;
+        }
+        const auto characterId = agent->characterId;
+        spdlog::info("npc_editor_key_open actor={:08X} character={} source={}", actor->GetFormID(), characterId, source);
+        session = *current;
+        OpenMic::get().requestDeviceList();
+        ++opening;
+        ++request;
+        isOpen = true;
+        // The page opens the editor itself when the first state of an opening is a read of one NPC.
+        reading = "npc";
+        readingId = characterId;
+        loaded = {};
+        admission.fetch_add(1);
+        sendState("loading");
+        api(prisma)->Show(view);
+        if (!api(prisma)->Focus(view, true, false)) {
+            close();
+            spdlog::warn("config_manager_open_failed reason=focus_refused");
+            return;
+        }
+        readNpc(characterId);
     }
 
     void ConfigManagerView::onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch) {
@@ -691,6 +790,15 @@ namespace chim {
                     field["default"] = isScalar(fallback) && field["withheld"] == false ? fallback : Json();
                     // "global" means a stored value; otherwise the default applies and nothing is stored.
                     field["present"] = textOf(item, "source") == "global";
+                    // The open mic microphone is picked from this PC's devices; the server checks the value again.
+                    // Only a text value (the server always answers one, '' by default) becomes a choice, so the
+                    // value the page sends back as "expected" is exactly what the server holds.
+                    if (found->first == OPEN_MIC_DEVICE_KEY && OpenMic::get().installed() && value.is_string()) {
+                        if (auto options = microphoneOptions(value); !options.is_null()) {
+                            field["control"] = "select";
+                            field["options"] = std::move(options);
+                        }
+                    }
                     // A connector setting becomes a choice only when the server lists its connectors
                     // and the value in use is a whole number. An older answer without the list, or a
                     // stored value of another kind, leaves it read only, so nothing wrong is saved.
@@ -951,6 +1059,13 @@ namespace chim {
                         reconcile(loaded.owner);
                         // Whether the NPC is in this game for Visit and Teleport, and has a place to return to.
                         auto* actor = editorActor(argId);
+                        // Gender, race and reference come from the game, as Terminator View showed them: the
+                        // server does not keep them with the NPC. Empty when the NPC is not placed in this game.
+                        const auto* base = actor ? actor->GetActorBase() : nullptr;
+                        const auto* race = actor ? actor->GetRace() : nullptr;
+                        shown["gender"] = base ? (base->IsFemale() ? "Female" : "Male") : "";
+                        shown["race"] = race ? Text::limit(Text::from(race->GetFullName()), MAX_LABEL_LENGTH) : std::string();
+                        shown["refId"] = actor ? std::format("{:08X}", actor->GetFormID()) : std::string();
                         const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                             {"travel", travel},
@@ -1700,10 +1815,15 @@ namespace chim {
         pendingOwner = loaded.owner;
         auto path = intent.path;
         auto body = intent.body;
+        // A saved open mic or speech setting is read again by open mic, so it applies without a restart.
+        const bool speechSetting = intent.kind == "global" && intent.key.starts_with("speech.");
         const bool queued = queueWrite(path, std::move(body),
-            [token, intent = std::move(intent)](const ApiResponse& argResponse) {
+            [token, speechSetting, intent = std::move(intent)](const ApiResponse& argResponse) {
                 const auto* outcome = outcomeOf(argResponse, argResponse.status == 200 && isAcknowledged(intent, argResponse.body));
                 const int status = argResponse.status;
+                if (speechSetting && argResponse.status == 200) {
+                    OpenMic::get().refreshSettings("settings_saved");
+                }
                 ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
             },
             session.localEpoch,

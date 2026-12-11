@@ -4,15 +4,18 @@
 // original menu did.
 
 #include "ui/SettingsView.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/Text.h"
+#include "features/assistant/AssistantDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 #include "ui/BrowserView.h"
 #include "ui/ChatView.h"
@@ -56,6 +59,9 @@ namespace chim {
         // Game thread only. Who the chat a chat handoff opens talks to: set with each handoff, and
         // only one handoff is ever live, so the next one replaces it.
         ChatView::OpenMode handoffChatMode = ChatView::OpenMode::KEEP;
+        // Game thread only. What a Soulgaze handoff does once the game runs again: Describe Scene when
+        // empty, or one of the chat's capture actions. Set with each handoff, like handoffChatMode.
+        std::optional<ManualCapture::Subject> handoffCapture;
         // Game thread only. Why Narrator Mode is not offered in this opening, empty when it is.
         std::string narratorProblem;
 
@@ -126,7 +132,7 @@ namespace chim {
         // The actor under the crosshair, read from the settled pick; never the player.
         RE::NiPointer<RE::TESObjectREFR> crosshairActor() {
             const auto* pick = RE::CrosshairPickData::GetSingleton();
-            const auto ref = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+            const auto ref = Crosshair::target(pick);
             return ref && ref.get() != RE::PlayerCharacter::GetSingleton() && ref->As<RE::Actor>() ? ref : RE::NiPointer<RE::TESObjectREFR>();
         }
 
@@ -242,8 +248,8 @@ namespace chim {
         soulgazeProblem.clear();
         if (REL::Module::IsVR()) {
             soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::get().soulgazeKey == 0.0f) {
-            soulgazeProblem = "Soulgaze is turned off in chim.ini.";
+        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+            soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
         } else if (!openingListener) {
             soulgazeProblem = nobody;
         }
@@ -422,6 +428,8 @@ namespace chim {
             return;
         }
         // close() already ended every earlier handoff, so the ticket read next belongs to this one.
+        // The menu's Soulgaze button always describes the scene.
+        handoffCapture.reset();
         startHandoff(argToChat, "actions_menu", origin, listener ? &*listener : nullptr);
     }
 
@@ -456,7 +464,8 @@ namespace chim {
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
-    void SettingsView::handOffSoulgaze(const DialogueTarget& argListener, std::uint64_t argChatOpening, std::uint64_t argChatPage) {
+    void SettingsView::handOffSoulgaze(const LoadSession& argSession, const DialogueTarget* argListener, std::uint64_t argChatOpening,
+        std::uint64_t argChatPage, std::optional<ManualCapture::Subject> argCapture) {
         // The chat closed itself first. A new ticket ends any handoff still waiting, of this menu or of
         // an earlier chat opening, so only the newest press can start a capture.
         handoff.fetch_add(1);
@@ -465,7 +474,8 @@ namespace chim {
             RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
-        startHandoff(false, "chat", argListener.session, &argListener, argChatOpening, argChatPage);
+        handoffCapture = argCapture;
+        startHandoff(false, "chat", argSession, argListener, argChatOpening, argChatPage);
     }
 
     void SettingsView::startHandoff(bool argToChat, const char* argFrom, const LoadSession& argSession, const DialogueTarget* argListener,
@@ -563,13 +573,16 @@ namespace chim {
             }
         }
         // The game runs again. Whoever would answer now is compared with the NPC of the opening:
-        // Soulgaze needs that very actor. The chat keeps its own choice when the narrator is
-        // addressed, when the menu found nobody or when nobody would answer now; only another actor
-        // than the one the menu was opened for is refused.
+        // Soulgaze needs that very actor. The chat keeps its own choice when the narrator or the
+        // assistant is addressed, when the menu found nobody or when nobody would answer now; only
+        // another actor than the one the menu was opened for is refused.
+        // Capture Visual Description is of the place, so it needs no NPC and nobody is compared.
+        const bool isPlace = !argToChat && handoffCapture == ManualCapture::Subject::Place;
         std::string problem;
         const auto current = DialogueRequests::prepareTarget(problem);
         const bool isSame = argListener && current && isSameListener(*argListener, *current);
-        const bool isChanged = argToChat ? (argListener && current && !isSame && !NarratorDialogue::isTarget(argSession)) : !isSame;
+        const bool npcAddressed = !NarratorDialogue::isTarget(argSession) && !AssistantDialogue::isTarget(argSession);
+        const bool isChanged = argToChat ? (argListener && current && !isSame && npcAddressed) : (!isSame && !isPlace);
         handoff.fetch_add(1);
         if (isChanged) {
             spdlog::info("{}_handoff_dropped to={} reason=target_changed listener={:08X}", argFrom, name,
@@ -586,10 +599,15 @@ namespace chim {
             }
             return;
         }
+        PushToTalk::get().cancel("soulgaze");
+        if (handoffCapture) {
+            // The chat's capture actions store a look; ManualCapture checks the pinned actor again itself.
+            ManualCapture::get().start(*handoffCapture, isPlace ? nullptr : argListener);
+            return;
+        }
         // Started as the Soulgaze key does, with the pinned listener of the opening as the one who
         // must still answer. Soulgaze says so itself when it is busy or blocked, and the pinned actor
         // is checked once more before the scene is sent.
-        PushToTalk::get().cancel("soulgaze");
         Soulgaze::get().onKeyDown(DialogueRequests::sendScene, argListener);
     }
 

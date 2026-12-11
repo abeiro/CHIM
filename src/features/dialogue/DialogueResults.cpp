@@ -6,6 +6,7 @@
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/speech/ResolvedGesture.h"
+#include "features/vision/NpcPerception.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -20,6 +21,8 @@
 #include "features/dialogue/ArrestPlayer.h"
 #include "features/dialogue/PayBounty.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/SceneObservation.h"
+#include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/dialogue/ActionReceipts.h"
@@ -34,6 +37,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "ui/ChatView.h"
 
 
@@ -45,6 +49,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <limits>
 #include <map>
@@ -54,8 +59,8 @@
 namespace chim {
     namespace {
         // The Rechat modes the chat may choose, in the order its control steps through them; the same
-        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes.
-        constexpr std::array<std::string_view, 3> RECHAT_MODES = {"off", "tight", "conversational"};
+        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes (off sends none).
+        constexpr std::array<std::string_view, 5> RECHAT_MODES = {"off", "tight", "conversational", "group", "random"};
 
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
@@ -533,6 +538,8 @@ namespace chim {
             unsigned maxTurns = 2;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
+            // Where the root line was spoken: the interior cell, or the worldspace outside (see onPlayerCellChanged).
+            RE::FormID place = 0;
             std::shared_ptr<RechatLine> line;
             std::shared_ptr<RechatLine> pendingParent;
             std::string pendingResponder;
@@ -575,6 +582,42 @@ namespace chim {
         std::condition_variable rechatReady;
         std::optional<RechatExchange> exchange;
         std::atomic_bool rechatSamplePending{false};
+        // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
+        // once it changes. Written under rechatMutex; read without it by the speaker.
+        std::atomic<std::uint64_t> rechatResets{0};
+        // The chains of the last exchanges a reset ended, oldest first. A reply of one that arrives after the
+        // reset is reported skipped instead of playing as an ordinary line. Guarded by rechatMutex.
+        struct EndedRechatChain {
+            std::string chain;
+            std::string sessionId;
+        };
+        std::deque<EndedRechatChain> endedRechatChains;
+        constexpr std::size_t MAX_ENDED_RECHAT_CHAINS = 16;
+
+        // Called only while holding rechatMutex. True when a reset ended the exchange of argChain in argSessionId.
+        bool rechatChainEnded(const std::string& argChain, const std::string& argSessionId) {
+            return std::any_of(endedRechatChains.begin(), endedRechatChains.end(),
+                [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
+        }
+
+        // Called only while holding rechatMutex. An extension may send the player's line to another present NPC (chevo
+        // withListener), so the root reply of the exchange comes from that NPC instead of the one addressed. When it
+        // belongs to this exchange and the speaker hears it as the same character, the speaker becomes the responder,
+        // and the reply is tracked like any root.
+        void adoptRetargetedRoot(const nlohmann::json& argResult, const std::string& argSpeaker, unsigned argIndex, const std::string& argChain,
+            const std::string& argSessionId, std::uint64_t argOriginEpoch) {
+            if (!exchange || argIndex != 0 || exchange->ordinal != 0 || argSpeaker.empty() || exchange->responder == argSpeaker ||
+                exchange->chain != argChain || exchange->session.sessionId != argSessionId || exchange->session.localEpoch != argOriginEpoch) {
+                return;
+            }
+            const auto actor = exchange->audience.find(argSpeaker);
+            const auto character = argResult.find("speaker_character_id");
+            if (actor == exchange->audience.end() || character == argResult.end() || *character != actor->second.characterId) {
+                return;
+            }
+            spdlog::info("rechat_root_retargeted from={} to={} chain_id={}", exchange->responder, argSpeaker, argChain);
+            exchange->responder = argSpeaker;
+        }
         // Set while a follow-up waits for, or is parked by, a random narrator line with no line playing, so the
         // player update polls it each game tick (see pollNarratorWait); cleared when the wait ends or the exchange does.
         std::atomic_bool rechatNarratorWaiting{false};
@@ -612,14 +655,7 @@ namespace chim {
         // Game thread only. True for an NPC that is going to bed, asleep, waking up or unconscious:
         // it takes no part in Rechat.
         bool restingForRechat(RE::Actor* argActor) {
-            const auto* state = argActor ? argActor->AsActorState() : nullptr;
-            if (!state) {
-                return false;
-            }
-            using SitSleep = RE::SIT_SLEEP_STATE;
-            const auto sleep = state->GetSitSleepState();
-            return state->IsUnconscious() || sleep == SitSleep::kWantToSleep || sleep == SitSleep::kWaitingForSleepAnim ||
-                sleep == SitSleep::kIsSleeping || sleep == SitSleep::kWantToWake;
+            return argActor && argActor->AsActorState() && !SpeakerEligibility::awake(*argActor);
         }
 
         // Checks exact registration and engine reference on the input-poll thread only.
@@ -688,6 +724,18 @@ namespace chim {
             exchange.reset();
             rechatNarratorWaiting = false;
             rechatReady.notify_all();
+        }
+
+        // Returns the player's place: the interior cell, or the worldspace for any exterior cell; 0 when unknown.
+        // The same rule as the narrator's (NarratorDialogue::onPlayerCellChanged). Game thread only.
+        RE::FormID playerPlace() {
+            auto*       player = RE::PlayerCharacter::GetSingleton();
+            const auto* cell = player ? player->GetParentCell() : nullptr;
+            if (!cell) {
+                return 0;
+            }
+            const auto* world = cell->IsInteriorCell() ? nullptr : player->GetWorldspace();
+            return world ? world->GetFormID() : cell->GetFormID();
         }
 
         // Best-effort closure of only this exchange, even when ordinary root speech is still queued.
@@ -1197,6 +1245,7 @@ namespace chim {
             }
             const auto index = ordinal->get<unsigned>();
             std::lock_guard lock(rechatMutex);
+            adoptRetargetedRoot(argResult, speaker, index, argChain, argSessionId, argOriginEpoch);
             bool matches = false;
             if (exchange && exchange->narrationV2Generation) {
                 const auto actor = exchange->audience.find(speaker);
@@ -1206,9 +1255,9 @@ namespace chim {
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
             }
             if (!matches) {
-                // A well-formed root that is no longer this exchange plays as an ordinary group. A follow-up
-                // that does not match, and any malformed rechat object, is refused instead.
-                if (index > 0) {
+                // A well-formed root that is no longer this exchange plays as an ordinary group, unless a reset
+                // ended its chain. A follow-up that does not match, and any malformed rechat object, is refused instead.
+                if (index > 0 || rechatChainEnded(argChain, argSessionId)) {
                     result.match = RechatMatch::StaleChild;
                 }
                 return result;
@@ -1379,15 +1428,45 @@ namespace chim {
         DirectorSceneRequest::cancel();
         RelationshipCheckpoint::invalidateRequest();
         // No live actor work is performed when the socket or a new input invalidates the exchange.
-        std::lock_guard lock(rechatMutex);
-        if (argCloseServer) {
-            closeServerRechat();
+        {
+            std::lock_guard lock(rechatMutex);
+            if (argCloseServer) {
+                closeServerRechat();
+            }
+            // New input, a new root, cancellation, disconnect and load all come through here.
+            // Clear every stored offer: a normal end has already dropped the exchange and kept them.
+            CompanionOrders::get().clearRechatSleepOffers();
+            Toast::get().clearRechatOffers();
+            if (exchange && !exchange->chain.empty()) {
+                endedRechatChains.push_back({exchange->chain, exchange->session.sessionId});
+                if (endedRechatChains.size() > MAX_ENDED_RECHAT_CHAINS) {
+                    endedRechatChains.pop_front();
+                }
+            }
+            clearRechat();
+            ++rechatResets;
         }
-        // New input, a new root, cancellation, disconnect and load all come through here.
-        // Clear every stored offer: a normal end has already dropped the exchange and kept them.
-        CompanionOrders::get().clearRechatSleepOffers();
-        Toast::get().clearRechatOffers();
-        clearRechat();
+        // Outside rechatMutex: the speaker reports each dropped line, and that report takes rechatMutex.
+        SpeakerManager::get().dropEndedRechatLines();
+    }
+
+    void DialogueResults::onPlayerCellChanged() {
+        // The place is read on the game thread; the reset itself takes the Rechat lock, so it runs after this one.
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        const auto place = playerPlace();
+        std::string chain;
+        {
+            std::lock_guard lock(rechatMutex);
+            if (!exchange || exchange->place == 0 || place == 0 || exchange->place == place) {
+                return;
+            }
+            chain = exchange->chain;
+        }
+        // A follow-up asked for after this would come from NPCs the player left behind, so none is asked for.
+        spdlog::info("rechat_ended reason=place_changed chain={}", chain);
+        resetRechat(true);
     }
 
     std::string_view DialogueResults::rechatMode() {
@@ -1400,7 +1479,8 @@ namespace chim {
     }
 
     bool DialogueResults::setRechatMode(const std::string& argMode) {
-        // Only the three values the server accepts; the original's Group and Random modes do not exist here.
+        // Only the values the server accepts. The plugin captures the same audience for each; the server picks
+        // who answers, so Group and Random differ from Conversational only on the server.
         const auto found = std::find(RECHAT_MODES.begin(), RECHAT_MODES.end(), argMode);
         if (found == RECHAT_MODES.end()) {
             return false;
@@ -1449,6 +1529,7 @@ namespace chim {
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
+        fresh.place = playerPlace();
         // No same-cell test against the responder: it is not reliable "in the wild", where nearby
         // actors can be in adjacent exterior cells. Hearing distance is checked when lines play.
         const auto capture = [&](RE::Actor* actor) {
@@ -1512,7 +1593,13 @@ namespace chim {
         }
         std::lock_guard lock(rechatMutex);
         if (LoadEpoch::matches(argSession)) {
-            argRequest["rechat_mode"] = std::string(mode);
+            // An older server refuses Group and Random with 400; without chat_delivery_extras they go as Conversational.
+            std::string sentMode(mode);
+            if ((mode == "group" || mode == "random") && !ServerHandshake::get().chatDeliveryExtras()) {
+                spdlog::info("rechat_mode_downgraded mode={} sent=conversational reason=server_capability", mode);
+                sentMode = "conversational";
+            }
+            argRequest["rechat_mode"] = sentMode;
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
             // This plugin accepts reply lines before their count is known. The server applies it to the
@@ -1524,6 +1611,10 @@ namespace chim {
             if (!roster.empty()) {
                 argRequest["rechat_roster"] = std::move(roster);
             }
+            // A chain that starts a new exchange is live again, so its replies are matched as usual.
+            std::erase_if(endedRechatChains, [&](const EndedRechatChain& argEnded) {
+                return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
+            });
             exchange = std::move(fresh);
         }
     }
@@ -1641,6 +1732,16 @@ namespace chim {
         if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
             !state.is_null() && state["owner_rid"] == exchange->responder) {
             body["responder_voice_state"] = std::move(state);
+        }
+        // What the responder can see from its own eyes, for its reply (main thread only, like the voice state).
+        if (auto perception = NpcPerception::get().forReply(responder.get());
+            perception && (*perception)["owner_rid"] == exchange->responder) {
+            body["npc_perception"] = std::move(*perception);
+        }
+        // The scene around the responder now: location, actors, the player's look, and the responder's state,
+        // equipped items and condition.
+        if (auto scene = SceneObservation::forUnpromptedLine({responder.get()}); !scene.is_null()) {
+            body[SceneObservation::FIELD] = std::move(scene);
         }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {
@@ -2013,6 +2114,40 @@ namespace chim {
                 return;
             }
         }
+        // A free-text Interact narration is the narrator's line for one run this load receipted. It has no speaker rid.
+        if (const auto early = payload->value("result", nlohmann::json::object()); text(early, "kind") == "interact_narration") {
+            SpeechLine narration;
+            narration.speakerId = SpeechLine::NARRATOR_ID;
+            narration.listenerId = SpeechLine::PLAYER_ID;
+            narration.text = text(early.value("speech", nlohmann::json::object()), "text");
+            narration.audioPath = audioFile(early);
+            narration.requestId = text(*payload, "origin_request_id");
+            narration.chainId = text(*payload, "chain_id");
+            narration.messageId = argMessageId;
+            narration.microphoneEpoch = argMicrophoneEpoch;
+            narration.originEpoch = argOriginEpoch;
+            narration.utteranceId = "message-" + std::to_string(argMessageId);
+            narration.onEnded = [argMessageId, requestId = narration.requestId, chainId = narration.chainId, argOriginEpoch, sessionId](SpeechOutcome argOutcome) {
+                reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId);
+            };
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const bool claimed = message.bound && InteractCompositions::get().claimNarration(runId, argOriginEpoch, sessionId, argMessageId);
+            spdlog::info("interact_narration_received message_id={} run_id={} claimed={} audio={}", argMessageId, Log::shown(runId), claimed,
+                !narration.audioPath.empty());
+            if (claimed) {
+                // The run's reaction waits for this playback to end, however it ends (spoken, skipped, interrupted or failed).
+                narration.onEnded = [report = narration.onEnded, runId, argOriginEpoch, sessionId, argMessageId](SpeechOutcome argOutcome) {
+                    report(argOutcome);
+                    InteractCompositions::get().onNarrationEnded(runId, argOriginEpoch, sessionId, argMessageId);
+                };
+            }
+            const auto finish = narration.onEnded;
+            if (!claimed || !SpeakerManager::get().say(std::move(narration))) {
+                finish(SpeechOutcome::SKIPPED);
+            }
+            return;
+        }
         auto line = toSpeechLine(*payload);
         if (!line) {
             spdlog::warn("dialogue_message_ignored message_id={} reason=no_speaker_or_text", argMessageId);
@@ -2092,6 +2227,41 @@ namespace chim {
             }
             return;
         }
+        if (kind == "companion_comment" && result.contains("interact_run_id")) {
+            // The target's reaction to a free-text Interact run. The game did not ask for it as a companion comment, so it is
+            // bound to the run instead: its own target, once, played only after that run's narration playback has ended.
+            line->utteranceId = "message-" + std::to_string(argMessageId);
+            const auto report = line->onEnded;
+            const auto message = InteractRun::deliveryMessage(*payload);
+            const auto runId = message.runId;
+            const auto afterMessage = message.afterMessageId;
+            const bool claimed = message.bound && runId == line->chainId &&
+                InteractCompositions::get().claimReaction(runId, ReferenceResolver::toRid(line->speakerId), argOriginEpoch, sessionId, afterMessage);
+            spdlog::info("interact_reaction_received message_id={} run_id={} claimed={}", argMessageId, Log::shown(runId), claimed);
+            if (!claimed) {
+                if (report) {
+                    report(SpeechOutcome::SKIPPED);
+                }
+                return;
+            }
+            line->playbackCurrent = [argOriginEpoch, sessionId]() { return LoadEpoch::matches(argOriginEpoch, sessionId); };
+            // Held until that run's narration playback has ended (or there is none), at most 120 s idle; a load,
+            // disconnect or cell change drops it. Exactly one of the two closures runs.
+            const auto finish = line->onEnded;
+            auto held = std::make_shared<SpeechLine>(std::move(*line));
+            auto play = [held, finish]() {
+                if (!SpeakerManager::get().say(std::move(*held)) && finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            auto drop = [finish]() {
+                if (finish) {
+                    finish(SpeechOutcome::SKIPPED);
+                }
+            };
+            InteractCompositions::get().holdReaction(runId, argOriginEpoch, sessionId, afterMessage, std::move(play), std::move(drop));
+            return;
+        }
         if (kind == "companion_comment") {
             line->utteranceId = "message-" + std::to_string(argMessageId);
             const auto report = line->onEnded;
@@ -2120,11 +2290,14 @@ namespace chim {
             if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
                 std::lock_guard lock(rechatMutex);
+                adoptRetargetedRoot(result, speaker, index, line->chainId, sessionId, argOriginEpoch);
                 const bool matches = exchange && exchange->chain == line->chainId && exchange->session.sessionId == sessionId &&
                     exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
                     speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
                 if (matches) {
+                    const auto resets = rechatResets.load();
+                    line->rechatTurnCurrent = [resets]() { return rechatResets.load() == resets; };
                     playback = std::make_shared<RechatLine>();
                     playback->chain = line->chainId;
                     playback->request = line->requestId;
@@ -2149,7 +2322,10 @@ namespace chim {
                     if (rechat->value("completion", nlohmann::json()) == true) {
                         playback->completion = true;
                     }
-                } else if (index > 0) {
+                } else if (index > 0 || rechatChainEnded(line->chainId, sessionId)) {
+                    // A late root or segment of an exchange a reset ended is skipped like a stale follow-up.
+                    spdlog::info("dialogue_line_skipped reason={} ordinal={} {}", index > 0 ? "stale_rechat" : "rechat_ended", index,
+                        turnIds(line->requestId, line->chainId, sessionId));
                     line->onEnded(SpeechOutcome::SKIPPED);
                     return;
                 }

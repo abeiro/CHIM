@@ -2,15 +2,22 @@
 
 #include "features/context/ActionEvents.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Crosshair.h"
 
 #include "core/Config.h"
+#include "features/extensions/NpcOverrides.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/context/KillDetails.h"
+#include "features/context/SmartWait.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/quests/QuestMilestones.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -91,21 +98,60 @@ namespace chim {
     void ActionEvents::onDeath(RE::Actor* argVictim, RE::Actor* argKiller) {
         // With a killer the killer is the actor and the victim the target; otherwise the victim
         // simply died. Reported when either side is tracked, so a follower's kill far away counts.
+        // A death the server watches for its lore is queued first, whether or not anyone is tracked.
+        QuestMilestones::get().onActorDeath(argVictim);
         if (!argVictim || (!isTracked(argVictim) && !isTracked(argKiller))) {
             return;
         }
-        if (argKiller && argKiller != argVictim) {
-            auto details = nlohmann::json::object();
-            // Classify only deaths whose participants and party status can be read at the event.
-            if (ActorCondition::onMainThread() && !argKiller->IsPlayerRef() && !argVictim->IsPlayerRef()
-                && !argKiller->IsPlayerTeammate() && !argVictim->IsPlayerTeammate()
-                && !argKiller->IsCommandedActor() && !argVictim->IsCommandedActor()) {
-                details["ambient_combat"] = true;
-            }
-            sendAction(argKiller, "killed", std::format("{} killed {}.", nameOf(argKiller), nameOf(argVictim)), std::move(details), argVictim);
-        } else {
+        if (!argKiller || argKiller == argVictim) {
             sendAction(argVictim, "died", nameOf(argVictim) + " died.");
+            return;
         }
+        // Classify only deaths whose participants and party status can be read at the event.
+        const bool readable = ActorCondition::onMainThread();
+        const bool ambient = readable && !argKiller->IsPlayerRef() && !argVictim->IsPlayerRef()
+            && !argKiller->IsPlayerTeammate() && !argVictim->IsPlayerTeammate()
+            && !argKiller->IsCommandedActor() && !argVictim->IsCommandedActor();
+        const bool finisher = readable && (argKiller->IsInKillMove() || argVictim->IsInKillMove());
+        const auto epoch = LoadEpoch::ready();
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            reportKill(*argVictim, *argKiller, ambient, finisher);
+            return;
+        }
+        // The game may report the lethal hit just after the death, so the kill is read one task later.
+        GameTask::add(tasks, [victimHandle = argVictim->GetHandle(), killerHandle = argKiller->GetHandle(), ambient, finisher, epoch]() {
+            const auto victim = victimHandle.get();
+            const auto killer = killerHandle.get();
+            if (LoadEpoch::isReady(epoch) && victim && killer) {
+                reportKill(*victim, *killer, ambient, finisher);
+            }
+        });
+    }
+
+    void ActionEvents::reportKill(RE::Actor& argVictim, RE::Actor& argKiller, bool argAmbient, bool argFinisher) {
+        // The description stays the plain sentence; the server words the weapon, finisher and foe from the fields.
+        auto kill = KillDetails::read(argVictim, argKiller, argFinisher);
+        auto& killer = *kill.killer;
+        auto  details = kill.details;
+        const auto victimName = nameOf(&argVictim);
+        details["target_name"] = victimName;
+        if (argAmbient) {
+            details["ambient_combat"] = true;
+        }
+        sendAction(&killer, "killed", std::format("{} killed {}.", nameOf(&killer), victimName), std::move(details), &argVictim);
+        if (!kill.notable) {
+            return;
+        }
+        // A dragon or far stronger foe brought down by the party gets a follower's remark once the fight is over.
+        nlohmann::json remark = {{"foe", kill.foe}, {"victim", Text::limit(victimName, 80)},
+            {"killer_rid", ReferenceResolver::toRid(killer.GetFormID())}, {"finisher", kill.details.contains("finisher")}};
+        for (const char* field : {"weapon", "spell"}) {
+            if (kill.details.contains(field)) {
+                remark["means"] = Text::limit(kill.details[field].get<std::string>(), 80);
+            }
+        }
+        DialogueRequests::noteEventComment("mighty_kill", std::move(remark));
     }
 
     void ActionEvents::onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted) {
@@ -128,6 +174,57 @@ namespace chim {
         // The old plugin's wording, which NPCs reacted to well.
         if (isTracked(argActor)) {
             sendAction(argActor, "bleedout", nameOf(argActor) + " falls to the ground, almost unconscious.");
+            if (argActor->IsPlayerRef()) {
+                DialogueRequests::noteEventComment("bleedout");
+            }
+        }
+    }
+
+    void ActionEvents::onTrackedStat(const RE::BSFixedString& argStat) {
+        // The engine's statistic names, the same in every game language; the old plugin reacted to the same three.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const std::string_view stat = argStat.empty() ? std::string_view() : std::string_view(argStat.c_str());
+        if (!player) {
+            return;
+        }
+        if (stat == "Level Increases") {
+            // The statistic counts level increases, so the player's own level is read instead.
+            const auto level = player->GetLevel();
+            sendAction(player, "level_up", std::format("The player reaches level {}.", level), {{"level", level}});
+            DialogueRequests::noteEventComment("level_up");
+        } else if (stat == "Shouts Learned") {
+            sendAction(player, "shout_learned", "The player learns a new shout.");
+            DialogueRequests::noteEventComment("shout_learned");
+        } else if (stat == "Words of Power Learned") {
+            sendAction(player, "word_learned", "The player learns a new Word of Power.");
+            // A new word and a new shout get the same comment, shout_learned.
+            DialogueRequests::noteEventComment("shout_learned");
+        } else if (stat == "Dragon Souls Collected") {
+            sendAction(player, "dragon_soul", "The player absorbs a dragon's soul.");
+            DialogueRequests::noteEventComment("dragon_soul");
+        } else if (stat == "Locks Picked") {
+            // The lock is the lockpicking menu's target, still set when the statistic counts the pick.
+            auto* target = RE::LockpickingMenu::GetTargetReference();
+            const auto name = target ? Text::from(target->GetDisplayFullName()) : std::string();
+            const auto* owner = target ? target->GetOwner() : nullptr;
+            auto* cell = target ? target->GetParentCell() : nullptr;
+            if (!owner && cell) {
+                owner = cell->GetOwner();
+            }
+            // Owned by someone else: another NPC, or a faction the player does not belong to (not the player's house).
+            bool owned = false;
+            if (const auto* faction = owner ? owner->As<RE::TESFaction>() : nullptr) {
+                owned = !player->IsInFaction(faction);
+            } else if (owner) {
+                owned = owner != player->GetActorBase();
+            }
+            nlohmann::json details = {{"owned", owned}};
+            if (!name.empty()) {
+                details["target"] = Text::limit(name, 80);
+            }
+            sendAction(player, "lockpick", name.empty() ? std::string("The player picks a lock.") : std::format("The player picks the lock of {}.", name),
+                {{"owned", owned}});
+            DialogueRequests::noteEventComment("lockpick", std::move(details));
         }
     }
 
@@ -135,6 +232,8 @@ namespace chim {
         // Only the player sleeps through this event. Those around see the player go to bed; the time
         // slept reaches every NPC when the player wakes up.
         if (argStarted) {
+            // A Smart Wait scene belongs to a wait, never to a sleep.
+            SmartWait::cancel("sleep", true);
             beginSkip(sleepStart);
             sendAction(RE::PlayerCharacter::GetSingleton(), "sleep_start", "The player goes to sleep.");
         } else {
@@ -151,8 +250,11 @@ namespace chim {
         }
         if (argStarted) {
             beginSkip(waitStart);
+            SmartWait::onWaitStarted();
         } else {
             endSkip(waitStart, "wait", argInterrupted);
+            // A Smart Wait scene the finished wait did not take (cut short, too short or unidentified) is dropped.
+            SmartWait::cancel("wait_not_finished", true);
         }
     }
 
@@ -185,6 +287,10 @@ namespace chim {
             ContextEvents::send("time.skip", {{player, "actor"}}, std::move(payload));
             return;
         }
+        // A full night's sleep may get a remark from a companion once the player is up.
+        if (std::string_view(argCause) == "sleep" && rounded >= 4.0) {
+            DialogueRequests::noteEventComment("woke_up", {{"hours", rounded}});
+        }
         // A wait or a sleep that ran to its end gets one request_id, made here and never again, with the
         // session it began in, so the server can tell this skip from a repeat of it (a full night's sleep
         // may be what the server writes a diary entry for). The audience is the same as send() reads: the
@@ -208,29 +314,48 @@ namespace chim {
             spdlog::info("time_skip_nearby_omitted cause={} reason={} request_id={}", argCause,
                 nearbyGeneration ? "scan_unavailable" : "no_capability", identity->requestId);
         }
+        // A Smart Wait scene goes only with an identified wait, and only while smart_wait is still advertised.
+        std::optional<SmartWait::Taken> scene;
+        if (identity && std::string_view(argCause) == "wait") {
+            scene = SmartWait::takeForWait(start.epoch);
+        }
         ApiClient::PrepareBody prepare;
-        if (identity && diaryNearby && nearbyGeneration) {
+        if (identity && ((diaryNearby && nearbyGeneration) || scene)) {
             const auto session = identity->session;
-            const auto generation = *nearbyGeneration;
-            prepare = [generation, session](nlohmann::json& argBody) {
-                // Asked again on the worker, with no game objects. A stale session or capability drops only the list.
-                if (!argBody.is_object() || !argBody.contains(ContextEvents::DIARY_NEARBY_FIELD)) {
+            const auto generation = nearbyGeneration.value_or(0);
+            const auto sceneGeneration = scene ? std::optional<std::uint64_t>(scene->generation) : std::nullopt;
+            prepare = [generation, sceneGeneration, session](nlohmann::json& argBody) {
+                // Asked again on the worker, with no game objects. A stale session or capability drops only that field.
+                if (!argBody.is_object()) {
                     return;
                 }
                 const bool sessionCurrent = LoadEpoch::matches(session);
-                const bool generationCurrent = ServerHandshake::get().timeSkipNearbyGeneration() == generation;
-                if (sessionCurrent && generationCurrent) {
-                    return;
+                if (argBody.contains(ContextEvents::DIARY_NEARBY_FIELD) &&
+                    (!sessionCurrent || ServerHandshake::get().timeSkipNearbyGeneration() != generation)) {
+                    argBody.erase(ContextEvents::DIARY_NEARBY_FIELD);
+                    spdlog::info("time_skip_nearby_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
+                        Log::correlation(argBody).format());
                 }
-                argBody.erase(ContextEvents::DIARY_NEARBY_FIELD);
-                spdlog::info("time_skip_nearby_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
-                    Log::correlation(argBody).format());
+                // An older server refuses smart_wait with 400, which would lose the whole skip, so it goes only to the
+                // connection that advertised it.
+                if (argBody.contains(ContextEvents::SMART_WAIT_FIELD) &&
+                    (!sessionCurrent || ServerHandshake::get().smartWaitGeneration() != sceneGeneration)) {
+                    argBody.erase(ContextEvents::SMART_WAIT_FIELD);
+                    spdlog::info("smart_wait_omitted reason={} {}", sessionCurrent ? "capability_changed" : "stale_session",
+                        Log::correlation(argBody).format());
+                }
             };
         }
         auto characters = nlohmann::json::array();
         characters.push_back({{"rid", ReferenceResolver::toRid(player->GetFormID())}, {"role", "actor"}});
         ContextEvents::sendCaptured("time.skip", std::move(characters), ContextEvents::party(), std::move(payload), start.epoch,
-            ContextEvents::currentGametm(), {}, identity, std::move(diaryNearby), std::move(prepare));
+            ContextEvents::currentGametm(), {}, identity, std::move(diaryNearby), std::move(prepare),
+            scene ? std::optional<std::string>(std::move(scene->text)) : std::nullopt);
+        // The scene went with the skip; the selected private narrator now tells only the player of that wait, read
+        // back by the skip's request_id once the Wait menu has closed.
+        if (scene && identity) {
+            NarratorDialogue::requestSmartWait(identity->session, identity->requestId);
+        }
     }
 
     std::optional<nlohmann::json> ActionEvents::scanDiaryNearby(bool argSleep) {
@@ -301,11 +426,82 @@ namespace chim {
         // Combat mages cast every second, so the same spell by the same caster is reported once a window.
         const auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(argSpellId);
         const auto  spellName = spell ? Text::from(spell->GetName()) : std::string();
-        if (!isTracked(argCaster) || spellName.empty() || isRepeat(argCaster, "cast_spell:" + spellName, SPELL_REPEAT)) {
+        if (!isTracked(argCaster) || spellName.empty()) {
             return;
         }
-        sendAction(argCaster, "cast_spell", std::format("{} casts {}.", nameOf(argCaster), spellName),
-            {{"spell", spellName}, {"spell_rid", ReferenceResolver::toRid(argSpellId)}});
+        auto*      target = spellTarget(*argCaster, *spell);
+        const auto targetName = target ? nameOf(target) : std::string();
+        // The same spell on someone else is news of its own.
+        const auto targetKey = targetName.empty() ? std::string() : "@" + ReferenceResolver::toRid(target->GetFormID());
+        if (isRepeat(argCaster, "cast_spell:" + spellName + targetKey, SPELL_REPEAT)) {
+            return;
+        }
+        nlohmann::json details = {{"spell", spellName}, {"spell_rid", ReferenceResolver::toRid(argSpellId)}};
+        if (targetName.empty()) {
+            sendAction(argCaster, "cast_spell", std::format("{} casts {}.", nameOf(argCaster), spellName), std::move(details));
+            return;
+        }
+        details["target_name"] = targetName;
+        // Someone the plugin does not manage is named but not listed in the event.
+        sendAction(argCaster, "cast_spell", std::format("{} casts {} on {}.", nameOf(argCaster), spellName, targetName), std::move(details),
+            isTracked(target) ? target : nullptr);
+    }
+
+    RE::Actor* ActionEvents::spellTarget(RE::Actor& argCaster, const RE::SpellItem& argSpell) {
+        // A spell on the caster alone, or on a spot, names nobody.
+        const auto delivery = argSpell.GetDelivery();
+        if (!ActorCondition::onMainThread() || delivery == RE::MagicSystem::Delivery::kSelf ||
+            delivery == RE::MagicSystem::Delivery::kTargetLocation) {
+            return nullptr;
+        }
+        // NPCs and scripted casts keep the actor they aim at on the casting hand or voice.
+        using Source = RE::MagicSystem::CastingSource;
+        for (const auto source : {Source::kLeftHand, Source::kRightHand, Source::kOther, Source::kInstant}) {
+            const auto* magic = argCaster.GetMagicCaster(source);
+            if (!magic || magic->currentSpell != &argSpell) {
+                continue;
+            }
+            const auto reference = magic->desiredTarget.get();
+            auto*      actor = reference ? reference->As<RE::Actor>() : nullptr;
+            if (actor && actor != &argCaster) {
+                return actor;
+            }
+        }
+        // The player aims with the crosshair, which holds no target on the caster itself.
+        const auto* pick = argCaster.IsPlayerRef() ? RE::CrosshairPickData::GetSingleton() : nullptr;
+        if (!pick) {
+            return nullptr;
+        }
+        const auto looked = Crosshair::target(pick);
+        auto*      actor = looked ? looked->As<RE::Actor>() : nullptr;
+        return actor && actor != &argCaster ? actor : nullptr;
+    }
+
+    void ActionEvents::onReanimated(RE::Actor* argRaised, RE::Actor* argCaster, const std::string& argSpell, std::optional<double> argHoursLeft) {
+        // With a known caster the caster is the actor and the raised one the target.
+        if (!argRaised || (!isTracked(argRaised) && !isTracked(argCaster))) {
+            return;
+        }
+        const auto     raisedName = nameOf(argRaised);
+        nlohmann::json details = {{"target_name", raisedName}};
+        if (!argSpell.empty()) {
+            details["spell"] = argSpell;
+        }
+        if (argHoursLeft) {
+            details["duration_game_hours"] = std::round(*argHoursLeft * 100.0) / 100.0;
+        }
+        if (argCaster && argCaster != argRaised) {
+            sendAction(argCaster, "reanimate", std::format("{} raises {} from the dead.", nameOf(argCaster), raisedName), std::move(details), argRaised);
+        } else {
+            sendAction(argRaised, "reanimated", raisedName + " is raised from the dead.", std::move(details));
+        }
+    }
+
+    void ActionEvents::onReanimationEnded(RE::Actor* argRaised) {
+        // Reported however far the body is, so the server never keeps a state the game has ended.
+        if (argRaised) {
+            sendAction(argRaised, "reanimation_end", std::format("The magic that raised {} ends.", nameOf(argRaised)));
+        }
     }
 
     void ActionEvents::onFurniture(RE::Actor* argActor, RE::TESObjectREFR* argFurniture, bool argEntered) {
@@ -373,6 +569,9 @@ namespace chim {
         // The location event that follows tells where the player arrived.
         const auto hours = std::round(argHours * 10.0f) / 10.0f;
         sendAction(RE::PlayerCharacter::GetSingleton(), "fast_travel", std::format("The player travels for {} hours.", hours), {{"hours", hours}});
+        // The arrival may get a companion's remark (vanilla and hired carriages travel this way too); the place is named
+        // when the comment is asked for, once the destination has loaded.
+        DialogueRequests::noteEventComment("fast_travel_arrival", {{"hours", hours}});
     }
 
     void ActionEvents::onRaceSwitched(RE::Actor* argActor) {
@@ -419,6 +618,9 @@ namespace chim {
         // historical behaviour of reporting every named pickup.
         pickupPolicySession = argSession;
         pickupMinimumValue = 0;
+        // A Smart Wait scene armed in an earlier load is never told; it is dropped quietly so no later sleep or wait
+        // reports it.
+        SmartWait::cancel("load", false);
         // The answer comes on the API worker and is carried to the game thread, which owns the cache.
         // It is kept only while its session is still the one asked for and still being played.
         const auto origin = argSession;
@@ -486,7 +688,9 @@ namespace chim {
         if (argActor->IsPlayerRef()) {
             return true;
         }
-        return NpcRegistration::isAllowedKind(argActor) && player->GetPosition().GetDistance(argActor->GetPosition()) <= Config::get().listenDistance;
+        // A plugin's listen_distance override replaces [Context] ListenDistance around that NPC.
+        const auto reach = NpcOverrides::get().listenDistance(argActor->GetFormID(), Config::get().listenDistance);
+        return NpcRegistration::isAllowedKind(argActor) && player->GetPosition().GetDistance(argActor->GetPosition()) <= reach;
     }
 
     bool ActionEvents::isRepeat(RE::Actor* argActor, const std::string& argAction, std::chrono::seconds argWindow) {

@@ -1,5 +1,12 @@
 # CHIM status displays and the purchase dialog
 
+> **Update (Info HUD):** the status card (`overlay`) and the mini HUD (`status_hud`) below are now one
+> passive **Info HUD**, drawn by `status_hud.html` and owned by `StatusHudView`. It shows every fact
+> either display showed (target and registration, server link, voice, open mic, LLM mode, profile),
+> has one CHIM menu switch and starts on when `[Menu] ShowInfoHud=1`. `overlay.*` was removed, and
+> so was Terminator View (`aiview.*`, `NpcView`). The sections below describe the earlier two-display
+> design and are kept as history.
+
 Four menus of the original CHIM were reviewed for CHIM 4: the status card (`overlay`), the mini
 HUD (`status_hud`), the confirmation dialog (`confirmation`) and the item interaction window
 (`item_interaction`). Three are implemented with what CHIM 4 really knows; one is not offered.
@@ -17,7 +24,7 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 | --- | --- | --- | --- |
 | `overlay` (CHIM Status card) | Implemented, passive | Crosshair actor and its registration, server link, voice playing, LLM mode, the target's profile | Active model, Compact Chat, profile slots, nearby agents: no source in CHIM 4 (see below). Close button: a passive view cannot be clicked. |
 | `status_hud` (mini HUD) | Implemented, passive | The same facts, as icon tiles, badges (with an LLM mode badge) and the target row (with the profile) | Thinking icon, model badge, focus badge: no source in CHIM 4. |
-| `confirmation` | Implemented: purchase (one caller) and arrest (UI only) | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()` | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
+| `confirmation` | Implemented: purchase (one caller), arrest (UI only) and save rollback | Buy/Cancel for a confirmed purchase (`ConfirmedTrading`); Submit/Resist/Cancel through `openArrest()`; Later/Delete/Keep for an archived save rollback (`RollbackPrompt`, see below) | Any other question (gold transfer, AI action approval): CHIM 4 has no such action. The arrest question has no caller yet; it decides nothing about crime or jail. |
 | `item_interaction` | **Not implemented** | Nothing | Needs a trigger, a selection snapshot, a server route and an executor that do not exist (see below). |
 
 ## Status displays
@@ -130,11 +137,15 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
 ### One answer
 
 - Each opening has a number. For purchase and payment, the page echoes it with
-  `{"opening", "answer": "buy" | "give" | "cancel"}`.
-- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest",
-  "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `3` (`window.chim4ConfirmationVersion`,
+  `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
+  used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
+- The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
+  "rollback" | "console" | "action", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `7` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
+- A Cheat Mode console question (`kind: "console"`, `ConfirmationView::openConsole`) shows the NPC and the exact
+  command in a fixed-width face with Cancel and Run; the page answers `"run"` or `"cancel"`. Run is ignored for
+  the first 400 ms like the other effectful buttons. See `CheatConsole` in [dialogue-actions.md](dialogue-actions.md).
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.
@@ -220,23 +231,78 @@ static bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t a
   nothing, as for a purchase. The handler is called once, on the game thread, after the view
   gave its focus back.
 
-## Item interaction: not available
+## Save rollback question
 
-No picker or action window is offered, because nothing behind it exists. It needs all of:
+When a load (or, rarely, a save made earlier than recorded events) rewinds at least
+`timeline.rollback_prompt_days` in-game days, chevo moves the discarded events and memories into a
+timeline branch and rewinds the live data before it answers `save/loaded` (or `save/created`). The
+answer then carries `rollback: {branch_id, status, from_gamets, to_gamets, days, events, memories,
+decision_path}` (chevo `managers/SaveState/README.md`). Nothing waits for the player: the question
+only decides whether the archive is kept.
 
-1. **A trigger.** The original opened it by casting a power from its ESP. CHIM 4 ships no such
-   power or spell and has no key for it.
-2. **A selection snapshot bound to the session.** The player's chosen inventory item or spell
-   with the player's state, captured once on the game thread with its `LoadSession`, so that a
-   later answer can be checked against it.
-3. **A server route.** The original posted the player's intent to `item_interaction.php` and
-   got back a plan. The CHIM 4 server has no item interaction planner route.
-4. **A native executor with a fixed list of allowed steps.** The original ran up to five
-   returned steps (give, consume, injure, unlock, spells). CHIM 4 has no executor for such
-   plans, and none of these steps has been qualified.
+`src/features/saves/RollbackPrompt` owns it. `SaveState` passes every 200 save answer to
+`RollbackPrompt::parse()`, which ignores an answer without `rollback`, a malformed one, or one whose
+`status` is not `pending`. The offer keeps the `LoadSession` of the load (for a later `save/created`,
+the ready session), so it is dropped as soon as another game loads.
 
-The confirmed purchase above is a separate, narrower feature: one unit of one item, from the
-NPC that answered, after an explicit Buy. It is not item interaction and does not grow into it.
+```cpp
+enum class ConfirmationView::RollbackAnswer { KEEP, DISCARD, DISMISS }; // DELETE is a <Windows.h> macro
+using RollbackAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, RollbackAnswer argAnswer);
+static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t argEpoch,
+                                           const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
+```
+
+- **When.** `RollbackPrompt::poll()` runs after each player update, next to the narrator welcome. It
+  asks once the world has been clear for 3 seconds: player 3D loaded, alive, not bleeding out and
+  out of combat, movement and activation controls enabled, game not paused, none of the game menus
+  whose opening interrupts the dialog (`ConfirmationView::isInterruptingMenuOpen()`: map, journal,
+  lockpicking, book, sleep/wait, item menus and the rest of `INTERRUPTING_MENUS`) open, game in the
+  foreground, chat and any other confirmation closed. An offer unanswered for 30 minutes is dropped,
+  also while a message box is (or was) shown for it.
+- **Text.** "You went back 3 days. 41 events and 6 memories happened after this save. Keep them as
+  another timeline, or delete them?" (singular forms, one decimal for partial days, "less than a
+  day" below 0.95).
+- **Page.** Title "Another timeline", then Later, Delete and Keep. Keep has the accented look of
+  Buy; Delete has the danger tint of Resist. Later is the Cancel button relabelled and has the focus
+  at opening; Escape, Later and the close control ("Decide later") send `dismiss`. Keep and Delete
+  are ignored for the first 400 ms. Native code accepts only `"keep" | "delete" | "dismiss"` for a
+  rollback opening; Keep or Delete counts only while the dialog still owns the screen of its own
+  game, otherwise it is `DISMISS`.
+- **Fallback.** When `openRollback()` refuses (gamepad, page missing or of another version, focus
+  taken), the game's message box asks the same text with Later, Delete and Keep, in the view's
+  order, so its default button answers nothing.
+- **Interruption.** A dialog that a game menu, pause or page reload takes away is asked again once
+  the world is clear, at most three openings in all. Combat, death or bleedout that starts under the
+  open dialog closes it without an answer and does not use up an opening.
+- **Answer.** Keep or Delete posts `POST /api/v1/save/rollback-decision` with `{type:
+  "save.rollback_decision", playthrough_id, branch_id, decision: "keep" | "delete"}` through
+  `ApiClient`, tied to the load's epoch so a newer load withdraws it. It is sent once and never
+  retried; `404`/`409` are logged. Later, Escape, the close control, an interrupted or expired
+  question, or a new load send nothing: the server keeps a pending branch, and Control Panel >
+  Playthrough Management > Other timelines can still answer it.
+
+Not run in PrismaUI or the game yet.
+
+## Item interaction: the free-text Interact
+
+The free-text Interact lives in the Interact chooser (`InteractView`, `interact.html`). Its four parts are:
+
+1. **A trigger.** The CHIM.esp lesser power `CHIM_InteractPower` (local 0x87E), the optional
+   `[Interact] Key` in `chim.ini` (0 by default), and the CHIM menu's Interact entry all call the same
+   `InteractView::openFromCurrentCrosshair()`. The power is added to the player while the server's
+   `interact.config` says `enabled`, and removed when it does not or when a compatible server lacks
+   `interact_plan`. Casting it is never reported as an ordinary spell cast.
+2. **A selection snapshot bound to the session.** The target (crosshair, else scenery the camera points at
+   within `interact.max_range`, else the player as "Yourself"), the Item picker row (base form, extra-data
+   fingerprint, amount) and the Magic picker row are captured on the game thread with the run's
+   `LoadSession`. The snapshot is at most 24 KiB.
+3. **A server route.** `POST /api/v1/interact/plan` (chevo) answers with a normal Interact run.
+4. **A native executor per effect.** `InteractExecutors` runs each step once, on the captured reference
+   only, and returns the evidence the receipt carries. See `plugin-actions.md`, "Free-text plans".
+
+Focus and input suppression are the chooser's existing PrismaUI focus. It is released on close, Esc, a
+load, a page reload, focus refusal and every interrupting game menu, and the chooser never opens over a
+blocking Skyrim menu or with a gamepad active. The confirmed purchase above remains a separate feature.
 
 ## Integration
 

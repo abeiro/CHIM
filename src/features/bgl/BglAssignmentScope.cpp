@@ -5,6 +5,24 @@
 #include "core/Uuid.h"
 
 namespace chim {
+    BglAssignmentScope::LoadCheck BglAssignmentScope::checkLoad(const nlohmann::json& argParams, const std::optional<LoadSession>& argCurrent) {
+        // No unscoped write: a call from a server that names no load, or another one, changes nothing.
+        if (!argParams.is_object() || !argParams.contains("playthrough_id") || !argParams.contains("session_id")) {
+            return LoadCheck::Missing;
+        }
+        const auto& playthrough = argParams.at("playthrough_id");
+        const auto& session = argParams.at("session_id");
+        if (!playthrough.is_string() || !Uuid::isValid(playthrough.get_ref<const std::string&>()) || !session.is_string() ||
+            !Uuid::isValid(session.get_ref<const std::string&>())) {
+            return LoadCheck::Invalid;
+        }
+        if (!argCurrent || argCurrent->playthroughId != playthrough.get_ref<const std::string&>() ||
+            argCurrent->sessionId != session.get_ref<const std::string&>()) {
+            return LoadCheck::Mismatch;
+        }
+        return LoadCheck::Ready;
+    }
+
     BglAssignmentScope::Presence BglAssignmentScope::readDrive(const nlohmann::json& argParams, Identity& argIdentity) {
         // A drive names its assignment. A list names the observation instead.
         return read(argParams, argIdentity, "assignment_id");

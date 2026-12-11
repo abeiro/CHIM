@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace chim {
     // Shared handshake state for the current socket connection. Safe from any thread.
@@ -63,6 +65,7 @@ namespace chim {
         // openInventory is server.capabilities.open_inventory, JSON true on its own.
         // acceptGift is server.capabilities.accept_gift, JSON true on its own.
         // comeCloser is server.capabilities.come_closer, JSON true on its own.
+        // travelTo, moveTo and setPace are server.capabilities.travel_to, move_to and set_pace, each JSON true on its own.
         // equipGear is server.capabilities.equip_gear, JSON true on its own.
         // consume is server.capabilities.consume, JSON true on its own.
         // toast is server.capabilities.toast, JSON true on its own.
@@ -71,7 +74,9 @@ namespace chim {
         // payBounty is server.capabilities.pay_bounty, JSON true on its own.
         // giveGoldTo is server.capabilities.give_gold_to, JSON true on its own.
         // giveItemTo is server.capabilities.give_item_to, JSON true on its own.
+        // npcTasks is server.capabilities.npc_tasks, JSON true on its own.
         // followActor is server.capabilities.follow_actor, JSON true on its own.
+        // combatActions is server.capabilities.combat_actions, JSON true on its own (attack, brawl, surrender).
         // castSpell is server.capabilities.cast_spell, JSON true on its own. It does not turn on listener_spells.
         // takeGoldFromPlayer and rentRoom are separate JSON boolean capabilities.
         // hireCarriage is server.capabilities.hire_carriage, JSON true on its own.
@@ -87,13 +92,57 @@ namespace chim {
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
             bool        nearbyEquippedItems = false;
+            // server.capabilities.npc_perception, JSON true on its own: the server stores an NPC's point-of-view scan.
+            bool        npcPerception = false;
+            // server.capabilities.scene_observation, JSON true on its own: the server reads scene_observation and the
+            // state marks on actor rows.
+            bool        sceneObservation = false;
             // server.capabilities.nearby_actor_factions, JSON true on its own.
             bool        nearbyActorFactions = false;
             bool        combatBark = false;
             bool        dialogueTargetEquipment = false;
             bool        directorSceneNotes = false;
+            // server.capabilities.continue_speaking: dialogue/observe accepts input_mode "continue".
+            bool        continueSpeaking = false;
+            // server.capabilities.continue_scene_note: a Continue Speaking turn may name dialogue.scene_note.
+            bool        continueSceneNote = false;
+            // server.capabilities.chat_delivery_extras: dialogue.request accepts speech_mode "close",
+            // player_mood_custom and a game-sent rechat_mode of "group" or "random".
+            bool        chatDeliveryExtras = false;
+            // server.capabilities.player_compliance: dialogue.request accepts dialogue.compliance "obey".
+            bool        playerCompliance = false;
+            // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
+            bool        cheatConsole = false;
+            // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
+            bool        takeHeldItem = false;
+            // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
+            // narrator.action.
+            bool        narratorActions = false;
+            // server.capabilities.pick_up_item: a direct line may carry pick_up_item and pick_up_item_targets.
+            bool        pickUpItem = false;
+            // server.capabilities.auto_chat: dialogue.request accepts dialogue.auto_chat and answers the player
+            // line the server writes from the typed instruction.
+            bool        autoChat = false;
+            // server.capabilities.npc_hypnosis: POST npc/hypnosis rewrites the addressed NPC's personality and goals.
+            bool        npcHypnosis = false;
+            // server.capabilities.event_comments: dialogue.request accepts dialogue.event_comment for one nearby NPC's
+            // comment on a player level-up, learned shout or Word of Power, or bleedout.
+            bool        eventComments = false;
+            // server.capabilities.event_comment_candidates: dialogue.event_comment takes up to 8 candidates and details,
+            // and the server picks the speaker. event_comment_types lists the events it comments on.
+            bool        eventCommentCandidates = false;
+            std::vector<std::string> eventCommentTypes;
+            // server.capabilities.extension_comments: dialogue.request accepts dialogue.extension_comment, one line of a
+            // named NPC whose prompt a server extension writes.
+            bool        extensionComments = false;
+            // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
+            bool        openMic = false;
+            // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
+            bool        smartWait = false;
             bool        directorScene = false;
             bool        directorSceneSleep = false;
+            // server.capabilities.director_moment: the server answers quiet moments for the automatic director.
+            bool        directorMoment = false;
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
             bool        actionReceipts = false;
@@ -105,6 +154,9 @@ namespace chim {
             bool        openInventory = false;
             bool        acceptGift = false;
             bool        comeCloser = false;
+            bool        travelTo = false;
+            bool        moveTo = false;
+            bool        setPace = false;
             bool        equipGear = false;
             bool        consume = false;
             bool        toast = false;
@@ -114,7 +166,9 @@ namespace chim {
             bool        arrestPlayer = false;
             bool        giveGoldTo = false;
             bool        giveItemTo = false;
+            bool        npcTasks = false;
             bool        followActor = false;
+            bool        combatActions = false;
             bool        castSpell = false;
             bool        takeGoldFromPlayer = false;
             bool        rentRoom = false;
@@ -133,7 +187,25 @@ namespace chim {
             bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
+            // server.capabilities.interact_plan, JSON true on its own.
+            bool        interactPlan = false;
             bool        narratorSyncAuthored = false;
+            // server.capabilities.narrator_cancel, narrator_retire, narrator_triggers, narrator_books and
+            // narrator_prompt_texts, each JSON true on its own. Cancel and retire are sent only when present; the
+            // other three never stop a request (older servers lack the flags) and only change a 400's wording.
+            bool        narratorCancel = false;
+            bool        narratorRetire = false;
+            bool        narratorTriggers = false;
+            bool        narratorBooks = false;
+            bool        narratorPromptTexts = false;
+            // server.capabilities.distro_assistant, JSON true on its own, and server.assistant: the in-game assistant
+            // is offered only when the capability is true and neither server.assistant.enabled nor
+            // server.assistant.in_game is false. assistantName is
+            // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
+            bool        distroAssistant = false;
+            std::string assistantName;
+            // server.capabilities.extension_sync, JSON true on its own: the server takes extensions/sync and uploads.
+            bool        extensionSync = false;
         };
 
         // Whether this connection can apply web-authored narrator edits.
@@ -200,6 +272,14 @@ namespace chim {
         // before sending, as actorPowerObservationGeneration().
         std::optional<std::uint64_t> nearbyEquippedItemsGeneration() const;
 
+        // Any thread: the current generation when the current connection's compatible health answer accepts
+        // npc_perception, else nothing; as nearbyEquippedItemsGeneration().
+        std::optional<std::uint64_t> npcPerceptionGeneration() const;
+
+        // Any thread: the current generation when the current connection's compatible health answer accepts
+        // scene_observation, else nothing; as nearbyEquippedItemsGeneration().
+        std::optional<std::uint64_t> sceneObservationGeneration() const;
+
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts nearby_actor_factions, else nothing. Asked before reading factions and again right
         // before sending, as nearbyEquippedItemsGeneration(). A changed load drops the field too.
@@ -221,11 +301,87 @@ namespace chim {
         // Identifies the current connection only if it explicitly accepts scene note text.
         std::optional<std::uint64_t> directorSceneNotesGeneration() const;
 
+        // Identifies the current connection only if it explicitly accepts a Continue Speaking turn.
+        std::optional<std::uint64_t> continueSpeakingGeneration() const;
+
+        // Identifies the current connection only if its Continue Speaking turn also accepts dialogue.scene_note
+        // (Inject & Chat). An older server ignores the field, so it is sent only on this explicit true.
+        std::optional<std::uint64_t> continueSceneNoteGeneration() const;
+
+        // True only while the current connection explicitly accepts the chat's delivery extras (close speech,
+        // a typed mood, Group and Random Rechat). An older server refuses close, group and random with 400.
+        bool chatDeliveryExtras() const;
+
+        // True only while the current connection explicitly accepts dialogue.compliance "obey" (the chat's Cheat Mode).
+        bool playerCompliance() const;
+
+        // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
+        std::optional<std::uint64_t> cheatConsoleGeneration() const;
+
+        // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
+        std::optional<std::uint64_t> narratorActionsGeneration() const;
+
+        // Any thread: the current generation while this connection reports take_held_item as JSON true, else nothing.
+        // A direct line asks before it sets take_held_item and again right before the request is written.
+        std::optional<std::uint64_t> takeHeldItemGeneration() const;
+
+        // Any thread: the current generation while this connection reports pick_up_item as JSON true, else nothing.
+        // A direct line asks before it lists nearby loose objects and again right before the request is written.
+        std::optional<std::uint64_t> pickUpItemGeneration() const;
+
+        // True only while the current connection explicitly accepts dialogue.auto_chat (the chat's Auto Chat).
+        // An older server refuses the field with 400.
+        bool autoChat() const;
+
+        // True only while the current connection explicitly answers POST npc/hypnosis (the chat's Hypnosis and its Undo).
+        bool npcHypnosis() const;
+
+        // True only while the current connection explicitly accepts dialogue.event_comment. An older server refuses
+        // the type, so no game event comment is asked for without it.
+        bool eventComments() const;
+
+        // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
+        bool eventCommentCandidates() const;
+
+        // True only while the current connection accepts dialogue.extension_comment.
+        bool extensionComments() const;
+
+        // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
+        // comments on the first four only: level_up, shout_learned, word_learned and bleedout.
+        bool eventCommentType(std::string_view argEvent) const;
+
+        // True only while the current connection reports open_mic, so open mic settings can be read.
+        bool openMic() const;
+
+        // Identifies the current connection only if it explicitly accepts a Smart Wait scene on a time.skip.
+        std::optional<std::uint64_t> smartWaitGeneration() const;
+
+        // Any thread: true only while the current compatible connection reports that narrator capability as JSON
+        // true. narratorCancel and narratorRetire gate the checkpoint route's cancel and retire actions; the other
+        // three only say whether a refused narrator request should be blamed on an outdated server.
+        bool narratorCancel() const;
+        bool narratorRetire() const;
+        bool narratorTriggers() const;
+        bool narratorBooks() const;
+        bool narratorPromptTexts() const;
+        // Any thread: true only while the current compatible connection offers the in-game assistant (see Result).
+        bool distroAssistant() const;
+        // Any thread: the assistant name the current connection reported, or empty when it reported none or the
+        // assistant is not offered.
+        std::string assistantName() const;
+
+        // Any thread: the current generation while this compatible connection reports extension_sync as JSON true,
+        // else nothing. ExtensionSync asks before every request of a sync and stops when the answer changes.
+        std::optional<std::uint64_t> extensionSyncGeneration() const;
+
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts per-actor Go To Sleep on a Director scene roster.
         std::optional<std::uint64_t> directorSceneSleepGeneration() const;
+
+        // Identifies the current connection only if it accepts dialogue.director.moment and a Director scene.
+        std::optional<std::uint64_t> directorMomentGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the
@@ -276,6 +432,18 @@ namespace chim {
         std::optional<std::uint64_t> interactCompositionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.interact_plan as JSON true, else nothing.
+        std::optional<std::uint64_t> interactPlanGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer offers
+        // interact_compositions or interact_plan, else nothing. Interact runs and their receipts are bound to it.
+        std::optional<std::uint64_t> interactRunsGeneration() const;
+
+        // Any thread: true when this connection's health answer is compatible and has no interact_plan,
+        // so the Interact power can be removed. False while the answer is pending or offline.
+        bool interactPlanAbsent() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.open_inventory as JSON true, else nothing. A direct line asks before
         // it sets open_inventory and again right before the request is written.
         std::optional<std::uint64_t> openInventoryGeneration() const;
@@ -289,6 +457,13 @@ namespace chim {
         // server.capabilities.come_closer as JSON true, else nothing. A direct line asks before
         // it sets come_closer and again right before the request is written.
         std::optional<std::uint64_t> comeCloserGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.travel_to, move_to or set_pace as JSON true, else nothing. A direct line asks
+        // before it sets that flag and again right before the request is written.
+        std::optional<std::uint64_t> travelToGeneration() const;
+        std::optional<std::uint64_t> moveToGeneration() const;
+        std::optional<std::uint64_t> setPaceGeneration() const;
         // server.capabilities.equip_gear as JSON true, else nothing. A direct line asks before it
         // sets equip_gear and again right before the request is written.
         std::optional<std::uint64_t> equipGearGeneration() const;
@@ -329,9 +504,19 @@ namespace chim {
         std::optional<std::uint64_t> giveItemToGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.npc_tasks as JSON true, else nothing. A direct line asks before
+        // it sets npc_tasks and again right before the request is written.
+        std::optional<std::uint64_t> npcTasksGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.follow_actor as JSON true, else nothing. A direct line asks before
         // it sets follow_actor and again right before the request is written.
         std::optional<std::uint64_t> followActorGeneration() const;
+
+        // Any thread: the current generation when this connection's compatible health answer has
+        // server.capabilities.combat_actions as JSON true, else nothing. A direct line asks before it
+        // sets attack, brawl or surrender, and a combat dialogue.action is checked against it again.
+        std::optional<std::uint64_t> combatActionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.cast_spell as JSON true, else nothing. A direct line asks before it

@@ -4,10 +4,12 @@
 #include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/dialogue/DialoguePluginAction.h"
 #include "features/interact/PluginActions.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 
 #include <spdlog/spdlog.h>
@@ -16,6 +18,11 @@
 
 namespace chim {
     namespace {
+        // The player's reference, the only target besides the answering NPC.
+        constexpr RE::FormID PLAYER_FORM_ID = 0x14;
+        // The most of [Dialogue] listen distance a player target may be away from the NPC, in game units.
+        constexpr float MAX_PLAYER_TARGET_DISTANCE = 4096.0f;
+
         // The text at argObject[argKey], or empty when it is missing or not a string.
         std::string text(const nlohmann::json& argObject, const char* argKey) {
             if (!argObject.is_object()) {
@@ -283,6 +290,21 @@ namespace chim {
             const char* reason = decision.reason ? decision.reason : "superseded";
             spdlog::info("plugin_action_rejected message_id={} reason={}", argStart.messageId, reason);
             settle(argStart.receipt, decision.outcome ? decision.outcome : "cancelled", reason, false);
+            return;
+        }
+        // route() allowed only the answering NPC or the player. The NPC must still be the loaded actor of the line,
+        // and a player target must still be within hearing of it (same cell or worldspace), so a handler never acts
+        // on a player who walked away or an NPC that is gone.
+        auto* npc = RE::TESForm::LookupByID<RE::Actor>(argStart.actorId);
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const bool npcLive = npc && npc->GetHandle().native_handle() == argStart.actorHandle && npc->Is3DLoaded() && !npc->IsDeleted() &&
+            !npc->IsDisabled();
+        const auto reach = std::min(Config::get().listenDistance, MAX_PLAYER_TARGET_DISTANCE) + ActorApproach::ARRIVED_DISTANCE;
+        const auto gap = npcLive && player ? ActorApproach::distance(npc, player) : -1.0f;
+        if (!npcLive || (*targetId == PLAYER_FORM_ID && (gap < 0.0f || gap > reach))) {
+            const char* reason = npcLive ? "out_of_reach" : "actors_unavailable";
+            spdlog::info("plugin_action_rejected message_id={} reason={} gap={:.0f}", argStart.messageId, reason, gap);
+            settle(argStart.receipt, "refused", reason, false);
             return;
         }
         PluginActions::DialogueCall call;

@@ -60,28 +60,53 @@ bool function beginApproachClear(Actor actor, String token) Global Native
 function finishApproachClear(Actor actor, String token) Global Native
 ; ComeCloser finished. chim.dll measures the distance before it will report arrival.
 function notifyComeCloser(Actor npc, String token, String reason) Global Native
+; CombatAttack, CombatBrawl or CombatSurrender observed reason for token. chim.dll decides the receipt.
+function notifyCombatAction(Actor npc, String token, String reason) Global Native
 bool function comeCloserCurrent(Actor npc, String token) Global Native
 ; GiveGoldApproach finished. chim.dll measures the distance before it will move gold.
 function notifyGiveGold(Actor npc, String token, String reason) Global Native
 bool function giveGoldCurrent(Actor npc, String token) Global Native
-; Toast helper. toastCurrent is true only for the live token, handle, load and chain.
-; toastMayRelease is the gap before the second idle. toastStopOwned is a cancelled toast that may
-; still request the release idle. noteToastIdle records one PlayIdle request. accepted is that
-; call's return value and is not proof the idle finished. notifyToast reason is "dispatched",
-; "cancelled", "idle_missing" or "not_game_thread". "dispatched" means both requests were made.
-bool function toastCurrent(Actor npc, String token) Global Native
-bool function toastMayRelease(Actor npc, String token) Global Native
-bool function toastStopOwned(Actor npc, String token) Global Native
-bool function noteToastIdle(Actor npc, String token, int idleId, bool accepted) Global Native
-function notifyToast(Actor npc, String token, String reason) Global Native
+; TakeHeldItemFromPlayer finished. chim.dll measures again before the item moves.
+function notifyTakeHeldItem(Actor npc, String token, String reason) Global Native
+bool function takeHeldItemCurrent(Actor npc, String token) Global Native
+; PickUpLooseItem finished. chim.dll measures again before the item moves.
+function notifyPickUpItem(Actor npc, String token, String reason) Global Native
+bool function pickUpItemCurrent(Actor npc, String token) Global Native
 bool function inspectApproachCurrent(Actor npc, String actionId, String token) Global Native
 
-; Read-only view of the chim.ini settings chim.dll uses, as read when the game started, for the CHIM
-; MCM. setting is "Section.Key" as in chim.ini, for example "Chat.ToggleKey". Only an allowlisted set
-; of settings is readable (see Papyrus.cpp); any other name is logged and gives -1.0, false or "".
+; The chim.ini settings chim.dll uses, for the CHIM MCM. setting is "Section.Key" as in chim.ini, for
+; example "Chat.ToggleKey". Only an allowlisted set of settings is readable (see Papyrus.cpp); any other
+; name is logged and gives -1.0, false or "". Keys give the code in use now, which setConfigKey may have
+; changed; Rechat mode gives the mode in use now; other settings give the value saved by setConfigFlag,
+; setConfigNumber or setConfigText this session, else the startup value.
 float function getConfigNumber(String setting) Global Native
 bool function getConfigFlag(String setting) Global Native
 String function getConfigText(String setting) Global Native
+; Gives one CHIM key (setting as above, such as "Voice.PushToTalkKey") a DirectInput code from now on,
+; without a restart; 0 or -1 unbinds it. Another CHIM key with that code is unbound. Both changes are
+; written to chim.ini. Returns 1 when applied and saved, 0 when applied but chim.ini could not be
+; written, -1 when refused (not a CHIM key, or a code above 255).
+int function setConfigKey(String setting, int keyCode) Global Native
+; The built-in default code of a CHIM key; -1 for any other name.
+int function getConfigKeyDefault(String setting) Global Native
+; Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts. False
+; when the name is not allowlisted or chim.ini could not be written.
+bool function setConfigFlag(String setting, bool value) Global Native
+; The built-in value of an allowlisted on/off setting.
+bool function getConfigFlagDefault(String setting) Global Native
+; Writes one editable number (such as "Audio.Volume") to chim.ini, rounded to its step, for the next
+; game start; getConfigNumber reports it until then. 1 saved, 0 chim.ini not written, -1 refused (not
+; editable, or outside the setting's range or step).
+int function setConfigNumber(String setting, float value) Global Native
+; The built-in value of an editable number; -1.0 for any other name.
+float function getConfigNumberDefault(String setting) Global Native
+; "Dialogue.RechatMode" (Off, Tight, Conversational, Group, Random) applies at once and is saved;
+; "Connection.ApiUrl" (http://) and "Connection.SocketUrl" (http:// or ws://; "" = made from ApiUrl)
+; are saved for the next game start. 2 applied and saved, 3 applied but not saved, 1 saved for the
+; next start, 0 chim.ini not written, -1 refused, -2 https or wss, which chim.dll cannot use.
+int function setConfigText(String setting, String value) Global Native
+; The built-in value of an editable text setting.
+String function getConfigTextDefault(String setting) Global Native
 
 ; Live status for the CHIM MCM. "version (commit)" of the running chim.dll; "" means chim.dll is not
 ; loaded, because a missing native function returns "".
@@ -90,6 +115,15 @@ String function getPluginVersion() Global Native
 bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
 bool function isDependencyLoaded(String dependency) Global Native
+
+; Send All Factions (CHIM MCM, Status page): starts sending every faction of the load order to the
+; server in acknowledged batches, unless it already runs. Returns how many factions it sends; 0 when
+; none are loaded and it ended at once. The export goes on without the caller.
+int function startFactionExport() Global Native
+; [running, total, sent, stored, refused, succeeded] of the current or last faction export; flags are 0 or 1.
+int[] function getFactionExportProgress() Global Native
+; The progress line, or the final summary once the export ended.
+String function getFactionExportMessage() Global Native
 
 ; A pending native capture owns the request ID and receives the journal counters.
 Function reportSkyrimStats(String requestId, Int[] values) Global Native
@@ -119,17 +153,39 @@ function noteHireCarriageTravel(Actor driver, ObjectReference destination, Strin
 bool function beginMakeFollower(Actor npc, String token) Global Native
 ; MakeFollower calls this immediately after SetFollower returns. This records that call.
 function noteMakeFollower(Actor npc, String token) Global Native
+; LetterCourierTrip asks this while its courier walks. True while chim.dll still waits for this trip
+; in the load being played; false makes the helper send the courier away.
+bool function letterCourierCurrent(String token) Global Native
+; The courier reached the player. chim.dll takes the fee into the courier's inventory on the game
+; thread and answers the server collected. Nothing is charged for a trip that already ended.
+function letterCourierArrived(Actor courier, String token) Global Native
+; The courier could not appear or could not reach the player. The server sends the letters without the fee.
+function letterCourierFailed(String token, String reason) Global Native
 
-; Integration for other mods (docs/mod-integration.md).
+; Integration for other mods (docs/mod-integration.md). The four natives below are deprecated aliases of
+; CHIM_API.SendContextEvent, RequestComment, SetMouthBusy and IsMouthBusy (docs/extensions/game-api.md): each
+; does what the new call does and logs one warning per game load. New mods call CHIM_API.
 ; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
 ; "ext.<extension id>.<name>" and the extension must declare it and be enabled on the server.
 ; actors[i] takes roles[i] (both arrays the same length, at most 16; None entries are skipped).
 ; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
 ; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
 bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+; Asks speaker for one unprompted line about a CHIM server extension's event ("ext.<extension id>.<name>").
+; The extension writes the prompt on the server from detailsJson (a small JSON object, "" for none).
+; The line follows the automatic comment rules: nothing while the player talks, another line plays or
+; a fight goes on, and the speaker must be a registered NPC near the player. True when the attempt was
+; queued; the game or the server may still skip it.
+bool function requestExtensionComment(String eventType, Actor speaker, String detailsJson) Global Native
 ; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
 ; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
 ; skipped after that. Marks end when another save is loaded.
 function setMouthBusy(Actor npc, bool busy) Global Native
 ; True while npc is marked mouth-busy.
 bool function isMouthBusy(Actor npc) Global Native
+; True while token is the look-at chim.dll wants on npc now. Used by CHIM_Helpers.LookAtTracked.
+bool function headTrackingCurrent(Actor npc, int token) Global Native
+; LetterNoteToCourier gave the note of token to the vanilla courier.
+function letterNoteHandedOff(String token) Global Native
+; LetterNoteToCourier could not place the note or reach the vanilla courier; the server's next call places it again.
+function letterNoteFailed(String token, String reason) Global Native

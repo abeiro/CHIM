@@ -143,6 +143,8 @@ namespace chim {
         }
 
         // The live stack whose base rid and plugin are exactly the snapshot identity, when it is one stack.
+        // A stack of identical copies is one equip target: EquipItem takes the base form and equips one of them.
+        // The live count must still equal the snapshot count, and more than one extra list stays ambiguous.
         // worn is read before GetInventory releases the entry. The object pointer is the base form.
         struct LiveStack {
             RE::TESBoundObject* object = nullptr;
@@ -157,7 +159,7 @@ namespace chim {
             std::int32_t argCount, EquipGear::ItemBlock& argBlock) {
             argBlock = EquipGear::ItemBlock::Absent;
             const auto formIdWanted = ReferenceResolver::parseRid(argRid);
-            if (!canonicalRid(argRid) || !formIdWanted || *formIdWanted == 0 || argPlugin.empty() || argCount != 1) {
+            if (!canonicalRid(argRid) || !formIdWanted || *formIdWanted == 0 || argPlugin.empty() || argCount < 1) {
                 argBlock = EquipGear::ItemBlock::Ambiguous;
                 return std::nullopt;
             }
@@ -255,7 +257,7 @@ namespace chim {
                 const auto rid = text(item, "base_rid");
                 const auto plugin = inventoryPlugin(text(item, "base_plugin"));
                 const auto count = integer(item, "count");
-                if (!canonicalRid(rid) || plugin.empty() || plugin.size() > 255 || count != 1) {
+                if (!canonicalRid(rid) || plugin.empty() || plugin.size() > 255 || !count || *count < 1 || *count > std::numeric_limits<std::int32_t>::max()) {
                     continue;
                 }
                 const auto existing = std::ranges::find_if(identities, [&](const Identity& argIdentity) {
@@ -697,43 +699,18 @@ namespace chim {
     }
 
     bool EquipGear::begin(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken) {
-        // Qualified thread. One token, one acceptance. The helper's next call is EquipItem only when this
-        // returns true. Handle, character, chain, connection, load and the live stack are read here.
-        // An unqualified call does not read them. It takes this exact unissued token under the lock.
-        // A stale line or an old load is unchanged. A current token is refused as not_game_thread after the unlock.
+        // One token, one acceptance. The helper's next call is EquipItem only when this returns true.
+        // Chain, connection, load and the form ids are checked on any thread. The gate and the live stack
+        // are read again only on the game thread. A stale line or an old load is unchanged.
         if (argToken.empty()) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            Ended dropped;
-            {
-                std::lock_guard lock(mutex);
-                if (!watch || watch->token != argToken || watch->issued || watch->returned) {
-                    return false;
-                }
-                const auto generation = ServerHandshake::get().equipGearGeneration();
-                const bool loaded = LoadEpoch::matches(watch->session);
-                const bool bound = loaded && activeChain == watch->chainId && activeConnection &&
-                    *activeConnection == watch->connection && generation && *generation == watch->connection && capturedOffer &&
-                    capturedOffer->chainId == watch->chainId && capturedOffer->connection == watch->connection &&
-                    capturedOffer->actorId == watch->actorId && capturedOffer->characterId == watch->characterId &&
-                    capturedOffer->session == watch->session;
-                const char* reason = "superseded";
-                if (!loaded) {
-                    reason = "load";
-                } else if (bound) {
-                    reason = "not_game_thread";
-                }
-                dropped.taken = true;
-                dropped.messageId = watch->messageId;
-                dropped.actorId = watch->actorId;
-                dropped.reason = reason;
-                dropped.receipt = std::move(watch->receipt);
-                releaseWatchLocked();
-            }
-            finish(std::move(dropped));
-            return false;
-        }
+        // Papyrus registration does not keep this native on the game thread: some setups run it on a VM thread
+        // (seen with bSpeedUpNativeCalls off). request() already read the actor and the live stack on the game
+        // thread just before it queued the helper, so off that thread only the state checks and the form ids
+        // are compared here, and no engine state is read. Worn proof is still read on the game thread after
+        // EquipItem returns, so applied is reported only when the stack is seen worn.
+        const bool onMain = ActorCondition::onMainThread();
         Watch armed;
         Ended dropped;
         const char* early = nullptr;
@@ -780,20 +757,24 @@ namespace chim {
         if (armed.messageId == 0 || armed.token != argToken) {
             return false;
         }
-        Block block = Block::Unavailable;
-        if (!gate(*argNpc, armed.session, armed.characterId, block)) {
-            reject(armed.messageId, block == Block::Ineligible ? "actor_not_eligible" : "actors_unavailable", ActionReceipts::Outcome::REFUSED);
-            return false;
-        }
-        ItemBlock itemBlock = ItemBlock::Absent;
-        const auto stack = matchStack(*argNpc, armed.baseRid, armed.basePlugin, armed.count, itemBlock);
-        if (!stack || stack->formId != armed.formId || static_cast<RE::TESForm*>(stack->object) != argItem) {
-            reject(armed.messageId, stack ? "item_absent" : itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
-            return false;
-        }
-        if (stack->worn) {
-            reject(armed.messageId, "already_equipped", ActionReceipts::Outcome::REFUSED);
-            return false;
+        if (onMain) {
+            Block block = Block::Unavailable;
+            if (!gate(*argNpc, armed.session, armed.characterId, block)) {
+                reject(armed.messageId, block == Block::Ineligible ? "actor_not_eligible" : "actors_unavailable", ActionReceipts::Outcome::REFUSED);
+                return false;
+            }
+            ItemBlock itemBlock = ItemBlock::Absent;
+            const auto stack = matchStack(*argNpc, armed.baseRid, armed.basePlugin, armed.count, itemBlock);
+            if (!stack || stack->formId != armed.formId || static_cast<RE::TESForm*>(stack->object) != argItem) {
+                reject(armed.messageId, stack ? "item_absent" : itemReason(itemBlock), ActionReceipts::Outcome::REFUSED);
+                return false;
+            }
+            if (stack->worn) {
+                reject(armed.messageId, "already_equipped", ActionReceipts::Outcome::REFUSED);
+                return false;
+            }
+        } else {
+            spdlog::info("equip_gear_begin_off_game_thread message_id={} checked_by=request", armed.messageId);
         }
         bool still = false;
         Ended rebound;

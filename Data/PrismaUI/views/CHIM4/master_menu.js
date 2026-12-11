@@ -8,8 +8,6 @@
  *                                       Utilities window opens
  *   {"action": "history", "opening"}    the Conversation History button: the menu closes and the
  *                                       read-only history opens
- *   {"action": "npcView", "opening"}    the Terminator View button: the menu closes and the passive
- *                                       NPC view is shown or hidden
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens
  *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
@@ -18,10 +16,8 @@
  *                                       menu closes and that server page opens in the Server browser
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
  *                                       Background Life page opens
- *   {"action": "overlay", "opening"}    the Status Bar button: the menu closes and the passive
- *                                       Status Bar is shown or hidden
- *   {"action": "statusHud", "opening"}  the MiniHUD button: the menu closes and the passive MiniHUD
- *                                       is shown or hidden
+ *   {"action": "infoHud", "opening"}    the Info HUD button: the menu closes and the passive Info
+ *                                       HUD is turned on or off
  *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
  *                                       opens
  *   {"action": "interact", "opening"}   the Interact button: the menu closes and the plugin opens the
@@ -29,25 +25,20 @@
  *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
- *   {"action": "npcViewProfile", "opening"}  the Profile & LLMs switch: folds or unfolds that group of
- *                                       Terminator View; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "overlayVisible",
- *     "statusVisible", "npcViewVisible", "version"}  sent when the menu opens and after the switch
- *     changed; opening is a whole number above 0 as text, the four flags say whether the Recent
- *     Context, the Status Bar, the MiniHUD and Terminator View are shown, and version is the plugin
- *     version for the footer. "npcViewProfileVisible", when present, says whether Terminator View
- *     shows its Profile & LLMs group; without it (an older plugin) that switch stays hidden. A
- *     malformed state, or one of an earlier opening, is ignored.
+ *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "version"}
+ *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
+ *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
+ *     plugin version for the footer. A malformed state, or one of an earlier opening, is ignored.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 8;
+    window.chim4MasterMenuVersion = 9;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -67,23 +58,11 @@
     var versionLine = document.getElementById('plugin-version');
     // The passive displays besides the Recent Context, each with its On/Off word and spoken help.
     var displayButtons = {
-        npcView: {
-            button: document.getElementById('npc-view-button'),
-            state: document.getElementById('npc-view-state'),
-            help: document.getElementById('npc-view-help'),
-            name: 'Terminator View of the NPC you look at'
-        },
-        overlay: {
-            button: document.getElementById('overlay-button'),
-            state: document.getElementById('overlay-state'),
-            help: document.getElementById('overlay-help'),
-            name: 'CHIM Status Bar'
-        },
-        statusHud: {
-            button: document.getElementById('status-hud-button'),
-            state: document.getElementById('status-hud-state'),
-            help: document.getElementById('status-hud-help'),
-            name: 'CHIM MiniHUD'
+        infoHud: {
+            button: document.getElementById('info-hud-button'),
+            state: document.getElementById('info-hud-state'),
+            help: document.getElementById('info-hud-help'),
+            name: 'CHIM Info HUD'
         }
     };
 
@@ -94,9 +73,6 @@
     var handedOver = false;
     // The control with keyboard focus, whose help shows when the mouse is not on another control.
     var focusedControl = null;
-    // The Profile & LLMs switch of Terminator View, shown only when the plugin reports its state.
-    var profileButton = document.getElementById('npc-view-profile-button');
-    var profileState = document.getElementById('npc-view-profile-state');
     // The compact help beside the control; help_tip.js is missing only in a broken install.
     var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
 
@@ -150,14 +126,6 @@
         display.help.textContent = (visible ? 'Hide' : 'Show') + ' the ' + display.name;
     }
 
-    // Shows whether Terminator View shows its Profile & LLMs group. An older plugin does not report it,
-    // and the switch is then left out, as it would do nothing.
-    function showProfileVisible(visible) {
-        profileButton.hidden = typeof visible !== 'boolean';
-        profileButton.setAttribute('aria-pressed', visible === false ? 'false' : 'true');
-        profileState.textContent = visible === false ? 'Off' : 'On';
-    }
-
     // Finds the element that owns the help of an element: itself, or the nearest element around it.
     function helpOwner(element) {
         while (element && element !== document) {
@@ -193,8 +161,7 @@
             return;
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
-            || typeof data.contextVisible !== 'boolean' || typeof data.overlayVisible !== 'boolean'
-            || typeof data.statusVisible !== 'boolean' || typeof data.npcViewVisible !== 'boolean'
+            || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean'
             || typeof data.version !== 'string') {
             return;
         }
@@ -206,10 +173,7 @@
             return;
         }
         showContextVisible(data.contextVisible);
-        showDisplayVisible(displayButtons.overlay, data.overlayVisible);
-        showDisplayVisible(displayButtons.statusHud, data.statusVisible);
-        showDisplayVisible(displayButtons.npcView, data.npcViewVisible);
-        showProfileVisible(data.npcViewProfileVisible);
+        showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
         // Shown as text only; an empty or over-long value leaves the line blank.
         versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
         showHelpFor(focusedControl);
@@ -226,9 +190,6 @@
     // History is a read-only child, with the same one-handoff-per-opening rule as the other panels.
     historyButton.addEventListener('click', function () { handOver('history'); });
 
-    // The native toggle releases the menu without focusing the overlay.
-    document.getElementById('npc-view-button').addEventListener('click', function () { handOver('npcView'); });
-
     // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
     document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
@@ -237,9 +198,8 @@
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
     document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
-    // The Status Bar and MiniHUD are passive overlays, handed over once per opening like Terminator View.
-    document.getElementById('overlay-button').addEventListener('click', function () { handOver('overlay'); });
-    document.getElementById('status-hud-button').addEventListener('click', function () { handOver('statusHud'); });
+    // The Info HUD is a passive overlay: the native toggle releases the menu without focusing it.
+    document.getElementById('info-hud-button').addEventListener('click', function () { handOver('infoHud'); });
     // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
     document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
@@ -250,13 +210,6 @@
     contextButton.addEventListener('click', function () {
         if (!handedOver) {
             sendCommand('context');
-        }
-    });
-
-    // Like the context switch, Profile & LLMs keeps the menu open and waits for the plugin's answer.
-    profileButton.addEventListener('click', function () {
-        if (!handedOver) {
-            sendCommand('npcViewProfile');
         }
     });
 

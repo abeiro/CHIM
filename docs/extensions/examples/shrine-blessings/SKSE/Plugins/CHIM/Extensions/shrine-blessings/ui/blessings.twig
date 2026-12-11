@@ -1,0 +1,28 @@
+{#
+  The Blessings page at /ui/ext/shrine-blessings/blessings: prayers and blessings in the active
+  playthrough, newest first, then the plugin's settings. The page handler in ShrineBlessingsExtension
+  gives "blessings".
+#}
+{% extends 'herika-shell.twig' %}
+{% import 'components/ui.twig' as ui %}
+{% block title %}{{ page.title }} · CHIM{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ assets_base }}blessings.css">
+{% endblock %}
+{% block content %}
+<div class="herika-embed-main shrine-blessings">
+    {{ ui.page_head(page.title, 'Prayers and blessings in the active playthrough, newest first.') }}
+    <table>
+        <thead><tr><th scope="col">God</th><th scope="col">Given by</th><th scope="col">Game time</th></tr></thead>
+        <tbody>
+        {% for row in blessings %}
+            <tr><td>{{ row.deity }}</td><td>{{ row.granted_by ?? 'A shrine' }}</td><td>{{ row.gamets }}</td></tr>
+        {% else %}
+            <tr><td colspan="3" class="shrine-blessings__empty">No blessings yet.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {# The settings form for extension.json's "settings" (API 1.9.2); it saves through chevo's settings route. #}
+    {{ include('components/extension-settings.twig') }}
+</div>
+{% endblock %}

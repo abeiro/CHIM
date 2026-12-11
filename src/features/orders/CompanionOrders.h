@@ -97,6 +97,9 @@ namespace chim {
         static constexpr auto SLEEP_ACTION = "go_to_sleep";
         // How long a bound sleep may travel and settle before the unproven receipt expires.
         static constexpr auto SLEEP_PROOF_LIMIT = std::chrono::minutes(3);
+        // The co-save record of the orders held when the game was saved, so a load keeps them.
+        static constexpr std::uint32_t RECORD_TYPE = 'CORD';
+        static constexpr std::uint32_t RECORD_VERSION = 1;
         // How long an offer waits for its reply.
         static constexpr auto OFFER_LIFETIME = std::chrono::minutes(2);
         // The most follow-ups one exchange can name. RechatMaxTurns is clamped to this, and the server
@@ -239,6 +242,11 @@ namespace chim {
         // no order held it. False when orders are not available in this game.
         bool requestReset(RE::Actor& argActor, bool argOtherReleased);
 
+        // Game thread, from NpcControl when a plugin releases argActor: the next player update ends every order CHIM
+        // holds on it, like the reset key but without a notice and without dropping other NPCs' offers. apply() also
+        // refuses new orders for it while NpcControl says it is released. False when orders are not available.
+        bool requestRelease(RE::Actor& argActor);
+
         // Game thread, from a CHIM window button: queues Wait or Follow (argVerb) for argActor as the
         // player's own order, as the original's buttons gave it, without asking the server. The actor
         // must pass the same checks as a Director scene order (managed in argSession, near, eligible,
@@ -258,6 +266,27 @@ namespace chim {
 
         // Hands a proven party member back to the stock follower package.
         void releaseForRecruitment(RE::Actor& argActor);
+
+        // Game thread: the pace of argActor's applied CHIM Follow or Follow Actor order, or nothing when it holds
+        // neither (an active follower on its own package holds no CHIM order). set_pace is offered only then.
+        std::optional<OrderQuest::Pace> followPace(RE::Actor& argActor);
+
+        // Game thread: sets the pace of that order's own slot packages. Returns the receipt reason: pace_set,
+        // unchanged (already that pace) or no_follow_order (the order ended or changed meanwhile).
+        const char* setFollowPace(RE::Actor& argActor, OrderQuest::Pace argPace);
+
+        // Game thread, SKSE save callback: writes one entry per slot holding a settled order (no
+        // cleanup, change or block pending), so loading this save keeps those NPCs sitting, sleeping,
+        // waiting or following. Nothing is written when no slot holds one.
+        void write(SKSE::SerializationInterface& argInterface);
+
+        // Game thread, SKSE load callback: reads the saved orders. They are taken back by the first
+        // player update after the load, once the world is replaced; any that no longer match the saved
+        // aliases are cleaned up as before.
+        void read(SKSE::SerializationInterface& argInterface, std::uint32_t argVersion, std::uint32_t argLength);
+
+        // Game thread, SKSE revert callback: drops the saved orders of the previous game.
+        void resetSaved();
 
     private:
         using Clock = std::chrono::steady_clock;
@@ -311,6 +340,36 @@ namespace chim {
             RE::FormID bedFormId = 0;
         };
 
+        // One order as the co-save holds it. FormIDs are load-order IDs; the point is alias 1's reference.
+        struct SavedOrder {
+            std::uint32_t slot = 0;
+            RE::FormID actor = 0;
+            RE::FormID point = 0;
+            // The point CHIM placed itself (Wait marker, ground seat, sleep anchor), or 0.
+            RE::FormID createdPoint = 0;
+            std::uint8_t mode = 0;
+            std::uint8_t flags = 0;
+            std::uint8_t seatKind = 0;
+            std::uint8_t reserved = 0;
+            float seatStartHours = -1.0f;
+        };
+        static_assert(sizeof(SavedOrder) == 24);
+        static constexpr std::uint8_t SAVED_SEAT = 1u << 0;
+        static constexpr std::uint8_t SAVED_SLEEP = 1u << 1;
+        static constexpr std::uint8_t SAVED_SLEEP_EXACT = 1u << 2;
+        static constexpr std::uint8_t SAVED_SLEEP_FALLBACK = 1u << 3;
+        static constexpr std::uint8_t SAVED_SLEEP_PROVEN = 1u << 4;
+        static constexpr std::uint8_t SAVED_RESUME_FOLLOW = 1u << 5;
+        static constexpr std::uint8_t SAVED_SEATED = 1u << 6;
+        static constexpr std::uint8_t SAVED_FOLLOWER_HELD = 1u << 7;
+
+        // True for an order that keeps its NPC where it is: Sit (also its Wait fallback), Sleep and Wait.
+        static bool staysInPlace(const ActiveOrder& argOrder);
+
+        // Game thread, in the first player update after a load replaced the world: takes back each
+        // saved order whose slot's aliases still hold it (OrderQuest::adopt()). The rest stay in cleanup.
+        void restoreSaved();
+
         // A change of order whose old order is still being released; game thread only.
         struct Transition {
             CompanionOrderCommand command;
@@ -328,7 +387,8 @@ namespace chim {
             bool cleanup = false;
             // A release found state CHIM did not write; the slot stays unused until the next load.
             bool blocked = false;
-            // The Sit order being applied replaces a Follow order, so the NPC follows again when it stands up.
+            // The Sit order being applied replaces a Follow order, or a Sit that did, so the NPC follows again
+            // when it stands up.
             bool sitResumesFollow = false;
             // An explicit release that turned the mode off and still has cleanup left. Settled when that cleanup ends.
             std::optional<ActionReceipt> releaseReceipt;
@@ -341,10 +401,23 @@ namespace chim {
             std::uint64_t sleepGeneration = 0;
             bool sleepProven = false;
             Clock::time_point sleepProofDeadline{};
+            // CHIM set WaitingForPlayer on this follower for a stay-in-place order (Sit, Sleep, Wait), so
+            // follower frameworks (Nether's Follower Framework, the stock follower) neither warp it to the
+            // player nor pull it along. Cleared again when the order ends or turns into Follow.
+            bool followerHeld = false;
+            RE::ObjectRefHandle heldActor;
+            RE::FormID heldFormId = 0;
 
             // True while the slot holds, changes or cleans up an order, or cannot be used.
             bool busy() const { return active || transition || cleanup || blocked; }
         };
+
+        // A follower (player teammate or current follower) given a stay-in-place order is marked as
+        // waiting (WaitingForPlayer 1) when it was not already, so follower frameworks leave it there.
+        void holdFollower(Slot& argSlot, RE::Actor& argActor);
+
+        // Undoes holdFollower(): WaitingForPlayer goes back to 0 when CHIM set it and it is still 1.
+        void releaseFollower(Slot& argSlot);
 
         // The slot whose order or pending change names argActor (argFormId), or nullptr.
         Slot* slotOf(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
@@ -423,8 +496,8 @@ namespace chim {
 
         // Ends every order, pending change and alias CHIM holds on the NPC argActor (argFormId) names,
         // and lets its AI choose its own package again; the reset key's work on the player update.
-        // argOtherReleased counts for the notice (see requestReset).
-        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased);
+        // argOtherReleased counts for the notice (see requestReset). argQuiet (a plugin's release) shows none.
+        void reset(const RE::ObjectRefHandle& argActor, RE::FormID argFormId, bool argOtherReleased, bool argQuiet = false);
         // Halt AI Actions' work on the player update: ends the order or pending change of every slot and
         // shows one notice with how many NPCs were released.
         void halt();
@@ -448,10 +521,15 @@ namespace chim {
         // for one slot.
         void supervise(Slot& argSlot, RE::PlayerCharacter& argPlayer);
 
-        // Sends the bound argActor of argSlot to its next place to sit, in order: the nearest free seat
-        // to the player not tried yet (up to [Seat] MaxAttempts), a ground seat where it stands, then
-        // waiting there. Alias 1 must be empty. False when OrderQuest refused every step it tried.
+        // Sends the bound argActor of argSlot to its next place to sit, in order: the seat it already sits
+        // on unless a free one is nearer to the player, the nearest free seat to the player not tried yet
+        // (up to [Seat] MaxAttempts), a ground seat where it stands, then waiting there. Alias 1 must be
+        // empty. False when OrderQuest refused every step it tried.
         bool seatNext(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
+
+        // True when argActor, seated by argSlot's Sit order, could take a free seat nearer to argPlayer.
+        // Seats that could not be reached lately do not count.
+        bool closerSeatFree(Slot& argSlot, RE::Actor& argActor, RE::PlayerCharacter& argPlayer);
 
         // One check of argSlot's active Sit order: keeps it, moves the NPC to its next seat, or ends it
         // (and goes back to Follow when the NPC was following before it sat down).
@@ -483,6 +561,9 @@ namespace chim {
             bool otherReleased = false;
         };
         std::optional<ResetRequest> resetRequest;
+        // NPCs a plugin released (requestRelease), until the player update ends their orders without a notice.
+        // Bounded by NpcControl::MAX_RELEASED.
+        std::vector<ResetRequest> releaseRequests;
         std::atomic_bool resetQueued{false};
         // Halt AI Actions asked to end every order; the player update does it with halt().
         std::atomic_bool haltQueued{false};
@@ -497,6 +578,8 @@ namespace chim {
 
         // Game thread only.
         std::uint64_t lastGeneration = 0;
+        // The orders the loaded save's co-save holds, until the first player update takes them back.
+        std::vector<SavedOrder> savedOrders;
         Clock::time_point nextCheck;
     };
 }

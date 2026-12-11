@@ -1,6 +1,8 @@
 // Book reads. See BookReads.h.
 
 #include "features/books/BookReads.h"
+
+#include "features/bgl/BglLetterNotes.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
@@ -111,6 +113,8 @@ namespace chim {
         }
         if (!session || !recorded) {
             spdlog::info("narrator_book_refused reason=not_recorded");
+            // The press happens in the book menu, so the reason is a short notice; requestBook gives its own.
+            RE::DebugNotification("CHIM: This book is not recorded yet. Close it, open it again and wait a moment.", nullptr, false);
             return true;
         }
         if (NarratorDialogue::requestBook(*session, rid)) {
@@ -144,7 +148,15 @@ namespace chim {
             return;
         }
         const bool fromWorld = RE::BookMenu::GetTargetReference() != nullptr;
-        const auto title = Text::from(book->GetName());
+        // The name the player sees: a letter note carries its letter's title, not the book's own name.
+        const auto title = BglLetterNotes::openBookTitle(*book);
+        // A letter note first opens with the note's own text and closes to reopen with the letter; only
+        // the reopened one is reported, with the letter's text.
+        std::string letterBody;
+        const auto  opening = BglLetterNotes::get().onBookOpened(*book, title, letterBody);
+        if (opening == BglLetterNotes::Opening::REPLACING) {
+            return;
+        }
         // Read once: a revoke after this check must still withdraw the queued read.
         const auto originEpoch = LoadEpoch::ready();
         if (title.empty() || originEpoch == 0 || SaveState::playthroughId().empty()) {
@@ -152,7 +164,11 @@ namespace chim {
         }
 
         RE::BSString content;
-        book->GetDescription(content, book);
+        if (opening == BglLetterNotes::Opening::LETTER) {
+            content = letterBody.c_str();
+        } else {
+            book->GetDescription(content, book);
+        }
         nlohmann::json details = {{"rid", ReferenceResolver::toRid(book->GetFormID())}, {"kind", book->IsNoteScroll() ? "note" : "book"},
             {"title", title}, {"content", Text::limit(Text::from(content.c_str()), MAX_CONTENT_LENGTH)}};
         if (book->TeachesSpell()) {

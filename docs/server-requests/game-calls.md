@@ -58,6 +58,8 @@ Error codes: `unknown_method`, `bad_params`, `actor_not_found`, `not_in_game`
 | `ai_quest.progress.advance` | game thread, bound | `QuestProgressRpc` → `QuestProgress::advance` |
 | `quests.active.get` | game thread, bound | `ActiveQuestsRpc` → `QuestJournal::readActive` |
 | `book.lookup` | game thread | `BookLookupRpc` |
+| `ai_quest.assets.sync` | game thread | `QuestAssets` → places an AI quest step's NPCs, items and letters (see `docs/design/quest-assets.md`) |
+| `ai_quest.assets.retain` | game thread | `QuestAssets` → deletes the world objects of quests no longer activated |
 
 `ActorInventory` is the generic reader: it knows nothing about calls or
 sockets, so a later inventory sync can reuse it. Gold is reported apart, and
@@ -112,10 +114,15 @@ repeats `"query": true` on every successful outcome (`found`, `missing`,
 The reader inventory is walked first, then the player. Only a book or note
 with a positive count and a name is eligible. Items that are not books or
 notes are ignored, so a query does not return `nonbook`. No world reference
-and no global form lookup is used. The name is the base object's name, the
-same name the exact search compares. Spaces, tabs and line breaks at either
-end of the admitted text and of that name are ignored for the exact compare
-only. Exact name matches are preferred to word matches, and those exact
+and no global form lookup is used. A held entry answers to two names: its
+inventory display name (the name the dialogue inventory shows, such as a quest
+or custom name) and its base object name. Both the exact search and the query
+compare against either one. Spaces, tabs and line breaks at either end, and a
+leading read marker (any "*" characters and the spaces after them, which
+book-tracking mods add to books the player has read), are ignored on both the
+requested title and the held names. The `book.title` in a `found` answer is the
+base name without that marker. Each lookup logs one `book_lookup` line with the
+requested title, outcome, the matched name and up to 12 held book names. Exact name matches are preferred to word matches, and those exact
 matches must still be one base FormID. When no exact name matches, the text
 is split into words on every byte that is not an ASCII
 letter or digit. The words "a", "aloud", "an", "book", "can", "could", "it",

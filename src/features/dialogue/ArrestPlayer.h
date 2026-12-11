@@ -81,8 +81,9 @@ namespace chim {
         // Game thread. The arrest dialog answered. Dismiss, a stale token, or a failed recheck changes nothing.
         static void onAnswer(std::uint64_t argToken, std::uint64_t argEpoch, ConfirmationView::ArrestAnswer argAnswer);
 
-        // Qualified thread. Last check before SetPlayerEnemy and StartCombat. True only once for this token.
-        // An unqualified call settles the exact unclaimed token, closes the dialog, and does not read the actors.
+        // Any thread. Last check before SetPlayerEnemy and StartCombat. True only once for this token.
+        // Off the game thread only the state checks and the FormIDs are compared; the answer read the actors, the
+        // bounty and the hostility baseline on the game thread just before it queued the helper.
         bool beginResist(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken);
 
         // Qualified thread. SetPlayerEnemy and StartCombat have returned. Reads hostility and the guard's target
@@ -182,6 +183,10 @@ namespace chim {
 
         // Game thread: Submit or Resist after the dialog's token matched.
         void answer(std::uint64_t argToken, std::uint64_t argEpoch, ConfirmationView::ArrestAnswer argAnswer);
+
+        // Any thread. beginResist for a call outside the game thread. Reads no live engine state. A refused
+        // token is settled and its dialog closed.
+        bool beginResistOffGameThread(RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction, const std::string& argToken);
 
         // Game thread. SendPlayerToJail for a claim that just passed its last check.
         void submit(Pending argPending);

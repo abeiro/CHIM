@@ -369,6 +369,10 @@ namespace chim {
                 return;
             }
             pending.token = Uuid::random();
+            // begin reads this again when it runs on the game thread. Otherwise this is the reading before Spell.Cast.
+            if (pending.actorTarget) {
+                pending.effectBaseline = readEffectBaseline(target, pending.targetFormId, pending.targetHandle, pending.spellFormId);
+            }
             bool armed = false;
             {
                 std::lock_guard lock(mutex);
@@ -482,37 +486,16 @@ namespace chim {
     }
 
     bool CastSpellExecute::begin(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken) {
-        // Qualified thread. One token, one acceptance. The helper's next call is Spell.Cast only when this returns true.
-        // An unqualified call does not read the caster, spell or target. The receipt stays the failed pair, and the
-        // log records the thread. The capture claim is released. Spell.Cast does not run.
+        // One token, one acceptance. The helper's next call is Spell.Cast only when this returns true.
+        // The claim, connection, load and FormIDs are checked on any thread. The caster, spell and target are
+        // read again only on the game thread.
         if (argToken.empty()) {
             return false;
         }
-        if (!ActorCondition::onMainThread()) {
-            Ended dropped;
-            bool loaded = false;
-            {
-                std::lock_guard lock(mutex);
-                if (!watch || watch->token != argToken || watch->issued || watch->returned) {
-                    return false;
-                }
-                loaded = LoadEpoch::matches(watch->session);
-                dropped.taken = true;
-                dropped.releaseClaim = true;
-                dropped.messageId = watch->messageId;
-                dropped.selection = watch->selection;
-                dropped.reason = loaded ? CastSpellReceipt::REASON_FAILED : "load";
-                dropped.outcome = loaded ? ActionReceipts::Outcome::FAILED : ActionReceipts::Outcome::UNKNOWN;
-                dropped.receipt = std::move(watch->receipt);
-                watch.reset();
-                observing.store(false, std::memory_order_relaxed);
-            }
-            if (loaded) {
-                spdlog::info("cast_known_spell_rejected message_id={} reason=not_game_thread", dropped.messageId);
-            }
-            finish(std::move(dropped));
-            return false;
-        }
+        // Papyrus registration does not keep this native on the game thread (see EquipGear::begin). The request task
+        // read the caster, spell, target and effect baseline on the game thread just before it queued the helper,
+        // so off that thread only the state checks and the FormIDs are compared here.
+        const bool onMain = ActorCondition::onMainThread();
         Watch armed;
         Ended dropped;
         {
@@ -525,9 +508,10 @@ namespace chim {
                 CastSpellCapture::get().holds(watch->session, watch->chainId, watch->connection, watch->messageId, watch->actorId,
                     watch->characterId);
             const bool sameCaster = argCaster && argCaster->GetFormID() == watch->actorId &&
-                argCaster->GetHandle().native_handle() == watch->nativeHandle;
+                (!onMain || argCaster->GetHandle().native_handle() == watch->nativeHandle);
             const bool sameSpell = argSpell && argSpell->GetFormID() == watch->spellFormId;
-            const bool sameTarget = targetReady(argTarget, watch->targetFormId, watch->targetHandle);
+            const bool sameTarget = onMain ? targetReady(argTarget, watch->targetFormId, watch->targetHandle) :
+                argTarget && argTarget->GetFormID() == watch->targetFormId;
             if (!bound || !LoadEpoch::matches(watch->session)) {
                 // A reconnect or a load stops the cast. A delivered message is not reported as cancelled.
                 dropped.taken = true;
@@ -539,7 +523,7 @@ namespace chim {
                 dropped.receipt = std::move(watch->receipt);
                 watch.reset();
                 observing.store(false, std::memory_order_relaxed);
-            } else if (const char* block = argCaster ? casterBlock(*argCaster) : nullptr) {
+            } else if (const char* block = onMain && argCaster ? casterBlock(*argCaster) : nullptr) {
                 dropped.taken = true;
                 dropped.releaseClaim = true;
                 dropped.messageId = watch->messageId;
@@ -549,9 +533,9 @@ namespace chim {
                 dropped.receipt = std::move(watch->receipt);
                 watch.reset();
                 observing.store(false, std::memory_order_relaxed);
-            } else if (!sameCaster || !sameTarget || !sameSpell || !argCaster || !argSpell ||
-                !casterReady(*argCaster, watch->session, watch->ownerRid, watch->characterId, watch->nativeHandle) ||
-                !spellReady(*argSpell, watch->delivery) || !argCaster->HasSpell(argSpell)) {
+            } else if (!sameCaster || !sameTarget || !sameSpell ||
+                (onMain && (!casterReady(*argCaster, watch->session, watch->ownerRid, watch->characterId, watch->nativeHandle) ||
+                    !spellReady(*argSpell, watch->delivery) || !argCaster->HasSpell(argSpell)))) {
                 dropped.taken = true;
                 dropped.releaseClaim = true;
                 dropped.messageId = watch->messageId;
@@ -559,9 +543,9 @@ namespace chim {
                 dropped.outcome = ActionReceipts::Outcome::REFUSED;
                 if (!sameTarget) {
                     dropped.reason = CastSpellReceipt::REASON_UNREACHABLE;
-                } else if (!argCaster || !argSpell || !sameSpell || !argCaster->HasSpell(argSpell)) {
+                } else if (!argCaster || !sameSpell || (onMain && !argCaster->HasSpell(argSpell))) {
                     dropped.reason = CastSpellReceipt::REASON_UNKNOWN_SPELL;
-                } else if (!spellReady(*argSpell, watch->delivery)) {
+                } else if (onMain && !spellReady(*argSpell, watch->delivery)) {
                     dropped.reason = CastSpellReceipt::REASON_DELIVERY;
                 } else {
                     dropped.outcome = ActionReceipts::Outcome::FAILED;
@@ -581,9 +565,10 @@ namespace chim {
             return false;
         }
         // The baseline is taken before Spell.Cast. An effect already present cannot prove this cast.
-        const auto baseline = armed.actorTarget
+        // Off the game thread the one the request task read is kept.
+        const auto baseline = onMain && armed.actorTarget
             ? readEffectBaseline(argTarget, armed.targetFormId, armed.targetHandle, armed.spellFormId)
-            : EffectBaseline::Unread;
+            : armed.effectBaseline;
         bool accepted = false;
         {
             std::lock_guard lock(mutex);
@@ -594,6 +579,9 @@ namespace chim {
         }
         if (!accepted) {
             return false;
+        }
+        if (!onMain) {
+            spdlog::info("cast_known_spell_begin_off_game_thread message_id={} checked_by=request", armed.messageId);
         }
         const char* baselineName = "unread";
         if (baseline == EffectBaseline::Absent) {

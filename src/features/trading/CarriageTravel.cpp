@@ -49,8 +49,6 @@ namespace chim {
                     return "cancelled";
                 case CarriageTravel::Result::UNKNOWN:
                     return "unknown";
-                case CarriageTravel::Result::NOT_GAME_THREAD:
-                    return "not_game_thread";
             }
             return "unknown";
         }
@@ -499,37 +497,37 @@ namespace chim {
     }
 
     bool CarriageTravel::beginHireCarriageTravel(RE::Actor* argDriver, RE::TESObjectREFR* argDestination, const std::string& argToken) {
-        // Qualified thread. The live reads happen before the lock. The lock only accepts the frozen trip once.
-        // An unqualified call does not read the driver or marker. It closes this exact unissued token.
-        if (argToken.empty()) {
+        // One acceptance of the frozen trip. On the game thread the live reads happen again before the lock.
+        // Papyrus registration does not keep this native there (see EquipGear::begin). dispatch() read the driver,
+        // marker, origin, calendar and menus on the game thread just before it queued the helper, so off that
+        // thread only the state checks and the FormIDs are compared, and the origin it froze is kept.
+        if (argToken.empty() || !argDriver || !argDestination) {
             return false;
         }
         if (!ActorCondition::onMainThread()) {
-            Result result = Result::NOT_GAME_THREAD;
+            Result result = Result::REFUSED;
             {
                 std::lock_guard lock(mutex);
                 if (!trip || trip->token != argToken || trip->beginDecided || trip->closing || trip->begun) {
                     return false;
                 }
+                trip->beginDecided = true;
+                const auto now = Clock::now();
+                if (!trip->cancelled && now < trip->deadline && LoadEpoch::matches(trip->session) && sameConnection(trip->kind, trip->connection) &&
+                    argDriver->GetFormID() == trip->driverId && argDestination->GetFormID() == trip->markerId) {
+                    trip->begun = true;
+                    trip->deadline = now + PROOF_WAIT;
+                    trip->loadingLimit = now + std::chrono::minutes(10);
+                    spdlog::info("hire_carriage_begin_off_game_thread token={} checked_by=dispatch", argToken);
+                    return true;
+                }
+                trip->closing = true;
                 if (trip->cancelled) {
                     result = Result::CANCELLED;
-                } else if (!LoadEpoch::matches(trip->session)) {
-                    result = Result::REFUSED;
                 }
-                trip->beginDecided = true;
-                trip->closing = true;
             }
-            const char* reason = "not_game_thread";
-            if (result == Result::CANCELLED) {
-                reason = "cancelled";
-            } else if (result == Result::REFUSED) {
-                reason = "load";
-            }
-            spdlog::info("hire_carriage_begin_refused token={} reason={}", argToken, reason);
+            spdlog::info("hire_carriage_begin_refused token={} reason={}", argToken, result == Result::CANCELLED ? "cancelled" : "stale");
             finish(argToken, result);
-            return false;
-        }
-        if (!argDriver || !argDestination) {
             return false;
         }
         const auto driverId = argDriver->GetFormID();

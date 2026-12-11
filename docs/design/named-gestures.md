@@ -24,7 +24,7 @@ The speech loop already watches the line. The first time that loop sees the audi
 
 Skyrim starts the idle. An installed animation replacer can choose an alternate clip using actor and context rules. The shipped record remains the trigger.
 
-VR does not play a gesture.
+VR plays gestures too: `SetupSpecialIdle` and `CanUseIdle` have VR addresses (see vr.md).
 
 ## Not verified
 

@@ -2,29 +2,45 @@
 
 #include "skyrim/Papyrus.h"
 
+#include "features/interact/InteractExecutors.h"
+
 #include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglLetterCourier.h"
+#include "features/bgl/BglLetterNotes.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/GiveGoldTo.h"
 #include "features/dialogue/GiveItemTo.h"
+#include "features/dialogue/TakeHeldItem.h"
+#include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
+#include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/ArrestPlayer.h"
+#include "features/dialogue/OpenMic.h"
+#include "features/dialogue/PushToTalk.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/CarriageTravel.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
-#include "features/dialogue/Toast.h"
 #include "features/interact/PluginActions.h"
+#include "features/dialogue/CombatActions.h"
 #include "features/speech/BFA_API.h"
+#include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
+#include "features/extensions/ExtensionApi.h"
+#include "features/factions/FactionExport.h"
+#include "features/extensions/NpcOverrides.h"
+#include "skyrim/DeprecatedNatives.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -39,6 +55,8 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <optional>
+#include <vector>
 #include <cctype>
 #include <format>
 #include <regex>
@@ -310,15 +328,19 @@ namespace {
         T (*read)(const chim::Config&);
     };
 
+    // The keys come from Config::key, the codes in use now, which setConfigKey may have changed.
     constexpr ReadableSetting<float> NUMBER_SETTINGS[] = {
-        {"Chat.ToggleKey", [](const chim::Config& argConfig) { return argConfig.chatToggleKey; }},
-        {"Utilities.ToggleKey", [](const chim::Config& argConfig) { return argConfig.utilitiesToggleKey; }},
-        {"Menu.ToggleKey", [](const chim::Config& argConfig) { return argConfig.menuToggleKey; }},
-        {"Chat.ContextKey", [](const chim::Config& argConfig) { return argConfig.chatContextKey; }},
-        {"Voice.PushToTalkKey", [](const chim::Config& argConfig) { return argConfig.voice.pushToTalkKey; }},
-        {"Soulgaze.Key", [](const chim::Config& argConfig) { return argConfig.soulgazeKey; }},
-        {"Npcs.ActivateKey", [](const chim::Config& argConfig) { return argConfig.npcActivateKey; }},
-        {"Npcs.ResetKey", [](const chim::Config& argConfig) { return argConfig.npcResetKey; }},
+        {"Chat.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::ChatToggle)); }},
+        {"Utilities.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::UtilitiesToggle)); }},
+        {"Menu.ToggleKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::MenuToggle)); }},
+        {"Chat.ContextKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::ChatContext)); }},
+        {"Voice.PushToTalkKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::PushToTalk)); }},
+        {"Voice.OpenMicKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::OpenMic)); }},
+        {"Soulgaze.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Soulgaze)); }},
+        {"Npcs.ActivateKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcActivate)); }},
+        {"Npcs.ResetKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcReset)); }},
+        {"Interact.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Interact)); }},
+        {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
@@ -339,10 +361,13 @@ namespace {
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
         {"Dialogue.RechatOffWhileSneaking", [](const chim::Config& argConfig) { return argConfig.rechatOffWhileSneaking; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
+        {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
+        {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
 
     constexpr ReadableSetting<std::string> TEXT_SETTINGS[] = {
-        {"Dialogue.RechatMode", [](const chim::Config& argConfig) { return argConfig.rechatMode; }},
+        // The mode in use now: the chat's Rechat control and the MCM change it while the game runs.
+        {"Dialogue.RechatMode", [](const chim::Config&) { return std::string(chim::DialogueResults::rechatMode()); }},
         {"Connection.ApiUrl", [](const chim::Config& argConfig) { return argConfig.apiUrl; }},
         {"Connection.SocketUrl", [](const chim::Config& argConfig) { return argConfig.socketUrl; }},
     };
@@ -374,6 +399,64 @@ namespace {
         }
         spdlog::warn("papyrus_config_read_refused kind={} setting={}", argKind, argName);
         return argFallback;
+    }
+
+    // Settings the MCM saved to chim.ini this session, by allowlisted name. They apply the next time the
+    // game starts; until then the getters report the saved value, so the MCM shows what was chosen.
+    template <class T>
+    class SavedValues {
+    public:
+        std::optional<T> find(std::string_view argName) {
+            std::lock_guard lock(mutex);
+            for (const auto& [name, value] : values) {
+                if (sameName(name, argName)) {
+                    return value;
+                }
+            }
+            return std::nullopt;
+        }
+
+        void store(std::string_view argName, T argValue) {
+            std::lock_guard lock(mutex);
+            const auto saved = std::ranges::find_if(values, [argName](const auto& argEntry) { return argEntry.first == argName; });
+            if (saved != values.end()) {
+                saved->second = std::move(argValue);
+            } else {
+                values.emplace_back(std::string(argName), std::move(argValue));
+            }
+        }
+
+    private:
+        std::mutex                              mutex;
+        std::vector<std::pair<std::string, T>> values;
+    };
+
+    SavedValues<bool>        savedFlags;
+    SavedValues<float>       savedNumbers;
+    SavedValues<std::string> savedTexts;
+
+    // The built-in values, which chim.dll uses when chim.ini does not set a setting.
+    const chim::Config& builtInConfig() {
+        static const chim::Config defaults{};
+        return defaults;
+    }
+
+    // Rechat modes the server accepts, as chim.ini writes them; load and DialogueResults use the lower-case name.
+    constexpr std::array<std::string_view, 5> RECHAT_MODE_NAMES = {"Off", "Tight", "Conversational", "Group", "Random"};
+
+    // Writes one allowlisted setting ("Section.Key") to chim.ini.
+    bool writeSetting(std::string_view argName, std::string_view argValue) {
+        const auto dot = argName.find('.');
+        return chim::Config::writeIniValue(argName.substr(0, dot), argName.substr(dot + 1), argValue);
+    }
+
+    std::string trimmed(std::string_view argText) {
+        const auto first = argText.find_first_not_of(" \t");
+        if (first == std::string_view::npos) {
+            return {};
+        }
+        const auto last = argText.find_last_not_of(" \t");
+        return std::string(argText.substr(first, last - first + 1));
     }
 
     // Last check before CHIM_Helpers.RentRoomGrant changes the bed. False must leave the bed alone.
@@ -444,6 +527,18 @@ namespace {
 }
 
 namespace chim {
+    namespace {
+        // Old and new names of the CHIM_Functions integration natives, for their deprecation warnings.
+        constexpr char OLD_SEND_CONTEXT_EVENT[] = "CHIM_Functions.sendContextEvent";
+        constexpr char NEW_SEND_CONTEXT_EVENT[] = "CHIM_API.SendContextEvent";
+        constexpr char OLD_REQUEST_COMMENT[] = "CHIM_Functions.requestExtensionComment";
+        constexpr char NEW_REQUEST_COMMENT[] = "CHIM_API.RequestComment";
+        constexpr char OLD_SET_MOUTH_BUSY[] = "CHIM_Functions.setMouthBusy";
+        constexpr char NEW_SET_MOUTH_BUSY[] = "CHIM_API.SetMouthBusy";
+        constexpr char OLD_IS_MOUTH_BUSY[] = "CHIM_Functions.isMouthBusy";
+        constexpr char NEW_IS_MOUTH_BUSY[] = "CHIM_API.IsMouthBusy";
+    }
+
     // Hands registerFunctions to SKSE, which calls it once the Papyrus virtual machine exists.
     bool Papyrus::install() {
         const auto* papyrus = SKSE::GetPapyrusInterface();
@@ -477,19 +572,24 @@ namespace chim {
         argVm->RegisterFunction("beginApproachClear", SCRIPT_NAME, beginApproachClear, false);
         argVm->RegisterFunction("finishApproachClear", SCRIPT_NAME, finishApproachClear, false);
         argVm->RegisterFunction("notifyComeCloser", SCRIPT_NAME, notifyComeCloser, false);
+        argVm->RegisterFunction("notifyCombatAction", SCRIPT_NAME, notifyCombatAction, false);
         argVm->RegisterFunction("comeCloserCurrent", SCRIPT_NAME, comeCloserCurrent, false);
         argVm->RegisterFunction("notifyGiveGold", SCRIPT_NAME, notifyGiveGold, false);
         argVm->RegisterFunction("giveGoldCurrent", SCRIPT_NAME, giveGoldCurrent, false);
-        argVm->RegisterFunction("toastCurrent", SCRIPT_NAME, toastCurrent, false);
-        argVm->RegisterFunction("toastMayRelease", SCRIPT_NAME, toastMayRelease, false);
-        argVm->RegisterFunction("toastStopOwned", SCRIPT_NAME, toastStopOwned, false);
-        argVm->RegisterFunction("noteToastIdle", SCRIPT_NAME, noteToastIdle, false);
-        argVm->RegisterFunction("notifyToast", SCRIPT_NAME, notifyToast, false);
+        argVm->RegisterFunction("notifyTakeHeldItem", SCRIPT_NAME, notifyTakeHeldItem, false);
+        argVm->RegisterFunction("takeHeldItemCurrent", SCRIPT_NAME, takeHeldItemCurrent, false);
+        argVm->RegisterFunction("notifyPickUpItem", SCRIPT_NAME, notifyPickUpItem, false);
+        argVm->RegisterFunction("pickUpItemCurrent", SCRIPT_NAME, pickUpItemCurrent, false);
+        argVm->RegisterFunction("letterCourierCurrent", SCRIPT_NAME, letterCourierCurrent, false);
+        argVm->RegisterFunction("letterCourierArrived", SCRIPT_NAME, letterCourierArrived, false);
+        argVm->RegisterFunction("letterCourierFailed", SCRIPT_NAME, letterCourierFailed, false);
+        argVm->RegisterFunction("letterNoteHandedOff", SCRIPT_NAME, letterNoteHandedOff, false);
+        argVm->RegisterFunction("letterNoteFailed", SCRIPT_NAME, letterNoteFailed, false);
         argVm->RegisterFunction("inspectApproachCurrent", SCRIPT_NAME, inspectApproachCurrent, false);
         argVm->RegisterFunction("beginEquipGear", SCRIPT_NAME, beginEquipGear, false);
         argVm->RegisterFunction("beginOpenInventory", SCRIPT_NAME, beginOpenInventory, false);
         argVm->RegisterFunction("beginTraining", SCRIPT_NAME, beginTraining, false);
-        // Room callbacks stay on the game thread. The notes only queue proof for the player update.
+        // Room callbacks may run on a VM thread. The notes only queue proof for the player update.
         argVm->RegisterFunction("beginRentRoomGrant", SCRIPT_NAME, beginRentRoomGrant, false);
         argVm->RegisterFunction("noteRentRoomGrant", SCRIPT_NAME, noteRentRoomGrant, false);
         argVm->RegisterFunction("beginRentRoomRollback", SCRIPT_NAME, beginRentRoomRollback, false);
@@ -509,15 +609,43 @@ namespace chim {
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
         argVm->RegisterFunction("getConfigFlag", SCRIPT_NAME, getConfigFlag, true);
         argVm->RegisterFunction("getConfigText", SCRIPT_NAME, getConfigText, true);
+        // Writers run on the game thread, like the input sinks and the views they change.
+        argVm->RegisterFunction("setConfigKey", SCRIPT_NAME, setConfigKey, false);
+        argVm->RegisterFunction("getConfigKeyDefault", SCRIPT_NAME, getConfigKeyDefault, true);
+        argVm->RegisterFunction("setConfigFlag", SCRIPT_NAME, setConfigFlag, false);
+        argVm->RegisterFunction("getConfigFlagDefault", SCRIPT_NAME, getConfigFlagDefault, true);
+        argVm->RegisterFunction("setConfigNumber", SCRIPT_NAME, setConfigNumber, false);
+        argVm->RegisterFunction("getConfigNumberDefault", SCRIPT_NAME, getConfigNumberDefault, true);
+        argVm->RegisterFunction("setConfigText", SCRIPT_NAME, setConfigText, false);
+        argVm->RegisterFunction("getConfigTextDefault", SCRIPT_NAME, getConfigTextDefault, true);
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
-        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy.
-        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME, sendContextEvent, false);
-        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, setMouthBusy, true);
-        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, isMouthBusy, true);
-        // Plugin actions are a separate script. Dialogue actions stay on CHIM_Functions.
+        // The faction export's state is kept on the game thread, so these are not callable from tasklets.
+        argVm->RegisterFunction("startFactionExport", SCRIPT_NAME, startFactionExport, false);
+        argVm->RegisterFunction("getFactionExportProgress", SCRIPT_NAME, getFactionExportProgress, false);
+        argVm->RegisterFunction("getFactionExportMessage", SCRIPT_NAME, getFactionExportMessage, false);
+        // The integration natives are CHIM_API's now; the CHIM_Functions names stay as aliases that warn once per load.
+        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy and
+        // queue a post.
+        argVm->RegisterFunction("SendContextEvent", ExtensionApi::SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("RequestComment", ExtensionApi::SCRIPT_NAME, requestComment, false);
+        argVm->RegisterFunction("RequestCommentInCombat", ExtensionApi::SCRIPT_NAME, requestCommentInCombat, false);
+        argVm->RegisterFunction("SetMouthBusy", ExtensionApi::SCRIPT_NAME, setMouthBusy, true);
+        argVm->RegisterFunction("IsMouthBusy", ExtensionApi::SCRIPT_NAME, isMouthBusy, true);
+        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME,
+            DeprecatedAlias<&Papyrus::sendContextEvent, OLD_SEND_CONTEXT_EVENT, NEW_SEND_CONTEXT_EVENT>::call, false);
+        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME,
+            DeprecatedAlias<&Papyrus::requestExtensionComment, OLD_REQUEST_COMMENT, NEW_REQUEST_COMMENT>::call, false);
+        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::setMouthBusy, OLD_SET_MOUTH_BUSY, NEW_SET_MOUTH_BUSY>::call, true);
+        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::isMouthBusy, OLD_IS_MOUTH_BUSY, NEW_IS_MOUTH_BUSY>::call, true);
+        argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
+        // The rest of CHIM_API (overrides, release, confirmation, extension status, actor state, action results).
+        ExtensionApi::bind(argVm);
+        // Plugin actions are a separate script, also bound under CHIM_API. Dialogue actions stay on CHIM_Functions.
         PluginActions::get().bind(argVm);
+        // The free-text Interact executors' engine helpers are their own script.
+        InteractExecutors::bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
         return true;
     }
@@ -532,7 +660,8 @@ namespace chim {
             return;
         }
         constexpr std::int32_t NO_ANIMATION = 0;
-        constexpr std::int32_t MOVE_HEAD = 1;
+        // HeadTracking owns the look-at, so the helper leaves the head alone.
+        constexpr std::int32_t MOVE_HEAD = 0;
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
         // MakeFunctionArguments takes values, not const references, so the constants are copied.
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argListener), std::int32_t{NO_ANIMATION}, std::int32_t{MOVE_HEAD});
@@ -562,6 +691,19 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ClearLookAt", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ClearLookAt", HELPERS_SCRIPT);
+        }
+    }
+
+    void Papyrus::lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken) {
+        // The VM takes the arguments; the helper checks the token again when it runs.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argTarget || argNpc->IsPlayerRef()) {
+            return;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), std::int32_t{argToken});
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LookAtTracked", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LookAtTracked", HELPERS_SCRIPT);
         }
     }
 
@@ -611,6 +753,115 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::takeHeldItemFromPlayer(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
+        // The helper walks if needed, plays IdleTake, then calls notifyTakeHeldItem. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argPlayer || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "TakeHeldItemFromPlayer", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=TakeHeldItemFromPlayer", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::pickUpLooseItem(RE::Actor* argNpc, RE::TESObjectREFR* argItem, const std::string& argToken) {
+        // The helper walks if needed, plays IdleTake, then calls notifyPickUpItem. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argItem || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argItem), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PickUpLooseItem", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=PickUpLooseItem", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::letterCourierTrip(RE::Actor* argPlayer, RE::TESNPC* argBase, const std::string& argName, float argDistance, const std::string& argToken) {
+        // The helper places, walks and removes the courier, and reports back through the letterCourier natives.
+        // False means no report will come, so the caller charges without a courier.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argPlayer || !argBase || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argPlayer), std::move(argBase), RE::BSFixedString(argName), std::move(argDistance),
+            RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterCourierTrip", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LetterCourierTrip", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::letterNoteToCourier(RE::TESObjectBOOK* argNote, const std::string& argTitle, const std::string& argToken) {
+        // The helper places and hands over the note, and reports back through the letterNote natives.
+        // False means no report will come.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNote || argTitle.empty() || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNote), RE::BSFixedString(argTitle), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "LetterNoteToCourier", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=LetterNoteToCourier", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::questAssetGive(RE::TESBoundObject* argBase, std::int32_t argCount, const std::string& argName) {
+        // The helper gives the item; nothing reports back. False means it will not run.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argBase || argCount < 1) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* form = static_cast<RE::TESForm*>(argBase);
+        auto* args = RE::MakeFunctionArguments(std::move(form), std::int32_t{argCount}, RE::BSFixedString(argName));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "QuestAssetGive", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=QuestAssetGive", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::questAssetDelete(RE::TESObjectREFR* argReference) {
+        // Papyrus Delete keeps the reference until it is no longer seen, so nothing vanishes in view.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argReference) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argReference));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "QuestAssetDelete", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=QuestAssetDelete", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken) {
+        // The helper changes the game and calls notifyCombatAction. False means that call will not happen.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argFunction || !argNpc || !argTarget || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, argFunction, args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function={}", HELPERS_SCRIPT, argFunction);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
         // The helper measures or walks, then calls notifyComeCloser. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -621,22 +872,6 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ComeCloser", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ComeCloser", HELPERS_SCRIPT);
-            return false;
-        }
-        return true;
-    }
-
-    bool Papyrus::toast(RE::Actor* argNpc, const std::string& argToken) {
-        // The helper requests the idles and calls notifyToast. False means that call will not happen.
-        // A queued call is not evidence that either idle finished.
-        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-        if (!vm || !argNpc || argToken.empty()) {
-            return false;
-        }
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
-        auto* args = RE::MakeFunctionArguments(std::move(argNpc), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "Toast", args, noResult)) {
-            spdlog::warn("papyrus_call_failed script={} function=Toast", HELPERS_SCRIPT);
             return false;
         }
         return true;
@@ -683,7 +918,7 @@ namespace chim {
     }
 
     bool Papyrus::beginTraining(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Game.ShowTrainingMenu.
+        // Any thread. The claim is the last check before Game.ShowTrainingMenu.
         return Training::get().begin(argNpc, argToken);
     }
 
@@ -704,7 +939,7 @@ namespace chim {
 
     bool Papyrus::beginResistArrest(RE::StaticFunctionTag*, RE::Actor* argGuard, RE::Actor* argPlayer, RE::TESFaction* argFaction,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before SetPlayerEnemy.
+        // Any thread. The claim is the last check before SetPlayerEnemy.
         return ArrestPlayer::get().beginResist(argGuard, argPlayer, argFaction, argToken);
     }
 
@@ -744,7 +979,7 @@ namespace chim {
 
     bool Papyrus::beginCastSpell(RE::StaticFunctionTag*, RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget,
         std::string argToken) {
-        // Registered on the game thread so the claim is the last check before Spell.Cast.
+        // Any thread. The claim is the last check before Spell.Cast.
         return CastSpellExecute::get().begin(argCaster, argSpell, argTarget, argToken);
     }
 
@@ -890,20 +1125,13 @@ namespace chim {
 
     bool Papyrus::beginApproachIssue(RE::StaticFunctionTag*, RE::Actor* actor, RE::Actor* target, std::string token, std::string actionId) {
         // Check the feature's request and the shared slot immediately before the engine call.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
-                notifyGiveGold(nullptr, actor, token, "not_game_thread");
-            } else if (actionId.empty()) {
-                notifyComeCloser(nullptr, actor, token, "not_game_thread");
-            } else {
-                DialogueActions::get().notifyInspectFailed(actor, actionId, token, "not_game_thread");
-            }
-            return false;
-        }
         if (actionId == GiveGoldTo::ACTION || actionId == GiveItemTo::ACTION) {
             // Give item uses the gold helper, so that helper's action id also names an item walk.
             const bool current = GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
             return current && ActorApproach::beginIssue(actor, target, token);
+        }
+        if (actionId == TakeHeldItem::ACTION) {
+            return TakeHeldItem::get().isCurrent(actor, token) && ActorApproach::beginIssue(actor, target, token);
         }
         const bool current = actionId.empty() ? ComeCloser::get().isCurrent(actor, token) :
             DialogueActions::get().isInspectCurrent(actor, actionId, token);
@@ -937,6 +1165,13 @@ namespace chim {
         });
     }
 
+    void Papyrus::notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // The receipt is decided by CombatActions from the token it issued. A changed actor reports no outcome.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool) {
+            CombatActions::get().onHelperResult(actor, token, reason);
+        });
+    }
+
     bool Papyrus::comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound walk without changing the movement slot.
         return ComeCloser::get().isCurrent(actor, token);
@@ -954,40 +1189,62 @@ namespace chim {
         });
     }
 
+    bool Papyrus::letterCourierCurrent(RE::StaticFunctionTag*, std::string argToken) {
+        // Reads the trip under its own lock; no engine object is touched.
+        return BglLetterCourier::get().isWalking(argToken);
+    }
+
+    void Papyrus::letterCourierArrived(RE::StaticFunctionTag*, RE::Actor* argCourier, std::string argToken) {
+        // The gold moves on the game thread; a courier that changed identity on the way is not charged into.
+        runActorCallback(argCourier, [token = std::move(argToken)](RE::Actor* actor, bool changed) {
+            if (changed || !BglLetterCourier::get().onArrived(actor, token)) {
+                BglLetterCourier::get().onFailed(token, "courier_changed");
+            }
+        });
+    }
+
+    void Papyrus::letterCourierFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason) {
+        // Marks the trip under its lock; the server then sends the letters without the fee.
+        BglLetterCourier::get().onFailed(argToken, argReason);
+    }
+
+    void Papyrus::letterNoteHandedOff(RE::StaticFunctionTag*, std::string argToken) {
+        // Marks the letter under its lock; no engine object is touched.
+        BglLetterNotes::get().onHandedOff(argToken);
+    }
+
+    void Papyrus::letterNoteFailed(RE::StaticFunctionTag*, std::string argToken, std::string argReason) {
+        // Marks the letter under its lock, so the server's next queue call places the note again.
+        BglLetterNotes::get().onHandOffFailed(argToken, argReason);
+    }
+
     bool Papyrus::giveGoldCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
         // Rechecks the bound gift walk without changing the movement slot. An item walk uses the same helper.
         return GiveGoldTo::get().isCurrent(actor, token) || GiveItemTo::get().isCurrent(actor, token);
     }
 
-    bool Papyrus::toastCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The seated and animation checks need engine access.
-        if (actor && !token.empty() && !ActorCondition::onMainThread()) {
-            notifyToast(nullptr, actor, token, "not_game_thread");
-            return false;
-        }
-        return Toast::get().isCurrent(actor, token);
-    }
-
-    bool Papyrus::toastMayRelease(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // The speaking window, or the cap, says the release idle may be requested.
-        return Toast::get().mayRelease(actor, token);
-    }
-
-    bool Papyrus::toastStopOwned(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
-        // A cancelled toast may still request the release idle on this standing actor.
-        return Toast::get().stopOwned(actor, token);
-    }
-
-    bool Papyrus::noteToastIdle(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::int32_t idleId, bool accepted) {
-        // idleId is the form the helper just passed to PlayIdle. accepted is that call's return value.
-        return Toast::get().noteIdle(actor, token, static_cast<RE::FormID>(idleId), accepted);
-    }
-
-    void Papyrus::notifyToast(RE::StaticFunctionTag*, RE::Actor* actor, std::string token, std::string reason) {
-        // Dispatched records the idle requests. It does not record a finished animation.
-        runActorCallback(actor, [token = std::move(token), reason = std::move(reason)](RE::Actor* current, bool changed) {
-            Toast::get().onResult(current, token, changed ? "cancelled" : reason);
+    void Papyrus::notifyTakeHeldItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // "arrived" only means the animation played. TakeHeldItem measures again before the item moves.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            TakeHeldItem::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
         });
+    }
+
+    bool Papyrus::takeHeldItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound take without changing the movement slot.
+        return TakeHeldItem::get().isCurrent(actor, token);
+    }
+
+    void Papyrus::notifyPickUpItem(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason) {
+        // "arrived" only means the walk ended and the animation played. PickUpItem measures again before the item moves.
+        runActorCallback(argNpc, [token = std::move(argToken), reason = std::move(argReason)](RE::Actor* actor, bool changed) {
+            PickUpItem::get().onResult(actor, token, changed ? "actors_unavailable" : reason);
+        });
+    }
+
+    bool Papyrus::pickUpItemCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token) {
+        // Rechecks the bound pick-up. It holds no movement slot.
+        return PickUpItem::get().isCurrent(actor, token);
     }
 
     bool Papyrus::inspectApproachCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string actionId, std::string token) {
@@ -1002,17 +1259,183 @@ namespace chim {
     }
 
     // Config is loaded before the virtual machine exists and never written afterwards, so any thread
-    // may read it; the allowlist keeps the MCM from reaching anything else.
+    // may read it; keys are read from Config::key, whose codes are atomics. The allowlist keeps the MCM
+    // from reaching anything else.
     float Papyrus::getConfigNumber(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedNumbers.find(argSetting)) {
+            return *saved;
+        }
         return readSetting(NUMBER_SETTINGS, argSetting, UNKNOWN_SETTING_NUMBER, "number");
     }
 
     bool Papyrus::getConfigFlag(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedFlags.find(argSetting)) {
+            return *saved;
+        }
         return readSetting(FLAG_SETTINGS, argSetting, false, "flag");
     }
 
+    // Game thread (registered without tasklets). The input sinks read Config::key on every event batch, so
+    // the new key works at once. Push-to-talk and open mic start their workers only when a key is set at
+    // load, so binding one of them for the first time starts its worker here.
+    std::int32_t Papyrus::setConfigKey(RE::StaticFunctionTag*, std::string argSetting, std::int32_t argKeyCode) {
+        const auto key = chim::Config::hotkeyNamed(argSetting);
+        if (!key) {
+            spdlog::warn("papyrus_config_write_refused kind=key setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        // SkyUI reports an unmapped key as -1.
+        const auto code = argKeyCode < 0 ? 0u : static_cast<std::uint32_t>(argKeyCode);
+        const auto change = chim::Config::setKey(*key, code);
+        if (!change.applied) {
+            return -1;
+        }
+        if (code != 0 && change.previous == 0) {
+            if (*key == chim::Hotkey::PushToTalk) {
+                chim::PushToTalk::get().start(chim::OpenMic::get().installed());
+            } else if (*key == chim::Hotkey::OpenMic && !chim::OpenMic::get().installed() && chim::OpenMic::get().start()) {
+                chim::PushToTalk::get().start(true);
+                chim::OpenMic::get().refreshSettings("mcm_key_bound");
+            }
+        }
+        return change.saved ? 1 : 0;
+    }
+
+    std::int32_t Papyrus::getConfigKeyDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        const auto key = chim::Config::hotkeyNamed(argSetting);
+        if (!key) {
+            spdlog::warn("papyrus_config_read_refused kind=key_default setting={}", argSetting);
+            return -1;
+        }
+        return static_cast<std::int32_t>(chim::Config::defaultKey(*key));
+    }
+
+    // Writes one allowlisted on/off setting to chim.ini. It applies the next time the game starts.
+    bool Papyrus::setConfigFlag(RE::StaticFunctionTag*, std::string argSetting, bool argValue) {
+        const auto found = std::ranges::find_if(FLAG_SETTINGS, [&argSetting](const auto& argEntry) { return sameName(argEntry.name, argSetting); });
+        if (found == std::end(FLAG_SETTINGS)) {
+            spdlog::warn("papyrus_config_write_refused kind=flag setting={} reason=not_allowlisted", argSetting);
+            return false;
+        }
+        const auto name = found->name;
+        if (!writeSetting(name, argValue ? "1" : "0")) {
+            return false;
+        }
+        savedFlags.store(name, argValue);
+        spdlog::info("papyrus_config_flag_saved setting={} value={} applies=next_start", name, argValue);
+        return true;
+    }
+
+    bool Papyrus::getConfigFlagDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        for (const auto& setting : FLAG_SETTINGS) {
+            if (sameName(setting.name, argSetting)) {
+                return setting.read(builtInConfig());
+            }
+        }
+        spdlog::warn("papyrus_config_read_refused kind=flag_default setting={}", argSetting);
+        return false;
+    }
+
+    // Saves one editable number to chim.ini for the next start. Config stays as loaded: worker threads
+    // (speech, push-to-talk, registration) read it without a lock.
+    std::int32_t Papyrus::setConfigNumber(RE::StaticFunctionTag*, std::string argSetting, float argValue) {
+        const auto* setting = chim::Config::numberSetting(argSetting);
+        if (!setting) {
+            spdlog::warn("papyrus_config_write_refused kind=number setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        const auto value = chim::Config::checkedNumber(*setting, argValue);
+        if (!value) {
+            spdlog::warn("papyrus_config_write_refused kind=number setting={} value={} allowed={}..{} step={}", setting->name, argValue, setting->min,
+                setting->max, setting->step);
+            return -1;
+        }
+        if (!writeSetting(setting->name, chim::Config::numberText(*setting, *value))) {
+            return 0;
+        }
+        savedNumbers.store(setting->name, *value);
+        spdlog::info("papyrus_config_number_saved setting={} value={} applies=next_start", setting->name, *value);
+        return 1;
+    }
+
+    float Papyrus::getConfigNumberDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        const auto* setting = chim::Config::numberSetting(argSetting);
+        if (!setting) {
+            spdlog::warn("papyrus_config_read_refused kind=number_default setting={}", argSetting);
+            return UNKNOWN_SETTING_NUMBER;
+        }
+        for (const auto& readable : NUMBER_SETTINGS) {
+            if (readable.name == setting->name) {
+                return readable.read(builtInConfig());
+            }
+        }
+        return UNKNOWN_SETTING_NUMBER;
+    }
+
     std::string Papyrus::getConfigText(RE::StaticFunctionTag*, std::string argSetting) {
+        if (const auto saved = savedTexts.find(argSetting)) {
+            return *saved;
+        }
         return readSetting(TEXT_SETTINGS, argSetting, std::string{}, "text");
+    }
+
+    // Game thread. Rechat mode applies at once, like the chat's Rechat control, and is saved; the server
+    // addresses are saved for the next start, since the API client and socket take theirs when they start.
+    std::int32_t Papyrus::setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue) {
+        const auto value = trimmed(argValue);
+        if (sameName(argSetting, "Dialogue.RechatMode")) {
+            const auto mode = std::ranges::find_if(RECHAT_MODE_NAMES, [&value](auto argName) { return sameName(argName, value); });
+            if (mode == RECHAT_MODE_NAMES.end()) {
+                spdlog::warn("papyrus_config_write_refused kind=text setting=Dialogue.RechatMode reason=unknown_mode");
+                return -1;
+            }
+            std::string lowerMode(*mode);
+            std::ranges::transform(lowerMode, lowerMode.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            if (!chim::DialogueResults::setRechatMode(lowerMode)) {
+                return -1;
+            }
+            const auto saved = writeSetting("Dialogue.RechatMode", *mode);
+            spdlog::info("papyrus_config_rechat_mode_set mode={} saved={} applies=now", lowerMode, saved);
+            return saved ? 2 : 3;
+        }
+        const bool apiUrl = sameName(argSetting, "Connection.ApiUrl");
+        const bool socketUrl = sameName(argSetting, "Connection.SocketUrl");
+        if (!apiUrl && !socketUrl) {
+            spdlog::warn("papyrus_config_write_refused kind=text setting={} reason=not_allowlisted", argSetting);
+            return -1;
+        }
+        // TLS is not built into chim.dll: the API client speaks plain http, the socket plain ws (an http
+        // address is read as ws). An empty SocketUrl is made from ApiUrl again at the next start.
+        const bool valid = apiUrl ? chim::Config::validServerUrl(value, {"http"})
+                                  : value.empty() || chim::Config::validServerUrl(value, {"http", "ws"});
+        if (!valid) {
+            const bool secure = chim::Config::validServerUrl(value, {"https", "wss"});
+            spdlog::warn("papyrus_config_write_refused kind=text setting={} reason={}", apiUrl ? "Connection.ApiUrl" : "Connection.SocketUrl",
+                secure ? "tls_not_supported" : "invalid_address");
+            return secure ? -2 : -1;
+        }
+        const std::string_view name = apiUrl ? "Connection.ApiUrl" : "Connection.SocketUrl";
+        if (!writeSetting(name, value)) {
+            return 0;
+        }
+        savedTexts.store(name, value);
+        spdlog::info("papyrus_config_text_saved setting={} transport={} applies=next_start", name, value.empty() ? std::string_view("from_api_url") : Log::transport(value));
+        return 1;
+    }
+
+    std::string Papyrus::getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting) {
+        if (sameName(argSetting, "Dialogue.RechatMode")) {
+            return builtInConfig().rechatMode;
+        }
+        if (sameName(argSetting, "Connection.ApiUrl")) {
+            return builtInConfig().apiUrl;
+        }
+        if (sameName(argSetting, "Connection.SocketUrl")) {
+            // Empty: made from ApiUrl.
+            return {};
+        }
+        spdlog::warn("papyrus_config_read_refused kind=text_default setting={}", argSetting);
+        return {};
     }
 
     // Version from the SKSE plugin declaration and commit from BuildInfo, as the startup log shows them.
@@ -1037,12 +1460,35 @@ namespace chim {
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
     }
+
+    std::int32_t Papyrus::startFactionExport(RE::StaticFunctionTag*) {
+        auto& factionExport = FactionExport::get();
+        factionExport.start();
+        const auto& progress = factionExport.getProgress();
+        return progress.running ? static_cast<std::int32_t>(progress.total) : 0;
+    }
+
+    std::vector<std::int32_t> Papyrus::getFactionExportProgress(RE::StaticFunctionTag*) {
+        const auto& progress = FactionExport::get().getProgress();
+        const auto  count = [](std::size_t argValue) { return static_cast<std::int32_t>(std::min<std::size_t>(argValue, INT32_MAX)); };
+        return {progress.running ? 1 : 0, count(progress.total), count(progress.sent), count(progress.stored), count(progress.refused),
+            progress.succeeded ? 1 : 0};
+    }
+
+    std::string Papyrus::getFactionExportMessage(RE::StaticFunctionTag*) {
+        return FactionExport::get().getProgress().message;
+    }
     // Checks everything the mod can get wrong here, so a bad call is logged at its source; the server
     // checks the payload against the extension's declaration. The actors are read again on the game thread.
     bool Papyrus::sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
         std::vector<std::string> argRoles, std::string argPayloadJson) {
         static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         static const std::regex ROLE(R"(^[a-z][a-z0-9_]{0,31}$)");
+        // Papyrus may hand back a string in another case, so names are lowered first (game-api.md, "Value rules").
+        argEventType = Text::folded(argEventType);
+        for (auto& role : argRoles) {
+            role = Text::folded(role);
+        }
         if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
             spdlog::warn("papyrus_context_event_refused event_type={} reason=event_type", argEventType.substr(0, 128));
             return false;
@@ -1102,14 +1548,80 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::requestComment(RE::StaticFunctionTag* argTag, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
+        return requestExtensionComment(argTag, std::move(argEventType), argSpeaker, std::move(argDetailsJson));
+    }
+
+    bool Papyrus::requestCommentInCombat(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
+        // The same request, with the fight checks skipped for this line.
+        ExtensionCommentOptions options;
+        options.inCombat = true;
+        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), std::move(options));
+    }
+
+    bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
+        // No options: the comment's result goes to the mod event and the server only.
+        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), {});
+    }
+
+    bool Papyrus::queueExtensionComment(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, ExtensionCommentOptions argOptions) {
+        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        argEventType = Text::folded(argEventType);
+        if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            return false;
+        }
+        if (!argSpeaker || argSpeaker->IsPlayerRef()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=speaker", argEventType);
+            return false;
+        }
+        if (argDetailsJson.size() > MAX_COMMENT_DETAILS_BYTES) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_size bytes={}", argEventType, argDetailsJson.size());
+            return false;
+        }
+        auto details = argDetailsJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(papyrusJson(argDetailsJson), nullptr, false);
+        if (details.is_discarded() || !details.is_object()) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_not_object", argEventType);
+            return false;
+        }
+        details = lowercaseKeys(std::move(details));
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        if (!session) {
+            spdlog::info("papyrus_extension_comment_refused event_type={} reason=load_not_ready", argEventType);
+            return false;
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=no_task_interface", argEventType);
+            return false;
+        }
+        GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker), details = std::move(details),
+                                 options = std::move(argOptions), speakerId = argSpeaker->GetFormID()]() mutable {
+            auto* speaker = admitProofForm<RE::Actor>(form);
+            if (!speaker) {
+                DialogueRequests::skipExtensionComment(session, speakerId, type, options, "speaker_gone");
+                return;
+            }
+            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details), std::move(options));
+        });
+        return true;
+    }
+
     void Papyrus::setMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc, bool argBusy) {
         if (!argNpc) {
             return;
         }
         MouthBusy::set(argNpc->GetFormID(), argBusy);
+        NpcOverrides::get().reportMouth(argNpc->GetFormID(), argBusy);
     }
 
     bool Papyrus::isMouthBusy(RE::StaticFunctionTag*, RE::Actor* argNpc) {
         return argNpc && MouthBusy::isBusy(argNpc->GetFormID());
+    }
+
+    bool Papyrus::headTrackingCurrent(RE::StaticFunctionTag*, RE::Actor* argNpc, std::int32_t argToken) {
+        // Only the FormID is read, so any VM thread may ask.
+        return argNpc && HeadTracking::isCurrent(argNpc->GetFormID(), argToken);
     }
 }

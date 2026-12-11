@@ -83,10 +83,10 @@ namespace chim {
         return enqueue({argPath, nullptr, std::move(argCallback), Method::DELETE_, argOriginEpoch, std::move(argCanSend)});
     }
 
-    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink) {
+    bool ApiClient::get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch, LinkHandler argLink, Headers argHeaders) {
         // Same queue as the POSTs, so a GET never overtakes an earlier request.
         // argLink replaces the process handler for this request only.
-        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}, {}, std::move(argLink)});
+        return enqueue({argPath, nullptr, std::move(argCallback), Method::GET, argOriginEpoch, {}, {}, std::move(argLink), std::move(argHeaders)});
     }
 
     void ApiClient::withdrawStale() {
@@ -140,12 +140,16 @@ namespace chim {
         // requests. hostAndPort was set by start() before this thread existed and never changes.
         // httplib checks a kept socket before each request and opens a new one when the server has
         // closed it, honours "Connection: close" and drops the socket after any failed request.
+        // That check cannot see a close that is still on its way: a request sent just as the server's
+        // keep-alive time runs out (5 s in Apache by default) fails, and the plugin takes the server for
+        // down. So a connection idle for MAX_IDLE_CONNECTION is closed here and the request opens a new one.
         // A request's prepareBody runs on this thread after its canSend check, just before send().
         httplib::Client client(hostAndPort);
         client.set_connection_timeout(CONNECT_TIMEOUT_SECONDS, 0);
         client.set_read_timeout(READ_TIMEOUT_SECONDS, 0);
         client.set_write_timeout(READ_TIMEOUT_SECONDS, 0);
         client.set_keep_alive(true);
+        auto lastUsed = std::chrono::steady_clock::now();
         while (true) {
             Request request;
             bool    withdrawn = false;
@@ -186,7 +190,11 @@ namespace chim {
                 }
                 continue;
             }
+            if (std::chrono::steady_clock::now() - lastUsed >= MAX_IDLE_CONNECTION) {
+                client.stop();
+            }
             const auto response = send(request, client);
+            lastUsed = std::chrono::steady_clock::now();
             // A request that brings its own handler does not also call the process handler.
             try {
                 if (request.linkHandler) {
@@ -217,7 +225,7 @@ namespace chim {
         const auto  startedAt = std::chrono::steady_clock::now();
         const auto send = [&]() {
             if (argRequest.method == Method::GET) {
-                return argClient.Get(path);
+                return argClient.Get(path, httplib::Headers(argRequest.headers.begin(), argRequest.headers.end()));
             }
             if (argRequest.method == Method::DELETE_) {
                 return argClient.Delete(path);
@@ -244,6 +252,7 @@ namespace chim {
         // Apache answers these itself when the server behind it is not running.
         response.connected = result->status != 502 && result->status != 503 && result->status != 504;
         response.status = result->status;
+        response.etag = result->get_header_value("ETag");
         response.body = nlohmann::json::parse(result->body, nullptr, false);
         if (response.body.is_discarded()) {
             response.body = nullptr;
@@ -290,8 +299,36 @@ namespace chim {
         return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);
     }
 
+    ApiResponse ApiClient::postHypnosis(const std::string& argBody, std::stop_token argStop) const {
+        // One profile rewrite by a model; the answer is a short JSON object.
+        return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
+    }
+
+    ApiResponse ApiClient::postInteractPlan(const std::string& argBody, std::stop_token argStop) const {
+        // One planner model call on the server; the answer is a short run with at most five steps.
+        return postBinary("/api/v1/interact/plan", argBody, "application/json", argStop, {}, std::chrono::seconds(INTERACT_PLAN_TIMEOUT_SECONDS),
+            64 * 1024);
+    }
+
+    ApiResponse ApiClient::putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const {
+        // A chunk is at most 1 MiB; the answer is a short JSON object.
+        return postBinary(argPath, argBytes, "application/octet-stream", argStop, {}, std::chrono::seconds(EXTENSION_CHUNK_TIMEOUT_SECONDS),
+            64 * 1024, true);
+    }
+
+    ApiResponse ApiClient::postExtensionInstall(const std::string& argPath, std::stop_token argStop) const {
+        // The install answer is one status object.
+        return postBinary(argPath, {}, "application/json", argStop, {}, std::chrono::seconds(EXTENSION_INSTALL_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
+    ApiResponse ApiClient::postExtensionProblem(const std::string& argBody, std::stop_token argStop) const {
+        // The answer is one short status object.
+        return postBinary("/api/v1/extensions/sync/problem", argBody, "application/json", argStop, {},
+            std::chrono::seconds(EXTENSION_PROBLEM_TIMEOUT_SECONDS), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
-        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer) const {
+        std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that
         // comes before the whole body is written only sets a flag, and the upload progress callback
         // abandons the request; once the body is written the lock is free and stop() closes the
@@ -331,7 +368,8 @@ namespace chim {
         };
         const httplib::Headers headers(argHeaders.begin(), argHeaders.end());
         const auto startedAt = std::chrono::steady_clock::now();
-        const auto result = client.Post(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress);
+        const auto result = argPut ? client.Put(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress)
+                                   : client.Post(pathPrefix + argPath, headers, argBytes.data(), argBytes.size(), argMime, progress);
 
         bool cancelled = false;
         {

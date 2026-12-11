@@ -1,0 +1,50 @@
+// How NPCs behave around a conversation: the NPC the player has just spoken to drops its vanilla chatter
+// while the reply is on its way, and talk gives way when the player enters combat. Turning its head is
+// PlayerAttention's work, and who may speak at all is SpeakerEligibility's test.
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace chim {
+    class ConversationManners {
+    public:
+        // Longest an addressed NPC waits for a reply before it gets its vanilla voice back.
+        static constexpr float REPLY_WAIT_SECONDS = 45.0f;
+        // Combat must stay over this long before entering it again counts as a new fight, so a combat
+        // state that flickers does not cancel what was said in between.
+        static constexpr auto COMBAT_REARM = std::chrono::seconds(5);
+
+        // Game thread, from the qualified player update. With [Dialogue] CancelOnPlayerCombat, the moment
+        // the player enters combat ends the talk under way. A load that starts in combat cancels nothing.
+        static void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
+
+        // Game thread. The player's words for the request chain argChainId were just queued for argListener:
+        // it stops vanilla talk. A reply line takes over from there.
+        // An NPC addressed earlier and still waiting is released.
+        static void giveAttention(RE::Actor& argListener, const std::string& argChainId);
+
+        // Game thread. Lets the waiting NPC go: no reply is coming. Does nothing once its reply has begun.
+        static void releaseAttention(const char* argReason);
+
+        // Any thread. The server refused the request argChainId: releases its NPC, unless a newer line has
+        // taken the attention since.
+        static void onRequestRefused(const std::string& argChainId);
+
+        // Game thread. The NPC the player's words went to last, kept after its reply; 0 before the first
+        // line. [Npcs] EditKey edits it when the crosshair is on nobody.
+        static RE::FormID lastListener() { return lastAddressed; }
+
+    private:
+        // Game thread only.
+        static inline std::uint64_t epoch = 0;
+        static inline bool inCombat = false;
+        static inline std::optional<std::chrono::steady_clock::time_point> calmSince;
+        static inline RE::FormID addressed = 0;
+        static inline std::string addressedChain;
+        static inline RE::FormID lastAddressed = 0;
+    };
+}

@@ -15,6 +15,8 @@ namespace chim {
     class NarratorDialogue {
     public:
         static constexpr auto TRANSCRIBE_PATH = "/api/v1/narrator/transcribe";
+        // The shipped default narrator. The server refuses to retire it, so the plugin never offers to.
+        static constexpr auto DEFAULT_NARRATOR_ID = "6e617272-6174-4f72-8d65-6661756c7401";
         // The entry a turn speaks with, frozen when the turn begins: the selected narrator, or one bound
         // object with its exact binding. Replies and history are checked against this, never the selection.
         struct Addressee {
@@ -53,7 +55,8 @@ namespace chim {
         // Game thread, with the book menu showing argRid, a book this load already recorded: freezes the
         // selected ordinary narrator, its definition, the applied parent and the current admission, and arms
         // one reading request. It starts, or resumes a reading the applied checkpoint reports as waiting, only
-        // once every menu has closed under that same admission. Returns false when nothing was armed.
+        // once every menu has closed under that same admission. Returns false when nothing was armed, with the
+        // reason (no narrator, no player update hook, no admission, narrator busy) shown as a short game notice.
         static bool requestBook(const LoadSession& argSession, const std::string& argRid);
         // The selected narrator's claim on the plain chat key in the book menu, frozen at the press from the
         // applied checkpoint of session: the entry, its approved definition and the checkpoint token as parent.
@@ -74,6 +77,14 @@ namespace chim {
         // narrator, a changed checkpoint, or a narrator reply or book item already waiting refuses it with a
         // narrator status and leaves that other work running. Returns false when nothing was armed.
         static bool requestBookSummary(const BookSummaryClaim& argClaim, const std::string& argRid, bool argRecorded);
+        // Game thread: true when argSession's applied checkpoint selects an ordinary narrator (not a bound object),
+        // the one a Smart Wait is told by. Only reads.
+        static bool hasSelectedNarrator(const LoadSession& argSession);
+        // Game thread, right after a finished Smart Wait's time.skip was queued with argWaitRequestId: arms the selected
+        // narrator's private account of that wait (narrator/checkpoint generate with smart_wait {request_id}, the same
+        // UUID as operation_id). It starts once every menu has closed, within BOOK_WINDOW. Returns false, telling the
+        // player, when no narrator is selected or other narrator work is already waiting.
+        static bool requestSmartWait(const LoadSession& argSession, const std::string& argWaitRequestId);
         // Any thread: drops an armed book request or continuation, logging argReason. A pending reply or
         // playback is left to the checkpoint's own cancellation.
         static void retireBook(const char* argReason);
@@ -111,6 +122,12 @@ namespace chim {
         // trigger {"kind":"random","occurrence_id"} equal to its operation_id. False leaves the ordinary rechat
         // to continue.
         static bool tryRandom(const LoadSession& argSession, std::uint64_t argSequence, bool argRechat);
+        // Game thread: asks the selected narrator for the waiting extension turn argTurnId (ext.turn's request id):
+        // a generate with trigger {"kind":"extension","occurrence_id":argTurnId}, a new operation_id and the current
+        // scene, only while the narrator is quiet. argAnswer hears the server's answer on the API worker: its status,
+        // and the skip reason of a 200 skip. Returns true only when the generate was posted.
+        static bool requestExtensionTurn(const LoadSession& argSession, const std::string& argTurnId,
+            std::function<void(int, const std::string&)> argAnswer);
         // What became of the random line tryRandom took for turn argSequence of argSession. Pending while it is
         // generated or played; Resume once it was delivered, refused, failed or timed out, so the paused rechat
         // may continue if its turn is still current; Drop when manual narrator work, a cancel or a new load
@@ -142,7 +159,23 @@ namespace chim {
             const std::vector<QuestCommentCandidate>& argCandidates, nlohmann::json argBody);
 
         static void onMessageAvailable(const nlohmann::json& argFrame);
-        static void cancel(const LoadSession& argSession);
+        // Cancels argSession's pending reply, armed book item and playback. While the connection reports
+        // narrator_cancel, the dropped generate is also cancelled on the server, best-effort, with argReason logged.
+        static void cancel(const LoadSession& argSession, const char* argReason = "cancel");
+        // Any thread: drops a pending reply nobody asked for (welcome, random, bored or quest line).
+        static void dropPendingAutomatic(const char* argReason);
+        // Game thread, after a player cell event: a change of place (an interior cell, or an exterior's
+        // worldspace) cancels a pending private reply that is not bound to an object, with its generate.
+        static void onPlayerCellChanged();
+        // Empty while the player update hook runs; otherwise the one line the chat shows in the Private narrator
+        // panel, since every automatic narrator feature starts from that update.
+        static std::string automaticProblem();
+        // The configured name of the entry the player now addresses, the selected narrator or a bound object;
+        // empty while an NPC is the target. Any thread.
+        static std::string targetName(const LoadSession& argSession);
+        // Game thread: drops the narrator target when the entry it names is no longer in the applied manifest,
+        // such as a retired object or a selection that became null, so nothing is sent to an entry that is gone.
+        static void dropMissingTarget(const LoadSession& argSession);
 
         // The chat target is opt-in; choosing an NPC leaves the saved narrator selection intact. A non-empty
         // argObject addresses that bound object instead of the selected narrator; changing it cancels the turn.
@@ -168,6 +201,10 @@ namespace chim {
         static bool edit(const LoadSession& argSession, std::string argNarrator, nlohmann::json argSettings, std::string_view argExpectedParent,
             nlohmann::json argObject = nullptr);
         static bool select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent);
+        // Retires one entry through the checkpoint route ({"action":"retire", ..., "narrator_id"}), only while the
+        // connection reports narrator_retire and never for DEFAULT_NARRATOR_ID. Answered like select and edit, with a
+        // child manifest that leaves the entry out. False when nothing was sent.
+        static bool retire(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent);
 
     private:
         static std::optional<Turn> beginTurn(const LoadSession& argSession, std::string_view argExpectedTarget, std::uint64_t argAdmission, bool argVoice);
@@ -263,6 +300,9 @@ namespace chim {
         // definition; the edit starts only once that approval arrives. True when the request was sent.
         static bool confirm(const LoadSession& argSession, std::string_view argOperation);
         static bool decline(const LoadSession& argSession, std::string_view argOperation);
+        // The browser state name of argOperation (awaiting_consent, applying, applied, failed, declined, expired),
+        // or "unknown" once it is forgotten or belongs to another pairing. The chat reads it to show an outcome.
+        static std::string editState(std::string_view argOperation);
 
         // Socket thread: one narration frame from the connection with argConnection.
         static void onFrame(const nlohmann::json& argFrame, std::uint64_t argConnection);

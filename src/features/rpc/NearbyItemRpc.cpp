@@ -19,6 +19,10 @@ namespace chim {
         if (!reading || reading->cellId != expectedCell) {
             return RpcOutcome::failure("observation_unavailable", "Nearby objects could not be observed.");
         }
+        spdlog::info("nearby_loose_items_scan source=rpc npc={:08X} cell={:08X} visited={} candidates={} sight_checks={} "
+            "accepted={} dropped_included={} partial={} elapsed_us={}", expectedRef, reading->cellId, reading->visited,
+            reading->candidates, reading->sightChecks, reading->items.size(), reading->droppedIncluded, reading->partial,
+            reading->elapsedMicros);
 
         // A placed reference and its base are different identities. Send only entries whose
         // base has an owner in the current load order, without retaining any engine pointers.
@@ -32,6 +36,13 @@ namespace chim {
             }
             nlohmann::json row = {{"rid", ReferenceResolver::toRid(item.refId)}, {"base_rid", ReferenceResolver::toRid(item.baseId)},
                 {"base_plugin", plugin}, {"name", item.name}, {"form_type", item.type}, {"distance", item.distance}};
+            // Optional flags, sent only when true, so older servers see the same rows as before.
+            if (item.stealing) {
+                row["stealing"] = true;
+            }
+            if (item.lookingAt) {
+                row["looking_at"] = true;
+            }
             try {
                 // Skip malformed engine text before the WebSocket serializer substitutes bytes.
                 (void)row.dump();

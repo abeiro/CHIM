@@ -1,23 +1,34 @@
-/* Passive CHIM mini HUD rendering. Native code pushes state in; the page sends nothing out and
-   fetches, stores and schedules nothing. Version 2 adds "mode" (the LLM mode word or null), shown as
-   a badge, and "profile" (the targeted NPC's profile name or null), shown in the target row. Version 3
-   drops "besideOverlay": the Status card and this HUD are never shown together any more. */
+/* Passive CHIM Info HUD rendering. Native code pushes state in; the page sends nothing out and
+   fetches, stores and schedules nothing. Version 5 is the Info HUD: the old Status bar card and MiniHUD
+   merged into this one page, with every fact either showed. "mode" is the LLM mode word or null and
+   "profile" the targeted NPC's profile name or null; both show a dash until the plugin knows them. */
 (function () {
     'use strict';
-    window.chim4StatusHudVersion = 3;
+    window.chim4StatusHudVersion = 5;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 2048;
     var MAX_NAME_LENGTH = 80;
     var MAX_PROFILE_LENGTH = 40;
+    var DASH = '\u2013';
     // The LLM modes CHIM Actions offers, as the player sees them.
     var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental', rotate: 'Rotate'};
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'AI enabled',
         inactive: 'Registered, AI off',
-        pending: 'Registering...',
-        none: 'Not registered'
+        pending: 'Registering with the server...',
+        none: 'Not registered with the server'
+    };
+
+    // Open mic state from native code: null when open mic is not installed.
+    var MIC_TEXT = {
+        off: 'Off',
+        muted: 'Muted',
+        paused: 'Paused',
+        listening: 'Listening',
+        hearing: 'Hearing you',
+        transcribing: 'Transcribing'
     };
 
     var opening = '';
@@ -26,6 +37,8 @@
     var voiceStatus = document.getElementById('voice-status');
     var linkBadge = document.getElementById('link-badge');
     var voiceBadge = document.getElementById('voice-badge');
+    var micFact = document.getElementById('mic-fact');
+    var micBadge = document.getElementById('mic-badge');
     var targetRow = document.getElementById('target-row');
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
@@ -52,6 +65,7 @@
             || typeof facts.speaking !== 'boolean') { return false; }
         if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
             || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
+        if (!(facts.mic === undefined || facts.mic === null || Object.prototype.hasOwnProperty.call(MIC_TEXT, facts.mic))) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -63,17 +77,19 @@
         targetStatus.textContent = '';
         linkBadge.textContent = '';
         voiceBadge.textContent = '';
+        micBadge.textContent = '';
+        micFact.hidden = true;
+        micBadge.className = 'badge mic-badge';
         modeBadge.textContent = '';
-        modeBadge.hidden = true;
         targetProfile.textContent = '';
-        targetProfile.hidden = true;
         hud.hidden = !facts;
         if (!facts) { return; }
-        // Shown only once the plugin knows them; nothing old is ever left behind.
-        modeBadge.hidden = !facts.mode;
-        modeBadge.textContent = facts.mode ? MODE_TEXT[facts.mode] : '';
-        targetProfile.hidden = !facts.profile || !facts.target;
-        targetProfile.textContent = facts.profile && facts.target ? clip(facts.profile, MAX_PROFILE_LENGTH) : '';
+        var target = facts.target;
+        // Not known yet, or no registered NPC targeted: a dash, never an old value.
+        modeBadge.textContent = facts.mode ? MODE_TEXT[facts.mode] : DASH;
+        modeBadge.classList.toggle('unknown', !facts.mode);
+        targetProfile.textContent = facts.profile && target ? clip(facts.profile, MAX_PROFILE_LENGTH) : DASH;
+        targetProfile.classList.toggle('unknown', !(facts.profile && target));
         linkStatus.classList.toggle('active', facts.connected);
         linkStatus.classList.toggle('offline', !facts.connected);
         linkBadge.classList.toggle('on', facts.connected);
@@ -82,7 +98,12 @@
         voiceStatus.classList.toggle('active', facts.speaking);
         voiceBadge.classList.toggle('on', facts.speaking);
         voiceBadge.textContent = facts.speaking ? 'Speaking' : 'Quiet';
-        var target = facts.target;
+        if (facts.mic) {
+            micFact.hidden = false;
+            micBadge.textContent = MIC_TEXT[facts.mic];
+            micBadge.classList.toggle('on', facts.mic === 'listening' || facts.mic === 'hearing' || facts.mic === 'transcribing');
+            micBadge.classList.toggle('hearing', facts.mic === 'hearing');
+        }
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');
         targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'No target';

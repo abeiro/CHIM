@@ -1,6 +1,7 @@
 // Toast: a direct line may offer toast when the managed listener is loaded and not seated.
 // dialogue.action then plays the donor ScriptProxy idles on that exact actor: 0x0010528A, then
-// 0x00103656. The second idle is requested only while this action still owns the gap. PlayIdle's
+// 0x00103656. The plugin requests both on the game thread, without a Papyrus script, on SE/AE and
+// VR alike. The second idle is requested only while this action still owns the gap. PlayIdle's
 // answer is recorded as a dispatch. It is not treated as the animation finishing. Nothing is saved.
 // A direct line and a Director scene do not post an action receipt. A Rechat continuation stores
 // its own offer and posts one receipt from the native result. See docs/design/dialogue-actions.md.
@@ -18,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -36,6 +38,8 @@ namespace chim {
         // Longest gap between the two requests. Matches the speech estimate ceiling so a line cannot
         // leave the first pose in place forever. Reaching it is not animation completion.
         static constexpr auto MAX_RELEASE_WAIT = std::chrono::seconds(45);
+        // How often a toast waiting for its release idle is checked. Two quiet checks end the line.
+        static constexpr auto POLL_INTERVAL = std::chrono::milliseconds(500);
         // The most follow-ups one exchange can name. Pending Rechat toast offers stop at this bound.
         static constexpr std::size_t RECHAT_OFFER_LIMIT = 1000;
         // How long one continuation's toast offer waits for its action.
@@ -63,18 +67,18 @@ namespace chim {
         void withdrawOffer(const std::string& argChainId);
 
         // Game thread, from the admitted Rechat continuation. Stores toast for this actor, load, chain
-        // and exact parent request. Does not replace the direct-line offer or a toast already in its
-        // helper. argGeneration is the live generation shared by toast and action receipts.
+        // and exact parent request. Does not replace the direct-line offer or a toast that has
+        // already started. argGeneration is the live generation shared by toast and action receipts.
         bool offerRechat(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId,
             const std::string& argParentRequestId, std::int64_t argCharacterId, std::uint64_t argGeneration);
 
         // Drops Rechat toast offers for argChainId. A named parent drops only that continuation and
         // leaves a toast already scheduled. An empty parent also drops scheduled work that has not
-        // started its helper, and moves the fence so that work cannot start.
+        // started, and moves the fence so that work cannot start.
         bool withdrawRechat(const std::string& argChainId, const std::string& argParentRequestId = {});
 
-        // Drops every stored Rechat toast offer and every scheduled toast that has not started its
-        // helper. A direct offer and a helper that has already started stay.
+        // Drops every stored Rechat toast offer and every scheduled toast that has not started.
+        // A direct offer and a toast that has already started stay.
         void clearRechatOffers();
 
         // API worker, immediately before the continuation body is written. True only while that parent,
@@ -91,29 +95,15 @@ namespace chim {
         // A parent-bearing payload is rejected here. A direct receipt is not posted.
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload);
 
-        // Game thread: the actor died or entered bleedout. The helper must not request another idle for them.
+        // Game thread: the actor died or entered bleedout. No other idle is requested for them.
         void onActorLost(RE::FormID argActorId);
 
         // Any thread: a load or a new game drops the offer and a toast that has not finished its requests.
         void clear();
 
-        // Game thread. The helper may keep waiting only for this token, handle, load, chain and start idle.
-        bool isCurrent(RE::Actor* actor, const std::string& token);
-
-        // Game thread. True once the speaking window has left this actor, or the gap has reached its cap.
-        // Two quiet reads are required so a short pause between sentences is not the end of the line.
-        bool mayRelease(RE::Actor* actor, const std::string& token);
-
-        // Game thread. True when a cancelled toast may still request the release idle on this standing actor.
-        // A seated, dead or unloaded actor does not get that request.
-        bool stopOwned(RE::Actor* actor, const std::string& token);
-
-        // Game thread. Records the idle just passed to PlayIdle. accepted is that call's return value.
-        // Neither value means the idle finished or even started on screen.
-        bool noteIdle(RE::Actor* actor, const std::string& token, RE::FormID idleId, bool accepted);
-
-        // Game thread. The helper finished requesting idles, or stopped between them.
-        void onResult(RE::Actor* actor, const std::string& token, const std::string& reason);
+        // Game thread, from the player update. Checks each toast waiting for its release idle. Returns at once
+        // when none has started.
+        void onPlayerUpdate();
 
     private:
         enum class Block : std::uint8_t { Unavailable, Ineligible, Seated };
@@ -144,10 +134,11 @@ namespace chim {
             std::int64_t characterId = 0;
             std::uint64_t connection = 0;
             std::string token;
-            bool helper = false;
+            bool running = false;
             std::string stopReason;
             RE::FormID currentIdle = 0;
             std::chrono::steady_clock::time_point notedAt{};
+            std::chrono::steady_clock::time_point nextPoll{};
             std::uint8_t quietPolls = 0;
             // Set only for a continuation. The direct line and a Director scene leave these empty.
             bool rechat = false;
@@ -176,11 +167,34 @@ namespace chim {
         // seat, and Ineligible when they are loaded but not alive. argCharacterId 0 accepts the registered character.
         std::optional<Gate> gate(RE::Actor& argActor, const LoadSession& argSession, std::int64_t argCharacterId, Block& argBlock);
 
-        // Queues the recheck and the helper. Does not call PlayIdle on this thread.
+        // Queues the recheck and the start idle. Does not call PlayIdle on this thread.
         void schedule(Pose argPose);
 
-        // Game thread: rechecks the actor, then asks the helper to request the two idles.
+        // Game thread: rechecks the actor, then requests the start idle. A refusal settles the toast.
         void start(const Pose& argPose);
+
+        // Game thread. One check of a toast between its two idles. argPose is a copy taken under the mutex.
+        // Requests the release idle, settles a cancelled toast, or leaves it for the next check.
+        void poll(const Pose& argPose);
+
+        // Game thread. The toast may keep waiting only for this token, handle, load, chain and start idle.
+        bool isCurrent(RE::Actor* actor, const std::string& token);
+
+        // Game thread. True once the speaking window has left this actor, or the gap has reached its cap.
+        // Two quiet reads are required so a short pause between sentences is not the end of the line.
+        bool mayRelease(RE::Actor* actor, const std::string& token);
+
+        // Game thread. True when a cancelled toast may still request the release idle on this standing actor.
+        // A seated, dead or unloaded actor does not get that request.
+        bool stopOwned(RE::Actor* actor, const std::string& token);
+
+        // Game thread. Records the idle just passed to PlayIdle. accepted is that call's return value.
+        // Neither value means the idle finished or even started on screen.
+        bool noteIdle(RE::Actor* actor, const std::string& token, RE::FormID idleId, bool accepted);
+
+        // Game thread. Ends this toast once and posts a continuation's receipt. reason is "dispatched",
+        // "cancelled" or "idle_missing". actor is null when the toast's actor is gone or was replaced.
+        void settle(RE::Actor* actor, const std::string& token, std::string_view reason);
 
         // Rechat ownership remains valid while the same fence and capabilities survive.
         bool rechatPoseCurrent(const Pose& argPose) const;
@@ -189,10 +203,12 @@ namespace chim {
         // reason "load" is discarded locally and is not posted.
         void finishRechat(Pose& argPose, ActionReceipts::Outcome argOutcome, const char* argReason);
 
-        // Caller holds mutex. Removes continuation poses whose helper has not started.
-        // An empty chain removes every chain. A helper that has started stays in the map.
+        // Caller holds mutex. Removes continuation poses that have not started.
+        // An empty chain removes every chain. A toast that has started stays in the map.
         std::vector<Pose> takeUnappliedRechat(const std::string& argChainId);
 
+        // True while a started toast may need onPlayerUpdate. Written under mutex.
+        std::atomic_bool observing{false};
         std::mutex mutex;
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;

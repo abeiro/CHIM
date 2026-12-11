@@ -45,8 +45,9 @@ namespace chim {
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
             std::optional<ActionReceipt> argReceipt);
 
-        // Qualified thread. Last check for this one-shot token. True only when Spell.Cast may be the next call.
-        // An unqualified call releases the claim, posts the existing failed pair, and logs the thread cause.
+        // Any thread. Last check for this one-shot token. True only when Spell.Cast may be the next call.
+        // Off the game thread only the state checks and the FormIDs are compared; the request task read the caster,
+        // spell, target and effect baseline on the game thread just before it queued the helper.
         bool begin(RE::Actor* argCaster, RE::SpellItem* argSpell, RE::Actor* argTarget, const std::string& argToken);
 
         // Qualified thread. Spell.Cast has returned for this token. A cast event from before this return can

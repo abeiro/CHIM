@@ -1,5 +1,6 @@
-// Toast. The helper is CHIM_Helpers.Toast. It requests idle 0x0010528A and, if this action still
-// owns the actor, idle 0x00103656. The gap follows the existing speaking window and can be cancelled.
+// Toast. The plugin requests idle 0x0010528A on the game thread and, if this action still owns the
+// actor, idle 0x00103656. The gap is polled from the player update. It follows the existing speaking
+// window and can be cancelled. No Papyrus script takes part, so the thread Papyrus runs on does not matter.
 // PlayIdle's return is logged as accepted or refused. It is never logged as the animation finishing.
 // A Rechat continuation keeps its own offer and posts its receipt from that same native result.
 
@@ -13,7 +14,6 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
-#include "skyrim/Papyrus.h"
 
 #include <spdlog/spdlog.h>
 
@@ -69,9 +69,17 @@ namespace chim {
             }
         }
 
-        // True when the helper's reason is one this action understands.
-        bool knownReason(const std::string& argReason) {
-            return argReason == "dispatched" || argReason == "cancelled" || argReason == "idle_missing" || argReason == "not_game_thread";
+        // Game thread. The stock idle form argIdleId, or null when it is missing or not an idle.
+        RE::TESIdleForm* findIdle(RE::FormID argIdleId) {
+            return RE::TESForm::LookupByID<RE::TESIdleForm>(argIdleId);
+        }
+
+        // Game thread. Asks the engine to play argIdleId on argActor with no target, like NamedGesture does.
+        // The return value is the engine's answer to the request. It is not proof the idle started or finished.
+        bool playIdle(RE::Actor& argActor, RE::FormID argIdleId) {
+            auto* idle = findIdle(argIdleId);
+            auto* process = argActor.GetActorRuntimeData().currentProcess;
+            return idle && process && process->middleHigh && process->high && process->PlayIdle(&argActor, idle, nullptr);
         }
     }
 
@@ -83,6 +91,7 @@ namespace chim {
 
     std::optional<Toast::Gate> Toast::gate(RE::Actor& argActor, const LoadSession& argSession, std::int64_t argCharacterId, Block& argBlock) {
         // Game thread. Ordinary NPCs and followers both qualify. The player does not. A package is not read.
+        // VR is allowed: the idle calls have VR addresses (docs/design/vr.md).
         argBlock = Block::Unavailable;
         if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || argActor.IsPlayerRef() || argActor.IsDeleted() ||
             argActor.IsDisabled() || !argActor.Is3DLoaded() || !argActor.GetParentCell() || !argActor.GetActorRuntimeData().currentProcess) {
@@ -129,7 +138,7 @@ namespace chim {
         const auto owner = ReferenceResolver::toRid(argActor.GetFormID());
         std::lock_guard lock(mutex);
         const auto active = poses.find(argActor.GetFormID());
-        if (active != poses.end() && active->second.helper && active->second.session == argSession &&
+        if (active != poses.end() && active->second.running && active->second.session == argSession &&
             active->second.nativeHandle == opened->nativeHandle) {
             return false;
         }
@@ -149,7 +158,7 @@ namespace chim {
         }
         std::lock_guard lock(mutex);
         const auto active = poses.find(argActor.GetFormID());
-        return active == poses.end() || !active->second.helper || active->second.session != argSession || active->second.nativeHandle != opened->nativeHandle;
+        return active == poses.end() || !active->second.running || active->second.session != argSession || active->second.nativeHandle != opened->nativeHandle;
     }
 
     bool Toast::runScene(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
@@ -187,7 +196,7 @@ namespace chim {
     }
 
     void Toast::noteDirectLine(const std::string& argChainId, std::optional<std::uint64_t> argConnection) {
-        // A new line marks a toast that belongs to another chain. The helper requests the release idle
+        // A new line marks a toast that belongs to another chain. The next poll requests the release idle
         // only when that actor is still standing. No idle is claimed to have finished.
         std::vector<Pose> dropped;
         {
@@ -204,7 +213,7 @@ namespace chim {
                     ++entry;
                     continue;
                 }
-                if (!entry->second.helper) {
+                if (!entry->second.running) {
                     dropped.push_back(std::move(entry->second));
                     entry = poses.erase(entry);
                     continue;
@@ -262,7 +271,7 @@ namespace chim {
             return false;
         }
         const auto running = poses.find(formId);
-        if (running != poses.end() && running->second.helper && running->second.session == argSession &&
+        if (running != poses.end() && running->second.running && running->second.session == argSession &&
             running->second.nativeHandle == opened->nativeHandle) {
             spdlog::info("rechat_toast_not_offered npc={:08X} reason=toast_already_running", formId);
             return false;
@@ -288,7 +297,7 @@ namespace chim {
 
     bool Toast::withdrawRechat(const std::string& argChainId, const std::string& argParentRequestId) {
         // A named parent drops only that offer. An empty parent also stops a toast that was scheduled
-        // for this chain and has not started its helper.
+        // for this chain and has not started.
         std::vector<Pose> dropped;
         bool removed = false;
         {
@@ -314,7 +323,7 @@ namespace chim {
     }
 
     void Toast::clearRechatOffers() {
-        // The exchange may already be gone. A helper that has started is left to its own result.
+        // The exchange may already be gone. A toast that has started is left to its own result.
         std::vector<Pose> dropped;
         {
             std::lock_guard lock(mutex);
@@ -526,7 +535,7 @@ namespace chim {
                 superseded = !scene && (activeChain != argPose.chainId || activeConnection != argPose.connection);
                 if (!superseded) {
                     const auto found = poses.find(actorId);
-                    busy = found != poses.end() && found->second.helper && found->second.session == argPose.session &&
+                    busy = found != poses.end() && found->second.running && found->second.session == argPose.session &&
                         found->second.nativeHandle == argPose.nativeHandle;
                     if (!busy && found != poses.end()) {
                         replaced = std::move(found->second);
@@ -553,7 +562,7 @@ namespace chim {
             return;
         }
         if (replaced) {
-            // The new pose is the one in the map. The earlier helper sees that its token is gone and stops.
+            // The new pose is the one in the map. The earlier one never started on this load and actor.
             spdlog::info("toast_cancelled message_id={} npc={:08X} reason=replaced", replaced->messageId, replaced->actorId);
             finishRechat(*replaced, ActionReceipts::Outcome::CANCELLED, "replaced");
         }
@@ -589,7 +598,8 @@ namespace chim {
     }
 
     void Toast::start(const Pose& argPending) {
-        // Game thread. The helper requests the idles. Returning from PlayIdle later is not completion.
+        // Game thread. Requests the start idle. onPlayerUpdate requests the release idle later.
+        // PlayIdle's answer is not completion.
         Pose mine;
         bool superseded = false;
         bool fenceLost = false;
@@ -677,7 +687,8 @@ namespace chim {
                     stale = std::move(found->second);
                     poses.erase(found);
                 } else {
-                    found->second.helper = true;
+                    found->second.running = true;
+                    observing.store(true, std::memory_order_relaxed);
                 }
             }
             if (stale) {
@@ -686,24 +697,63 @@ namespace chim {
                 return;
             }
         }
-        if (Papyrus::toast(npc, argPending.token)) {
-            // Queued only. The helper has not requested an idle yet, and a later request is not completion.
-            spdlog::info("toast_requested message_id={} npc={:08X} idle={:08X} completion=false", argPending.messageId, argPending.actorId, START_IDLE);
+        // Both idles must exist first. Without the release idle the actor would stay in the first pose.
+        if (!findIdle(START_IDLE) || !findIdle(RELEASE_IDLE)) {
+            settle(npc, argPending.token, "idle_missing");
             return;
         }
-        std::optional<Pose> dropped;
+        const bool started = playIdle(*npc, START_IDLE);
+        if (!noteIdle(npc, argPending.token, START_IDLE, started)) {
+            settle(npc, argPending.token, "cancelled");
+        }
+    }
+
+    void Toast::onPlayerUpdate() {
+        // Idle cost is the atomic. The due toasts are copied, because a poll settles them under the same mutex.
+        if (!observing.load(std::memory_order_relaxed) || !ActorCondition::onMainThread()) {
+            return;
+        }
+        std::vector<Pose> due;
         {
             std::lock_guard lock(mutex);
-            const auto found = poses.find(argPending.actorId);
-            if (found != poses.end() && found->second.token == argPending.token) {
-                dropped = std::move(found->second);
-                poses.erase(found);
+            const auto now = std::chrono::steady_clock::now();
+            bool running = false;
+            for (auto& entry : poses) {
+                auto& pose = entry.second;
+                running = running || pose.running;
+                if (pose.running && pose.currentIdle == START_IDLE && now >= pose.nextPoll) {
+                    pose.nextPoll = now + POLL_INTERVAL;
+                    due.push_back(pose);
+                }
+            }
+            observing.store(running, std::memory_order_relaxed);
+        }
+        for (const auto& pose : due) {
+            poll(pose);
+        }
+    }
+
+    void Toast::poll(const Pose& argPose) {
+        // One step of the gap. The actor is looked up again, and a reused FormID is not the same actor.
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argPose.actorId);
+        if (actor && actor->GetHandle().native_handle() != argPose.nativeHandle) {
+            actor = nullptr;
+        }
+        if (isCurrent(actor, argPose.token)) {
+            if (mayRelease(actor, argPose.token)) {
+                const bool released = playIdle(*actor, RELEASE_IDLE);
+                settle(actor, argPose.token, noteIdle(actor, argPose.token, RELEASE_IDLE, released) ? "dispatched" : "cancelled");
+                return;
+            }
+            // Past the cap the start idle is no longer on this actor, so there is nothing to release.
+            if (std::chrono::steady_clock::now() - argPose.notedAt < MAX_RELEASE_WAIT) {
+                return;
             }
         }
-        spdlog::info("toast_rejected message_id={} reason=helper_unavailable", argPending.messageId);
-        if (dropped) {
-            finishRechat(*dropped, ActionReceipts::Outcome::REFUSED, "helper_unavailable");
+        if (stopOwned(actor, argPose.token)) {
+            noteIdle(actor, argPose.token, RELEASE_IDLE, playIdle(*actor, RELEASE_IDLE));
         }
+        settle(actor, argPose.token, "cancelled");
     }
 
     bool Toast::isCurrent(RE::Actor* actor, const std::string& token) {
@@ -730,7 +780,7 @@ namespace chim {
 
     bool Toast::mayRelease(RE::Actor* actor, const std::string& token) {
         // The release idle follows the speaking window. One quiet read is not enough: sentences in one
-        // reply leave a short gap. The cap only lets the helper ask for the second idle. It does not
+        // reply leave a short gap. The cap only allows the second idle. It does not
         // mean either idle finished.
         if (!isCurrent(actor, token) || !ownsStartIdle(*actor)) {
             return false;
@@ -807,18 +857,15 @@ namespace chim {
         pose.currentIdle = idleId;
         if (idleId == START_IDLE) {
             pose.notedAt = std::chrono::steady_clock::now();
+            pose.nextPoll = pose.notedAt + POLL_INTERVAL;
             pose.quietPolls = 0;
         }
         return true;
     }
 
-    void Toast::onResult(RE::Actor* actor, const std::string& token, const std::string& reason) {
+    void Toast::settle(RE::Actor* actor, const std::string& token, std::string_view reason) {
         // Game thread. dispatched means both PlayIdle calls were issued for this token. It does not mean
         // the actor performed either idle. cancelled means the release was not part of a finished toast.
-        if (!ActorCondition::onMainThread() || !knownReason(reason) || token.empty()) {
-            spdlog::info("toast_result_ignored reason=unrecognized");
-            return;
-        }
         std::optional<Pose> pose;
         bool rechatCancelled = false;
         {
@@ -826,10 +873,6 @@ namespace chim {
             for (auto entry = poses.begin(); entry != poses.end(); ++entry) {
                 if (entry->second.token != token) {
                     continue;
-                }
-                if (actor && (entry->second.actorId != actor->GetFormID() || entry->second.nativeHandle != actor->GetHandle().native_handle())) {
-                    spdlog::info("toast_result_ignored message_id={} reason=actor", entry->second.messageId);
-                    return;
                 }
                 pose = std::move(entry->second);
                 rechatCancelled = pose->rechat && (!rechatPoseCurrent(*pose) || !pose->stopReason.empty()
@@ -852,13 +895,9 @@ namespace chim {
             finishRechat(*pose, ActionReceipts::Outcome::CANCELLED, "stale");
             return;
         }
-        if (reason == "idle_missing" || reason == "not_game_thread") {
-            // A helper that switched threads can stop after the stock start idle was requested.
-            const bool started = reason == "not_game_thread" &&
-                (pose->currentIdle != 0 || (actor && ownsStartIdle(*actor)));
-            spdlog::info("toast_stopped message_id={} npc={:08X} reason={} started={}", pose->messageId, pose->actorId, reason, started);
-            const auto outcome = started ? ActionReceipts::Outcome::CANCELLED : ActionReceipts::Outcome::REFUSED;
-            finishRechat(*pose, outcome, reason.c_str());
+        if (reason == "idle_missing") {
+            spdlog::info("toast_rejected message_id={} npc={:08X} reason=idle_missing", pose->messageId, pose->actorId);
+            finishRechat(*pose, ActionReceipts::Outcome::REFUSED, "idle_missing");
             return;
         }
         if (reason == "cancelled") {
@@ -878,7 +917,7 @@ namespace chim {
     }
 
     void Toast::onActorLost(RE::FormID argActorId) {
-        // Death or bleedout ends the gap. The helper does not report a finished toast afterwards.
+        // Death or bleedout ends the gap. The next poll reports the toast as interrupted.
         std::optional<Pose> dropped;
         {
             std::lock_guard lock(mutex);
@@ -886,7 +925,7 @@ namespace chim {
             if (found == poses.end()) {
                 return;
             }
-            if (!found->second.helper) {
+            if (!found->second.running) {
                 dropped = std::move(found->second);
                 poses.erase(found);
             } else if (found->second.stopReason.empty()) {
@@ -922,7 +961,7 @@ namespace chim {
     }
 
     bool Toast::rechatPoseCurrent(const Pose& argPose) const {
-        // Check both capabilities against the offer's generation throughout the helper.
+        // Check both capabilities against the offer's generation until the toast ends.
         return argPose.rechatFence == rechatFence.load()
             && ServerHandshake::get().toastGeneration() == argPose.connection
             && ServerHandshake::get().actionReceiptsGeneration() == argPose.connection;
@@ -943,12 +982,12 @@ namespace chim {
     }
 
     std::vector<Toast::Pose> Toast::takeUnappliedRechat(const std::string& argChainId) {
-        // The caller holds mutex. A helper that has already started is not taken.
+        // The caller holds mutex. A toast that has already started is not taken.
         std::vector<Pose> taken;
         for (auto entry = poses.begin(); entry != poses.end();) {
             auto& pose = entry->second;
             const bool chain = argChainId.empty() || pose.chainId == argChainId;
-            if (pose.rechat && !pose.helper && chain) {
+            if (pose.rechat && !pose.running && chain) {
                 taken.push_back(std::move(pose));
                 entry = poses.erase(entry);
                 continue;

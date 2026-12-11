@@ -1,6 +1,7 @@
 // Object binding and eligibility for private narrator entries. See NarratorObject.h.
 
 #include "features/narrator/NarratorObject.h"
+#include "skyrim/Crosshair.h"
 
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
@@ -107,7 +108,7 @@ namespace chim {
             return nullptr;
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto aimed = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto aimed = Crosshair::target(pick);
         auto* reference = aimed.get();
         const auto* base = reference ? reference->GetBaseObject() : nullptr;
         if (!reference || !base || reference->As<RE::Actor>() || reference->IsDisabled() || reference->IsDeleted()) {
@@ -189,7 +190,7 @@ namespace chim {
             return false;
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto aimed = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto aimed = Crosshair::target(pick);
         return !aimed || aimed.get() == reference;
     }
 
@@ -204,7 +205,7 @@ namespace chim {
             return std::nullopt;
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto aimed = pick ? pick->target.get() : RE::NiPointer<RE::TESObjectREFR>();
+        const auto aimed = Crosshair::target(pick);
         const auto* cell = reference->GetParentCell();
         const bool inView = aimed.get() == reference && !reference->IsDisabled() && !reference->IsDeleted() &&
                             reference->Is3DLoaded() && cell && cell->IsAttached() && reference->extraList.GetCount() == 1;

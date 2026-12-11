@@ -1,6 +1,6 @@
 /*
  * CHIM 4 Utilities window behaviour. The window is laid out like the original CHIM master menu:
- * the two exports and Save this place are shown at once, and the footer shows help for the control in
+ * the two exports and the Custom location card are shown at once, and the footer shows help for the control in
  * use; a compact tip beside the control repeats it.
  * The footer keeps one height: a longer help text scrolls inside it one line at a time, with
  * Page Up / Page Down from any control but the name field and the size picker, with the mouse wheel
@@ -11,9 +11,12 @@
  *   {"action": "stop_voices"}    the game voices Stop button
  *   {"action": "export_locations"}  the Send locations button
  *   {"action": "stop_locations"}    the locations Stop button
- *   {"action": "create_place", "name", "radius", "shared"}  the Save this place button
- *   {"action": "rename_place", "location_id", "name"}        Rename, with the place ID as text
+ *   {"action": "build_map_tiles"}   the Build map tiles button
+ *   {"action": "stop_map_tiles"}    the map tiles Stop button
+ *   {"action": "create_place", "name", "radius", "shared", "tags", "description"}  Save custom location here
+ *   {"action": "update_place", "location_id", "name", "tags", "description"}       Save changes, with the place ID as text
  *   {"action": "remove_place", "location_id"}                Remove, pressed a second time to confirm
+ *   {"action": "stop_ai_quests"}    Stop all AI quests, pressed a second time to confirm
  *   {"action": "close", "opening"}  Esc or the close button
  *   {"action": "menu", "opening"}   the title: the window closes and the CHIM menu opens
  * Native -> web:
@@ -21,16 +24,21 @@
  *     {"running", "total", "stored", "failed", "missing", "message"}  progress of the voice export
  *   window.chim4UtilitiesSetLocationExport(json)
  *     {"running", "total", "sent", "stored", "refused", "message"}  progress of the location export
+ *   window.chim4UtilitiesSetMapTiles(json)
+ *     {"running", "total", "done", "ready", "missing", "uploaded", "refused", "message"}  progress of Build map tiles
  *   window.chim4UtilitiesSetNamedPlace(json)
- *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "count", "limit", "message"}
+ *     {"busy", "outdoors", "has_place", "place_id", "name", "kind", "tags", "description", "parent", "hold",
+ *      "bgl_place", "count", "limit", "message"}
  *     the named place at the player's spot and the last answer
+ *   window.chim4UtilitiesSetQuestStop(json)
+ *     {"busy", "message"}  a stop of every AI quest on its way, and the last answer
  * Everything the plugin sends is shown as plain text, never as markup.
  */
 (function () {
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 6;
+    window.chim4UtilitiesVersion = 9;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -49,6 +57,7 @@
         if (data.opening !== opening) {
             // A new opening may follow a load: a removal asked for in the last one is not carried over.
             disarmRemove(false);
+            disarmQuestStop(false);
         }
         opening = data.opening;
     };
@@ -69,6 +78,11 @@
     var locationsBar = document.getElementById('locations-bar');
     var locationsCounts = document.getElementById('locations-counts');
     var locationsStatus = document.getElementById('locations-status');
+    var mapTilesBuildButton = document.getElementById('map-tiles-build');
+    var mapTilesStopButton = document.getElementById('map-tiles-stop');
+    var mapTilesBar = document.getElementById('map-tiles-bar');
+    var mapTilesCounts = document.getElementById('map-tiles-counts');
+    var mapTilesStatus = document.getElementById('map-tiles-status');
     var placeName = document.getElementById('place-name');
     var placeSize = document.getElementById('place-size');
     var placeShared = document.getElementById('place-shared');
@@ -76,6 +90,12 @@
     var placeRenameButton = document.getElementById('place-rename');
     var placeRemoveButton = document.getElementById('place-remove');
     var placeHere = document.getElementById('place-here');
+    var placeDetail = document.getElementById('place-detail');
+    var placeBgl = document.getElementById('place-bgl');
+    var placeDescription = document.getElementById('place-description');
+    var placeTypeBoxes = Array.prototype.slice.call(document.querySelectorAll('input[name="place-type"]'));
+    // The place whose values were last put in the fields, so a new answer for the same place keeps what is being typed.
+    var placeFilledFor = '';
     var placeStatus = document.getElementById('place-status');
     // The server ID of the named place the player stands in, as text; '' when there is none.
     var placeId = '';
@@ -94,11 +114,23 @@
     // A mouse button is down; pressKeepsQuestion is true when it started in the question's own area.
     var pointerPressed = false;
     var pressKeepsQuestion = false;
+    var pressKeepsQuestStop = false;
     // The question's own area: the Saved place here label, Rename and Remove, the place and the status line.
     var placeReadback = placeStatus.parentNode;
     var REMOVE_LABEL = 'Remove';
     var REMOVE_CONFIRM_LABEL = 'Confirm remove';
     var REMOVE_CONFIRM_DELAY_MS = 400;
+    var questStopButton = document.getElementById('quests-stop');
+    var questStopStatus = document.getElementById('quests-status');
+    var questStopCard = questStopButton.parentNode;
+    var QUEST_STOP_LABEL = 'Stop all AI quests';
+    var QUEST_STOP_CONFIRM_LABEL = 'Confirm stop';
+    var QUEST_STOP_IDLE = 'Stops every AI quest of this playthrough.';
+    // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
+    // question waits for its second press; when it was asked, so a double click is not an answer.
+    var questStopArmed = false;
+    var questStopArmedAt = 0;
+    var statusBeforeQuestStop = '';
 
     // The compact help beside the control; help_tip.js is missing only in a broken install.
     var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
@@ -213,6 +245,67 @@
         }
     }
 
+    // Drops a stop that waits for its second press and gives the button its usual label back.
+    // restoreStatus puts back the status line the question replaced; a new state brings its own.
+    function disarmQuestStop(restoreStatus) {
+        if (!questStopArmed) {
+            return;
+        }
+        questStopArmed = false;
+        questStopButton.textContent = QUEST_STOP_LABEL;
+        if (restoreStatus) {
+            questStopStatus.textContent = statusBeforeQuestStop;
+        }
+    }
+
+    // Shows whether a stop is on its way and the server's last answer.
+    window.chim4UtilitiesSetQuestStop = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        disarmQuestStop(false);
+        questStopStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : QUEST_STOP_IDLE;
+        questStopButton.disabled = state.busy === true;
+    };
+
+    // The first press only asks, in the status line; the stop is sent on a second press after a moment.
+    questStopButton.addEventListener('click', function () {
+        if (questStopButton.disabled) {
+            disarmQuestStop(true);
+            return;
+        }
+        if (!questStopArmed) {
+            questStopArmed = true;
+            questStopArmedAt = Date.now();
+            statusBeforeQuestStop = questStopStatus.textContent;
+            questStopButton.textContent = QUEST_STOP_CONFIRM_LABEL;
+            questStopStatus.textContent = 'Stop every AI quest of this playthrough? Their NPCs and placed objects are removed. Press '
+                + QUEST_STOP_CONFIRM_LABEL + ' to stop them, or use any other control to keep them.';
+            if (typeof questStopStatus.scrollIntoView === 'function') {
+                questStopStatus.scrollIntoView({block: 'nearest'});
+            }
+            return;
+        }
+        if (Date.now() - questStopArmedAt < REMOVE_CONFIRM_DELAY_MS) {
+            return;
+        }
+        disarmQuestStop(false);
+        sendCommand({action: 'stop_ai_quests'});
+    });
+
+    // A held Enter or Space repeats its key press: only the first press counts, so the answer needs a new press.
+    questStopButton.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.keyCode === 13 || event.key === ' ' || event.keyCode === 32) && event.repeat === true) {
+            event.preventDefault();
+        }
+    });
+
     // Shows the export progress: the bar, the counts, the message and which buttons can be used.
     window.chim4UtilitiesSetVoiceExport = function (json) {
         var state;
@@ -258,7 +351,48 @@
         locationsStopButton.disabled = state.running !== true;
     };
 
-    // Shows the named place at the player's spot and the last answer, and which place buttons can be used.
+    // Shows the map tile build progress, like the exports: "Built N of M tiles" and what the server took.
+    window.chim4UtilitiesSetMapTiles = function (json) {
+        var state;
+        try {
+            state = JSON.parse(json);
+        } catch (error) {
+            return;
+        }
+        if (!state || typeof state !== 'object') {
+            return;
+        }
+        var total = count(state.total);
+        var done = count(state.done);
+        mapTilesBar.style.width = (total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0) + '%';
+        var sent = count(state.uploaded) + count(state.refused) > 0
+            ? ' ' + count(state.uploaded) + ' sent to the server, ' + count(state.refused) + ' refused.'
+            : '';
+        mapTilesCounts.textContent = total > 0
+            ? 'Built ' + done + ' of ' + total + ' tiles: ' + count(state.ready) + ' with terrain, ' + count(state.missing) + ' without.' + sent
+            : '';
+        mapTilesStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
+        mapTilesBuildButton.disabled = state.running === true;
+        mapTilesStopButton.disabled = state.running !== true;
+    };
+
+    // The ticked types, in the order of the chips.
+    function chosenTypes() {
+        return placeTypeBoxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+    }
+
+    // Marks each chip as ticked or not; the page's browser has no :has() selector.
+    function paintTypes() {
+        placeTypeBoxes.forEach(function (box) {
+            box.parentNode.classList.toggle('is-checked', box.checked);
+        });
+    }
+
+    placeTypeBoxes.forEach(function (box) {
+        box.addEventListener('change', paintTypes);
+    });
+
+    // Shows the custom location at the player's spot and the last answer, and which place buttons can be used.
     window.chim4UtilitiesSetNamedPlace = function (json) {
         var state;
         try {
@@ -278,15 +412,45 @@
         placeId = hasPlace ? state.place_id : '';
         placeShown = hasPlace ? state.name : '';
         placeIsShared = hasPlace && state.kind === 'curated';
+        var tags = Array.isArray(state.tags) ? state.tags.filter(function (tag) { return typeof tag === 'string' && tag !== ''; }) : [];
+        var parent = typeof state.parent === 'string' ? state.parent : '';
+        var hold = typeof state.hold === 'string' ? state.hold : '';
         if (hasPlace) {
             placeHere.textContent = state.name + (placeIsShared ? ' (every playthrough)' : ' (this playthrough)');
+            var where = parent !== '' ? 'under ' + parent + (hold !== '' && hold !== parent ? ', ' + hold : '') : (hold !== '' ? 'in ' + hold : '');
+            placeDetail.textContent = [tags.length > 0 ? tags.join(', ') : 'No type', where].filter(function (part) { return part !== ''; }).join(' · ');
+            placeBgl.hidden = false;
+            placeBgl.classList.toggle('is-ready', state.bgl_place === true);
+            placeBgl.textContent = state.bgl_place === true
+                ? 'Background Life can send NPCs here.'
+                : (parent === '' ? 'Not near a game location, so Background Life cannot send NPCs here.'
+                    : 'Add the type Home, Town or City so Background Life can send NPCs here.');
+            // Standing in another place fills the fields with its values, so Save changes edits it.
+            if (placeFilledFor !== state.place_id) {
+                placeFilledFor = state.place_id;
+                placeName.value = state.name;
+                placeDescription.value = typeof state.description === 'string' ? state.description : '';
+                placeTypeBoxes.forEach(function (box) { box.checked = tags.indexOf(box.value) !== -1; });
+                paintTypes();
+            }
         } else {
-            placeHere.textContent = state.outdoors === true ? 'No saved place here.' : 'Not outdoors.';
+            // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
+            if (placeFilledFor !== '') {
+                placeName.value = '';
+                placeDescription.value = '';
+                placeTypeBoxes.forEach(function (box) { box.checked = false; });
+                paintTypes();
+            }
+            placeFilledFor = '';
+            placeHere.textContent = state.outdoors === true ? 'No custom location here.' : 'Not outdoors.';
+            placeDetail.textContent = '';
+            placeBgl.hidden = true;
+            placeBgl.textContent = '';
         }
         var limit = count(state.limit);
         var message = typeof state.message === 'string' ? state.message : '';
         if (message === '' && limit > 0) {
-            message = count(state.count) + ' of ' + limit + ' places of this playthrough saved.';
+            message = count(state.count) + ' of ' + limit + ' custom locations of this playthrough saved.';
         }
         placeStatus.textContent = message;
         placeCreateButton.disabled = busy;
@@ -296,13 +460,14 @@
 
     placeCreateButton.addEventListener('click', function () {
         disarmRemove(true);
-        sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true});
+        sendCommand({action: 'create_place', name: placeName.value, radius: Number(placeSize.value), shared: placeShared.checked === true,
+            tags: chosenTypes(), description: placeDescription.value});
     });
 
     placeRenameButton.addEventListener('click', function () {
         disarmRemove(true);
         if (placeId !== '') {
-            sendCommand({action: 'rename_place', location_id: placeId, name: placeName.value});
+            sendCommand({action: 'update_place', location_id: placeId, name: placeName.value, tags: chosenTypes(), description: placeDescription.value});
         }
     });
 
@@ -374,6 +539,14 @@
         sendCommand({action: 'stop_locations'});
     });
 
+    mapTilesBuildButton.addEventListener('click', function () {
+        sendCommand({action: 'build_map_tiles'});
+    });
+
+    mapTilesStopButton.addEventListener('click', function () {
+        sendCommand({action: 'stop_map_tiles'});
+    });
+
     exportButton.addEventListener('click', function () {
         sendCommand({action: 'export_voices'});
     });
@@ -384,6 +557,7 @@
 
     closeButton.addEventListener('click', function () {
         disarmRemove(true);
+        disarmQuestStop(true);
         sendCommand({action: 'close'});
     });
 
@@ -413,6 +587,9 @@
         if (event.target !== placeRemoveButton && !pointerPressed) {
             disarmRemove(true);
         }
+        if (event.target !== questStopButton && !pointerPressed) {
+            disarmQuestStop(true);
+        }
         if (!helpFooter.contains(event.target)) {
             focusedControl = event.target;
             showHelpFor(event.target);
@@ -437,11 +614,15 @@
     document.addEventListener('mousedown', function (event) {
         pointerPressed = true;
         pressKeepsQuestion = placeReadback.contains(event.target) && !placeRenameButton.contains(event.target);
+        pressKeepsQuestStop = questStopCard.contains(event.target);
     }, true);
 
     document.addEventListener('mouseup', function () {
         if (pointerPressed && !pressKeepsQuestion) {
             disarmRemove(true);
+        }
+        if (pointerPressed && !pressKeepsQuestStop) {
+            disarmQuestStop(true);
         }
         pointerPressed = false;
     }, true);
@@ -456,11 +637,12 @@
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             disarmRemove(true);
+            disarmQuestStop(true);
             sendCommand({action: 'close'});
             return;
         }
-        // Page and arrow keys keep their meaning inside the name field and the size picker.
-        if (event.target === placeName || event.target === placeSize) {
+        // Page and arrow keys keep their meaning inside the name field, the size picker and the description.
+        if (event.target === placeName || event.target === placeSize || event.target === placeDescription) {
             return;
         }
         var onFooter = event.target === helpFooter;

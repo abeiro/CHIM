@@ -68,3 +68,23 @@ is not opened while one room request is already waiting.
 
 Skipped or interrupted output stops the scene. New dialogue, a replacement
 Director request, disconnect, or changing loads invalidates pending work.
+
+## Automatic director
+
+When the server advertises `server.capabilities.director_moment` (and
+`director_scene`), `DirectorMoment::poll` runs on the player update after the
+narrator's idle roll. Once the world has been quiet for 10 seconds, and at most
+every 30 seconds, it sends `dialogue.director.moment` with up to six nearby idle
+speakers (rid, character id, distance, follower). It asks only when an idle NPC
+comment could run now: no push-to-talk, no owned automatic comment, no combat,
+no busy speaker and no pending narrator reply.
+
+The server answers at once. A skip is logged; `off`, `director_off` and
+`no_director_model` (and a server without the route) pause the requests for
+five minutes. An offered scene names a subset of the reported NPCs. The next
+quiet poll sends it as a normal Director scene request with `moment_id` instead
+of text and no action offers (`DirectorSceneRequest::sendMoment`); one actor is
+allowed. The offer is dropped if the world is no longer quiet, the load or
+connection changed, 12 seconds passed, or another scene request is still being
+planned. Refusals go to the log, never to the chat. Planning, voices, playback
+and supersession are those of a scene the player asked for.

@@ -49,6 +49,13 @@ namespace chim {
         std::string text;
         // Text shown on screen; empty shows text.
         std::string subtitle;
+        // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
+        // no subtitle is shown for it.
+        bool hideSubtitle = false;
+        // True for a game dialogue line CHIM only gives a voice to (SilentLineVoice): the game is already saying it,
+        // so the NPC's vanilla voice is not muted (muting stops the line being said), no fake dialogue is started
+        // and the line is not added to the chat. Head tracking, lip sync and the expression still apply.
+        bool gameLine = false;
         // Latin-alphabet version of text for lip sync, for languages written in other scripts.
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
@@ -71,6 +78,9 @@ namespace chim {
         std::function<void()> onRechatStarted;
         // Set before onEnded when a tracked Rechat line proved its output; only lines that ask for it get one.
         std::shared_ptr<std::atomic<SpeechOutputProof>> rechatOutputProof;
+        // Plain Rechat lines only: false once the exchange the line was queued for has ended. Checked before the
+        // line starts, so a line not yet started is skipped and one already playing finishes. It must not take a lock.
+        std::function<bool()> rechatTurnCurrent;
         // Copied by sayGroup for a grouped Rechat segment after the parts pass groupRefusal. A caller
         // that sets it is refused. A grouped first part stops when its check fails; a plain root line does not.
         bool rechatGrouped = false;
@@ -172,7 +182,8 @@ namespace chim {
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
         static SpeakerManager& get();
 
-        // Starts the worker. Returns false, and logs why, when the thread cannot be created.
+        // Starts the worker and the audio prefetch thread. Returns false, and logs why, when the worker cannot be
+        // created; without the prefetch thread each line downloads its own audio as it starts.
         bool start();
 
         // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
@@ -189,6 +200,14 @@ namespace chim {
         // Drops every queued line and ends the one being spoken (any thread).
         void stopAll();
 
+        // Combat began (any thread): the line being heard is finished, every other line waiting or still
+        // being prepared is reported skipped. Companion comment and combat bark lines are left alone.
+        void dropWaitingLines();
+
+        // An extension interrupted argSpeakerId (an NPC, or NARRATOR_ID for narration lines; any thread): its waiting lines
+        // are dropped and reported skipped, and its line being prepared or spoken stops. Other speakers are left alone.
+        void stopSpeaker(RE::FormID argSpeakerId);
+
         // Stops a narrator line after its feature witness was invalidated.
         void stopObsoleteNarrator();
 
@@ -198,8 +217,13 @@ namespace chim {
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
 
+        // Any thread, after a Rechat exchange ended: every queued plain line whose rechatTurnCurrent now returns false
+        // is removed and reported skipped. Its prefetched audio is discarded with it. Lines already playing finish.
+        void dropEndedRechatLines();
+
         // A new player turn withdraws passages and grouped dialogue of the previous chain, including
-        // ones still downloading. Plain lines already queued are left to finish.
+        // ones still downloading. Plain lines already queued are left to finish; plain Rechat lines are
+        // withdrawn by dropEndedRechatLines() when their exchange ends.
         void setReadingChain(const std::string& argChain);
 
         // Any thread. True when argChain is already the chain being read. The chain and its epoch stay
@@ -227,6 +251,10 @@ namespace chim {
         // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
+
+        // Any thread. True while a line that argActorId speaks or is spoken to waits in the queue, or while
+        // argActorId's own line is being prepared or spoken. HeadTracking asks before it releases an NPC.
+        bool hasLineFor(RE::FormID argActorId);
 
         // Changes on explicit stops and when a microphone hold starts or ends.
         std::uint64_t microphoneEpoch() const { return currentMicrophoneEpoch.load(); }
@@ -262,11 +290,22 @@ namespace chim {
         // The parts of one SpeechGroup collecting their outcomes; defined in the source file.
         struct GroupState;
 
-        // One queued line. A group part also holds its group and the place its proof is written.
+        // A line's audio downloaded by the prefetch thread while the line before it plays. done is set once the
+        // download ended; wav is then the audio, or nullptr when the download failed, as download() returns it.
+        struct AudioPrefetch {
+            std::mutex                     mutex;
+            std::condition_variable        finished;
+            bool                           done = false;
+            std::shared_ptr<const WavData> wav;
+        };
+
+        // One queued line. A group part also holds its group and the place its proof is written. prefetch is set,
+        // under mutex, once the prefetch thread has started downloading the line's audio.
         struct QueuedLine {
             SpeechLine                                       line;
             std::shared_ptr<GroupState>                      group;
             std::shared_ptr<std::atomic<SpeechOutputProof>> proof;
+            std::shared_ptr<AudioPrefetch>                   prefetch;
         };
 
         SpeakerManager() = default;
@@ -274,9 +313,14 @@ namespace chim {
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
+        // Prefetch loop: downloads the audio of the line that plays next while the worker is busy, for the whole process.
+        void runPrefetch();
+
         // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
-        // set before the line's report when its audio or subtitle proved delivered.
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr);
+        // set before the line's report when its audio or subtitle proved delivered. argPrefetch, when set, holds
+        // the line's audio download that the prefetch thread already started.
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr,
+            const std::shared_ptr<AudioPrefetch>& argPrefetch = nullptr);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.
@@ -289,7 +333,7 @@ namespace chim {
         static void recordGroupPart(const std::shared_ptr<GroupState>& argGroup, std::size_t argPart, SpeechOutcome argOutcome,
             SpeechOutputProof argProof);
 
-        // Speaker thread. Waits while another mod marks argLine's speaker mouth-busy (MouthBusy), up to
+        // Speaker thread. Waits while another mod marks argLine's speaker mouth-busy (MouthBusy or a busy override), up to
         // [Audio] MouthBusyWaitSeconds. False when the mouth is still busy then, or argStopped, a microphone
         // hold or a new load ends the wait first. The narrator never waits.
         bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);
@@ -302,7 +346,8 @@ namespace chim {
         static bool ownsActor(std::uint64_t argOriginEpoch);
 
         // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
-        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth);
+        // argGameLine: a game line (SpeechLine::gameLine) started no fake dialogue, so none is ended.
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
@@ -331,9 +376,16 @@ namespace chim {
         std::condition_variable wakeUp;
         std::deque<QueuedLine>  queue;
         std::thread             worker;
+        // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
+        std::condition_variable prefetchWakeUp;
+        std::thread             prefetcher;
         bool                    running = false;
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
+        // Incremented by dropWaitingLines(). takenDropGeneration is its value when the worker took the
+        // current line; it is written under mutex by the worker and read only on the worker.
+        std::atomic<std::uint64_t> dropGeneration{0};
+        std::uint64_t              takenDropGeneration = 0;
         // The chain is read under mutex. The epoch also fences a passage already on the worker.
         std::string readingChain;
         std::atomic<std::uint64_t> readingEpoch{0};
@@ -343,6 +395,11 @@ namespace chim {
         RE::FormID              speakingActor = 0;
         // Under mutex. Set for the whole of speak(), including the download before sound starts.
         RE::FormID              preparedSpeaker = 0;
+        // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.
+        std::uint64_t           preparedLine = 0;
+        std::uint64_t           lineSerials = 0;
+        // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
+        std::atomic<std::uint64_t> interruptedLine{0};
         std::condition_variable quiet;
         // Under mutex: the take that holds the microphone, 0 when none.
         std::uint64_t           microphoneHolder = 0;

@@ -4,6 +4,8 @@
 #include "skyrim/GameTask.h"
 
 #include "features/interact/InteractCompositions.h"
+#include "features/extensions/ExtensionApi.h"
+#include "skyrim/DeprecatedNatives.h"
 
 #include "core/AgentRegistry.h"
 #include "core/LoadEpoch.h"
@@ -146,6 +148,20 @@ namespace chim {
         std::int32_t getApiVersion(RE::StaticFunctionTag*) {
             return PluginActions::API_VERSION;
         }
+
+        // Old and new names of the action natives, for the CHIMInteractExtensions deprecation warnings.
+        constexpr char OLD_GET_API_VERSION[] = "CHIMInteractExtensions.GetApiVersion";
+        constexpr char NEW_GET_API_VERSION[] = "CHIM_API.GetApiVersion";
+        constexpr char OLD_REGISTER_ACTION[] = "CHIMInteractExtensions.RegisterAction";
+        constexpr char NEW_REGISTER_ACTION[] = "CHIM_API.RegisterAction";
+        constexpr char OLD_REGISTER_DIALOGUE[] = "CHIMInteractExtensions.RegisterDialogueAction";
+        constexpr char NEW_REGISTER_DIALOGUE[] = "CHIM_API.RegisterDialogueAction";
+        constexpr char OLD_UNREGISTER_ACTION[] = "CHIMInteractExtensions.UnregisterAction";
+        constexpr char NEW_UNREGISTER_ACTION[] = "CHIM_API.UnregisterAction";
+        constexpr char OLD_ACTION_PENDING[] = "CHIMInteractExtensions.IsActionPending";
+        constexpr char NEW_ACTION_PENDING[] = "CHIM_API.IsActionPending";
+        constexpr char OLD_COMPLETE_ACTION[] = "CHIMInteractExtensions.CompleteAction";
+        constexpr char NEW_COMPLETE_ACTION[] = "CHIM_API.CompleteAction";
     }
 
     PluginActions& PluginActions::get() {
@@ -183,13 +199,25 @@ namespace chim {
             spdlog::error("plugin_actions_not_registered reason=no_virtual_machine");
             return;
         }
-        argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, getApiVersion, false);
-        argVm->RegisterFunction("RegisterAction", SCRIPT_NAME, registerActionNative, false);
-        argVm->RegisterFunction("RegisterDialogueAction", SCRIPT_NAME, registerDialogueNative, false);
-        argVm->RegisterFunction("UnregisterAction", SCRIPT_NAME, unregisterActionNative, false);
-        argVm->RegisterFunction("IsActionPending", SCRIPT_NAME, actionPendingNative, false);
-        argVm->RegisterFunction("CompleteAction", SCRIPT_NAME, completeActionNative, false);
-        spdlog::info("plugin_actions_registered script={}", SCRIPT_NAME);
+        // The same natives are CHIM_API's (game-api.md); the CHIMInteractExtensions names stay as aliases that
+        // warn once per load. CHIM_API.GetApiVersion is ExtensionApi's game API version.
+        argVm->RegisterFunction("RegisterAction", ExtensionApi::SCRIPT_NAME, registerActionNative, false);
+        argVm->RegisterFunction("RegisterDialogueAction", ExtensionApi::SCRIPT_NAME, registerDialogueNative, false);
+        argVm->RegisterFunction("UnregisterAction", ExtensionApi::SCRIPT_NAME, unregisterActionNative, false);
+        argVm->RegisterFunction("IsActionPending", ExtensionApi::SCRIPT_NAME, actionPendingNative, false);
+        argVm->RegisterFunction("CompleteAction", ExtensionApi::SCRIPT_NAME, completeActionNative, false);
+        argVm->RegisterFunction("GetApiVersion", SCRIPT_NAME, DeprecatedAlias<&getApiVersion, OLD_GET_API_VERSION, NEW_GET_API_VERSION>::call, false);
+        argVm->RegisterFunction("RegisterAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::registerActionNative, OLD_REGISTER_ACTION, NEW_REGISTER_ACTION>::call, false);
+        argVm->RegisterFunction("RegisterDialogueAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::registerDialogueNative, OLD_REGISTER_DIALOGUE, NEW_REGISTER_DIALOGUE>::call, false);
+        argVm->RegisterFunction("UnregisterAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::unregisterActionNative, OLD_UNREGISTER_ACTION, NEW_UNREGISTER_ACTION>::call, false);
+        argVm->RegisterFunction("IsActionPending", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::actionPendingNative, OLD_ACTION_PENDING, NEW_ACTION_PENDING>::call, false);
+        argVm->RegisterFunction("CompleteAction", SCRIPT_NAME,
+            DeprecatedAlias<&PluginActions::completeActionNative, OLD_COMPLETE_ACTION, NEW_COMPLETE_ACTION>::call, false);
+        spdlog::info("plugin_actions_registered script={} alias={}", ExtensionApi::SCRIPT_NAME, SCRIPT_NAME);
     }
 
     void PluginActions::runTimer(std::stop_token argStop) {
@@ -269,6 +297,23 @@ namespace chim {
             settlement.outcome = outcomeFrom(argDialogueWords->outcome);
             settlement.reason = argDialogueWords->reason;
             return settlement;
+        }
+        if (argPending.planned) {
+            // A plan step never touches the chooser's completion. The run records it on the game thread.
+            spdlog::info("plugin_action_completed request_id={} step={} action={} handler={:08X} outcome={} source={} valid={} raw={} epoch={} planned=true",
+                argPending.requestId, argPending.step, argPending.descriptor.id, argPending.descriptor.owner, argOutcome, sourceName(argSource), argValid,
+                diagnostic, argPending.epoch);
+            const bool native = argSource == ReportSource::NATIVE;
+            const bool timedOut = native && argRawStatus == "unknown";
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [requestId = argPending.requestId, step = argPending.step, outcome = argOutcome, native, timedOut,
+                                         detail = argDetail, epoch = argPending.epoch]() {
+                    if (LoadEpoch::isReady(epoch)) {
+                        InteractCompositions::get().onPluginStep(requestId, step, outcome, native, timedOut, detail);
+                    }
+                });
+            }
+            return std::nullopt;
         }
         Completion done;
         done.requestId = argPending.requestId;
@@ -557,6 +602,95 @@ namespace chim {
         BeginResult result;
         result.code = BeginResult::Code::STARTED;
         result.requestId = requestId;
+        return result;
+    }
+
+    PluginActions::BeginResult PluginActions::beginPlanStep(std::string_view argActionId, RE::TESObjectREFR* argTarget, RE::TESForm* argItemBase,
+        float argValue, std::uint64_t argRevision, const std::string& argRequestId, std::int32_t argStep, std::chrono::steady_clock::time_point argCutoff) {
+        // The plan run already holds the Interact slot. Every other check is the chooser's. A refusal here opens nothing.
+        auto refuse = [](BeginResult::Code argCode, const char* argReason) {
+            spdlog::info("plugin_action_refused reason={} planned=true", argReason);
+            BeginResult result;
+            result.code = argCode;
+            return result;
+        };
+        if (!onGameThread()) {
+            return refuse(BeginResult::Code::NOT_ON_GAME_THREAD, "not_game_thread");
+        }
+        if (LoadEpoch::ready() == 0 || !Uuid::isValid(argRequestId)) {
+            return refuse(BeginResult::Code::NOT_READY, "not_ready");
+        }
+        const auto id = canonicalActionId(argActionId);
+        Descriptor descriptor;
+        {
+            std::lock_guard lock(stateMutex);
+            purgeLocked();
+            if (pending) {
+                return refuse(BeginResult::Code::BUSY, "busy");
+            }
+            const auto found = id.empty() ? registry.end() : registry.find(id);
+            if (found == registry.end() || !LoadEpoch::isReady(found->second.generation)) {
+                return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
+            }
+            descriptor = found->second.descriptor;
+        }
+        if (descriptor.dialogue) {
+            return refuse(BeginResult::Code::UNKNOWN_ACTION, "player_only");
+        }
+        if (descriptor.revision != argRevision) {
+            return refuse(BeginResult::Code::UNKNOWN_ACTION, "registration_changed");
+        }
+        if (!valueAllowed(descriptor, argValue)) {
+            return refuse(BeginResult::Code::VALUE_REJECTED, "value_rejected");
+        }
+        const bool hasItem = argItemBase != nullptr;
+        if ((descriptor.item == ITEM_REQUIRED && !hasItem) || (descriptor.item == ITEM_FORBIDDEN && hasItem)) {
+            return refuse(BeginResult::Code::ITEM_MISMATCH, "item_mismatch");
+        }
+        if (!argTarget || argTarget->IsPlayerRef() || !targetEligible(descriptor, argTarget)) {
+            return refuse(BeginResult::Code::TARGET_INELIGIBLE, "target_ineligible");
+        }
+        if (!usableHandler(RE::TESForm::LookupByID(descriptor.owner))) {
+            return refuse(BeginResult::Code::HANDLER_UNAVAILABLE, "handler_unavailable");
+        }
+        const RE::ObjectRefHandle targetHandle(argTarget);
+        if (!targetHandle.get() || targetHandle.get()->GetFormID() != argTarget->GetFormID()) {
+            return refuse(BeginResult::Code::TARGET_INELIGIBLE, "target_handle");
+        }
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(DEADLINE_SECONDS);
+        if (argCutoff < deadline) {
+            deadline = argCutoff;
+        }
+        {
+            std::lock_guard lock(stateMutex);
+            if (pending) {
+                return refuse(BeginResult::Code::BUSY, "busy");
+            }
+            if (!ownsLocked(descriptor.id, descriptor.owner)) {
+                return refuse(BeginResult::Code::UNKNOWN_ACTION, "unknown_action");
+            }
+            Pending next;
+            next.requestId = argRequestId;
+            next.step = argStep;
+            next.epoch = LoadEpoch::ready();
+            next.descriptor = descriptor;
+            next.target = targetHandle;
+            next.targetFormId = argTarget->GetFormID();
+            next.deadline = deadline;
+            next.planned = true;
+            pending = std::move(next);
+            timerCv.notify_all();
+        }
+        if (!dispatch(argRequestId, argStep, descriptor.id, descriptor.owner, argTarget, argItemBase, argValue)) {
+            failAttempt(argRequestId, "failed", "The plugin handler could not be reached; nothing was dispatched.");
+            BeginResult result;
+            result.code = BeginResult::Code::DISPATCH_FAILED;
+            result.requestId = argRequestId;
+            return result;
+        }
+        BeginResult result;
+        result.code = BeginResult::Code::STARTED;
+        result.requestId = argRequestId;
         return result;
     }
 

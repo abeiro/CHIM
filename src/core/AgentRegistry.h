@@ -11,6 +11,19 @@
 #include <vector>
 
 namespace chim {
+    // One faction an NPC belongs to, as npc.add sends it.
+    struct AgentFaction {
+        std::string  rid;
+        std::string  plugin;
+        // Display name of the faction; empty when the game has none for it.
+        std::string  name;
+        std::int32_t rank = 0;
+        // The faction sells goods or services.
+        bool         vendor = false;
+        // The NPC reports crimes to this faction.
+        bool         crime = false;
+    };
+
     // One NPC as the plugin knows it: what was read from the game and what the server answered.
     struct Agent {
         // Where the server registration stands.
@@ -26,6 +39,8 @@ namespace chim {
         std::string   plugin;
         std::string   name;
         std::string   race;
+        // Whether the game marks the actor essential when it was read (a quest alias or SetEssential can change it).
+        bool          essential = false;
         std::string   gender;
         std::string   className;
         // Voice type editor ID in lowercase (such as "femaleeventoned") and its rid; empty when none.
@@ -35,6 +50,8 @@ namespace chim {
         // its rid and plugin. Empty for plugin actors and when no such record exists.
         std::string   templateRid;
         std::string   templatePlugin;
+        // Every faction the NPC belonged to when it was read; empty when it belongs to none.
+        std::vector<AgentFaction> factions;
         // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
         std::string   activation;
         // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).

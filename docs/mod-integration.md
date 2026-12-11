@@ -4,6 +4,11 @@ Papyrus functions in `CHIM_Functions` that other mods (such as `chim-ostim`) cal
 happens in the game. They are declared at the end of `papyrus/Source/CHIM_Functions.psc` and
 implemented in `src/skyrim/Papyrus.cpp`.
 
+`CHIM_API` ([extensions/game-api.md](extensions/game-api.md)) replaces these calls: `SendContextEvent`,
+`RequestComment`, `SetMouthBusy` and `IsMouthBusy`. The names below stay as aliases that do the same work and
+log one warning per game load ([aliases](extensions/game-api.md#aliases-and-deprecation)). From step 3
+`setMouthBusy` also tells the server.
+
 ## Context events: `sendContextEvent`
 
 ```papyrus
@@ -32,6 +37,29 @@ an enabled chevo extension declares that type in `event_types` of its `extension
   `papyrus_context_event_refused`) for an invalid argument or while no game is loaded. The server may
   still refuse a queued event.
 - `gamets`, `gametm`, `playthrough_id` and `party` are filled by the plugin, as for its own events.
+
+## Extension comments: `requestExtensionComment`
+
+```papyrus
+bool function requestExtensionComment(String eventType, Actor speaker, String detailsJson) Global Native
+```
+
+Asks `speaker` to say one unprompted line about an event of a server extension, such as an OStim
+participant reacting to a new scene. The extension writes the prompt on the server
+(`dialogue.extension_comment`, see chevo's `extensions/README.md`).
+
+- `eventType` is `ext.<extension id>.<name>`, as for context events.
+- `detailsJson` is a JSON object of at most 2 KiB, or `""`. Keys are lowercased as for
+  `sendContextEvent`.
+- On the game thread the line takes the single automatic comment place with a bored line's
+  priority rules. It is skipped while push-to-talk, a fight, a speaking NPC, a narrator reply or
+  another comment is going on. It is also skipped when `speaker` is not a registered NPC near the
+  player, or is unconscious, asleep or in a game scene, or when the server does not report
+  `extension_comments`. Skips are logged as `extension_comment_skipped`.
+- The server can still skip it: no prompt from the extension, the unprompted-speech gap or other
+  live dialogue. An admitted line is voiced and played like a companion comment.
+- Returns true when the attempt was queued. False (logged as `papyrus_extension_comment_refused`)
+  for an invalid argument or while no game is loaded.
 
 ## Busy mouth: `setMouthBusy` / `isMouthBusy`
 

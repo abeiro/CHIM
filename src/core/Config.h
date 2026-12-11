@@ -1,14 +1,40 @@
-// Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini.
+// Plugin settings read once at startup from Data/SKSE/Plugins/chim.ini. CHIM's keys can also be
+// changed while the game runs (the MCM): the live key codes are kept apart from the settings below.
+// The MCM saves its other changes to chim.ini for the next start; the settings below are not changed.
 
 #pragma once
 
+#include <array>
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
+#include <initializer_list>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
-    // Read-only settings shared by the whole plugin. Loaded on the main thread during plugin load,
-    // before any worker starts, and never written afterwards, so any thread may read it.
+    // Every CHIM key that the MCM can change while the game runs. Config::key gives its live code.
+    enum class Hotkey : std::size_t {
+        ChatToggle,       // [Chat] ToggleKey
+        ChatContext,      // [Chat] ContextKey
+        MenuToggle,       // [Menu] ToggleKey
+        UtilitiesToggle,  // [Utilities] ToggleKey
+        NpcActivate,      // [Npcs] ActivateKey
+        NpcReset,         // [Npcs] ResetKey
+        PushToTalk,       // [Voice] PushToTalkKey
+        OpenMic,          // [Voice] OpenMicKey
+        Soulgaze,         // [Soulgaze] Key
+        Interact,         // [Interact] Key
+        NpcEdit,          // [Npcs] EditKey
+        Count
+    };
+
+    // Settings shared by the whole plugin. Loaded on the main thread during plugin load, before any
+    // worker starts, and never written afterwards, so any thread may read it. The key fields below
+    // hold the values chim.ini gave at startup; the keys in use, which the MCM may change, are read
+    // with Config::key.
     class Config {
     public:
         // Relative to the Skyrim folder, which is the game's working directory.
@@ -50,32 +76,55 @@ namespace chim {
         // [Context] LocationSettleSeconds: a new player location is reported only after the player has
         // stayed in it this long, so walking along a border does not report it over and over. 0 = at once.
         float locationSettleSeconds = DEFAULT_LOCATION_SETTLE_SECONDS;
+        // [Context] VanillaDialogue: whether vanilla dialogue-menu conversations and nearby ambient NPC chatter are
+        // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
+        // game being played, and each save keeps its own choice (VanillaDialogue).
+        bool vanillaDialogue = true;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
-        // The CHIM menu switch still shows or hides it until the game is closed.
-        bool chatShowRecentContext = true;
+        // Hidden by default; the CHIM menu switch and [Chat] ContextKey still show or hide it until the game is closed.
+        bool chatShowRecentContext = false;
         // [Chat] ContextKey: shows or hides the passive Recent Context viewer during play, like the CHIM menu
         // switch (0 = no key).
         float chatContextKey = 0.0f;
         // [Menu] ToggleKey: opens or closes the CHIM menu during play (0 = no key; the chat and Utilities
         // titles still open it).
         float menuToggleKey = 0.0f;
+        // [Menu] ShowInfoHud: whether the passive Info HUD (target, server link, voice, open mic, LLM mode and
+        // profile) is shown when a game is loaded. Off by default; the CHIM menu switch still turns it on or off
+        // until the game is closed.
+        bool menuShowInfoHud = false;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
+        // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
+        // needs it (empty, never fully exported or the load order changed). The Send locations button works either way.
+        bool utilitiesAutoSyncLocations = true;
+        // [Utilities] AutoSyncFactions: after a load, runs Send All Factions when the server says its faction catalog
+        // needs it (never fully exported or the load order changed). The MCM option works either way.
+        bool utilitiesAutoSyncFactions = true;
         // [Npcs] ActivateKey: activates the NPC under the crosshair by hand (81 = Numpad 3; 0 = no key).
         float npcActivateKey = 81.0f;
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
+        // [Npcs] EditKey: opens CHIM Settings straight on the NPC editor (bio, roleplay texts, voice, profile and
+        // per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when none is (0 = no key,
+        // the default). It must differ from every other CHIM key.
+        float npcEditKey = 0.0f;
 
-        // [Dialogue] RechatMode: off, tight or conversational.
+        // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";
         // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
         float rechatMaxTurns = 2.0f;
         // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
         bool rechatOffWhileSneaking = true;
+        // [Dialogue] CancelOnPlayerCombat: entering combat finishes the sentence being spoken and drops the rest.
+        bool cancelOnPlayerCombat = true;
+        // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
+        // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
+        std::string playerMood = "neutral";
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
@@ -91,6 +140,9 @@ namespace chim {
             // VanillaVoiceRestoreSeconds: how long an NPC that spoke or was spoken to keeps its vanilla
             // voice silent after the line; another line in that time keeps it silent. 0 restores at once.
             float vanillaVoiceRestoreSeconds = 4.0f;
+            // HeadTrackingReleaseSeconds: how long an NPC that spoke or was spoken to keeps looking at the
+            // other actor after its last line, while no line for it is waiting. 0 releases at once.
+            float headTrackingReleaseSeconds = 10.0f;
             // MouthBusyWaitSeconds: how long an NPC's AI line waits while another mod marks its mouth
             // busy (CHIM_Functions.setMouthBusy) before the line is skipped. 0 skips it at once.
             float mouthBusyWaitSeconds = 20.0f;
@@ -98,6 +150,20 @@ namespace chim {
 
         // [Soulgaze] Key: DirectInput key code. Zero disables window capture.
         float soulgazeKey = 0.0f;
+        // [Soulgaze] Gestures: true reads the key as tap (store the place's look), double-tap (store the
+        // targeted NPC's look) and hold (the nearest NPC comments on the scene). False: every press
+        // describes the scene, as before.
+        bool soulgazeGestures = true;
+        // [Perception] Enabled: each time an NPC is asked for a reply, scan what is in front of its eyes
+        // (people and objects it has a line of sight to) and send it to the server for that NPC's replies.
+        bool perceptionEnabled = true;
+        // [Perception] FovDegrees, InteriorRange, ExteriorRange: the cone width and how far the scan reaches (game units).
+        float perceptionFovDegrees = 110.0f;
+        float perceptionInteriorRange = 2048.0f;
+        float perceptionExteriorRange = 4096.0f;
+        // [Interact] Key: opens Interact on what the crosshair or camera points at, like the Interact power
+        // (DirectInput code; 0 = no key, the default). It must differ from every other CHIM key.
+        float interactKey = 0.0f;
         // [Vision] Background: lets the plugin send a frame of the game window to the server now and then
         // while the player stands idle, so it can describe NPCs and places. Off by default; the server
         // must allow it too.
@@ -106,7 +172,8 @@ namespace chim {
         // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
         bool visionUseSoulGaze = false;
 
-        // [Voice]: push-to-talk speech input. Off unless PushToTalkKey is set.
+        // [Voice]: push-to-talk and open mic speech input. Push-to-talk is off unless PushToTalkKey is set;
+        // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.
         struct Voice {
             float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat, Utilities and activate keys
             float maxSeconds = MAX_VOICE_SECONDS;    // MaxSeconds: a recording still held at this length is discarded (1 to 15)
@@ -114,6 +181,8 @@ namespace chim {
             // otherwise kept exactly as written (never parsed or changed). Empty uses the Windows default
             // recording device, looked up again for every take.
             std::string microphoneDeviceId;
+            // OpenMicKey: DirectInput code that mutes and unmutes open mic; 0 = no open mic. Gives way to every other CHIM key.
+            float openMicKey = 0.0f;
         } voice;
 
         // [Seat]: the Sit companion order. Distances are game units (about 70 per metre).
@@ -143,6 +212,14 @@ namespace chim {
             float vanillaDialogueMaxDistance = 1024.0f;
         } quests;
 
+        // [QuestMilestones]: watched quest stages reported for the server's dynamic lore (QuestMilestones).
+        struct QuestMilestones {
+            // ReadJournalEntry: 1 reads log_entry from the player's quest log at an engine offset that has
+            // not been checked in game yet (1.6.1170 only); 0, the default, sends log_entry as null and
+            // never touches that memory.
+            bool readJournalEntry = false;
+        } questMilestones;
+
         // [LipSync]: mouth animation while a line plays.
         struct LipSync {
             float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)
@@ -157,6 +234,66 @@ namespace chim {
         // sections and keys are ignored. Each outcome is written to the log.
         static void load(const std::filesystem::path& argPath);
 
+        // Any thread: the DirectInput code argKey uses now, 0 when it has none.
+        static std::uint32_t key(Hotkey argKey);
+
+        // The key named by its chim.ini "Section.Key" (case ignored), such as "Chat.ToggleKey"; nothing
+        // for any other name.
+        static std::optional<Hotkey> hotkeyNamed(std::string_view argName);
+
+        // The chim.ini "Section.Key" name of argKey.
+        static std::string_view hotkeyName(Hotkey argKey);
+
+        // The built-in default code of argKey, used when chim.ini does not set it.
+        static std::uint32_t defaultKey(Hotkey argKey);
+
+        // Outcome of setKey.
+        struct KeyChange {
+            bool                  applied = false;  // false: argCode was out of range and nothing changed
+            std::uint32_t         previous = 0;     // the code argKey had before
+            std::optional<Hotkey> cleared;          // another CHIM key that had argCode and is now unbound
+            bool                  saved = false;    // every changed key was written to chim.ini
+        };
+
+        // Game thread: gives argKey the code argCode (1..255, or 0 to unbind) from now on. No two CHIM
+        // keys share a code, so another CHIM key that has argCode is unbound, as chim.ini loading clears
+        // a key that conflicts. Each changed key is written back to chim.ini in place.
+        static KeyChange setKey(Hotkey argKey, std::uint32_t argCode);
+
+        // A numeric chim.ini setting the MCM may change: its "Section.Key" name, where it lives in chim.ini,
+        // the range load accepts and the finest step a saved value keeps. load reads these settings with
+        // the same range, so the MCM can never save a value the next start would ignore.
+        struct NumberSetting {
+            std::string_view name;
+            std::string_view section;
+            std::string_view iniKey;
+            float            min;
+            float            max;
+            float            step;
+        };
+
+        // The editable numeric setting named argName (case ignored); nullptr for any other name.
+        static const NumberSetting* numberSetting(std::string_view argName);
+
+        // argValue rounded to argSetting's step, or nothing when it is not finite, not close to a step
+        // or outside the range.
+        static std::optional<float> checkedNumber(const NumberSetting& argSetting, float argValue);
+
+        // argValue as chim.ini writes it: a whole number when the step is whole, else with the step's
+        // decimals and no trailing zeros (0.3, 6.5).
+        static std::string numberText(const NumberSetting& argSetting, float argValue);
+
+        // True for an address the plugin can connect to: scheme://host[:port][/path] with a scheme from
+        // argSchemes (lower case; the address may use any case), a host of letters, digits, dots and
+        // hyphens or a bracketed IPv6 address, a port of 1 to 65535 and a path of URL characters only.
+        // No spaces, quotes, control characters or line breaks, so it is always one chim.ini line.
+        static bool validServerUrl(std::string_view argUrl, std::initializer_list<std::string_view> argSchemes);
+
+        // Rewrites the value of argSection's argKey in chim.ini, the file load read, keeping every other
+        // line and comment as it is. A missing key is added at the end of its section, a missing section
+        // at the end of the file. Returns false when the file could not be read back or written.
+        static bool writeIniValue(std::string_view argSection, std::string_view argKey, std::string_view argValue);
+
     private:
         // Removes leading and trailing spaces, tabs and line breaks.
         static std::string trim(const std::string& argText);
@@ -167,6 +304,9 @@ namespace chim {
         // Stores argValue in argTarget when it is a number within [argMin, argMax]; logs it otherwise.
         static void number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget);
 
+        // The same with the range of the editable setting argName.
+        static void number(const std::string& argKey, const std::string& argValue, std::string_view argName, float& argTarget);
+
         // Reads an on/off value.
         static bool flag(const std::string& argValue);
 
@@ -175,5 +315,13 @@ namespace chim {
 
         // ASCII lower-case copy, used for case-insensitive section and key names.
         static std::string lower(std::string argText);
+
+        // Copies the startup key fields of argConfig into the live key codes; load calls it.
+        static void publishKeys(const Config& argConfig);
+
+        // The live code of every Hotkey, written by load and setKey, read by the input sinks.
+        static inline std::array<std::atomic<std::uint32_t>, static_cast<std::size_t>(Hotkey::Count)> liveKeys{};
+        // The chim.ini load read, which writeIniValue rewrites.
+        static inline std::filesystem::path iniPath;
     };
 }

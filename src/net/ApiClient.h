@@ -38,6 +38,8 @@ namespace chim {
         // was replaced (see LoadEpoch). Nothing reached the server; status is 0 and the link
         // handler is not told.
         bool           withdrawn = false;
+        // The answer's ETag header as sent, quotes included; empty when it had none.
+        std::string    etag;
     };
 
     // Single shared client. Requests are sent strictly in the order they were queued, which lets a
@@ -49,6 +51,9 @@ namespace chim {
         static constexpr std::size_t MAX_QUEUED_REQUESTS = 256;
         static constexpr int CONNECT_TIMEOUT_SECONDS = 3;
         static constexpr int READ_TIMEOUT_SECONDS = 10;
+        // The worker does not reuse a connection idle for this long. Keep it well under the server's
+        // keep-alive time, which is 5 s in Apache by default.
+        static constexpr auto MAX_IDLE_CONNECTION = std::chrono::seconds(3);
         // postWav(): whole-request limit (longer than the server's 20 s provider limit) and the largest answer read.
         static constexpr int         UPLOAD_TIMEOUT_SECONDS = 30;
         static constexpr std::size_t MAX_UPLOAD_ANSWER_BYTES = 64 * 1024;
@@ -96,7 +101,8 @@ namespace chim {
         // Queues a GET of argPath, in order with the POSTs, and passes the JSON answer to argCallback.
         // Same return value and argOriginEpoch as post(). argLink, when set, is told instead of the
         // process link handler, so one request can refuse to change shared connection state.
-        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {});
+        // argHeaders are sent with this GET only (such as If-None-Match), short and without line breaks.
+        bool get(const std::string& argPath, Callback argCallback, std::uint64_t argOriginEpoch = 0, LinkHandler argLink = {}, Headers argHeaders = {});
 
         // Game thread, right after a new LoadEpoch started: withdraws every queued request of an
         // older epoch, so none of them is sent. Their callbacks run on the worker with withdrawn set.
@@ -130,11 +136,41 @@ namespace chim {
         // from a worker thread. argStop cancels it as for postWav().
         ApiResponse postVanillaDecision(const std::string& argBody, std::stop_token argStop) const;
 
+        // Sends the chat's Hypnosis or its Undo (POST /api/v1/npc/hypnosis) outside the ordered queue, because
+        // the server waits for a model to rewrite the profile (chevo bounds that call at 90 s, under this timeout).
+        // Blocks up to HYPNOSIS_TIMEOUT_SECONDS; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
+
+        // Sends one free-text Interact plan request (POST /api/v1/interact/plan) outside the ordered queue, because
+        // the server waits for its planner model. Blocks up to INTERACT_PLAN_TIMEOUT_SECONDS; call it from a worker
+        // thread. argStop cancels it as for postWav().
+        ApiResponse postInteractPlan(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int INTERACT_PLAN_TIMEOUT_SECONDS = 60;
+
+        // Sends one chunk of an extension file (PUT, application/octet-stream) outside the ordered queue, so
+        // dialogue never waits behind an upload. Blocks up to EXTENSION_CHUNK_TIMEOUT_SECONDS; call it from a
+        // worker thread. argStop cancels it as for postWav().
+        ApiResponse putExtensionChunk(const std::string& argPath, const std::string& argBytes, std::stop_token argStop) const;
+        static constexpr int EXTENSION_CHUNK_TIMEOUT_SECONDS = 60;
+
+        // Asks the server to install an uploaded extension (POST without a body) outside the ordered queue. The
+        // server runs migrations inside this request, so it blocks up to EXTENSION_INSTALL_TIMEOUT_SECONDS.
+        ApiResponse postExtensionInstall(const std::string& argPath, std::stop_token argStop) const;
+        static constexpr int EXTENSION_INSTALL_TIMEOUT_SECONDS = 120;
+
+        // Reports one extension problem the game found after the sync (POST /api/v1/extensions/sync/problem)
+        // outside the ordered queue. Sent once, never retried. Blocks up to EXTENSION_PROBLEM_TIMEOUT_SECONDS.
+        ApiResponse postExtensionProblem(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int EXTENSION_PROBLEM_TIMEOUT_SECONDS = 10;
+
     private:
+        // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
             std::stop_token argStop, const Headers& argHeaders,
             std::chrono::milliseconds argTimeout = std::chrono::seconds(UPLOAD_TIMEOUT_SECONDS),
-            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES) const;
+            std::size_t argMaxAnswer = MAX_UPLOAD_ANSWER_BYTES, bool argPut = false) const;
         enum class Method { GET, POST, PATCH, PUT, DELETE_ };
 
         struct Request {
@@ -150,6 +186,8 @@ namespace chim {
             PrepareBody    prepareBody;
             // When set, called instead of the process link handler after this request is sent.
             LinkHandler    linkHandler;
+            // Extra headers of a GET; empty for every other request.
+            Headers        headers;
         };
 
         // Adds argRequest to the queue unless the client is stopped or the queue is full.
@@ -157,7 +195,7 @@ namespace chim {
 
         ApiClient() = default;
 
-        // Worker loop: waits for requests and sends them one at a time over one kept connection.
+        // Worker loop: waits for requests and sends them one at a time over one connection, kept while it is in use.
         void run();
 
         // Sends one request on the worker's argClient and turns the HTTP result into an ApiResponse.

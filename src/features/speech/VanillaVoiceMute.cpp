@@ -3,8 +3,6 @@
 #include "features/speech/VanillaVoiceMute.h"
 #include "skyrim/GameTask.h"
 
-#include "skyrim/Papyrus.h"
-
 #include <algorithm>
 #include <vector>
 
@@ -24,6 +22,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             pending.erase(argActor->GetFormID());
+            holds.erase(argActor->GetFormID());
             if (!actors.emplace(argActor->GetFormID(), base->GetFormID()).second) {
                 return;
             }
@@ -44,6 +43,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             pending.erase(argActorId);
+            holds.erase(argActorId);
             const auto actor = actors.find(argActorId);
             if (actor == actors.end()) {
                 return;
@@ -69,6 +69,7 @@ namespace chim {
             restored.swap(bases);
             actors.clear();
             pending.clear();
+            holds.clear();
         }
         for (const auto& [baseId, muted] : restored) {
             restoreBase(baseId, muted.originalVoiceId);
@@ -79,9 +80,15 @@ namespace chim {
     }
 
     void VanillaVoiceMute::releaseLater(RE::FormID argActorId, float argSeconds) {
-        // 1. Without a delay the voice comes back now. 2. Otherwise the actor waits in pending; the
-        //    timer thread is started on first use and woken for the new time.
-        if (argSeconds <= 0.0f) {
+        // 1. Without a delay the voice comes back now, unless a hold is running. 2. Otherwise the actor
+        //    waits in pending, never for less than its hold; the timer thread is started on first use and
+        //    woken for the new time.
+        bool held = false;
+        {
+            std::lock_guard lock(mutex);
+            held = holds.contains(argActorId);
+        }
+        if (argSeconds <= 0.0f && !held) {
             unmute(argActorId);
             return;
         }
@@ -100,7 +107,11 @@ namespace chim {
                 }
             }
             if (timerStarted) {
-                pending[argActorId] = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(argSeconds));
+                auto due = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(std::max(argSeconds, 0.0f)));
+                if (const auto until = holds.find(argActorId); until != holds.end()) {
+                    due = std::max(due, until->second);
+                }
+                pending[argActorId] = due;
             }
         }
         if (!timerStarted) {
@@ -109,6 +120,29 @@ namespace chim {
             return;
         }
         timerWake.notify_all();
+    }
+
+    void VanillaVoiceMute::hold(RE::Actor* argActor, float argSeconds) {
+        // mute() ends an earlier hold, so the new one is recorded after it and then timed like a release.
+        if (!argActor || argActor->IsPlayerRef()) {
+            return;
+        }
+        mute(argActor);
+        const auto actorId = argActor->GetFormID();
+        {
+            std::lock_guard lock(mutex);
+            if (!actors.contains(actorId)) {
+                return;
+            }
+            holds[actorId] = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(argSeconds));
+        }
+        releaseLater(actorId, argSeconds);
+    }
+
+    bool VanillaVoiceMute::endHold(RE::FormID argActorId) {
+        // The pending release stays; unmute() or the next releaseLater replaces it.
+        std::lock_guard lock(mutex);
+        return holds.erase(argActorId) > 0;
     }
 
     void VanillaVoiceMute::runTimer() {
@@ -143,7 +177,8 @@ namespace chim {
     }
 
     void VanillaVoiceMute::releaseDue() {
-        // Due actors are taken out under the lock; their voice and head tracking are restored after it.
+        // Due actors are taken out under the lock; their voice is restored after it. Head tracking is
+        // released on its own timer (HeadTracking).
         std::vector<RE::FormID> due;
         {
             std::lock_guard lock(mutex);
@@ -152,6 +187,7 @@ namespace chim {
             for (auto entry = pending.begin(); entry != pending.end();) {
                 if (entry->second <= now) {
                     due.push_back(entry->first);
+                    holds.erase(entry->first);
                     entry = pending.erase(entry);
                 } else {
                     ++entry;
@@ -161,9 +197,6 @@ namespace chim {
         timerWake.notify_all();
         for (const auto actorId : due) {
             unmute(actorId);
-            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId)) {
-                Papyrus::clearLookAt(actor);
-            }
             spdlog::debug("vanilla_voice_restored_after_idle actor={:08X}", actorId);
         }
     }

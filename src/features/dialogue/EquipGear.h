@@ -61,8 +61,9 @@ namespace chim {
         // requested base can prove this request.
         void onEquipEvent(RE::FormID argActorId, std::uint32_t argNativeHandle, RE::FormID argBaseId);
 
-        // Qualified thread. Last check for this one-shot token. True only when EquipItem may be the next call.
-        // An unqualified call settles the exact unissued token and does not read the actor or the stack.
+        // Last check for this one-shot token. True only when EquipItem may be the next call. On the game thread
+        // it reads the actor and the live stack again. Off it (a VM thread) it compares only the token, the
+        // binding and the form ids, and relies on request(), which read them on the game thread just before.
         bool begin(RE::Actor* argNpc, RE::TESForm* argItem, const std::string& argToken);
 
         // Qualified thread. EquipItem returned for this token. The first worn read that can report it.

@@ -1,6 +1,7 @@
 // Records the player's voice from the default Windows microphone, or one chosen by its endpoint ID,
-// (WASAPI shared mode) as a 16 kHz mono 16-bit WAV, for push-to-talk. No game or network code: the
-// caller decides which device, when to stop and what to do with the recording.
+// (WASAPI shared mode) as a 16 kHz mono 16-bit WAV, for push-to-talk, or streams it continuously for
+// open mic. No game or network code: the caller decides which device, when to stop and what to do with
+// the recording.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // One finished recording. wav is empty when nothing was kept (discarded, failed or at the limit).
@@ -25,8 +27,17 @@ namespace chim {
         std::string error;
     };
 
+    // One active recording device, for the in-game microphone picker.
+    struct MicrophoneDevice {
+        // Endpoint ID exactly as Windows reports it, in UTF-8.
+        std::string id;
+        // Friendly name, such as "Microphone (USB Audio)"; empty when Windows does not report it.
+        std::string name;
+        bool        isDefault = false;
+    };
+
     // Stateless recorder. Each call opens the microphone, records, and closes it again, so nothing is
-    // held between takes and no thread is owned here.
+    // held between calls and no thread is owned here.
     class Microphone {
     public:
         static constexpr std::uint32_t SAMPLE_RATE = 16000;
@@ -55,8 +66,20 @@ namespace chim {
         // worker, never the game thread. Every failure is logged here and never reaches the caller.
         static void logCaptureDevices(const std::string& argSelectedId) noexcept;
 
-    private:
-        // Builds the WAV file for argSamples (16 kHz mono 16-bit little-endian PCM).
+        // Lists the active recording devices, the Windows default first. Only reads the device list.
+        // Blocks briefly, so call it from a worker. Empty when the list cannot be read (logged here).
+        static std::vector<MicrophoneDevice> listCaptureDevices() noexcept;
+
+        // Open mic: opens the device once (same choice and refusal rules as record()) and calls argSink with
+        // every block of new samples (16 kHz mono 16-bit) about every POLL_INTERVAL, until argKeepGoing
+        // returns false. Blocks the calling thread the whole time, so call it from a worker. Both callbacks
+        // run on the calling thread and must be quick. Returns empty after a requested stop, or the reason
+        // the microphone could not be opened or stopped working, in words the player understands.
+        static std::string stream(const std::string& argDeviceId, const std::function<void(const std::int16_t*, std::size_t)>& argSink,
+            const std::function<bool()>& argKeepGoing);
+
+        // Builds the WAV file for argSamples (16 kHz mono 16-bit little-endian PCM), the exact layout the
+        // server's speech route accepts.
         static std::string wavFile(const std::string& argSamples);
     };
 }
