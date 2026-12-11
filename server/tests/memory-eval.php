@@ -6,7 +6,11 @@
  * It builds the dataset (default tests/MemoryEval/year-one.json) in a
  * throwaway schema of the PostgreSQL test database: the subject NPC's anchor
  * memories, look-alike decoys, generated routine filler and other NPCs'
- * private memories. It embeds every memory and question with the real
+ * private memories. They are stored the way the memory-context worker
+ * stores them: source_type context, one window per game day whose memories
+ * are its numbered episodes, tags, emotion, importance and type, owned by
+ * the NPC who remembers them. The player has the dataset's name, which the
+ * full-text query leaves out like in dialogue. It embeds every memory's text and question with the real
  * MiniMe, then asks each question as a dialogue line on the dataset's last
  * day, through MemoryManager's own search, scoring and thresholds. A question
  * counts as answered when a gold memory is among the memories the prompt
@@ -42,6 +46,7 @@
 declare(strict_types=1);
 
 use Chim\Core\Entities\System\Memory;
+use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Managers\MemoryManager\MemoryManager;
@@ -84,6 +89,7 @@ if (!$database->hasMemorySearch) {
 }
 
 try {
+    PlayerName::set((string) ($dataset['player'] ?? ''));
     $cache = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : [];
     $cache = is_array($cache) ? $cache : [];
     $client = new MiniMeClient($minimeUrl, 10000);
@@ -95,28 +101,22 @@ try {
     }
     $subject = $npcIds[$dataset['subject']];
 
-    // Every memory of the subject is its own, as the memory-context worker now stores them.
+    // The subject's memories, grouped into one context window per game day; each is owned by the subject.
+    $subjectMemories = [...$dataset['anchors'], ...$dataset['decoys']];
+    foreach (fillerMemories($dataset['filler'], $dataset['now_day']) as $index => $memory) {
+        $subjectMemories[] = $memory + ['key' => sprintf('f%03d', $index + 1)];
+    }
+    usort($subjectMemories, static fn (array $a, array $b): int => $a['day'] <=> $b['day']);
     $keys = [];
-    foreach ([...$dataset['anchors'], ...$dataset['decoys']] as $memory) {
-        $with = array_map(static fn (string $name): int => $npcIds[$name], $memory['with']);
-        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$subject, ...$with], $subject, $memory['key'], [
-            'importance' => $memory['importance'], 'emotion' => $memory['emotion'], 'memory_type' => $memory['type'],
-        ]);
-        $keys[$id] = $memory['key'];
+    $episodes = [];
+    foreach ($subjectMemories as $memory) {
+        $episode = $episodes[$memory['day']] = ($episodes[$memory['day']] ?? 0) + 1;
+        $with = array_map(static fn (string $name): int => $npcIds[$name], $memory['with'] ?? []);
+        $keys[storeMemory($database, $memory, $subject, [$subject, ...$with], $episode)] = $memory['key'];
     }
     foreach ($dataset['private'] as $memory) {
         $owner = $npcIds[$memory['owner']];
-        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$owner], $owner, $memory['key'], [
-            'importance' => $memory['importance'],
-        ]);
-        $keys[$id] = $memory['key'];
-    }
-    foreach (fillerMemories($dataset['filler'], $dataset['now_day']) as $index => $memory) {
-        $key = sprintf('f%03d', $index + 1);
-        $id = $database->addMemory($memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY, $memory['text'], [$subject], $subject, $key, [
-            'importance' => $memory['importance'], 'memory_type' => 'routine',
-        ]);
-        $keys[$id] = $key;
+        $keys[storeMemory($database, $memory + ['with' => []], $owner, [$owner], 1, "private-{$memory['key']}")] = $memory['key'];
     }
 
     $texts = $database->connection->fetchAllKeyValue('SELECT id, text FROM core_memory');
@@ -156,26 +156,67 @@ try {
 }
 
 /**
- * Generates the routine filler memories, the same ones for the same seed.
+ * Stores one memory as the memory-context worker does, at midday of its day, and returns its ID.
+ *
+ * The window of a day is its source_key; $episode numbers the memories of that window.
+ *
+ * @param array<string, mixed> $memory
+ * @param list<int> $characterIds
+ */
+function storeMemory(WorkerDatabase $database, array $memory, int $owner, array $characterIds, int $episode, ?string $sourceKey = null): int
+{
+    $gamets = $memory['day'] * WorldManager::GAMETS_PER_DAY + MIDDAY;
+    $database->connection->insert('core_memory', [
+        'playthrough_id' => WorkerDatabase::PLAYTHROUGH,
+        'gamets' => $gamets,
+        'gametm' => $episode,
+        'from_gamets' => $gamets - WorldManager::GAMETS_PER_DAY / 10,
+        'source_type' => Memory::SOURCE_CONTEXT,
+        'source_key' => $sourceKey ?? sprintf('%d-%d', $memory['day'] * 1000 + 1, $memory['day'] * 1000 + 999),
+        'episode' => $episode,
+        'owner_character_id' => $owner,
+        'character_ids' => json_encode($characterIds),
+        'text' => $memory['text'],
+        'tags' => implode(', ', $memory['tags']),
+        'emotion' => $memory['emotion'],
+        'importance' => $memory['importance'],
+        'memory_type' => $memory['type'],
+        'created_at' => (new DateTimeImmutable())->format('Y-m-d H:i:s.uP'),
+    ]);
+
+    return (int) $database->connection->lastInsertId();
+}
+
+/**
+ * Generates the routine filler memories from the templates, the same ones for the same seed.
  *
  * @param array<string, mixed> $filler
- * @return list<array{day: int, text: string, importance: float}>
+ * @return list<array{day: int, text: string, tags: list<string>, emotion: string, importance: float, type: string}>
  */
 function fillerMemories(array $filler, int $nowDay): array
 {
     mt_srand((int) $filler['seed']);
-    $pick = static fn (array $list): string => $list[mt_rand(0, count($list) - 1)];
+    $pick = static fn (array $list): mixed => $list[mt_rand(0, count($list) - 1)];
+    $emotions = ['', '', '', 'calm', 'amused', 'worried'];
     $memories = [];
     for ($index = 0; $index < (int) $filler['count']; $index++) {
         $place = $pick($filler['places']);
         do {
             $place2 = $pick($filler['places']);
         } while ($place2 === $place);
-        $text = strtr($pick($filler['templates']), [
+        $values = [
             '{place}' => $place, '{place2}' => $place2, '{item}' => $pick($filler['items']), '{foe}' => $pick($filler['foes']),
             '{weather}' => $pick($filler['weathers']), '{food}' => $pick($filler['foods']),
-        ]);
-        $memories[] = ['day' => mt_rand(0, $nowDay - 1), 'text' => $text, 'importance' => mt_rand(10, 35) / 100];
+        ];
+        $template = $pick($filler['templates']);
+        $memories[] = [
+            'day' => mt_rand(0, $nowDay - 1),
+            'text' => strtr($template['text'], $values),
+            'tags' => array_map(static fn (string $tag): string => strtr($tag, $values), $template['tags']),
+            'emotion' => $pick($emotions),
+            'importance' => mt_rand(10, 35) / 100,
+            'type' => 'routine',
+        ];
     }
 
     return $memories;
