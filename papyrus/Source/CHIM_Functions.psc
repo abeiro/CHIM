@@ -116,6 +116,15 @@ bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
 bool function isDependencyLoaded(String dependency) Global Native
 
+; Send All Factions (CHIM MCM, Status page): starts sending every faction of the load order to the
+; server in acknowledged batches, unless it already runs. Returns how many factions it sends; 0 when
+; none are loaded and it ended at once. The export goes on without the caller.
+int function startFactionExport() Global Native
+; [running, total, sent, stored, refused, succeeded] of the current or last faction export; flags are 0 or 1.
+int[] function getFactionExportProgress() Global Native
+; The progress line, or the final summary once the export ended.
+String function getFactionExportMessage() Global Native
+
 ; A pending native capture owns the request ID and receives the journal counters.
 Function reportSkyrimStats(String requestId, Int[] values) Global Native
 

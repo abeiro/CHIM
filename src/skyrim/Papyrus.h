@@ -325,6 +325,18 @@ namespace chim {
         // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
 
+        // CHIM_Functions.startFactionExport(): the MCM's Send All Factions. Starts the faction export
+        // (FactionExport) unless one runs; a running automatic one becomes the player's. Game thread.
+        // Returns the number of factions it sends, 0 when none are loaded (the export ended at once).
+        static std::int32_t startFactionExport(RE::StaticFunctionTag*);
+
+        // CHIM_Functions.getFactionExportProgress(): [running, total, sent, stored, refused, succeeded] of the
+        // current or last faction export, flags as 0 or 1. Game thread.
+        static std::vector<std::int32_t> getFactionExportProgress(RE::StaticFunctionTag*);
+
+        // CHIM_Functions.getFactionExportMessage(): the progress line, or the final summary once it ended. Game thread.
+        static std::string getFactionExportMessage(RE::StaticFunctionTag*);
+
         // Most actors and longest payload CHIM_Functions.sendContextEvent accepts.
         static constexpr std::size_t MAX_EVENT_ACTORS = 16;
         static constexpr std::size_t MAX_EVENT_PAYLOAD_BYTES = 16 * 1024;

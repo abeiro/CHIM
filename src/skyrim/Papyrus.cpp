@@ -38,6 +38,7 @@
 #include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
 #include "features/extensions/ExtensionApi.h"
+#include "features/factions/FactionExport.h"
 #include "features/extensions/NpcOverrides.h"
 #include "skyrim/DeprecatedNatives.h"
 #include "net/ApiClient.h"
@@ -620,6 +621,10 @@ namespace chim {
         argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
+        // The faction export's state is kept on the game thread, so these are not callable from tasklets.
+        argVm->RegisterFunction("startFactionExport", SCRIPT_NAME, startFactionExport, false);
+        argVm->RegisterFunction("getFactionExportProgress", SCRIPT_NAME, getFactionExportProgress, false);
+        argVm->RegisterFunction("getFactionExportMessage", SCRIPT_NAME, getFactionExportMessage, false);
         // The integration natives are CHIM_API's now; the CHIM_Functions names stay as aliases that warn once per load.
         // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy and
         // queue a post.
@@ -1454,6 +1459,24 @@ namespace chim {
         }
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
+    }
+
+    std::int32_t Papyrus::startFactionExport(RE::StaticFunctionTag*) {
+        auto& factionExport = FactionExport::get();
+        factionExport.start();
+        const auto& progress = factionExport.getProgress();
+        return progress.running ? static_cast<std::int32_t>(progress.total) : 0;
+    }
+
+    std::vector<std::int32_t> Papyrus::getFactionExportProgress(RE::StaticFunctionTag*) {
+        const auto& progress = FactionExport::get().getProgress();
+        const auto  count = [](std::size_t argValue) { return static_cast<std::int32_t>(std::min<std::size_t>(argValue, INT32_MAX)); };
+        return {progress.running ? 1 : 0, count(progress.total), count(progress.sent), count(progress.stored), count(progress.refused),
+            progress.succeeded ? 1 : 0};
+    }
+
+    std::string Papyrus::getFactionExportMessage(RE::StaticFunctionTag*) {
+        return FactionExport::get().getProgress().message;
     }
     // Checks everything the mod can get wrong here, so a bad call is logged at its source; the server
     // checks the payload against the extension's declaration. The actors are read again on the game thread.

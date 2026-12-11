@@ -11,7 +11,7 @@ rebuilt from scratch. Source layout:
 | `src/net/` | Server communication: `ApiClient` (HTTP API) and `ServerSocket` (WebSocket) |
 | `src/ui/` | PrismaUI views: `ChatView` (the chat window), `UtilitiesView` (tools such as the voice export, [docs/design/voice-export.md](docs/design/voice-export.md), and the location export, [docs/design/location-export.md](docs/design/location-export.md)), `MasterMenuView` (the CHIM menu, opened from the title of the chat or of the Utilities window) and the PrismaUI SDK header |
 | `src/skyrim/` | Game engine integration: `GameEvents` holds every event subscription, `Papyrus` the native functions offered to scripts (`papyrus/Source/CHIM_Functions.psc`) |
-| `src/features/` | One folder per feature, such as `references/ReferenceResolver` (plugin manifest and `rid`) , `npcs/NpcRegistration`, `saves/SaveState` , `context/ContextEvents`, `speech/SpeakerManager` (with `LipSync`) , `voices/VoiceExport` and `locations/LocationExport` |
+| `src/features/` | One folder per feature, such as `references/ReferenceResolver` (plugin manifest and `rid`) , `npcs/NpcRegistration`, `saves/SaveState` , `context/ContextEvents`, `speech/SpeakerManager` (with `LipSync`) , `voices/VoiceExport`, `locations/LocationExport` and `factions/FactionExport` ([docs/design/faction-export.md](docs/design/faction-export.md)) |
 
 Qualified runtimes: Skyrim 1.6.1170 and Skyrim VR 1.4.15 (with the VR Address Library). What runs on VR, what it
 needs (HIGGS for held objects) and what stays off there is in [docs/design/vr.md](docs/design/vr.md).
