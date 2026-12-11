@@ -132,9 +132,9 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
-            // server.capabilities.extension_comments: dialogue.request accepts dialogue.extension_comment, one line of a
-            // named NPC whose prompt a server extension writes.
-            bool        extensionComments = false;
+            // server.capabilities.plugin_turn_requests: dialogue.request accepts dialogue.plugin_turn_request, a turn the
+            // game asks a named NPC to take for a server plugin (CHIM_API.RequestTurn).
+            bool        pluginTurnRequests = false;
             // server.capabilities.open_mic: GET speech/open-mic answers the open mic settings.
             bool        openMic = false;
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
@@ -183,8 +183,6 @@ namespace chim {
             // server.capabilities.time_skip_nearby, JSON true on its own. A finished wait or sleep may
             // then carry diary_nearby. It does not change party or characters_present.
             bool        timeSkipNearby = false;
-            // server.capabilities.dialogue_plugin_actions, JSON true on its own.
-            bool        dialoguePluginActions = false;
             // server.capabilities.interact_compositions, JSON true on its own.
             bool        interactCompositions = false;
             // server.capabilities.interact_plan, JSON true on its own.
@@ -204,8 +202,8 @@ namespace chim {
             // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
             bool        distroAssistant = false;
             std::string assistantName;
-            // server.capabilities.extension_sync, JSON true on its own: the server takes extensions/sync and uploads.
-            bool        extensionSync = false;
+            // server.capabilities.plugin_sync, JSON true on its own: the server takes plugins/sync and uploads.
+            bool        pluginSync = false;
         };
 
         // Whether this connection can apply web-authored narrator edits.
@@ -343,8 +341,8 @@ namespace chim {
         // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
         bool eventCommentCandidates() const;
 
-        // True only while the current connection accepts dialogue.extension_comment.
-        bool extensionComments() const;
+        // True only while the current connection accepts dialogue.plugin_turn_request.
+        bool pluginTurnRequests() const;
 
         // Whether the current connection comments on argEvent. A server that takes event comments but lists no types
         // comments on the first four only: level_up, shout_learned, word_learned and bleedout.
@@ -370,9 +368,9 @@ namespace chim {
         // assistant is not offered.
         std::string assistantName() const;
 
-        // Any thread: the current generation while this compatible connection reports extension_sync as JSON true,
-        // else nothing. ExtensionSync asks before every request of a sync and stops when the answer changes.
-        std::optional<std::uint64_t> extensionSyncGeneration() const;
+        // Any thread: the current generation while this compatible connection reports plugin_sync as JSON true,
+        // else nothing. PluginSync asks before every request of a sync and stops when the answer changes.
+        std::optional<std::uint64_t> pluginSyncGeneration() const;
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
@@ -421,11 +419,6 @@ namespace chim {
         // server.capabilities.sheathe_weapon as JSON true, else nothing. A direct line asks before
         // it sets sheathe_weapon and again right before the request is written.
         std::optional<std::uint64_t> sheatheWeaponGeneration() const;
-
-        // Any thread: the current generation when this connection's compatible health answer has
-        // server.capabilities.dialogue_plugin_actions as JSON true, else nothing. A direct line asks
-        // before it attaches plugin_actions and again right before the request is written.
-        std::optional<std::uint64_t> dialoguePluginActionsGeneration() const;
 
         // Any thread: the current generation when this connection's compatible health answer has
         // server.capabilities.interact_compositions as JSON true, else nothing.

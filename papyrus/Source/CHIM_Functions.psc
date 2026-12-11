@@ -110,7 +110,7 @@ String function getConfigTextDefault(String setting) Global Native
 
 ; Live status for the CHIM MCM. "version (commit)" of the running chim.dll; "" means chim.dll is not
 ; loaded, because a missing native function returns "".
-String function getPluginVersion() Global Native
+String function getChimVersion() Global Native
 ; True while the server socket is open and the server's welcome message arrived.
 bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
@@ -162,27 +162,6 @@ function letterCourierArrived(Actor courier, String token) Global Native
 ; The courier could not appear or could not reach the player. The server sends the letters without the fee.
 function letterCourierFailed(String token, String reason) Global Native
 
-; Integration for other mods (docs/mod-integration.md). The four natives below are deprecated aliases of
-; CHIM_API.SendContextEvent, RequestComment, SetMouthBusy and IsMouthBusy (docs/extensions/game-api.md): each
-; does what the new call does and logs one warning per game load. New mods call CHIM_API.
-; Sends a context event of a CHIM server extension, so NPCs know what happens. eventType is
-; "ext.<extension id>.<name>" and the extension must declare it and be enabled on the server.
-; actors[i] takes roles[i] (both arrays the same length, at most 16; None entries are skipped).
-; payloadJson is a JSON object with the extension's fields, "text" at least (the line NPCs read).
-; NPCs near the player are added as witnesses, as for a spoken line. True when the event was queued.
-bool function sendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
-; Asks speaker for one unprompted line about a CHIM server extension's event ("ext.<extension id>.<name>").
-; The extension writes the prompt on the server from detailsJson (a small JSON object, "" for none).
-; The line follows the automatic comment rules: nothing while the player talks, another line plays or
-; a fight goes on, and the speaker must be a registered NPC near the player. True when the attempt was
-; queued; the game or the server may still skip it.
-bool function requestExtensionComment(String eventType, Actor speaker, String detailsJson) Global Native
-; Marks npc's mouth as busy (true) or free (false), for example while an animation uses it. Its AI
-; lines wait for the mouth to be free, up to [Audio] MouthBusyWaitSeconds in chim.ini, and are
-; skipped after that. Marks end when another save is loaded.
-function setMouthBusy(Actor npc, bool busy) Global Native
-; True while npc is marked mouth-busy.
-bool function isMouthBusy(Actor npc) Global Native
 ; True while token is the look-at chim.dll wants on npc now. Used by CHIM_Helpers.LookAtTracked.
 bool function headTrackingCurrent(Actor npc, int token) Global Native
 ; LetterNoteToCourier gave the note of token to the vanilla courier.

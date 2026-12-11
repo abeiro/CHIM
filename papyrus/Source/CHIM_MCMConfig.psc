@@ -127,7 +127,7 @@ event OnPageReset(string a_page)
 	pageGeneration += 1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
-	if CHIM_Functions.getPluginVersion() == ""
+	if CHIM_Functions.getChimVersion() == ""
 		; Native getters are missing, so every value would be a default and not the real setting.
 		AddHeaderOption("CHIM")
 		AddHelp(AddTextOption("chim.dll", "Not loaded", OPTION_FLAG_DISABLED), "chim.dll is not loaded, so CHIM settings and status cannot be read. Check that SKSE and the CHIM plugin are installed.")
@@ -348,7 +348,7 @@ endFunction
 ; The plugin's state when the page opened on the left, the server addresses on the right.
 function ShowStatus()
 	AddHeaderOption("Status When Opened")
-	AddStatus("chim.dll", CHIM_Functions.getPluginVersion(), "Version and build of the running CHIM plugin.")
+	AddStatus("chim.dll", CHIM_Functions.getChimVersion(), "Version and build of the running CHIM plugin.")
 	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Not connected"), "Connected once the server link is open and the server has greeted the plugin.")
 	AddStatus("PrismaUI", StatusText(CHIM_Functions.isDependencyLoaded("PrismaUI"), "Loaded", "Not loaded"), "Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.")
 	AddStatus("Better Facial Animations", StatusText(CHIM_Functions.isDependencyLoaded("BetterFacialAnimations"), "Loaded", "Not loaded"), "Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.")

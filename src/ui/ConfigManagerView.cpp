@@ -974,7 +974,7 @@ namespace chim {
 
     void ConfigManagerView::readNpc(std::int64_t argId) {
         // Four reads: the profiles the NPC may be given, the voice filters the server offers, the NPC
-        // itself, then its settings. Only the listed columns are passed on; metadata, extension data
+        // itself, then its settings. Only the listed columns are passed on; metadata, plugin data
         // and history never reach the page.
         const auto path = std::string(EDIT_PATH) + "npc/" + std::to_string(argId);
         fetch(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=label", [argId, path](const Json& argProfiles) {

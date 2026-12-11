@@ -209,7 +209,7 @@ namespace chim {
                     InteractRun::REASON_UNBOUNDED, InteractRun::REASON_NO_CHANGE});
         }
 
-        // One plugin action row, chevo's labelling (InteractExtensions::REASON_OUTCOMES): never applied, never evidence.
+        // One plugin action row, chevo's labelling (InteractPlugins::REASON_OUTCOMES): never applied, never evidence.
         // A plugin_* reason is the handler's word (source plugin_reported); any other reason is a native close
         // (source native). A row the sequence closed without dispatching carries no source.
         bool pluginRowOk(const InteractRun::Record& argRecord) {
@@ -261,7 +261,7 @@ namespace chim {
                 if (uncertain && record.outcome != InteractRun::Outcome::Skipped) {
                     return false;
                 }
-                if (step.extension) {
+                if (step.plugin) {
                     if (!pluginRowOk(record)) {
                         return false;
                     }
@@ -619,7 +619,7 @@ namespace chim {
         } else if (expected.action == Next::Action::Expire) {
             record.outcome = Outcome::Expired;
             record.reason = REASON_DEADLINE;
-        } else if (expected.action == Next::Action::Execute && plan[done.size()].extension) {
+        } else if (expected.action == Next::Action::Execute && plan[done.size()].plugin) {
             // A plugin action has no engine evidence and is never applied: the handler's success is unknown/plugin_succeeded.
             // Its own skipped (plugin_skipped) and the registry's timeout (expired/handler_timeout) are run results here.
             record.outcome = argOutcome;
@@ -1012,7 +1012,7 @@ namespace chim {
                 return std::nullopt;
             }
             nlohmann::json row = {{"index", record.index}, {"effect", record.effect}, {"outcome", outcome}};
-            if (argSteps[static_cast<std::size_t>(record.index)].extension) {
+            if (argSteps[static_cast<std::size_t>(record.index)].plugin) {
                 // A plugin action: no evidence, the reporter labelled. A skipped or expired row was never dispatched.
                 if (record.reason) {
                     row["reason"] = record.reason;
@@ -1327,7 +1327,7 @@ namespace chim {
     }
 
     std::optional<InteractRun::PlanAdmission> InteractRun::parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit,
-        bool argHaveItem, bool argHaveMagic, const std::vector<Extension>& argExtensions) {
+        bool argHaveItem, bool argHaveMagic, const std::vector<PluginAction>& argPluginActions) {
         // The envelope and each step's shape are strict. A step this client will not run keeps its row with a reason.
         if (!argBody.is_object() || !argBody.contains("run_id") || !argBody.contains("steps") || !argBody.contains("deadline_s") ||
             !argBody.contains("expires_at") || !argBody["run_id"].is_string() || !argBody["expires_at"].is_string() || !argBody["steps"].is_array()) {
@@ -1424,11 +1424,11 @@ namespace chim {
             }
             step.whole = row.contains("whole") && row["whole"].get<bool>();
             const auto* effect = planEffect(step.effect);
-            if (!effect && extensionId(step.effect)) {
+            if (!effect && pluginActionId(step.effect)) {
                 // A plugin action: only an id this request offered, inside that descriptor's own bounds.
-                step.extension = true;
-                const auto offered = std::find_if(argExtensions.begin(), argExtensions.end(), [&](const Extension& argExtension) {
-                    return argExtension.id == step.effect;
+                step.plugin = true;
+                const auto offered = std::find_if(argPluginActions.begin(), argPluginActions.end(), [&](const PluginAction& argPluginAction) {
+                    return argPluginAction.id == step.effect;
                 });
                 if (row.contains("plugin_rev")) {
                     const auto revision = rangedInt(row["plugin_rev"], 1, 2147483647);
@@ -1437,7 +1437,7 @@ namespace chim {
                     }
                     step.pluginRev = *revision;
                 }
-                if (offered == argExtensions.end()) {
+                if (offered == argPluginActions.end()) {
                     step.rejected = REASON_UNSUPPORTED;
                 } else if (step.pluginRev == 0 || static_cast<std::uint64_t>(step.pluginRev) != offered->revision) {
                     // Planned against another registration of this id (or none): refused, never dispatched.
@@ -1600,7 +1600,7 @@ namespace chim {
 
     // ---- Plugin actions inside a plan ----
 
-    bool InteractRun::extensionId(std::string_view argEffect) {
+    bool InteractRun::pluginActionId(std::string_view argEffect) {
         // chevo's ID_PATTERN: ([a-z][a-z0-9_]{0,30}):([a-z][a-z0-9_]{0,30}), the namespaces chim and recipe reserved.
         const auto colon = argEffect.find(':');
         if (colon == std::string_view::npos) {
@@ -1623,37 +1623,37 @@ namespace chim {
         return argRecord.outcome == Outcome::Unknown && argRecord.reason && std::string_view(argRecord.reason) == REASON_PLUGIN_SUCCEEDED;
     }
 
-    nlohmann::json InteractRun::extensionsJson(const std::vector<Extension>& argExtensions) {
+    nlohmann::json InteractRun::pluginsJson(const std::vector<PluginAction>& argPluginActions) {
         // chevo's descriptor shape. A descriptor it would drop is not sent, so a bad registration cannot cost the others.
         nlohmann::json list = nlohmann::json::array();
-        for (const auto& extension : argExtensions) {
-            if (list.size() >= MAX_EXTENSIONS) {
+        for (const auto& pluginAction : argPluginActions) {
+            if (list.size() >= MAX_PLUGIN_ACTIONS) {
                 break;
             }
-            const bool description = !extension.description.empty() && extension.description.size() <= MAX_EXTENSION_DESCRIPTION_BYTES &&
-                std::none_of(extension.description.begin(), extension.description.end(), [](unsigned char argCharacter) {
+            const bool description = !pluginAction.description.empty() && pluginAction.description.size() <= MAX_PLUGIN_ACTION_DESCRIPTION_BYTES &&
+                std::none_of(pluginAction.description.begin(), pluginAction.description.end(), [](unsigned char argCharacter) {
                     return argCharacter < 0x20 || argCharacter == 0x7F;
                 });
-            const bool bounds = std::isfinite(extension.minValue) && std::isfinite(extension.maxValue) && extension.minValue <= extension.maxValue &&
-                std::abs(extension.minValue) <= 1000000.0 && std::abs(extension.maxValue) <= 1000000.0 &&
-                (!extension.whole || std::ceil(extension.minValue) <= std::floor(extension.maxValue));
-            if (!extensionId(extension.id) || !description || !bounds || (extension.targets & (TARGET_LIVING | TARGET_DEAD | TARGET_OBJECT)) == 0 ||
-                !oneOf(extension.item, {"optional", "required", "forbidden"}) || extension.revision < 1 || extension.revision > 2147483647ull) {
+            const bool bounds = std::isfinite(pluginAction.minValue) && std::isfinite(pluginAction.maxValue) && pluginAction.minValue <= pluginAction.maxValue &&
+                std::abs(pluginAction.minValue) <= 1000000.0 && std::abs(pluginAction.maxValue) <= 1000000.0 &&
+                (!pluginAction.whole || std::ceil(pluginAction.minValue) <= std::floor(pluginAction.maxValue));
+            if (!pluginActionId(pluginAction.id) || !description || !bounds || (pluginAction.targets & (TARGET_LIVING | TARGET_DEAD | TARGET_OBJECT)) == 0 ||
+                !oneOf(pluginAction.item, {"optional", "required", "forbidden"}) || pluginAction.revision < 1 || pluginAction.revision > 2147483647ull) {
                 continue;
             }
             nlohmann::json targets = nlohmann::json::array();
-            if ((extension.targets & TARGET_LIVING) != 0) {
+            if ((pluginAction.targets & TARGET_LIVING) != 0) {
                 targets.push_back("living");
             }
-            if ((extension.targets & TARGET_DEAD) != 0) {
+            if ((pluginAction.targets & TARGET_DEAD) != 0) {
                 targets.push_back("dead");
             }
-            if ((extension.targets & TARGET_OBJECT) != 0) {
+            if ((pluginAction.targets & TARGET_OBJECT) != 0) {
                 targets.push_back("object");
             }
-            list.push_back({{"id", extension.id}, {"description", extension.description}, {"targets", std::move(targets)}, {"item", extension.item},
-                {"min", wireNumber(extension.minValue)}, {"max", wireNumber(extension.maxValue)}, {"whole", extension.whole},
-                {"rev", static_cast<std::int64_t>(extension.revision)}});
+            list.push_back({{"id", pluginAction.id}, {"description", pluginAction.description}, {"targets", std::move(targets)}, {"item", pluginAction.item},
+                {"min", wireNumber(pluginAction.minValue)}, {"max", wireNumber(pluginAction.maxValue)}, {"whole", pluginAction.whole},
+                {"rev", static_cast<std::int64_t>(pluginAction.revision)}});
         }
         return list;
     }
@@ -1727,7 +1727,7 @@ namespace chim {
         const auto count = static_cast<long long>(std::floor(argValue));
         std::string action;
         const std::string_view effect = argRecord.effect;
-        if (extensionId(effect)) {
+        if (pluginActionId(effect)) {
             action = std::format("Plugin action {} on {}", effect, target);
         } else if (effect == "give" || effect == "store") {
             action = std::format("{} {} {} {} {}", stepLabel(effect), count, item, effect == "store" ? "in" : "to", target);

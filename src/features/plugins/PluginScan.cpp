@@ -1,7 +1,7 @@
-// ExtensionScan implementation. Hashing uses Windows CNG (bcrypt). File hashes are kept in a cache keyed
+// PluginScan implementation. Hashing uses Windows CNG (bcrypt). File hashes are kept in a cache keyed
 // by full path, size and last-write time, so a folder that did not change is not read again.
 
-#include "features/extensions/ExtensionScan.h"
+#include "features/plugins/PluginScan.h"
 
 #include <spdlog/spdlog.h>
 
@@ -25,7 +25,7 @@ namespace chim {
         // Cache file layout version; a file with another version is rebuilt.
         constexpr int           CACHE_VERSION = 1;
         constexpr std::size_t   READ_CHUNK_BYTES = 1024 * 1024;
-        constexpr std::uint32_t MAX_REQUIRES_PLUGINS = 32;
+        constexpr std::uint32_t MAX_REQUIRES_GAME_FILES = 32;
         constexpr std::uint32_t MAX_REQUIRES_SKSE = 16;
         // The manifest allows 1-100 characters; a longer name is ignored and the id is shown instead.
         constexpr std::size_t   MAX_NAME_BYTES = 400;
@@ -93,7 +93,7 @@ namespace chim {
             return std::string(text.begin(), text.end());
         }
 
-        // ASCII lowercase copy, for plugin names and case collisions.
+        // ASCII lowercase copy, for game file names and case collisions.
         std::string lower(std::string argText) {
             std::transform(argText.begin(), argText.end(), argText.begin(), [](unsigned char argChar) {
                 return static_cast<char>(argChar >= 'A' && argChar <= 'Z' ? argChar - 'A' + 'a' : argChar);
@@ -109,7 +109,7 @@ namespace chim {
 
         // A relative path the server accepts: at most MAX_PATH_BYTES, no control characters, no empty or dot-dot segment.
         bool isValidPath(const std::string& argPath) {
-            if (argPath.empty() || argPath.size() > ExtensionScan::MAX_PATH_BYTES || argPath.front() == '/' || argPath.back() == '/' ||
+            if (argPath.empty() || argPath.size() > PluginScan::MAX_PATH_BYTES || argPath.front() == '/' || argPath.back() == '/' ||
                 argPath.find("//") != std::string::npos) {
                 return false;
             }
@@ -145,7 +145,7 @@ namespace chim {
             }
             const auto document = nlohmann::json::parse(stream, nullptr, false);
             if (!document.is_object() || document.value("version", 0) != CACHE_VERSION || !document.contains("files") || !document["files"].is_object()) {
-                spdlog::warn("extension_hash_cache_rebuilt reason=unreadable");
+                spdlog::warn("plugin_hash_cache_rebuilt reason=unreadable");
                 return cache;
             }
             for (const auto& [path, entry] : document["files"].items()) {
@@ -174,14 +174,14 @@ namespace chim {
                 std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
                 stream << document.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
                 if (!stream) {
-                    spdlog::warn("extension_hash_cache_not_saved reason=write_failed");
+                    spdlog::warn("plugin_hash_cache_not_saved reason=write_failed");
                     return;
                 }
             }
             std::error_code error;
             fs::rename(temporary, argFile, error);
             if (error) {
-                spdlog::warn("extension_hash_cache_not_saved reason=rename_failed error={}", error.message());
+                spdlog::warn("plugin_hash_cache_not_saved reason=rename_failed error={}", error.message());
             }
         }
 
@@ -206,78 +206,87 @@ namespace chim {
             return digest.finish();
         }
 
-        // Reads the manifest. Sets argExtension.error to bad_manifest when it cannot be used. Returns false when
-        // the folder must be ignored because the manifest names another id.
-        bool readManifest(ScannedExtension& argExtension, const ExtensionScanInput& argInput) {
-            const auto file = argExtension.folder / ExtensionScan::MANIFEST_NAME;
+        // Reads the manifest. Sets argPlugin.error to bad_manifest when it cannot be used, or to needs_newer_game_api when
+        // requires.game_api_level is above this chim.dll's level. Returns false when the folder must be ignored because the
+        // manifest names another id.
+        bool readManifest(ScannedPlugin& argPlugin, const PluginScanInput& argInput) {
+            const auto file = argPlugin.folder / PluginScan::MANIFEST_NAME;
             std::error_code error;
             const auto size = fs::file_size(file, error);
-            if (error || size > ExtensionScan::MAX_MANIFEST_BYTES) {
-                spdlog::warn("extension_manifest_refused id={} reason={}", argExtension.id, error ? "missing" : "too_large");
-                argExtension.error = "bad_manifest";
+            if (error || size > PluginScan::MAX_MANIFEST_BYTES) {
+                spdlog::warn("plugin_manifest_refused id={} reason={}", argPlugin.id, error ? "missing" : "too_large");
+                argPlugin.error = "bad_manifest";
                 return true;
             }
             std::ifstream stream(file, std::ios::binary);
             const auto manifest = nlohmann::json::parse(stream, nullptr, false);
             if (!manifest.is_object() || !manifest.contains("id") || !manifest["id"].is_string()) {
-                spdlog::warn("extension_manifest_refused id={} reason=not_parsed", argExtension.id);
-                argExtension.error = "bad_manifest";
+                spdlog::warn("plugin_manifest_refused id={} reason=not_parsed", argPlugin.id);
+                argPlugin.error = "bad_manifest";
                 return true;
             }
-            if (manifest["id"].get_ref<const std::string&>() != argExtension.id) {
-                spdlog::warn("extension_ignored folder={} reason=name_mismatch", argExtension.id);
+            if (manifest["id"].get_ref<const std::string&>() != argPlugin.id) {
+                spdlog::warn("plugin_ignored folder={} reason=name_mismatch", argPlugin.id);
                 return false;
             }
             const auto version = manifest.find("version");
             if (version != manifest.end() && version->is_string() && version->get_ref<const std::string&>().size() <= 64) {
-                argExtension.version = version->get<std::string>();
+                argPlugin.version = version->get<std::string>();
             }
             const auto name = manifest.find("name");
             if (name != manifest.end() && name->is_string() && name->get_ref<const std::string&>().size() <= MAX_NAME_BYTES) {
-                argExtension.name = name->get<std::string>();
+                argPlugin.name = name->get<std::string>();
             }
 
-            // requires.plugins and requires.skse are checked here because only the game knows what is loaded.
+            // requires.game_files, requires.skse and requires.game_api_level are checked here because only the game knows
+            // what is loaded and which game API it has.
             const auto requirements = manifest.find("requires");
             if (requirements == manifest.end() || !requirements->is_object()) {
                 return true;
             }
-            const auto plugins = requirements->find("plugins");
-            if (plugins != requirements->end() && plugins->is_array()) {
+            const auto level = requirements->find("game_api_level");
+            if (level != requirements->end() && level->is_number_integer() && level->get<std::int64_t>() > argInput.gameApiLevel) {
+                spdlog::warn("plugin_refused id={} reason=needs_newer_game_api level={} have={}", argPlugin.id, level->get<std::int64_t>(),
+                    argInput.gameApiLevel);
+                argPlugin.error = "needs_newer_game_api";
+                return true;
+            }
+            const auto gameFiles = requirements->find("game_files");
+            if (gameFiles != requirements->end() && gameFiles->is_array()) {
                 std::uint32_t count = 0;
-                for (const auto& plugin : *plugins) {
-                    if (!plugin.is_string() || ++count > MAX_REQUIRES_PLUGINS) {
+                for (const auto& gameFile : *gameFiles) {
+                    if (!gameFile.is_string() || ++count > MAX_REQUIRES_GAME_FILES) {
                         continue;
                     }
-                    const auto& name = plugin.get_ref<const std::string&>();
-                    if (std::find(argInput.loadedPlugins.begin(), argInput.loadedPlugins.end(), lower(name)) == argInput.loadedPlugins.end()) {
-                        argExtension.missing.push_back(name);
+                    const auto& name = gameFile.get_ref<const std::string&>();
+                    if (std::find(argInput.loadedGameFiles.begin(), argInput.loadedGameFiles.end(), lower(name)) == argInput.loadedGameFiles.end()) {
+                        argPlugin.missing.push_back(name);
                     }
                 }
             }
             const auto skse = requirements->find("skse");
             if (skse != requirements->end() && skse->is_array()) {
                 std::uint32_t count = 0;
-                for (const auto& plugin : *skse) {
-                    if (!plugin.is_string() || ++count > MAX_REQUIRES_SKSE) {
+                for (const auto& sksePlugin : *skse) {
+                    if (!sksePlugin.is_string() || ++count > MAX_REQUIRES_SKSE) {
                         continue;
                     }
-                    const auto& name = plugin.get_ref<const std::string&>();
+                    const auto& name = sksePlugin.get_ref<const std::string&>();
                     if (!argInput.isSksePluginLoaded || !argInput.isSksePluginLoaded(name)) {
-                        argExtension.missing.push_back(name);
+                        argPlugin.missing.push_back(name);
                     }
                 }
             }
             return true;
         }
 
-        // Lists the folder's files and checks the layout limits. Sets argExtension.error on the first problem.
-        void listFiles(ScannedExtension& argExtension) {
+        // Lists the folder's files and checks the layout limits. Sets argPlugin.error on the first problem.
+        void listFiles(ScannedPlugin& argPlugin) {
             std::error_code error;
-            fs::recursive_directory_iterator entry(argExtension.folder, fs::directory_options::skip_permission_denied, error);
+            fs::recursive_directory_iterator entry(argPlugin.folder, fs::directory_options::skip_permission_denied, error);
             std::set<std::string> lowerPaths;
             for (; !error && entry != fs::recursive_directory_iterator(); entry.increment(error)) {
-                const auto relative = entry->path().lexically_relative(argExtension.folder);
+                const auto relative = entry->path().lexically_relative(argPlugin.folder);
                 std::error_code entryError;
                 // Hidden folders and links are not entered, and their files are not listed.
                 if (isHiddenPath(relative) || isReparsePoint(entry->path())) {
@@ -290,13 +299,13 @@ namespace chim {
                     continue;
                 }
                 const auto path = toUtf8(relative);
-                if (path == ExtensionScan::LISTING_NAME) {
-                    spdlog::info("extension_file_ignored id={} path={} reason=reserved_name", argExtension.id, path);
+                if (path == PluginScan::LISTING_NAME) {
+                    spdlog::info("plugin_file_ignored id={} path={} reason=reserved_name", argPlugin.id, path);
                     continue;
                 }
                 if (!isValidPath(path) || !lowerPaths.insert(lower(path)).second) {
-                    spdlog::warn("extension_refused id={} reason=bad_layout path={}", argExtension.id, path);
-                    argExtension.error = "bad_layout";
+                    spdlog::warn("plugin_refused id={} reason=bad_layout path={}", argPlugin.id, path);
+                    argPlugin.error = "bad_layout";
                     return;
                 }
                 const auto size = entry->file_size(entryError);
@@ -304,30 +313,30 @@ namespace chim {
                     error = entryError;
                     break;
                 }
-                argExtension.size += size;
-                if (argExtension.files.size() >= ExtensionScan::MAX_FILES || size > ExtensionScan::MAX_FILE_BYTES ||
-                    argExtension.size > ExtensionScan::MAX_FOLDER_BYTES) {
-                    spdlog::warn("extension_refused id={} reason=too_large path={} files={} size={}", argExtension.id, path, argExtension.files.size() + 1,
-                        argExtension.size);
-                    argExtension.error = "too_large";
+                argPlugin.size += size;
+                if (argPlugin.files.size() >= PluginScan::MAX_FILES || size > PluginScan::MAX_FILE_BYTES ||
+                    argPlugin.size > PluginScan::MAX_FOLDER_BYTES) {
+                    spdlog::warn("plugin_refused id={} reason=too_large path={} files={} size={}", argPlugin.id, path, argPlugin.files.size() + 1,
+                        argPlugin.size);
+                    argPlugin.error = "too_large";
                     return;
                 }
-                argExtension.files.push_back({path, entry->path(), size, {}});
+                argPlugin.files.push_back({path, entry->path(), size, {}});
             }
             if (error) {
-                spdlog::warn("extension_refused id={} reason=bad_layout error=\"{}\"", argExtension.id, error.message());
-                argExtension.error = "bad_layout";
+                spdlog::warn("plugin_refused id={} reason=bad_layout error=\"{}\"", argPlugin.id, error.message());
+                argPlugin.error = "bad_layout";
             }
         }
 
         // Hashes every listed file, reusing cached hashes, then builds the list and the folder hash.
-        void hashFiles(ScannedExtension& argExtension, const HashCache& argOldCache, HashCache& argNewCache) {
+        void hashFiles(ScannedPlugin& argPlugin, const HashCache& argOldCache, HashCache& argNewCache) {
             // Byte order of the UTF-8 paths, as sha256sum lists them.
-            std::sort(argExtension.files.begin(), argExtension.files.end(), [](const ExtensionFile& argLeft, const ExtensionFile& argRight) {
+            std::sort(argPlugin.files.begin(), argPlugin.files.end(), [](const PluginFile& argLeft, const PluginFile& argRight) {
                 return argLeft.path < argRight.path;
             });
             std::size_t hashed = 0;
-            for (auto& file : argExtension.files) {
+            for (auto& file : argPlugin.files) {
                 std::error_code error;
                 const auto writeTime = fs::last_write_time(file.fullPath, error).time_since_epoch().count();
                 const auto key = toUtf8(file.fullPath);
@@ -337,8 +346,8 @@ namespace chim {
                 } else {
                     const auto digest = hashFile(file.fullPath);
                     if (!digest) {
-                        spdlog::warn("extension_refused id={} reason=bad_layout path={} detail=unreadable", argExtension.id, file.path);
-                        argExtension.error = "bad_layout";
+                        spdlog::warn("plugin_refused id={} reason=bad_layout path={} detail=unreadable", argPlugin.id, file.path);
+                        argPlugin.error = "bad_layout";
                         return;
                     }
                     file.sha256 = *digest;
@@ -347,27 +356,27 @@ namespace chim {
                 if (!error) {
                     argNewCache[key] = {file.size, writeTime, file.sha256};
                 }
-                argExtension.listing += file.sha256 + "  " + file.path + "\n";
+                argPlugin.listing += file.sha256 + "  " + file.path + "\n";
             }
-            const auto folderHash = ExtensionScan::sha256(argExtension.listing);
+            const auto folderHash = PluginScan::sha256(argPlugin.listing);
             if (!folderHash) {
-                spdlog::error("extension_refused id={} reason=bad_layout detail=hash_failed", argExtension.id);
-                argExtension.error = "bad_layout";
+                spdlog::error("plugin_refused id={} reason=bad_layout detail=hash_failed", argPlugin.id);
+                argPlugin.error = "bad_layout";
                 return;
             }
-            argExtension.folderHash = *folderHash;
-            spdlog::info("extension_hashed id={} files={} hashed={} cached={}", argExtension.id, argExtension.files.size(), hashed,
-                argExtension.files.size() - hashed);
+            argPlugin.folderHash = *folderHash;
+            spdlog::info("plugin_hashed id={} files={} hashed={} cached={}", argPlugin.id, argPlugin.files.size(), hashed,
+                argPlugin.files.size() - hashed);
         }
     }
 
-    std::vector<ScannedExtension> ExtensionScan::run(const ExtensionScanInput& argInput) {
-        // 1. Folder names in ASCII order, valid ids only, at most MAX_EXTENSIONS.
-        std::vector<ScannedExtension> extensions;
+    std::vector<ScannedPlugin> PluginScan::run(const PluginScanInput& argInput) {
+        // 1. Folder names in ASCII order, valid ids only, at most MAX_PLUGINS.
+        std::vector<ScannedPlugin> plugins;
         std::error_code error;
         if (!fs::is_directory(argInput.root, error)) {
-            spdlog::info("extension_scan_done count=0 reason=no_folder");
-            return extensions;
+            spdlog::info("plugin_scan_done count=0 reason=no_folder");
+            return plugins;
         }
         static const std::regex ID_PATTERN("^[a-z][a-z0-9]*(-[a-z0-9]+)*$");
         std::vector<std::string> names;
@@ -379,69 +388,69 @@ namespace chim {
             }
             std::error_code entryError;
             if (!entry->is_directory(entryError)) {
-                spdlog::info("extension_ignored path={} reason=not_a_folder", name);
+                spdlog::info("plugin_ignored path={} reason=not_a_folder", name);
                 continue;
             }
             if (name.size() > 64 || !std::regex_match(name, ID_PATTERN)) {
-                spdlog::warn("extension_ignored folder={} reason=bad_id", name);
+                spdlog::warn("plugin_ignored folder={} reason=bad_id", name);
                 continue;
             }
             names.push_back(name);
         }
         if (error) {
-            spdlog::warn("extension_scan_incomplete error=\"{}\"", error.message());
+            spdlog::warn("plugin_scan_incomplete error=\"{}\"", error.message());
         }
         std::sort(names.begin(), names.end());
-        if (names.size() > MAX_EXTENSIONS) {
-            for (std::size_t index = MAX_EXTENSIONS; index < names.size(); ++index) {
-                spdlog::warn("extension_ignored folder={} reason=too_many", names[index]);
+        if (names.size() > MAX_PLUGINS) {
+            for (std::size_t index = MAX_PLUGINS; index < names.size(); ++index) {
+                spdlog::warn("plugin_ignored folder={} reason=too_many", names[index]);
             }
-            names.resize(MAX_EXTENSIONS);
+            names.resize(MAX_PLUGINS);
         }
 
         // 2. Each folder: manifest, requires, file list and limits, then hashes.
         const auto oldCache = loadCache(argInput.cacheFile);
         HashCache  newCache;
         for (const auto& name : names) {
-            ScannedExtension extension;
-            extension.id = name;
-            extension.folder = argInput.root / fs::path(std::u8string(name.begin(), name.end()));
-            if (!readManifest(extension, argInput)) {
+            ScannedPlugin plugin;
+            plugin.id = name;
+            plugin.folder = argInput.root / fs::path(std::u8string(name.begin(), name.end()));
+            if (!readManifest(plugin, argInput)) {
                 continue;
             }
-            if (!extension.error) {
-                listFiles(extension);
+            if (!plugin.error) {
+                listFiles(plugin);
             }
-            if (!extension.error) {
-                hashFiles(extension, oldCache, newCache);
+            if (!plugin.error) {
+                hashFiles(plugin, oldCache, newCache);
             }
-            if (extension.error) {
-                extension.folderHash.clear();
-                extension.listing.clear();
+            if (plugin.error) {
+                plugin.folderHash.clear();
+                plugin.listing.clear();
             }
-            spdlog::info("extension_scanned id={} version={} files={} size={} folder_hash={} missing={} error={}", extension.id, extension.version,
-                extension.files.size(), extension.size, extension.folderHash, extension.missing.size(), extension.error.value_or("none"));
-            extensions.push_back(std::move(extension));
+            spdlog::info("plugin_scanned id={} version={} files={} size={} folder_hash={} missing={} error={}", plugin.id, plugin.version,
+                plugin.files.size(), plugin.size, plugin.folderHash, plugin.missing.size(), plugin.error.value_or("none"));
+            plugins.push_back(std::move(plugin));
         }
         saveCache(argInput.cacheFile, newCache);
-        spdlog::info("extension_scan_done count={}", extensions.size());
-        return extensions;
+        spdlog::info("plugin_scan_done count={}", plugins.size());
+        return plugins;
     }
 
-    nlohmann::json ExtensionScan::syncEntry(const ScannedExtension& argExtension) {
+    nlohmann::json PluginScan::syncEntry(const ScannedPlugin& argPlugin) {
         // files and size cover the listed files only; the generated list itself is not counted.
         return {
-            {"id", argExtension.id},
-            {"version", argExtension.version},
-            {"folder_hash", argExtension.folderHash},
-            {"files", argExtension.files.size()},
-            {"size", argExtension.size},
-            {"missing", argExtension.missing},
-            {"error", argExtension.error ? nlohmann::json(*argExtension.error) : nlohmann::json(nullptr)},
+            {"id", argPlugin.id},
+            {"version", argPlugin.version},
+            {"folder_hash", argPlugin.folderHash},
+            {"files", argPlugin.files.size()},
+            {"size", argPlugin.size},
+            {"missing", argPlugin.missing},
+            {"error", argPlugin.error ? nlohmann::json(*argPlugin.error) : nlohmann::json(nullptr)},
         };
     }
 
-    std::optional<std::string> ExtensionScan::sha256(const std::string& argBytes) {
+    std::optional<std::string> PluginScan::sha256(const std::string& argBytes) {
         // One digest over the whole string.
         Sha256 digest;
         if (!digest.append(argBytes.data(), argBytes.size())) {

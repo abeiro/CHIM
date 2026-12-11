@@ -139,7 +139,7 @@ namespace chim {
         }
 
         // True when this slice's fixed value sits inside the bounds the action declared.
-        bool acceptsFixedValue(const PluginActions::Descriptor& argDescriptor) {
+        bool acceptsFixedValue(const InteractActions::Descriptor& argDescriptor) {
             if (!std::isfinite(argDescriptor.minValue) || !std::isfinite(argDescriptor.maxValue) ||
                 InteractView::FIXED_VALUE < argDescriptor.minValue || InteractView::FIXED_VALUE > argDescriptor.maxValue) {
                 return false;
@@ -154,58 +154,58 @@ namespace chim {
         }
 
         // The log word for a beginPlayerAction result.
-        const char* beginName(PluginActions::BeginResult::Code argCode) {
+        const char* beginName(InteractActions::BeginResult::Code argCode) {
             switch (argCode) {
-            case PluginActions::BeginResult::Code::STARTED:
+            case InteractActions::BeginResult::Code::STARTED:
                 return "started";
-            case PluginActions::BeginResult::Code::NOT_ON_GAME_THREAD:
+            case InteractActions::BeginResult::Code::NOT_ON_GAME_THREAD:
                 return "not_game_thread";
-            case PluginActions::BeginResult::Code::NOT_READY:
+            case InteractActions::BeginResult::Code::NOT_READY:
                 return "not_ready";
-            case PluginActions::BeginResult::Code::BUSY:
+            case InteractActions::BeginResult::Code::BUSY:
                 return "busy";
-            case PluginActions::BeginResult::Code::UNKNOWN_ACTION:
+            case InteractActions::BeginResult::Code::UNKNOWN_ACTION:
                 return "unknown_action";
-            case PluginActions::BeginResult::Code::HANDLER_UNAVAILABLE:
+            case InteractActions::BeginResult::Code::HANDLER_UNAVAILABLE:
                 return "handler_unavailable";
-            case PluginActions::BeginResult::Code::TARGET_INELIGIBLE:
+            case InteractActions::BeginResult::Code::TARGET_INELIGIBLE:
                 return "target_ineligible";
-            case PluginActions::BeginResult::Code::ITEM_MISMATCH:
+            case InteractActions::BeginResult::Code::ITEM_MISMATCH:
                 return "item_mismatch";
-            case PluginActions::BeginResult::Code::VALUE_REJECTED:
+            case InteractActions::BeginResult::Code::VALUE_REJECTED:
                 return "value_rejected";
-            case PluginActions::BeginResult::Code::DISPATCH_FAILED:
+            case InteractActions::BeginResult::Code::DISPATCH_FAILED:
                 return "dispatch_failed";
             }
             return "refused";
         }
 
         // A fixed sentence for a start that stored no completion. It names no target and no value.
-        const char* refusalMessage(PluginActions::BeginResult::Code argCode) {
+        const char* refusalMessage(InteractActions::BeginResult::Code argCode) {
             switch (argCode) {
-            case PluginActions::BeginResult::Code::BUSY:
+            case InteractActions::BeginResult::Code::BUSY:
                 return "Another action is already running.";
-            case PluginActions::BeginResult::Code::NOT_READY:
-            case PluginActions::BeginResult::Code::NOT_ON_GAME_THREAD:
+            case InteractActions::BeginResult::Code::NOT_READY:
+            case InteractActions::BeginResult::Code::NOT_ON_GAME_THREAD:
                 return "Interact actions are not available right now.";
-            case PluginActions::BeginResult::Code::UNKNOWN_ACTION:
+            case InteractActions::BeginResult::Code::UNKNOWN_ACTION:
                 return "That action is no longer offered.";
-            case PluginActions::BeginResult::Code::VALUE_REJECTED:
-            case PluginActions::BeginResult::Code::ITEM_MISMATCH:
+            case InteractActions::BeginResult::Code::VALUE_REJECTED:
+            case InteractActions::BeginResult::Code::ITEM_MISMATCH:
                 return "That action does not take this choice.";
-            case PluginActions::BeginResult::Code::TARGET_INELIGIBLE:
+            case InteractActions::BeginResult::Code::TARGET_INELIGIBLE:
                 return "That target can no longer take this action.";
-            case PluginActions::BeginResult::Code::HANDLER_UNAVAILABLE:
-            case PluginActions::BeginResult::Code::DISPATCH_FAILED:
-            case PluginActions::BeginResult::Code::STARTED:
+            case InteractActions::BeginResult::Code::HANDLER_UNAVAILABLE:
+            case InteractActions::BeginResult::Code::DISPATCH_FAILED:
+            case InteractActions::BeginResult::Code::STARTED:
                 return "The action could not be started.";
             }
             return "The action could not be started.";
         }
 
         // The status word the page knows. A native close is not shown as the handler's success.
-        const char* outcomeStatus(const PluginActions::Completion& argCompletion) {
-            if (argCompletion.outcome == "succeeded" && argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED) {
+        const char* outcomeStatus(const InteractActions::Completion& argCompletion) {
+            if (argCompletion.outcome == "succeeded" && argCompletion.source == InteractActions::ReportSource::PLUGIN_REPORTED) {
                 return "succeeded";
             }
             if (argCompletion.outcome == "failed") {
@@ -590,9 +590,9 @@ namespace chim {
         // the fixed value, and shows at most the page's own limit. The description is shown once, as
         // the row's text, so a shortened copy of it is never repeated above the full one.
         // Plugin actions and compositions stay activate-reach offers on the crosshair reference.
-        std::vector<PluginActions::Descriptor> registered;
+        std::vector<InteractActions::Descriptor> registered;
         if (inReach) {
-            registered = PluginActions::get().eligible(reference, false);
+            registered = InteractActions::get().eligible(reference, false);
         }
         bool omittedForValue = false;
         std::vector<Offer> nextOffers;
@@ -609,7 +609,7 @@ namespace chim {
             offer.id = descriptor.id;
             offer.label = std::move(label);
             nextOffers.push_back(std::move(offer));
-            if (nextOffers.size() == PluginActions::MAX_LISTED) {
+            if (nextOffers.size() == InteractActions::MAX_LISTED) {
                 break;
             }
         }
@@ -676,7 +676,7 @@ namespace chim {
         }
         std::size_t omitted = 0;
         for (std::size_t index = 0; index < listed.size(); ++index) {
-            if (argOffers.size() >= PluginActions::MAX_LISTED) {
+            if (argOffers.size() >= InteractActions::MAX_LISTED) {
                 omitted += listed.size() - index;
                 break;
             }
@@ -895,7 +895,7 @@ namespace chim {
             beginComposition(*chosen, *reference);
             return;
         }
-        const auto begun = PluginActions::get().beginPlayerAction(chosen->id, reference, nullptr, FIXED_VALUE);
+        const auto begun = InteractActions::get().beginPlayerAction(chosen->id, reference, nullptr, FIXED_VALUE);
         if (begun.requestId.empty()) {
             spdlog::info("interact_refused action={} reason={}", chosen->id, beginName(begun.code));
             showOutcome("failed", refusalMessage(begun.code));
@@ -933,7 +933,7 @@ namespace chim {
         showAwaiting();
     }
 
-    void InteractView::notifyCompletion(const PluginActions::Completion& argCompletion) {
+    void InteractView::notifyCompletion(const InteractActions::Completion& argCompletion) {
         // The registry's timer thread can record a result. The page is updated only on the game thread.
         if (!ActorCondition::onMainThread()) {
             ViewSupport::onGameThread([completion = argCompletion]() { deliverCompletion(completion); });
@@ -942,7 +942,7 @@ namespace chim {
         deliverCompletion(argCompletion);
     }
 
-    void InteractView::deliverCompletion(const PluginActions::Completion& argCompletion) {
+    void InteractView::deliverCompletion(const InteractActions::Completion& argCompletion) {
         // The registry queues completions after beginPlayerAction returns.
         if (!isOpen || completionDelivered || phase != Phase::Awaiting || attemptKind != AttemptKind::PluginAction || argCompletion.requestId != attemptId ||
             argCompletion.actionId != selectedActionId ||
@@ -950,8 +950,8 @@ namespace chim {
             return;
         }
         spdlog::info("interact_completed request={} outcome={} source={}", attemptId, argCompletion.outcome,
-            argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED ? "plugin_reported" : "native");
-        const bool reported = argCompletion.source == PluginActions::ReportSource::PLUGIN_REPORTED;
+            argCompletion.source == InteractActions::ReportSource::PLUGIN_REPORTED ? "plugin_reported" : "native");
+        const bool reported = argCompletion.source == InteractActions::ReportSource::PLUGIN_REPORTED;
         const std::string detail = reported ? "Reported by the mod. " + argCompletion.detail : argCompletion.detail;
         showOutcome(outcomeStatus(argCompletion), detail);
     }

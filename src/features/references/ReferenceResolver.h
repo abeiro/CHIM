@@ -11,20 +11,20 @@
 #include <string_view>
 
 namespace chim {
-    // Sends the plugin manifest and formats runtime references.
+    // Sends the load order and formats runtime references.
     class ReferenceResolver {
     public:
-        static constexpr auto MANIFEST_PATH = "/api/v1/plugins/manifest";
+        static constexpr auto LOAD_ORDER_PATH = "/api/v1/load-order";
 
-        // Reads the loaded plugins and queues POST /api/v1/plugins/manifest. Call on the game's main
-        // thread. ApiClient sends requests in order, so the manifest reaches the server before any
+        // Reads the loaded plugins and queues POST /api/v1/load-order. Call on the game's main
+        // thread. ApiClient sends requests in order, so the load order reaches the server before any
         // request containing a rid that is queued after this call. argOnAccepted, when set, runs on the
         // ApiClient worker once the server answered 200, and never otherwise.
-        static void sendPluginManifest(std::function<void()> argOnAccepted = {});
+        static void sendLoadOrder(std::function<void()> argOnAccepted = {});
 
-        // Same as sendPluginManifest(), but only after the game data has loaded; before that the
+        // Same as sendLoadOrder(), but only after the game data has loaded; before that the
         // plugin list is incomplete and kDataLoaded sends it anyway. Call on the game's main thread.
-        static void sendPluginManifestIfDataLoaded();
+        static void sendLoadOrderIfDataLoaded();
 
         // Returns argFormId as the rid the server expects: 8 uppercase hexadecimal digits, always
         // sent as a JSON string, never as a number.
@@ -58,11 +58,11 @@ namespace chim {
         static RE::Actor* findActor(RE::FormID argFormId);
 
     private:
-        // Builds the manifest from TESDataHandler: normal plugins with compile_index and light
+        // Builds the load order from TESDataHandler: normal plugins with compile_index and light
         // plugins with is_light and small_file_compile_index. Only loaded plugins are listed.
-        static nlohmann::json buildManifest();
+        static nlohmann::json buildLoadOrder();
 
-        // Set by the first sendPluginManifest(), which runs on kDataLoaded. Read and written only on
+        // Set by the first sendLoadOrder(), which runs on kDataLoaded. Read and written only on
         // the game's main thread, so it needs no lock.
         static inline bool dataLoaded = false;
     };

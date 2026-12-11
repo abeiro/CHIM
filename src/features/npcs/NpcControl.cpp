@@ -97,8 +97,8 @@ namespace chim {
             return;
         }
         const bool order = CompanionOrders::get().requestRelease(*actor);
-        const bool bgl = BglDrive::get().releaseFor(*actor, "extension_release");
-        const bool schedule = ScheduleTask::get().releaseFor(*actor, "extension_release");
+        const bool bgl = BglDrive::get().releaseFor(*actor, "plugin_release");
+        const bool schedule = ScheduleTask::get().releaseFor(*actor, "plugin_release");
         spdlog::info("npc_release_applied actor={:08X} orders={} bgl={} schedule={}", argActorId, order, bgl, schedule);
     }
 }

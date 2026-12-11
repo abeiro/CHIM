@@ -2,11 +2,11 @@
 // natives that may already run on any Papyrus thread, so the thread rules stay those of the natives. Actor pointers are
 // read only for their form ID on the caller's thread and looked up again on the game thread by the code they reach.
 
-#include "features/extensions/ChimCppApi.h"
+#include "features/plugins/ChimCppApi.h"
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/DialogueRequests.h"
-#include "features/extensions/ExtensionApi.h"
+#include "features/plugins/PluginApi.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
@@ -43,29 +43,28 @@ namespace chim {
 
     ChimCppApi::ChimCppApi() {
         // Fields are filled in the order of CHIM_API.h; size and level tell readers what this build has.
-        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV1));
-        table.level = static_cast<std::uint32_t>(ExtensionApi::API_LEVEL);
+        table.size = static_cast<std::uint32_t>(sizeof(ChimApi::ChimApiV2));
+        table.level = static_cast<std::uint32_t>(PluginApi::API_LEVEL);
         table.sendContextEvent = &ChimCppApi::sendContextEvent;
-        table.requestComment = &ChimCppApi::requestComment;
+        table.requestTurn = &ChimCppApi::requestTurn;
         table.setMouthBusy = &ChimCppApi::setMouthBusy;
-        table.setActorState = &ChimCppApi::setActorState;
-        table.extensionStatus = &ChimCppApi::extensionStatus;
-        table.extensionSetting = &ChimCppApi::extensionSetting;
-        table.addPushListener = &ChimCppApi::addPushListener;
-        table.removePushListener = &ChimCppApi::removePushListener;
         table.isMouthBusy = &ChimCppApi::isMouthBusy;
         table.beginOverride = &ChimCppApi::beginOverride;
         table.endOverride = &ChimCppApi::endOverride;
         table.releaseActor = &ChimCppApi::releaseActor;
         table.resumeActor = &ChimCppApi::resumeActor;
         table.confirm = &ChimCppApi::confirm;
-        table.extensionVersion = &ChimCppApi::extensionVersion;
-        table.isExtensionEnabled = &ChimCppApi::isExtensionEnabled;
+        table.pluginStatus = &ChimCppApi::pluginStatus;
+        table.pluginVersion = &ChimCppApi::pluginVersion;
+        table.isPluginEnabled = &ChimCppApi::isPluginEnabled;
+        table.pluginSetting = &ChimCppApi::pluginSetting;
+        table.setActorState = &ChimCppApi::setActorState;
         table.clearActorState = &ChimCppApi::clearActorState;
+        table.addPushListener = &ChimCppApi::addPushListener;
+        table.removePushListener = &ChimCppApi::removePushListener;
         table.completeRequest = &ChimCppApi::completeRequest;
         table.hostilesNearPlayer = &ChimCppApi::hostilesNearPlayer;
         table.isInputCaptured = &ChimCppApi::isInputCaptured;
-        table.requestCommentEx = &ChimCppApi::requestCommentEx;
         table.callRoute = &ChimCppApi::callRoute;
     }
 
@@ -84,20 +83,20 @@ namespace chim {
         spdlog::info("chim_cpp_api_sent level={} size={} dispatched={}", table.level, table.size, sent);
     }
 
-    bool ChimCppApi::hasListener(const std::string& argExtensionId) {
+    bool ChimCppApi::hasListener(const std::string& argPluginId) {
         std::lock_guard lock(mutex);
-        return std::any_of(listeners.begin(), listeners.end(), [&argExtensionId](const Listener& argListener) {
-            return argListener.extensionId == argExtensionId;
+        return std::any_of(listeners.begin(), listeners.end(), [&argPluginId](const Listener& argListener) {
+            return argListener.pluginId == argPluginId;
         });
     }
 
-    void ChimCppApi::deliver(const std::string& argExtensionId, ChimApi::PushKind argKind, const std::string& argName, const std::string& argJson) {
+    void ChimCppApi::deliver(const std::string& argPluginId, ChimApi::PushKind argKind, const std::string& argName, const std::string& argJson) {
         // The listeners are copied first, so a callback may add or remove listeners without a deadlock.
         std::vector<Listener> matching;
         {
             std::lock_guard lock(mutex);
             for (const auto& listener : listeners) {
-                if (listener.extensionId == argExtensionId) {
+                if (listener.pluginId == argPluginId) {
                     matching.push_back(listener);
                 }
             }
@@ -106,7 +105,7 @@ namespace chim {
             try {
                 listener.callback(argKind, argName.c_str(), argJson.c_str(), listener.context);
             } catch (...) {
-                spdlog::error("chim_cpp_api_listener_failed extension={} handle={} name={}", argExtensionId, listener.handle, argName);
+                spdlog::error("chim_cpp_api_listener_failed plugin={} handle={} name={}", argPluginId, listener.handle, argName);
             }
         }
     }
@@ -152,14 +151,22 @@ namespace chim {
         return queued;
     }
 
-    bool ChimCppApi::requestComment(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson) {
-        // Same bounded queue as context events; the native checks the rest.
+    bool ChimCppApi::requestTurn(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson, bool argInCombat,
+        ChimApi::TurnResultCallback argCallback, void* argContext) {
+        // Same bounded queue as context events; the native checks the rest. The result reaches the callback on the game thread.
         auto& self = get();
         if (!self.reserveCall()) {
-            spdlog::warn("chim_cpp_api_refused call=requestComment reason=queue_full");
+            spdlog::warn("chim_cpp_api_refused call=requestTurn reason=queue_full");
             return false;
         }
-        const bool queued = Papyrus::requestComment(nullptr, argSpeaker, textOf(argEventType), textOf(argDetailsJson));
+        PluginTurnOptions options;
+        options.inCombat = argInCombat;
+        if (argCallback) {
+            options.done = [argCallback, argContext](int argResult, const std::string& argReason) {
+                argCallback(argResult, argReason.c_str(), argContext);
+            };
+        }
+        const bool queued = Papyrus::queuePluginTurn(textOf(argEventType), argSpeaker, textOf(argDetailsJson), std::move(options));
         self.finishCall(queued);
         return queued;
     }
@@ -178,35 +185,35 @@ namespace chim {
         if (!argText || argText[0] == '\0') {
             return clearActorState(argActor, argKey);
         }
-        const auto ttl = static_cast<std::int32_t>(std::min<std::uint32_t>(argTtlSeconds, ExtensionApi::MAX_ACTOR_STATE_TTL_SECONDS + 1));
-        return ExtensionApi::setActorState(nullptr, argActor, textOf(argKey), textOf(argText), ttl);
+        const auto ttl = static_cast<std::int32_t>(std::min<std::uint32_t>(argTtlSeconds, PluginApi::MAX_ACTOR_STATE_TTL_SECONDS + 1));
+        return PluginApi::setActorState(nullptr, argActor, textOf(argKey), textOf(argText), ttl);
     }
 
-    int ChimCppApi::extensionStatus(const char* argId) {
-        return ExtensionApi::getExtensionStatus(nullptr, textOf(argId));
+    int ChimCppApi::pluginStatus(const char* argId) {
+        return PluginApi::getPluginStatus(nullptr, textOf(argId));
     }
 
-    std::size_t ChimCppApi::extensionSetting(const char* argId, const char* argKey, char* argBuffer, std::size_t argBufferSize) {
-        return copyOut(ExtensionApi::getExtensionSetting(nullptr, textOf(argId), textOf(argKey)), argBuffer, argBufferSize);
+    std::size_t ChimCppApi::pluginSetting(const char* argId, const char* argKey, char* argBuffer, std::size_t argBufferSize) {
+        return copyOut(PluginApi::getPluginSetting(nullptr, textOf(argId), textOf(argKey)), argBuffer, argBufferSize);
     }
 
-    std::uint64_t ChimCppApi::addPushListener(const char* argExtensionId, ChimApi::PushCallback argCallback, void* argContext) {
-        // The id is an extension id as manifest.md defines it; pushes name extensions in that form.
-        static const std::regex EXTENSION_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
-        const auto id = textOf(argExtensionId);
-        if (!argCallback || id.size() > 64 || !std::regex_match(id, EXTENSION_ID)) {
-            spdlog::warn("chim_cpp_api_refused call=addPushListener reason=arguments extension={}", id.substr(0, 64));
+    std::uint64_t ChimCppApi::addPushListener(const char* argPluginId, ChimApi::PushCallback argCallback, void* argContext) {
+        // The id is a plugin id as manifest.md defines it; pushes name plugins in that form.
+        static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+        const auto id = textOf(argPluginId);
+        if (!argCallback || id.size() > 64 || !std::regex_match(id, PLUGIN_ID)) {
+            spdlog::warn("chim_cpp_api_refused call=addPushListener reason=arguments plugin={}", id.substr(0, 64));
             return 0;
         }
         auto&           self = get();
         std::lock_guard lock(self.mutex);
         if (self.listeners.size() >= MAX_LISTENERS) {
-            spdlog::warn("chim_cpp_api_refused call=addPushListener reason=full extension={}", id);
+            spdlog::warn("chim_cpp_api_refused call=addPushListener reason=full plugin={}", id);
             return 0;
         }
         const auto handle = self.nextHandle++;
         self.listeners.push_back(Listener{handle, id, argCallback, argContext});
-        spdlog::info("chim_cpp_api_listener_added extension={} handle={}", id, handle);
+        spdlog::info("chim_cpp_api_listener_added plugin={} handle={}", id, handle);
         return handle;
     }
 
@@ -221,19 +228,19 @@ namespace chim {
     }
 
     bool ChimCppApi::beginOverride(RE::Actor* argActor, const char* argKey, const char* argValue, const char* argScopeId) {
-        return ExtensionApi::beginOverride(nullptr, argActor, textOf(argKey), textOf(argValue), textOf(argScopeId));
+        return PluginApi::beginOverride(nullptr, argActor, textOf(argKey), textOf(argValue), textOf(argScopeId));
     }
 
     bool ChimCppApi::endOverride(const char* argScopeId) {
-        return ExtensionApi::endOverride(nullptr, textOf(argScopeId));
+        return PluginApi::endOverride(nullptr, textOf(argScopeId));
     }
 
     bool ChimCppApi::releaseActor(RE::Actor* argActor, const char* argScopeId) {
-        return ExtensionApi::releaseActor(nullptr, argActor, textOf(argScopeId));
+        return PluginApi::releaseActor(nullptr, argActor, textOf(argScopeId));
     }
 
     bool ChimCppApi::resumeActor(const char* argScopeId) {
-        return ExtensionApi::resumeActor(nullptr, textOf(argScopeId));
+        return PluginApi::resumeActor(nullptr, textOf(argScopeId));
     }
 
     bool ChimCppApi::confirm(RE::Actor* argActor, const char* argText, const char* argToken, ChimApi::ConfirmCallback argCallback, void* argContext) {
@@ -242,69 +249,49 @@ namespace chim {
         if (argCallback) {
             done = [argCallback, argContext](int argAnswer) { argCallback(argAnswer, argContext); };
         }
-        return ExtensionApi::get().confirmQuestion(argActor, textOf(argText), textOf(argToken), std::move(done));
+        return PluginApi::get().confirmQuestion(argActor, textOf(argText), textOf(argToken), std::move(done));
     }
 
-    std::size_t ChimCppApi::extensionVersion(const char* argId, char* argBuffer, std::size_t argBufferSize) {
-        return copyOut(ExtensionApi::getExtensionVersion(nullptr, textOf(argId)), argBuffer, argBufferSize);
+    std::size_t ChimCppApi::pluginVersion(const char* argId, char* argBuffer, std::size_t argBufferSize) {
+        return copyOut(PluginApi::getPluginVersion(nullptr, textOf(argId)), argBuffer, argBufferSize);
     }
 
-    bool ChimCppApi::isExtensionEnabled(const char* argId, const char* argMinVersion) {
-        return ExtensionApi::isExtensionEnabled(nullptr, textOf(argId), textOf(argMinVersion));
+    bool ChimCppApi::isPluginEnabled(const char* argId, const char* argMinVersion) {
+        return PluginApi::isPluginEnabled(nullptr, textOf(argId), textOf(argMinVersion));
     }
 
     bool ChimCppApi::clearActorState(RE::Actor* argActor, const char* argKey) {
-        return ExtensionApi::clearActorState(nullptr, argActor, textOf(argKey));
+        return PluginApi::clearActorState(nullptr, argActor, textOf(argKey));
     }
 
     bool ChimCppApi::completeRequest(const char* argRequestId, const char* argStatus, const char* argDetail) {
-        return ExtensionApi::completeRequest(nullptr, textOf(argRequestId), textOf(argStatus), textOf(argDetail));
+        return PluginApi::completeRequest(nullptr, textOf(argRequestId), textOf(argStatus), textOf(argDetail));
     }
 
     int ChimCppApi::hostilesNearPlayer(float argRadius) {
-        return ExtensionApi::hostilesNearPlayer(argRadius);
+        return PluginApi::hostilesNearPlayer(argRadius);
     }
 
     bool ChimCppApi::isInputCaptured() {
         // The views change their state on the game thread, so another thread gets false.
-        return ActorCondition::onMainThread() && ExtensionApi::inputCaptured();
+        return ActorCondition::onMainThread() && PluginApi::inputCaptured();
     }
 
-    bool ChimCppApi::requestCommentEx(RE::Actor* argSpeaker, const char* argEventType, const char* argDetailsJson, bool argInCombat,
-        ChimApi::CommentResultCallback argCallback, void* argContext) {
-        // Same bounded queue and checks as requestComment; the result reaches the callback on the game thread.
-        auto& self = get();
-        if (!self.reserveCall()) {
-            spdlog::warn("chim_cpp_api_refused call=requestCommentEx reason=queue_full");
-            return false;
-        }
-        ExtensionCommentOptions options;
-        options.inCombat = argInCombat;
-        if (argCallback) {
-            options.done = [argCallback, argContext](int argResult, const std::string& argReason) {
-                argCallback(argResult, argReason.c_str(), argContext);
-            };
-        }
-        const bool queued = Papyrus::queueExtensionComment(textOf(argEventType), argSpeaker, textOf(argDetailsJson), std::move(options));
-        self.finishCall(queued);
-        return queued;
-    }
-
-    bool ChimCppApi::callRoute(const char* argExtensionId, const char* argMethod, const char* argPath, const char* argQueryJson,
+    bool ChimCppApi::callRoute(const char* argPluginId, const char* argMethod, const char* argPath, const char* argQueryJson,
         const char* argBodyJson, ChimApi::RouteCallback argCallback, void* argContext) {
         // The server checks the same rules again; these refuse a call that could never succeed before it is sent.
-        static const std::regex EXTENSION_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
-        const auto id = textOf(argExtensionId);
+        static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+        const auto id = textOf(argPluginId);
         const auto method = textOf(argMethod);
         const auto path = textOf(argPath);
         const auto queryText = textOf(argQueryJson);
         const auto bodyText = textOf(argBodyJson);
         const auto refuse = [&id](const char* argReason) {
-            spdlog::warn("chim_cpp_api_refused call=callRoute reason={} extension={}", argReason, id.substr(0, 64));
+            spdlog::warn("chim_cpp_api_refused call=callRoute reason={} plugin={}", argReason, id.substr(0, 64));
             return false;
         };
-        if (id.size() > 64 || !std::regex_match(id, EXTENSION_ID)) {
-            return refuse("extension_id");
+        if (id.size() > 64 || !std::regex_match(id, PLUGIN_ID)) {
+            return refuse("plugin_id");
         }
         if (method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE") {
             return refuse("method");
@@ -334,7 +321,7 @@ namespace chim {
             self.routeCalls.fetch_sub(1);
             return refuse("busy");
         }
-        nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"extension_id", id},
+        nlohmann::json request = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"plugin_id", id},
             {"method", method}, {"path", path}};
         if (!query.empty()) {
             request["query"] = std::move(query);
@@ -354,7 +341,7 @@ namespace chim {
             } else if (httpStatus != 0 && !argResponse.body.is_null()) {
                 json = argResponse.body.dump();
             }
-            spdlog::info("chim_cpp_api_route_answered extension={} http_status={} route_status={}", id, httpStatus, routeStatus);
+            spdlog::info("chim_cpp_api_route_answered plugin={} http_status={} route_status={}", id, httpStatus, routeStatus);
             if (argCallback) {
                 GameTask::add(SKSE::GetTaskInterface(), [argCallback, argContext, httpStatus, routeStatus, json]() {
                     argCallback(httpStatus, routeStatus, json.c_str(), argContext);
@@ -365,7 +352,7 @@ namespace chim {
             self.routeCalls.fetch_sub(1);
             return refuse("not_queued");
         }
-        spdlog::info("chim_cpp_api_route_called extension={} method={} path_bytes={}", id, method, path.size());
+        spdlog::info("chim_cpp_api_route_called plugin={} method={} path_bytes={}", id, method, path.size());
         return true;
     }
 }

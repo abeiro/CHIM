@@ -144,7 +144,7 @@ namespace chim {
             // other actor after its last line, while no line for it is waiting. 0 releases at once.
             float headTrackingReleaseSeconds = 10.0f;
             // MouthBusyWaitSeconds: how long an NPC's AI line waits while another mod marks its mouth
-            // busy (CHIM_Functions.setMouthBusy) before the line is skipped. 0 skips it at once.
+            // busy (CHIM_API.SetMouthBusy) before the line is skipped. 0 skips it at once.
             float mouthBusyWaitSeconds = 20.0f;
         } audio;
 

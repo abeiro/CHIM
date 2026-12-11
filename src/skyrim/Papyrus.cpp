@@ -32,15 +32,14 @@
 #include "features/trading/CarriageTravel.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/dialogue/EquipGear.h"
-#include "features/interact/PluginActions.h"
+#include "features/interact/InteractActions.h"
 #include "features/dialogue/CombatActions.h"
 #include "features/speech/BFA_API.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/MouthBusy.h"
-#include "features/extensions/ExtensionApi.h"
+#include "features/plugins/PluginApi.h"
 #include "features/factions/FactionExport.h"
-#include "features/extensions/NpcOverrides.h"
-#include "skyrim/DeprecatedNatives.h"
+#include "features/plugins/NpcOverrides.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -118,7 +117,7 @@ namespace {
         return result;
     }
 
-    // The keys of a payload built in Papyrus may have the wrong case for the same reason. Extension
+    // The keys of a payload built in Papyrus may have the wrong case for the same reason. Plugin
     // fields are snake_case, so every object key is lowercased, at any depth.
     nlohmann::json lowercaseKeys(nlohmann::json argValue) {
         if (argValue.is_array()) {
@@ -527,18 +526,6 @@ namespace {
 }
 
 namespace chim {
-    namespace {
-        // Old and new names of the CHIM_Functions integration natives, for their deprecation warnings.
-        constexpr char OLD_SEND_CONTEXT_EVENT[] = "CHIM_Functions.sendContextEvent";
-        constexpr char NEW_SEND_CONTEXT_EVENT[] = "CHIM_API.SendContextEvent";
-        constexpr char OLD_REQUEST_COMMENT[] = "CHIM_Functions.requestExtensionComment";
-        constexpr char NEW_REQUEST_COMMENT[] = "CHIM_API.RequestComment";
-        constexpr char OLD_SET_MOUTH_BUSY[] = "CHIM_Functions.setMouthBusy";
-        constexpr char NEW_SET_MOUTH_BUSY[] = "CHIM_API.SetMouthBusy";
-        constexpr char OLD_IS_MOUTH_BUSY[] = "CHIM_Functions.isMouthBusy";
-        constexpr char NEW_IS_MOUTH_BUSY[] = "CHIM_API.IsMouthBusy";
-    }
-
     // Hands registerFunctions to SKSE, which calls it once the Papyrus virtual machine exists.
     bool Papyrus::install() {
         const auto* papyrus = SKSE::GetPapyrusInterface();
@@ -618,32 +605,24 @@ namespace chim {
         argVm->RegisterFunction("getConfigNumberDefault", SCRIPT_NAME, getConfigNumberDefault, true);
         argVm->RegisterFunction("setConfigText", SCRIPT_NAME, setConfigText, false);
         argVm->RegisterFunction("getConfigTextDefault", SCRIPT_NAME, getConfigTextDefault, true);
-        argVm->RegisterFunction("getPluginVersion", SCRIPT_NAME, getPluginVersion, true);
+        argVm->RegisterFunction("getChimVersion", SCRIPT_NAME, getChimVersion, true);
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
         // The faction export's state is kept on the game thread, so these are not callable from tasklets.
         argVm->RegisterFunction("startFactionExport", SCRIPT_NAME, startFactionExport, false);
         argVm->RegisterFunction("getFactionExportProgress", SCRIPT_NAME, getFactionExportProgress, false);
         argVm->RegisterFunction("getFactionExportMessage", SCRIPT_NAME, getFactionExportMessage, false);
-        // The integration natives are CHIM_API's now; the CHIM_Functions names stay as aliases that warn once per load.
-        // Context events from other mods hop to the game thread themselves; busy-mouth marks only touch MouthBusy and
-        // queue a post.
-        argVm->RegisterFunction("SendContextEvent", ExtensionApi::SCRIPT_NAME, sendContextEvent, false);
-        argVm->RegisterFunction("RequestComment", ExtensionApi::SCRIPT_NAME, requestComment, false);
-        argVm->RegisterFunction("RequestCommentInCombat", ExtensionApi::SCRIPT_NAME, requestCommentInCombat, false);
-        argVm->RegisterFunction("SetMouthBusy", ExtensionApi::SCRIPT_NAME, setMouthBusy, true);
-        argVm->RegisterFunction("IsMouthBusy", ExtensionApi::SCRIPT_NAME, isMouthBusy, true);
-        argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME,
-            DeprecatedAlias<&Papyrus::sendContextEvent, OLD_SEND_CONTEXT_EVENT, NEW_SEND_CONTEXT_EVENT>::call, false);
-        argVm->RegisterFunction("requestExtensionComment", SCRIPT_NAME,
-            DeprecatedAlias<&Papyrus::requestExtensionComment, OLD_REQUEST_COMMENT, NEW_REQUEST_COMMENT>::call, false);
-        argVm->RegisterFunction("setMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::setMouthBusy, OLD_SET_MOUTH_BUSY, NEW_SET_MOUTH_BUSY>::call, true);
-        argVm->RegisterFunction("isMouthBusy", SCRIPT_NAME, DeprecatedAlias<&Papyrus::isMouthBusy, OLD_IS_MOUTH_BUSY, NEW_IS_MOUTH_BUSY>::call, true);
+        // The plugin natives of CHIM_API that live here. Context events and turns from other mods hop to the game thread
+        // themselves; busy-mouth marks only touch MouthBusy and queue a post.
+        argVm->RegisterFunction("SendContextEvent", PluginApi::SCRIPT_NAME, sendContextEvent, false);
+        argVm->RegisterFunction("RequestTurn", PluginApi::SCRIPT_NAME, requestTurn, false);
+        argVm->RegisterFunction("SetMouthBusy", PluginApi::SCRIPT_NAME, setMouthBusy, true);
+        argVm->RegisterFunction("IsMouthBusy", PluginApi::SCRIPT_NAME, isMouthBusy, true);
         argVm->RegisterFunction("headTrackingCurrent", SCRIPT_NAME, headTrackingCurrent, true);
-        // The rest of CHIM_API (overrides, release, confirmation, extension status, actor state, action results).
-        ExtensionApi::bind(argVm);
-        // Plugin actions are a separate script, also bound under CHIM_API. Dialogue actions stay on CHIM_Functions.
-        PluginActions::get().bind(argVm);
+        // The rest of CHIM_API (overrides, release, confirmation, plugin status, actor state, action results).
+        PluginApi::bind(argVm);
+        // The Interact chooser's actions, also bound under CHIM_API.
+        InteractActions::get().bind(argVm);
         // The free-text Interact executors' engine helpers are their own script.
         InteractExecutors::bind(argVm);
         spdlog::info("papyrus_functions_registered script={}", SCRIPT_NAME);
@@ -1439,7 +1418,7 @@ namespace chim {
     }
 
     // Version from the SKSE plugin declaration and commit from BuildInfo, as the startup log shows them.
-    std::string Papyrus::getPluginVersion(RE::StaticFunctionTag*) {
+    std::string Papyrus::getChimVersion(RE::StaticFunctionTag*) {
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         return std::format("{} ({})", plugin->GetVersion().string("."), BuildInfo::BUILD_COMMIT);
     }
@@ -1479,10 +1458,10 @@ namespace chim {
         return FactionExport::get().getProgress().message;
     }
     // Checks everything the mod can get wrong here, so a bad call is logged at its source; the server
-    // checks the payload against the extension's declaration. The actors are read again on the game thread.
+    // checks the payload against the plugin's declaration. The actors are read again on the game thread.
     bool Papyrus::sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
         std::vector<std::string> argRoles, std::string argPayloadJson) {
-        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        static const std::regex EVENT_TYPE(R"(^plugin\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         static const std::regex ROLE(R"(^[a-z][a-z0-9_]{0,31}$)");
         // Papyrus may hand back a string in another case, so names are lowered first (game-api.md, "Value rules").
         argEventType = Text::folded(argEventType);
@@ -1548,62 +1527,53 @@ namespace chim {
         return true;
     }
 
-    bool Papyrus::requestComment(RE::StaticFunctionTag* argTag, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
-        return requestExtensionComment(argTag, std::move(argEventType), argSpeaker, std::move(argDetailsJson));
+    bool Papyrus::requestTurn(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson, bool argInCombat) {
+        // The turn's result goes to the mod event and, when the game ends it itself, to the server.
+        PluginTurnOptions options;
+        options.inCombat = argInCombat;
+        return queuePluginTurn(std::move(argEventType), argSpeaker, std::move(argDetailsJson), std::move(options));
     }
 
-    bool Papyrus::requestCommentInCombat(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
-        // The same request, with the fight checks skipped for this line.
-        ExtensionCommentOptions options;
-        options.inCombat = true;
-        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), std::move(options));
-    }
-
-    bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
-        // No options: the comment's result goes to the mod event and the server only.
-        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), {});
-    }
-
-    bool Papyrus::queueExtensionComment(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, ExtensionCommentOptions argOptions) {
-        static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+    bool Papyrus::queuePluginTurn(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, PluginTurnOptions argOptions) {
+        static const std::regex EVENT_TYPE(R"(^plugin\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         argEventType = Text::folded(argEventType);
         if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
-            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=event_type", argEventType.substr(0, 128));
+            spdlog::warn("papyrus_plugin_turn_refused event_type={} reason=event_type", argEventType.substr(0, 128));
             return false;
         }
         if (!argSpeaker || argSpeaker->IsPlayerRef()) {
-            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=speaker", argEventType);
+            spdlog::warn("papyrus_plugin_turn_refused event_type={} reason=speaker", argEventType);
             return false;
         }
-        if (argDetailsJson.size() > MAX_COMMENT_DETAILS_BYTES) {
-            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_size bytes={}", argEventType, argDetailsJson.size());
+        if (argDetailsJson.size() > MAX_TURN_DETAILS_BYTES) {
+            spdlog::warn("papyrus_plugin_turn_refused event_type={} reason=details_size bytes={}", argEventType, argDetailsJson.size());
             return false;
         }
         auto details = argDetailsJson.empty() ? nlohmann::json::object() : nlohmann::json::parse(papyrusJson(argDetailsJson), nullptr, false);
         if (details.is_discarded() || !details.is_object()) {
-            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=details_not_object", argEventType);
+            spdlog::warn("papyrus_plugin_turn_refused event_type={} reason=details_not_object", argEventType);
             return false;
         }
         details = lowercaseKeys(std::move(details));
         const auto epoch = LoadEpoch::ready();
         const auto session = LoadEpoch::sessionOf(epoch);
         if (!session) {
-            spdlog::info("papyrus_extension_comment_refused event_type={} reason=load_not_ready", argEventType);
+            spdlog::info("papyrus_plugin_turn_refused event_type={} reason=load_not_ready", argEventType);
             return false;
         }
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
-            spdlog::warn("papyrus_extension_comment_refused event_type={} reason=no_task_interface", argEventType);
+            spdlog::warn("papyrus_plugin_turn_refused event_type={} reason=no_task_interface", argEventType);
             return false;
         }
         GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker), details = std::move(details),
                                  options = std::move(argOptions), speakerId = argSpeaker->GetFormID()]() mutable {
             auto* speaker = admitProofForm<RE::Actor>(form);
             if (!speaker) {
-                DialogueRequests::skipExtensionComment(session, speakerId, type, options, "speaker_gone");
+                DialogueRequests::skipPluginTurn(session, speakerId, type, options, "speaker_gone");
                 return;
             }
-            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details), std::move(options));
+            DialogueRequests::requestPluginTurn(session, speaker, type, std::move(details), std::move(options));
         });
         return true;
     }

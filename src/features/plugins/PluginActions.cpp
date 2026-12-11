@@ -1,12 +1,12 @@
-// ExtensionActions implementation. The question and the script call run on the game thread; a timer thread expires
+// PluginActions implementation. The question and the script call run on the game thread; a timer thread expires
 // requests on real time, also while the game is paused. Each request is reported exactly once: by complete(), by a
 // refusal or cancel on the game thread, by the timer or by a load.
 
-#include "features/extensions/ExtensionActions.h"
+#include "features/plugins/PluginActions.h"
 
 #include "core/Text.h"
-#include "features/extensions/ChimCppApi.h"
-#include "features/extensions/ExtensionApi.h"
+#include "features/plugins/ChimCppApi.h"
+#include "features/plugins/PluginApi.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "net/ApiClient.h"
 
@@ -27,17 +27,17 @@ namespace chim {
         }
     }
 
-    ExtensionActions& ExtensionActions::get() {
+    PluginActions& PluginActions::get() {
         // Heap allocated and never deleted, so no destructor joins the timer at process exit.
         static auto* instance = []() {
-            auto* actions = new ExtensionActions();
+            auto* actions = new PluginActions();
             actions->timer = std::jthread([actions](std::stop_token argStop) { actions->runTimer(argStop); });
             return actions;
         }();
         return *instance;
     }
 
-    RpcOutcome ExtensionActions::dispatch(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush) {
+    RpcOutcome PluginActions::dispatch(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {
         // Params besides the shared ones: action, script, actor, actor_character_id, target (or null), value,
         // args_json, confirmation, timeout_seconds. The request id is the push's own.
         static const std::regex ACTION_NAME(R"(^[A-Za-z][A-Za-z0-9_]{0,63}$)");
@@ -55,21 +55,21 @@ namespace chim {
             return RpcOutcome::failure("bad_params",
                 "action, script, a finite value, args_json (text up to 4 KiB), confirmation none or prisma_action and timeout_seconds are required.");
         }
-        auto* actor = ExtensionRpc::actorOf(argParams.value("actor", nlohmann::json()));
+        auto* actor = PluginRpc::actorOf(argParams.value("actor", nlohmann::json()));
         if (!actor) {
             return RpcOutcome::failure("actor_not_found", "No loaded actor matches actor.");
         }
         RE::Actor* target = nullptr;
         const auto targetField = argParams.value("target", nlohmann::json());
         if (!targetField.is_null()) {
-            target = ExtensionRpc::actorOf(targetField);
+            target = PluginRpc::actorOf(targetField);
             if (!target) {
                 return RpcOutcome::failure("target_not_found", "No loaded actor matches target.");
             }
         }
         Request request;
         request.requestId = argPush.requestId;
-        request.extension = argPush.extensionId;
+        request.plugin = argPush.pluginId;
         request.action = *action;
         request.script = *script;
         request.actorId = actor->GetFormID();
@@ -87,13 +87,13 @@ namespace chim {
                 return RpcOutcome::failure("duplicate_request", "This request is already open.");
             }
             if (open.size() >= MAX_OPEN) {
-                return RpcOutcome::failure("busy", "Too many extension actions are waiting.");
+                return RpcOutcome::failure("busy", "Too many plugin actions are waiting.");
             }
             open.push_back(request);
         }
         wakeUp.notify_all();
-        spdlog::info("extension_action_accepted request_id={} extension={} action={} script={} actor={:08X} confirmation={}", request.requestId,
-            request.extension, request.action, request.script, request.actorId, confirmation.get_ref<const std::string&>());
+        spdlog::info("plugin_action_accepted request_id={} plugin={} action={} script={} actor={:08X} confirmation={}", request.requestId,
+            request.plugin, request.action, request.script, request.actorId, confirmation.get_ref<const std::string&>());
 
         if (!request.confirming) {
             runScript(request.requestId);
@@ -102,7 +102,7 @@ namespace chim {
         const auto name = Text::from(actor->GetDisplayFullName());
         const auto text = std::format("Allow {} to do {}?", name.empty() ? std::string("this NPC") : name, request.action);
         const auto requestId = request.requestId;
-        if (!ExtensionApi::get().askAction(request.actorId, text, request.timeout, [requestId](int argAnswer) { get().onAnswer(requestId, argAnswer); })) {
+        if (!PluginApi::get().askAction(request.actorId, text, request.timeout, [requestId](int argAnswer) { get().onAnswer(requestId, argAnswer); })) {
             if (const auto refused = take(requestId)) {
                 postResult(*refused, "skipped", "confirmation_unavailable");
             }
@@ -110,7 +110,7 @@ namespace chim {
         return RpcOutcome::success({{"accepted", true}});
     }
 
-    void ExtensionActions::onAnswer(const std::string& argRequestId, int argAnswer) {
+    void PluginActions::onAnswer(const std::string& argRequestId, int argAnswer) {
         if (argAnswer == 1) {
             runScript(argRequestId);
             return;
@@ -120,7 +120,7 @@ namespace chim {
         }
     }
 
-    void ExtensionActions::runScript(const std::string& argRequestId) {
+    void PluginActions::runScript(const std::string& argRequestId) {
         // The request stays open while the script runs; its deadline starts now.
         Request request;
         {
@@ -142,14 +142,14 @@ namespace chim {
             failure = "load";
         } else if (!actor || (request.targetId && !target)) {
             failure = "actor_gone";
-        } else if (ChimCppApi::get().hasListener(request.extension)) {
-            // An SKSE plugin of the extension listens: it gets the action instead of the script, and answers with
-            // ChimApiV1::completeRequest under the same deadline.
+        } else if (ChimCppApi::get().hasListener(request.plugin)) {
+            // An SKSE plugin of this CHIM plugin listens: it gets the action instead of the script, and answers with
+            // ChimApiV2::completeRequest under the same deadline.
             const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", request.targetId},
                 {"value", request.value}, {"args_json", request.argsJson}};
-            ChimCppApi::get().deliver(request.extension, ChimApi::PushKind::ACTION, request.action, call.dump());
-            spdlog::info("extension_action_dispatched request_id={} extension={} action={} listener=cpp actor={:08X}", request.requestId,
-                request.extension, request.action, request.actorId);
+            ChimCppApi::get().deliver(request.plugin, ChimApi::PushKind::ACTION, request.action, call.dump());
+            spdlog::info("plugin_action_dispatched request_id={} plugin={} action={} listener=cpp actor={:08X}", request.requestId,
+                request.plugin, request.action, request.actorId);
             return;
         } else if (!vm) {
             failure = "no_virtual_machine";
@@ -169,25 +169,25 @@ namespace chim {
             }
         }
         if (failure) {
-            spdlog::warn("extension_action_refused request_id={} extension={} action={} script={} reason={}", request.requestId, request.extension,
+            spdlog::warn("plugin_action_refused request_id={} plugin={} action={} script={} reason={}", request.requestId, request.plugin,
                 request.action, request.script, failure);
             if (const auto refused = take(argRequestId)) {
                 postResult(*refused, "failed", failure);
             }
             return;
         }
-        spdlog::info("extension_action_dispatched request_id={} extension={} action={} script={} actor={:08X}", request.requestId, request.extension,
+        spdlog::info("plugin_action_dispatched request_id={} plugin={} action={} script={} actor={:08X}", request.requestId, request.plugin,
             request.action, request.script, request.actorId);
     }
 
-    bool ExtensionActions::complete(const std::string& argRequestId, const std::string& argStatus, const std::string& argDetail) {
+    bool PluginActions::complete(const std::string& argRequestId, const std::string& argStatus, const std::string& argDetail) {
         // The first call for an open request whose script was called wins; a replay or an unknown id is refused.
         if (argStatus != "succeeded" && argStatus != "failed" && argStatus != "skipped" && argStatus != "unknown") {
-            spdlog::warn("extension_action_completion_refused request_id={} reason=status", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
+            spdlog::warn("plugin_action_completion_refused request_id={} reason=status", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
             return false;
         }
         if (argDetail.size() > MAX_DETAIL_BYTES) {
-            spdlog::warn("extension_action_completion_refused request_id={} reason=detail_size", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
+            spdlog::warn("plugin_action_completion_refused request_id={} reason=detail_size", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
             return false;
         }
         Request request;
@@ -195,7 +195,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             const auto found = std::find_if(open.begin(), open.end(), [&](const Request& argRequest) { return argRequest.requestId == argRequestId; });
             if (found == open.end() || found->confirming || !LoadEpoch::matches(found->session) || std::chrono::steady_clock::now() >= found->deadline) {
-                spdlog::info("extension_action_completion_refused request_id={} reason=not_open", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
+                spdlog::info("plugin_action_completion_refused request_id={} reason=not_open", argRequestId.substr(0, MAX_REQUEST_ID_BYTES));
                 return false;
             }
             request = std::move(*found);
@@ -205,7 +205,7 @@ namespace chim {
         return true;
     }
 
-    void ExtensionActions::onGameEnding() {
+    void PluginActions::onGameEnding() {
         // Each open request is answered once, as expired: the script of the old load will never answer.
         std::vector<Request> ended;
         {
@@ -217,7 +217,7 @@ namespace chim {
         }
     }
 
-    std::optional<ExtensionActions::Request> ExtensionActions::take(const std::string& argRequestId) {
+    std::optional<PluginActions::Request> PluginActions::take(const std::string& argRequestId) {
         std::lock_guard lock(mutex);
         const auto found = std::find_if(open.begin(), open.end(), [&](const Request& argRequest) { return argRequest.requestId == argRequestId; });
         if (found == open.end()) {
@@ -228,7 +228,7 @@ namespace chim {
         return request;
     }
 
-    void ExtensionActions::runTimer(std::stop_token argStop) {
+    void PluginActions::runTimer(std::stop_token argStop) {
         // Sleeps until the earliest deadline, then reports every request past it. A changed deadline wakes it.
         std::unique_lock lock(mutex);
         while (!argStop.stop_requested()) {
@@ -260,20 +260,20 @@ namespace chim {
         }
     }
 
-    void ExtensionActions::postResult(const Request& argRequest, const std::string& argStatus, const std::string& argDetail) {
+    void PluginActions::postResult(const Request& argRequest, const std::string& argStatus, const std::string& argDetail) {
         // Sent outside the load fence: an action that expired because of a load is still reported; the server answers
         // stale_session once another load is active.
         nlohmann::json body = {{"playthrough_id", argRequest.session.playthroughId}, {"session_id", argRequest.session.sessionId},
             {"request_id", argRequest.requestId}, {"status", argStatus}, {"detail", argDetail}};
-        spdlog::info("extension_action_completed request_id={} extension={} action={} status={} detail={}", argRequest.requestId, argRequest.extension,
+        spdlog::info("plugin_action_completed request_id={} plugin={} action={} status={} detail={}", argRequest.requestId, argRequest.plugin,
             argRequest.action, argStatus, argDetail);
         const bool queued = ApiClient::get().post(RESULT_PATH, std::move(body), [requestId = argRequest.requestId](const ApiResponse& argResponse) {
             if (argResponse.status != 200) {
-                spdlog::warn("extension_action_result_failed request_id={} status={} error={}", requestId, argResponse.status, argResponse.error);
+                spdlog::warn("plugin_action_result_failed request_id={} status={} error={}", requestId, argResponse.status, argResponse.error);
             }
         });
         if (!queued) {
-            spdlog::warn("extension_action_result_not_queued request_id={}", argRequest.requestId);
+            spdlog::warn("plugin_action_result_not_queued request_id={}", argRequest.requestId);
         }
     }
 }

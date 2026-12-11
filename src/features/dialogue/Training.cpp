@@ -27,7 +27,7 @@ namespace chim {
     namespace {
         // One extra game-thread read when the open event arrives before the trainer can be queried.
         constexpr std::uint8_t MAX_WITNESS_PASSES = 2;
-        // The result may carry only these fields. A model argument, a rechat object or an extension flag
+        // The result may carry only these fields. A model argument, a rechat object or a plugin flag
         // is another field and is refused.
         constexpr std::array<std::string_view, 5> RESULT_KEYS = {"kind", "action", "owner_rid", "character_id", "training"};
 

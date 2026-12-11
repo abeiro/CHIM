@@ -11,8 +11,8 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
-#include "features/extensions/ExtensionSync.h"
-#include "features/interact/PluginActions.h"
+#include "features/plugins/PluginSync.h"
+#include "features/interact/InteractActions.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglEconomyRpc.h"
@@ -29,7 +29,7 @@
 #include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
-#include "features/extensions/ExtensionRpc.h"
+#include "features/plugins/PluginRpc.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/MenuVoice.h"
 #include "features/speech/SpeakerManager.h"
@@ -66,15 +66,15 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ItemEvents::get().install();
     // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
     chim::MenuVoice::get().install();
-    // Extension sync keeps the load interface to ask SKSE which plugins are loaded.
-    chim::ExtensionSync::get().install(argSkse);
+    // Plugin sync keeps the load interface to ask SKSE which SKSE plugins are loaded.
+    chim::PluginSync::get().install(argSkse);
     chim::GameEvents::start();
     // Loaded NPCs wait for a settled name and [Npcs] AddDistance; registered ones are checked for renames.
     chim::NpcRegistration::startPeriodicCheck();
     // Papyrus native functions (CHIM_Functions.psc) can only be registered while the plugin loads.
     chim::Papyrus::install();
     // Remembers this thread as the game thread and starts the plugin-action deadline wait.
-    chim::PluginActions::get().start();
+    chim::InteractActions::get().start();
     // Game call methods are registered before the socket starts, so the first call already finds them.
     chim::InventoryRpc::install();
     chim::BookLookupRpc::install();
@@ -92,7 +92,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();
     // Pushes from plugin server halves (ext.notify, ext.comment, ext.mod_event, ext.override, ext.action).
-    chim::ExtensionRpc::install();
+    chim::PluginRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
     chim::RpcDispatcher::get().add("dialogue.journal.get", chim::RpcDispatcher::Thread::BoundGame,

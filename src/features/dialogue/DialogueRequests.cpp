@@ -46,8 +46,6 @@
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
-#include "features/dialogue/DialoguePluginAction.h"
-#include "features/dialogue/PluginDialogue.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/vision/NpcPerception.h"
 #include "features/dialogue/DialogueResults.h"
@@ -55,6 +53,7 @@
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
+#include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PlayerAttention.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
@@ -994,7 +993,7 @@ namespace chim {
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
-        bool argKeepSpeechOrder, const ExtensionTurnLine* argExtensionTurn) {
+        bool argKeepSpeechOrder, const PluginTurnLine* argPluginTurn) {
         // A comment whose chain has moved on must not cancel another observation, retire a companion
         // comment, or record an offer. The chain and its epoch stay as they are.
         if (argKeepSpeechOrder && !SpeakerManager::get().retainReadingChain(std::string(argActionChain))) {
@@ -1058,9 +1057,9 @@ namespace chim {
         if (argReadInventory) {
             body["listener_inventory"] = listenerInventory(argListener);
         }
-        // A full extension turn: the server takes the turn it pushed only when this text and NPC match it.
-        if (argExtensionTurn) {
-            body["extension_turn"] = {{"turn_id", argExtensionTurn->turnId}, {"character_id", argExtensionTurn->characterId}};
+        // A full plugin turn: the server takes the turn it pushed only when this text and NPC match it.
+        if (argPluginTurn) {
+            body["plugin_turn"] = {{"turn_id", argPluginTurn->turnId}, {"character_id", argPluginTurn->characterId}};
         }
         if (narrationPartsGeneration) {
             body["inline_narration_parts"] = true;
@@ -1093,8 +1092,8 @@ namespace chim {
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
         // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
         // chat shows Normal again once it is taken.
-        // An extension turn is not the player's typed line, so none of the player's choices for that line go with it.
-        const bool playerChoices = directPlayerLine && !argExtensionTurn;
+        // A plugin turn is not the player's typed line, so none of the player's choices for that line go with it.
+        const bool playerChoices = directPlayerLine && !argPluginTurn;
         if (playerChoices && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
             ChatView::showLineDelivery();
         }
@@ -1297,10 +1296,6 @@ namespace chim {
         // and only for a drawn active follower who is awake and conscious. The same generation is
         // required again immediately before the POST is written.
         const auto sheatheWeaponGeneration = directPlayerLine ? ServerHandshake::get().sheatheWeaponGeneration() : std::nullopt;
-        // Papyrus dialogue actions are offered only on the original direct line, and only while this
-        // connection's health answer has dialogue_plugin_actions as JSON true. The same generation is
-        // required again immediately before the POST is written.
-        const auto dialoguePluginActionsGeneration = directPlayerLine ? ServerHandshake::get().dialoguePluginActionsGeneration() : std::nullopt;
         // Soulgaze is offered only on the original direct line, and only while the local permission and
         // this connection's health answer still allow it. The same generation is required again
         // immediately before the POST is written.
@@ -1392,12 +1387,6 @@ namespace chim {
         }
         if (sheatheWeaponGeneration && SheatheWeapon::get().offer(*argListener, argSession, chainId, *sheatheWeaponGeneration)) {
             body[SheatheWeapon::CAPABILITY] = 1;
-        }
-        if (dialoguePluginActionsGeneration && dialoguePluginActionsGeneration == actionReceiptsGeneration) {
-            auto pluginActions = PluginDialogue::get().offer(*argListener, argSession, chainId, *dialoguePluginActionsGeneration);
-            if (!pluginActions.empty()) {
-                body[DialoguePluginAction::REQUEST_FIELD] = std::move(pluginActions);
-            }
         }
         if (openInventoryGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *openInventoryGeneration, false)) {
             body[OpenInventory::OPEN_CAPABILITY] = 1;
@@ -1569,8 +1558,8 @@ namespace chim {
             HireCarriage::get().cancel("new_line");
             MakeFollower::get().cancel("new_line");
         }
-        // An extension turn started with rechat false carries no Rechat fields, so it opens no exchange.
-        if (directPlayerLine && (!argExtensionTurn || argExtensionTurn->rechat)) {
+        // A plugin turn started with rechat false carries no Rechat fields, so it opens no exchange.
+        if (directPlayerLine && (!argPluginTurn || argPluginTurn->rechat)) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat();
@@ -1583,8 +1572,6 @@ namespace chim {
             DialogueActions::get().noteDirectLine(chainId, "superseded");
             DialogueActions::get().freezeInspectCandidates(chainId, body.value("actors", nlohmann::json::object()));
             SheatheWeapon::get().noteDirectLine(chainId, body.contains(SheatheWeapon::CAPABILITY) ? sheatheWeaponGeneration : std::nullopt);
-            PluginDialogue::get().noteDirectLine(chainId,
-                body.contains(DialoguePluginAction::REQUEST_FIELD) ? dialoguePluginActionsGeneration : std::nullopt, "superseded");
             OpenInventory::get().noteDirectLine(chainId,
                 body.contains(OpenInventory::OPEN_CAPABILITY) ? openInventoryGeneration : std::nullopt,
                 body.contains(OpenInventory::GIFT_CAPABILITY) ? acceptGiftGeneration : std::nullopt);
@@ -1761,11 +1748,11 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        // An extension turn's owner hears every answer; a refusal is its to log, not the player's to read.
-        std::function<void(const ApiResponse&)> turnAnswer = argExtensionTurn ? argExtensionTurn->answer : nullptr;
+        // A plugin turn's owner hears every answer; a refusal is its to log, not the player's to read.
+        std::function<void(const ApiResponse&, const std::string&)> turnAnswer = argPluginTurn ? argPluginTurn->answer : nullptr;
         const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer](const ApiResponse& argResponse) {
             if (turnAnswer) {
-                turnAnswer(argResponse);
+                turnAnswer(argResponse, chainId);
             }
             // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the session
             // still being played releases the older-replies ticket; a superseded answer has no effect,
@@ -1780,9 +1767,14 @@ namespace chim {
                     return;
                 }
                 DialogueResults::releaseOlderReplies(repliesTicket);
+                // The server cancelled older undelivered player replies, so a full plugin turn still waiting for one is
+                // cut off; the plugin turn's own request is the reply it waits for.
+                if (!turnAnswer) {
+                    PluginTurns::get().onRepliesCancelled("superseded");
+                }
                 spdlog::info("dialogue_request_accepted listener={} chain_id={} session_id={} {}", listenerName, Log::shown(chainId),
                     Log::shown(session.sessionId), Log::correlation(argResponse.body).format());
-                // An extension skipped the line (status "ignored"): no reply follows, so the waiting status goes now.
+                // A plugin skipped the line (status "ignored"): no reply follows, so the waiting status goes now.
                 const auto status = argResponse.body.is_object() ? argResponse.body.find("status") : argResponse.body.end();
                 if (status != argResponse.body.end() && status->is_string() && status->get_ref<const std::string&>() == "ignored") {
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -1794,7 +1786,7 @@ namespace chim {
                     }
                     return;
                 }
-                // The server names the NPC that will answer (after its extensions): it turns to the
+                // The server names the NPC that will answer (after its plugins): it turns to the
                 // player now, before the reply is generated. Older servers send no responder_rid.
                 if (argResponse.body.is_object()) {
                     if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
@@ -1807,7 +1799,7 @@ namespace chim {
             }
             ConversationManners::onRequestRefused(chainId);
             if (turnAnswer) {
-                spdlog::info("extension_turn_refused chain_id={} status={}", Log::shown(chainId), argResponse.status);
+                spdlog::info("plugin_turn_refused chain_id={} status={}", Log::shown(chainId), argResponse.status);
                 // No reply follows and onRefused is not told, so the waiting status goes here.
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     GameTask::add(tasks, [session]() {
@@ -1840,7 +1832,7 @@ namespace chim {
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
             moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
-            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration || dialoguePluginActionsGeneration) {
+            acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
                                equipmentGeneration = sendsEquipment ? equipmentGeneration : std::nullopt,
                                factionGeneration = sendsFactions ? factionGeneration : std::nullopt,
@@ -1851,7 +1843,7 @@ namespace chim {
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
                                travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
-                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, dialoguePluginActionsGeneration, seatOutcomesGeneration,
+                               acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
                     argBody.erase("return_back_home");
@@ -1894,12 +1886,6 @@ namespace chim {
                 if (sheatheWeaponGeneration && ServerHandshake::get().sheatheWeaponGeneration() != sheatheWeaponGeneration) {
                     if (argBody.erase(SheatheWeapon::CAPABILITY) > 0) {
                         spdlog::info("sheathe_weapon_dropped reason=server_capability_changed");
-                    }
-                }
-                if (dialoguePluginActionsGeneration && (ServerHandshake::get().dialoguePluginActionsGeneration() != dialoguePluginActionsGeneration ||
-                    ServerHandshake::get().actionReceiptsGeneration() != dialoguePluginActionsGeneration)) {
-                    if (argBody.erase(DialoguePluginAction::REQUEST_FIELD) > 0) {
-                        spdlog::info("plugin_actions_dropped reason=server_capability_changed");
                     }
                 }
                 if (openInventoryGeneration && ServerHandshake::get().openInventoryGeneration() != openInventoryGeneration) {
@@ -2131,7 +2117,6 @@ namespace chim {
                 HireCarriage::get().withdrawOffer(chainId);
                 MakeFollower::get().withdrawOffer(chainId);
                 SheatheWeapon::get().withdrawOffer(chainId);
-                PluginDialogue::get().withdrawOffer(chainId);
                 UseSoulGaze::get().withdrawOffer(chainId);
                 OpenInventory::get().withdrawOffer(chainId);
                 Training::get().withdrawOffer(chainId);
@@ -2175,8 +2160,8 @@ namespace chim {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
-            // A full extension turn shows its line only when the extension gave the player's words (never the marker).
-            if (!scene && (!argExtensionTurn || argExtensionTurn->showLine)) {
+            // A full plugin turn shows its line only when the plugin gave the player's words (never the marker).
+            if (!scene && (!argPluginTurn || argPluginTurn->showLine)) {
                 ChatView::addLine(playerName, argText, "player");
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");
@@ -2187,7 +2172,6 @@ namespace chim {
             HireCarriage::get().withdrawOffer(chainId);
             MakeFollower::get().withdrawOffer(chainId);
             SheatheWeapon::get().withdrawOffer(chainId);
-            PluginDialogue::get().withdrawOffer(chainId);
             UseSoulGaze::get().withdrawOffer(chainId);
             OpenInventory::get().withdrawOffer(chainId);
             Training::get().withdrawOffer(chainId);
@@ -2532,7 +2516,6 @@ namespace chim {
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "player_cancel");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
-        PluginDialogue::get().noteDirectLine({}, std::nullopt, "player_cancel");
         UseSoulGaze::get().cancel("player_cancel");
         UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
@@ -2582,7 +2565,6 @@ namespace chim {
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "push_to_talk");
         SheatheWeapon::get().noteDirectLine({}, std::nullopt);
-        PluginDialogue::get().noteDirectLine({}, std::nullopt, "push_to_talk");
         UseSoulGaze::get().cancel("push_to_talk");
         UseSoulGaze::get().noteDirectLine({}, std::nullopt);
         OpenInventory::get().noteDirectLine({}, std::nullopt, std::nullopt);
@@ -2653,6 +2635,8 @@ namespace chim {
             return;
         }
         SpeakerManager::get().setReadingChain({});
+        // A full plugin turn whose reply this cancel stops ends now, not at the server's turn expiry.
+        PluginTurns::get().onRepliesCancelled(argReason);
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
         const auto sessionId = session->sessionId;

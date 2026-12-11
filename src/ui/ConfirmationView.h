@@ -37,7 +37,7 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR, EXTENSION };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR, PLUGIN };
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
@@ -102,8 +102,8 @@ namespace chim {
 
         // Shows a plugin's CHIM_API.Confirm question with Allow and Cancel, refusing in exactly the cases open()
         // does; false then means the plugin is told the question was cancelled. Cancel has the focus; Cancel,
-        // Escape and the close control answer argAccepted false. isAnswerable() and close() take Kind::EXTENSION.
-        static bool openExtension(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
+        // Escape and the close control answer argAccepted false. isAnswerable() and close() take Kind::PLUGIN.
+        static bool openPlugin(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
         // Called after each player update while the question of argToken waits. False when its dialog
         // is gone or was interrupted by a game menu (also one already closed again), a pause, a lost

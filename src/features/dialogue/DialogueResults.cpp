@@ -35,6 +35,7 @@
 #include "features/trading/ConfirmedTrading.h"
 #include "features/trading/RoomRental.h"
 #include "features/orders/MakeFollower.h"
+#include "features/plugins/PluginTurns.h"
 #include "features/trading/HireCarriage.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/SpeakerEligibility.h"
@@ -600,7 +601,7 @@ namespace chim {
                 [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
         }
 
-        // Called only while holding rechatMutex. An extension may send the player's line to another present NPC (chevo
+        // Called only while holding rechatMutex. A plugin may send the player's line to another present NPC (chevo
         // withListener), so the root reply of the exchange comes from that NPC instead of the one addressed. When it
         // belongs to this exchange and the speaker hears it as the same character, the speaker becomes the responder,
         // and the reply is tracked like any root.
@@ -2488,11 +2489,14 @@ namespace chim {
         // request is queued like any other. A report of a replaced game or session never borrows the
         // new one. The caller passes part proofs only for a result that echoed part receipts. An empty
         // list forces skipped and is left off the wire. A none forces skipped and is still sent.
+        const bool played = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED;
+        // A full plugin turn waiting for this reply ends with it.
+        PluginTurns::get().onReplyEnded(argChainId, played);
         const auto* tasks = SKSE::GetTaskInterface();
         if (!tasks) {
             return;
         }
-        const char* status = (argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED) ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
+        const char* status = played ? "spoken" : argOutcome == SpeechOutcome::INTERRUPTED ? "interrupted" : "skipped";
         std::optional<nlohmann::json> parts;
         if (argPartProofs) {
             if (argPartProofs->empty()) {

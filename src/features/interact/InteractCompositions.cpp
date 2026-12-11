@@ -8,7 +8,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/interact/InteractEffects.h"
 #include "features/interact/InteractPower.h"
-#include "features/interact/PluginActions.h"
+#include "features/interact/InteractActions.h"
 #include "features/references/ReferenceResolver.h"
 #include "ui/InteractView.h"
 #include "skyrim/ActorCondition.h"
@@ -824,7 +824,7 @@ namespace chim {
         if (!timer.joinable()) {
             return refuse(BeginResult::Code::Unavailable, "timer");
         }
-        if (PluginActions::get().attemptOpen() || busy()) {
+        if (InteractActions::get().attemptOpen() || busy()) {
             return refuse(BeginResult::Code::Busy, "busy");
         }
         const auto connection = ServerHandshake::get().interactCompositionsGeneration();
@@ -1585,7 +1585,7 @@ namespace chim {
         if (!timer.joinable()) {
             return refuse(BeginResult::Code::Unavailable, "timer");
         }
-        if (PluginActions::get().attemptOpen() || busy()) {
+        if (InteractActions::get().attemptOpen() || busy()) {
             return refuse(BeginResult::Code::Busy, "busy");
         }
         const auto connection = ServerHandshake::get().interactPlanGeneration();
@@ -1636,23 +1636,23 @@ namespace chim {
         // The plugin actions that accept this target and item selection, as the chooser would list them. The player
         // is never a plugin action target. The planner may name them as ns:action steps; nothing else is dispatched.
         if (argStart.targetBit != InteractRun::TARGET_SELF) {
-            for (const auto& descriptor : PluginActions::get().eligible(reference, next.context.item.has_value())) {
-                InteractRun::Extension extension;
-                extension.id = descriptor.id;
-                extension.description = descriptor.description;
-                extension.targets = static_cast<std::uint8_t>(descriptor.targets &
+            for (const auto& descriptor : InteractActions::get().eligible(reference, next.context.item.has_value())) {
+                InteractRun::PluginAction pluginAction;
+                pluginAction.id = descriptor.id;
+                pluginAction.description = descriptor.description;
+                pluginAction.targets = static_cast<std::uint8_t>(descriptor.targets &
                     (InteractRun::TARGET_LIVING | InteractRun::TARGET_DEAD | InteractRun::TARGET_OBJECT));
-                if (descriptor.item == PluginActions::ITEM_REQUIRED) {
-                    extension.item = "required";
-                } else if (descriptor.item == PluginActions::ITEM_FORBIDDEN) {
-                    extension.item = "forbidden";
+                if (descriptor.item == InteractActions::ITEM_REQUIRED) {
+                    pluginAction.item = "required";
+                } else if (descriptor.item == InteractActions::ITEM_FORBIDDEN) {
+                    pluginAction.item = "forbidden";
                 }
-                extension.minValue = descriptor.minValue;
-                extension.maxValue = descriptor.maxValue;
-                extension.whole = descriptor.wholeNumber;
-                extension.revision = descriptor.revision;
-                if (InteractRun::extensionId(extension.id) && next.extensions.size() < InteractRun::MAX_EXTENSIONS) {
-                    next.extensions.push_back(std::move(extension));
+                pluginAction.minValue = descriptor.minValue;
+                pluginAction.maxValue = descriptor.maxValue;
+                pluginAction.whole = descriptor.wholeNumber;
+                pluginAction.revision = descriptor.revision;
+                if (InteractRun::pluginActionId(pluginAction.id) && next.pluginActions.size() < InteractRun::MAX_PLUGIN_ACTIONS) {
+                    next.pluginActions.push_back(std::move(pluginAction));
                 }
             }
         }
@@ -1666,7 +1666,7 @@ namespace chim {
         nlohmann::json body = {{"request_id", requestId}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"target_rid", next.binding.targetRid}, {"target_kind", kind}, {"intent", argStart.intent}, {"item", std::move(argStart.item)},
             {"magic", std::move(argStart.magic)}, {"snapshot", std::move(argStart.snapshot)},
-            {"effects_supported", InteractExecutors::supportedEffects()}, {"extensions", InteractRun::extensionsJson(next.extensions)}};
+            {"effects_supported", InteractExecutors::supportedEffects()}, {"plugins", InteractRun::pluginsJson(next.pluginActions)}};
         if (body["item"].is_null() || !body["item"].is_object()) {
             body["item"] = nullptr;
         }
@@ -1746,7 +1746,7 @@ namespace chim {
         std::uint8_t targetBit = 0;
         bool haveItem = false;
         bool haveMagic = false;
-        std::vector<InteractRun::Extension> extensions;
+        std::vector<InteractRun::PluginAction> pluginActions;
         {
             std::lock_guard lock(stateMutex);
             if (!run || run->binding.requestId != argRequestId || run->sequence || run->receiptSealed) {
@@ -1755,11 +1755,11 @@ namespace chim {
             targetBit = run->targetBit;
             haveItem = run->context.item.has_value();
             haveMagic = run->context.magic.has_value();
-            extensions = run->extensions;
+            pluginActions = run->pluginActions;
         }
         std::optional<InteractRun::PlanAdmission> admission;
         if (!argResponse.withdrawn && argResponse.status == 200) {
-            admission = InteractRun::parsePlanAdmission(argResponse.body, targetBit, haveItem, haveMagic, extensions);
+            admission = InteractRun::parsePlanAdmission(argResponse.body, targetBit, haveItem, haveMagic, pluginActions);
         }
         if (!admission) {
             std::string code = argResponse.status == 200 ? std::string("rejected") : planRefusal(argResponse);
@@ -1865,7 +1865,7 @@ namespace chim {
             cutoff = run->executionCutoff;
         }
         argRequest.context = &context;
-        if (argRequest.step.extension) {
+        if (argRequest.step.plugin) {
             runPluginStep(argGate, argRequestId, argDecision, argNow, argRequest, cutoff);
             return;
         }
@@ -1939,8 +1939,8 @@ namespace chim {
             pluginStep.gate = argGate;
             run->pluginStep = pluginStep;
         }
-        const auto cutoff = argCutoff.value_or(std::chrono::steady_clock::now() + std::chrono::seconds(PluginActions::DEADLINE_SECONDS));
-        const auto begun = PluginActions::get().beginPlanStep(argRequest.step.effect, target, itemBase, static_cast<float>(argRequest.step.value),
+        const auto cutoff = argCutoff.value_or(std::chrono::steady_clock::now() + std::chrono::seconds(InteractActions::DEADLINE_SECONDS));
+        const auto begun = InteractActions::get().beginPlanStep(argRequest.step.effect, target, itemBase, static_cast<float>(argRequest.step.value),
             static_cast<std::uint64_t>(argRequest.step.pluginRev), argRequestId, argDecision.index, cutoff);
         spdlog::info("interact_plugin_step request_id={} index={} action={} code={}", Log::shown(argRequestId), argDecision.index,
             argRequest.step.effect, static_cast<int>(begun.code));
@@ -1954,7 +1954,7 @@ namespace chim {
                 run->pluginStep.reset();
             }
         }
-        using Code = PluginActions::BeginResult::Code;
+        using Code = InteractActions::BeginResult::Code;
         switch (begun.code) {
             case Code::TARGET_INELIGIBLE:
                 refusedNow(InteractRun::REASON_WRONG_TARGET);

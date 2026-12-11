@@ -1,16 +1,16 @@
-// Extension actions that run in game (docs/extensions/game-api.md, "Actions run in game"). The server sends RPC
-// ext.action after its handler ran. With confirmation "prisma_action" the player sees Allow and Cancel first; Cancel
+// Plugin actions that run in game (docs/plugins/game-api.md, "Actions run in game"). The server sends RPC
+// plugin.action after its handler ran. With confirmation "prisma_action" the player sees Allow and Cancel first; Cancel
 // ends the request as skipped. Then chim.dll calls the global <script>.OnChimAction(requestId, action, actor, target,
-// value, argsJson) the manifest names, or, while an SKSE plugin of the extension listens through ChimApiV1, hands the
+// value, argsJson) the manifest names, or, while an SKSE plugin of that CHIM plugin listens through ChimApiV2, hands the
 // action to that listener instead. The script or plugin answers with CompleteRequest within timeout_seconds of
 // real time, or the request expires. Either way the result goes to the server once:
-// POST /api/v1/extensions/action-result {playthrough_id, session_id, request_id, status, detail}, where the
-// extension.action.completed hook runs.
+// POST /api/v1/plugins/action-result {playthrough_id, session_id, request_id, status, detail}, where the
+// plugin.action.completed hook runs.
 
 #pragma once
 
 #include "core/LoadEpoch.h"
-#include "features/extensions/ExtensionRpc.h"
+#include "features/plugins/PluginRpc.h"
 
 #include <nlohmann/json.hpp>
 
@@ -27,10 +27,10 @@
 namespace chim {
     struct RpcOutcome;
 
-    // The open extension action requests of the plugin. Public methods are safe from any thread unless noted.
-    class ExtensionActions {
+    // The open plugin action requests of chim.dll. Public methods are safe from any thread unless noted.
+    class PluginActions {
     public:
-        static constexpr auto RESULT_PATH = "/api/v1/extensions/action-result";
+        static constexpr auto RESULT_PATH = "/api/v1/plugins/action-result";
         static constexpr auto HANDLER_FUNCTION = "OnChimAction";
         static constexpr auto CONFIRMATION_PROMPT = "prisma_action";
         // The server sends timeout_seconds (15 today); values outside this range are refused.
@@ -42,11 +42,11 @@ namespace chim {
         static constexpr std::size_t MAX_REQUEST_ID_BYTES = 64;
 
         // Returns the shared instance. It lives for the whole process; its timer starts on first use.
-        static ExtensionActions& get();
+        static PluginActions& get();
 
-        // Game thread, from RPC ext.action: checks argParams, opens the request and asks the player or calls the
+        // Game thread, from RPC plugin.action: checks argParams, opens the request and asks the player or calls the
         // script. A refusal of the call is an RPC error; anything that goes wrong later is the request's result.
-        RpcOutcome dispatch(const nlohmann::json& argParams, const ExtensionRpc::Push& argPush);
+        RpcOutcome dispatch(const nlohmann::json& argParams, const PluginRpc::Push& argPush);
 
         // CHIM_API.CompleteRequest: reports the open request argRequestId once. False for an unknown, finished,
         // unconfirmed or expired request, or a bad status.
@@ -59,7 +59,7 @@ namespace chim {
         // One request waiting for the player's answer or for CompleteRequest.
         struct Request {
             std::string                           requestId;
-            std::string                           extension;
+            std::string                           plugin;
             std::string                           action;
             std::string                           script;
             std::uint32_t                         actorId = 0;
@@ -73,7 +73,7 @@ namespace chim {
             std::chrono::steady_clock::time_point deadline;
         };
 
-        ExtensionActions() = default;
+        PluginActions() = default;
 
         // Game thread: calls the script of argRequestId once it is allowed, or reports why it could not.
         void runScript(const std::string& argRequestId);
