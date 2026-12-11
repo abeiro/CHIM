@@ -330,6 +330,7 @@ namespace chim {
         std::optional<Turn> ended;
         int result = -1;
         std::string reason = "refused";
+        bool accepted = false;
         {
             std::lock_guard lock(mutex);
             const auto found = std::find_if(waiting.begin(), waiting.end(), [&](const Turn& argTurn) { return argTurn.turnId == argTurnId; });
@@ -344,16 +345,19 @@ namespace chim {
                 return;
             }
             const auto status = argResponse.body.is_object() ? argResponse.body.value("status", std::string()) : std::string();
-            if (argResponse.status == 202 && status != "ignored") {
+            accepted = argResponse.status == 202 && status != "ignored";
+            if (accepted && live.size() < MAX_LIVE) {
                 // The reply follows under argChainId; the turn ends when it does, or when the game cancels it first.
-                if (live.size() < MAX_LIVE) {
-                    live.push_back({argTurnId, argChainId, found->session, std::move(found->requested), std::chrono::steady_clock::now() + LIFETIME});
-                }
+                live.push_back({argTurnId, argChainId, found->session, std::move(found->requested), std::chrono::steady_clock::now() + LIFETIME});
                 spdlog::info("plugin_turn_done turn_id={} status=202 length=full chain_id={}", argTurnId, argChainId);
                 waiting.erase(found);
                 return;
             }
-            if (argResponse.status == 202) {
+            if (accepted) {
+                // Too many replies are awaited to follow this one. The server owns the accepted turn; a RequestTurn caller
+                // still hears once, below.
+                reason = "busy";
+            } else if (argResponse.status == 202) {
                 result = 0;
                 reason = argResponse.body.value("reason", std::string("unknown_turn"));
             } else if (argResponse.withdrawn) {
@@ -364,7 +368,7 @@ namespace chim {
         }
         spdlog::info("plugin_turn_done turn_id={} status={} length=full reason={}", argTurnId, argResponse.status, reason);
         finish(ended->session, argTurnId, ended->requested ? &*ended->requested : nullptr, result, reason,
-            argResponse.withdrawn ? Report::NONE : Report::SERVER);
+            argResponse.withdrawn || accepted ? Report::NONE : Report::SERVER);
     }
 
     void PluginTurns::onReplyEnded(const std::string& argChainId, bool argSpoken) {

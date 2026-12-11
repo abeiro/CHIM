@@ -91,7 +91,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();
-    // Pushes from plugin server halves (ext.notify, ext.comment, ext.mod_event, ext.override, ext.action).
+    // Pushes from plugin server halves (plugin.notify, plugin.turn, plugin.action, plugin.say and the other plugin.* methods).
     chim::PluginRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,
         chim::DialogueRequests::takeFactionSnapshot);
