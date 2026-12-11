@@ -5,11 +5,33 @@ in-game target in CHIM 4 (typed in Prisma or spoken with push-to-talk, answered 
 the user's DwemerDistro install, CHIM 4 settings and database, and makes changes itself: no approval, no undo copy.
 The audit log records each change.
 
+## One unified assistant
+
+By default (`assistant.brain` = `distro`) the brain is the DwemerDistro Launcher's assistant, run by DwemerDistro
+Core with the engine the user picked in the Launcher (ChatGPT/Codex or OpenRouter; Claude runs only inside the
+Launcher, so CHIM 4 then says to open it). CHIM 4 supplies only its tools and the two front ends:
+
+1. A route stores the turn as queued with its surface flags (`AssistantRelay::queue`) and wakes the `assistant`
+   worker. No web request waits for Core.
+2. The worker (`workers/Assistant/AssistantWorker.php`, one pass per run) registers CHIM 4's tools and
+   instructions with Core (`POST /v1/client/tools`), submits the question to the conversation's Core
+   conversation, and finishes the turn when Core's request ends. In game it completes the `assistant` message
+   with the spoken form, audio, game action and console commands; with `progress`, a request queued in Core
+   for a few seconds first sends a `waiting` message.
+3. While the model works, Core calls each CHIM 4 tool back through `POST /api/v1/assistant/tool`
+   (`api/v1/assistant/tool.php`), with CHIM 4's Core token in `X-DwemerDistro-Token`. The tool runs at once
+   through `AssistantTools::step`; the turn's game action and console commands are kept in the turn's `data`.
+
+`server_logs` stays a CHIM 4 tool: Core's `ddistro_read` reads CHIM 4's log files (`log_source chim4`), but
+not its request traces or LLM request logs. Core needs `ddistro_api callback chim4 --port 18090 --path
+/chim/api/v1/assistant/tool` once (root). `local` keeps the older CHIM 4 model loop below, for now.
+
 ## Pieces
 
 | File | Role |
 |---|---|
-| `AssistantService.php` | One turn: a bounded loop (20 rounds) where the model answers one JSON object: `{"tool"}` to read or change something, or `{"answer", "spoken"?}`. Tool data is passed inside `<<< >>>` as data, never instructions. An answer that claims a change when no change tool ran is sent back once. In game, the first `game_action` of the turn and every `console` command (at most 20) are returned with the answer. |
+| `AssistantRelay.php` | The DwemerDistro brain: queues turns, submits them to Core, finishes them with Core's answer and runs Core's tool callbacks. |
+| `AssistantService.php` | The local brain. One turn: a bounded loop (20 rounds) where the model answers one JSON object: `{"tool"}` to read or change something, or `{"answer", "spoken"?}`. Tool data is passed inside `<<< >>>` as data, never instructions. An answer that claims a change when no change tool ran is sent back once. In game, the first `game_action` of the turn and every `console` command (at most 20) are returned with the answer. |
 | `AssistantRunner.php` | Accepts a line (switches, rate limits 20 web / 10 game turns per 10 min, one open turn per conversation) and runs it under one installation-wide advisory lock with the assistant connector. |
 | `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM 4 setting with its value, connectors (url and API badge id), server log tools, the page map, `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action` and `console`. Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
 | `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, service changes are unavailable and the widget says No service changes. |
@@ -62,8 +84,9 @@ the model uses well-known vanilla base IDs and editor IDs where the console acce
 
 ## Model and keys
 
-The connector is `assistant.connector_id`, else the large background model, else the default background model. Its
-key comes from the connector's badge (the shared key store); the browser never sees or names a key.
+With the DwemerDistro brain, DwemerDistro Core holds the engine and its sign-in or key; CHIM 4 never sees them.
+With the local brain, the connector is `assistant.connector_id`, else the large background model, else the default
+background model. Its key comes from the connector's badge (the shared key store); the browser never sees or names a key.
 
 ## Never reachable
 

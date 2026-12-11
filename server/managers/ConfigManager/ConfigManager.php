@@ -97,6 +97,7 @@ final class ConfigManager
     public const ASSISTANT_CONNECTOR_ID = 'assistant.connector_id';
     public const ASSISTANT_TTS_CONNECTOR_ID = 'assistant.tts_connector_id';
     public const ASSISTANT_VOICE = 'assistant.voice';
+    public const ASSISTANT_BRAIN = 'assistant.brain';
     public const ASSISTANT_NAME_MAX = 40;
     public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
     // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
@@ -816,6 +817,10 @@ final class ConfigManager
         self::ASSISTANT_VOICE => [
             'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
             'description' => 'Voice ID for the assistant in game. Empty uses the connector default.',
+        ],
+        self::ASSISTANT_BRAIN => [
+            'type' => 'choice', 'choices' => ['distro', 'local'], 'default' => 'distro', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Who answers: distro is the DwemerDistro Launcher\'s assistant (its engine, CHIM 4\'s tools); local is the older CHIM 4 model loop.',
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
