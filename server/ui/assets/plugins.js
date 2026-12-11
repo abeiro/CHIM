@@ -360,7 +360,7 @@ ChimUi.page('plugins', ctx => {
 
     // Open: ?plugin=<id> shows that plugin's own page inside this page, under the CHIM menu. The page keeps its own
     // look in a same-origin frame that grows with its content; All Plugins returns to the list. chim_embed=1 tells the
-    // "shell" frame not to draw chevo's menus a second time inside the frame.
+    // "shell" frame not to draw chim's menus a second time inside the frame.
     const embedded = new URLSearchParams(location.search).get('plugin');
     const showPlugin = item => {
         const view = document.createElement('section');
