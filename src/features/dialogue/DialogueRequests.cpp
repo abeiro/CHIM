@@ -994,7 +994,7 @@ namespace chim {
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
         const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
-        bool argKeepSpeechOrder) {
+        bool argKeepSpeechOrder, const ExtensionTurnLine* argExtensionTurn) {
         // A comment whose chain has moved on must not cancel another observation, retire a companion
         // comment, or record an offer. The chain and its epoch stay as they are.
         if (argKeepSpeechOrder && !SpeakerManager::get().retainReadingChain(std::string(argActionChain))) {
@@ -1058,6 +1058,10 @@ namespace chim {
         if (argReadInventory) {
             body["listener_inventory"] = listenerInventory(argListener);
         }
+        // A full extension turn: the server takes the turn it pushed only when this text and NPC match it.
+        if (argExtensionTurn) {
+            body["extension_turn"] = {{"turn_id", argExtensionTurn->turnId}, {"character_id", argExtensionTurn->characterId}};
+        }
         if (narrationPartsGeneration) {
             body["inline_narration_parts"] = true;
         }
@@ -1089,15 +1093,17 @@ namespace chim {
         // How the player spoke and their mood go only with an ordinary typed or spoken line, never with an
         // observation, a book summary, Rechat or a scene. A whisper or shout is for this line alone, so the
         // chat shows Normal again once it is taken.
-        if (directPlayerLine && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
+        // An extension turn is not the player's typed line, so none of the player's choices for that line go with it.
+        const bool playerChoices = directPlayerLine && !argExtensionTurn;
+        if (playerChoices && PlayerLineDelivery::attach(body, ServerHandshake::get().chatDeliveryExtras())) {
             ChatView::showLineDelivery();
         }
         // A Cheat Mode line asks the NPC to go along with it; the server offers no action for it beyond this turn's.
-        if (directPlayerLine) {
+        if (playerChoices) {
             PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
         }
         // Auto Chat is a typed line's choice only; the server then writes the line the NPC answers.
-        if (inputMode == "standard") {
+        if (playerChoices && inputMode == "standard") {
             PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         }
         // The structured inventory belongs only to the check that captured this generation. Any other
@@ -1563,7 +1569,8 @@ namespace chim {
             HireCarriage::get().cancel("new_line");
             MakeFollower::get().cancel("new_line");
         }
-        if (directPlayerLine) {
+        // An extension turn started with rechat false carries no Rechat fields, so it opens no exchange.
+        if (directPlayerLine && (!argExtensionTurn || argExtensionTurn->rechat)) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
             DialogueResults::resetRechat();
@@ -1754,7 +1761,12 @@ namespace chim {
         // The server cancels older undelivered player replies before it answers 202, so acceptance also
         // confirms any push-to-talk cancel queued before this request.
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
+        // An extension turn's owner hears every answer; a refusal is its to log, not the player's to read.
+        std::function<void(const ApiResponse&)> turnAnswer = argExtensionTurn ? argExtensionTurn->answer : nullptr;
+        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer](const ApiResponse& argResponse) {
+            if (turnAnswer) {
+                turnAnswer(argResponse);
+            }
             // 202 means accepted; the reply comes later over the WebSocket. Only a 202 of the session
             // still being played releases the older-replies ticket; a superseded answer has no effect,
             // and a refusal never resends the line.
@@ -1794,6 +1806,18 @@ namespace chim {
                 return;
             }
             ConversationManners::onRequestRefused(chainId);
+            if (turnAnswer) {
+                spdlog::info("extension_turn_refused chain_id={} status={}", Log::shown(chainId), argResponse.status);
+                // No reply follows and onRefused is not told, so the waiting status goes here.
+                if (const auto* tasks = SKSE::GetTaskInterface()) {
+                    GameTask::add(tasks, [session]() {
+                        if (LoadEpoch::matches(session)) {
+                            ChatView::setStatus({});
+                        }
+                    });
+                }
+                return;
+            }
             onRefused(argResponse, listenerName, session);
         };
         if (!scene) {
@@ -2151,7 +2175,8 @@ namespace chim {
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
                 argActionMessageId > 0 ? std::to_string(argActionMessageId) : std::string("-"), groupRids.size());
-            if (!scene) {
+            // A full extension turn shows its line only when the extension gave the player's words (never the marker).
+            if (!scene && (!argExtensionTurn || argExtensionTurn->showLine)) {
                 ChatView::addLine(playerName, argText, "player");
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");

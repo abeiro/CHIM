@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 1, level 1. chim.dll registers these natives from build step 3.
+{Game API for CHIM 4 plugins, game API 1, level 2. chim.dll registers these natives from build step 3.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/extensions/game-api.md}
 
@@ -20,7 +20,12 @@ Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles,
 
 ; Asks speaker for one unprompted line about an extension event. The extension writes the prompt on
 ; the server. detailsJson is a JSON object of at most 2 KiB, or "". Returns True when queued.
+; Level 2: every True return ends with mod event CHIM_ExtensionCommentResult (sender = speaker,
+; strArg = JSON with extension_id, event, status, reason; numArg 1 spoken, 0 skipped, -1 failed).
 Bool Function RequestComment(Actor speaker, String eventType, String detailsJson) Global Native
+
+; Level 2: RequestComment whose line may be asked for and played while the player or speaker fights.
+Bool Function RequestCommentInCombat(Actor speaker, String eventType, String detailsJson) Global Native
 
 ; ----- Busy mouth and overrides -----
 
@@ -70,7 +75,7 @@ String Function GetExtensionSetting(String id, String key) Global Native
 ; ----- Live actor state -----
 
 ; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600).
-; key is "<extension id>.<name>". Returns True when set.
+; key is "<extension id>.<name>". npc may be the player (chevo 1.12+). Returns True when set.
 Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
 
 ; Removes a fact set by SetActorState. Returns True when it was set.

@@ -46,6 +46,30 @@ namespace chim {
         std::int64_t characterId = 0;
     };
 
+    // How one extension comment (CHIM_API.RequestComment, RequestCommentInCombat, ChimApiV1, RPC ext.comment) is asked.
+    struct ExtensionCommentOptions {
+        // The line may be asked for and played while the player or the speaker fights.
+        bool inCombat = false;
+        // ext.comment's request id, sent back with the comment's result; empty for a game-side request.
+        std::string requestId;
+        // Hears how the comment ended, once, on the game thread: 1 spoken, 0 skipped, -1 failed, and a reason
+        // ([a-z][a-z0-9_]* or empty).
+        std::function<void(int, const std::string&)> done;
+    };
+
+    // A full extension turn (ext.turn with full: true): sent as the player's typed line to the speaker.
+    struct ExtensionTurnLine {
+        std::string turnId;
+        std::int64_t characterId = 0;
+        // The line the server named, sent exactly as dialogue.text. Shown as the player's line only with showLine.
+        std::string line;
+        bool showLine = false;
+        // False sends no Rechat fields, so the turn opens no exchange.
+        bool rechat = true;
+        // Hears the server's answer to the request on the API worker (status 0 when it was never answered).
+        std::function<void(const ApiResponse&)> answer;
+    };
+
     struct SpeechLine;
 
     class DialogueRequests {
@@ -78,8 +102,16 @@ namespace chim {
         // The speaker must pass the idle speaker rules and the line takes the automatic comment's single place with
         // the same priority rules as a bored line, so its reply, playback checks and cancellation are the companion
         // comment's. Returns true only when the request was queued; nothing is retried or given to another NPC.
+        // With argOptions.inCombat the fight checks are skipped for this line alone. Every call ends with one comment
+        // result: POST extensions/comment-result (when the speaker has a character), the mod event
+        // CHIM_ExtensionCommentResult and argOptions.done.
         static bool requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
-            nlohmann::json argDetails);
+            nlohmann::json argDetails, ExtensionCommentOptions argOptions = {});
+
+        // Game thread: the result of an extension comment that never reached requestExtensionComment (its speaker was
+        // gone when the game task ran), reported the same way with status skipped.
+        static void skipExtensionComment(const LoadSession& argSession, RE::FormID argSpeakerId, const std::string& argEvent,
+            const ExtensionCommentOptions& argOptions, const char* argReason);
 
         // Game thread: asks argSpeaker for the waiting extension turn argTurnId (dialogue.extension_turn, ext.turn's
         // request id) under the same rules and in the same place as requestExtensionComment. The speaker must still
@@ -87,6 +119,15 @@ namespace chim {
         // was never answered). Returns true only when the request was queued; the caller may ask again later.
         static bool requestExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
             const std::string& argTurnId, std::function<void(const ApiResponse&)> argAnswer);
+
+        // Game thread: asks argSpeaker for the full extension turn argTurn once the floor is free (the same rules as
+        // requestExtensionTurn): dialogue.request built as the player's typed line to argSpeaker, with argTurn.line as
+        // its text and extension_turn {turn_id, character_id}. Returns true only when the request was queued.
+        static bool requestFullExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, ExtensionTurnLine argTurn);
+
+        // Game thread: nullptr when nothing holds the floor for an unprompted line now (no capture, comment, speech,
+        // narrator reply or, unless argInCombat, fight), else the reason, as requestExtensionLine logs it.
+        static const char* unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat = false);
 
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
@@ -386,8 +427,10 @@ namespace chim {
 
         // Game thread: the one path of an extension comment (argTurnId empty) and an extension turn. argCharacterId
         // 0 accepts the speaker's registered character. Logs and returns false when the line cannot be asked for now.
+        // argOptions applies to a comment only; a comment's refusal is reported as its result.
         static bool requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
-            nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer);
+            nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer,
+            ExtensionCommentOptions argOptions);
 
         // Queues POST /api/v1/dialogue/cancel with argReason. A 200 releases DialogueResults' reply
         // fence up to argTicket; any other answer leaves it up (logged). argOriginEpoch is the
@@ -403,12 +446,15 @@ namespace chim {
         // leaves the current reading chain in place so that comment stays behind the guard line.
         // When that chain has already moved on, the comment returns before any observation is
         // invalidated or any offer is recorded. Returns whether the request was queued.
+        // argExtensionTurn makes the line a full extension turn: extension_turn is added, the player's whisper, Cheat
+        // Mode and Auto Chat choices are left out, the line is shown only with showLine, Rechat follows its rechat, and
+        // the server's answer goes to its answer instead of the chat.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
             std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,
-            bool argKeepSpeechOrder = false);
+            bool argKeepSpeechOrder = false, const ExtensionTurnLine* argExtensionTurn = nullptr);
 
         // The server's answer to a request of argSession that was not accepted (API worker): logs it and
         // tells the player in the chat from the game thread, only while argSession is still the ready

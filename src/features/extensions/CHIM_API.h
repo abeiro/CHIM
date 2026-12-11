@@ -1,4 +1,4 @@
-// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 1, level 1.
+// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 1, level 2.
 // chim.dll sends it at kPostPostLoad from game API level 1. Spec: docs/extensions/game-api.md, "C++ API".
 #pragma once
 
@@ -32,6 +32,16 @@ namespace ChimApi {
 
     // Hears the answer to confirm on the game thread: 1 allowed, 0 cancelled or not shown, -1 no answer in 30 seconds.
     using ConfirmCallback = void (*)(int answer, void* context);
+
+    // Level 2. Hears how a comment of requestCommentEx ended, once, on the game thread: result 1 spoken, 0 skipped,
+    // -1 failed; reason is a short snake_case word or "". reason is valid only during the call.
+    using CommentResultCallback = void (*)(int result, const char* reason, void* context);
+
+    // Level 2. Hears the answer of callRoute, once, on the game thread. httpStatus 200: the route ran, and routeStatus
+    // and bodyJson are its answer. Otherwise routeStatus is 0 and bodyJson is the server's error ({"error": "..."}):
+    // 404 extension not enabled or no such route, 409 another load, 400 bad call, 500 server error; httpStatus 0 with
+    // bodyJson "null" when no answer came (no connection, or a new load began). bodyJson is valid only during the call.
+    using RouteCallback = void (*)(int httpStatus, int routeStatus, const char* bodyJson, void* context);
 
     // Function table sent once at kPostPostLoad. The pointer stays valid until the process exits.
     // Fields are only appended; check size before reading a field added after this version.
@@ -99,5 +109,20 @@ namespace ChimApi {
 
         // Same as CHIM_API.IsInputCaptured. Game thread only; false on any other thread.
         bool (*isInputCaptured)();
+
+        // Level 2. Same rules as requestComment. inCombat true lets the line be asked for and played while the player or
+        // the speaker fights (CHIM_API.RequestCommentInCombat). callback (nullptr for none) is called once after a true
+        // return; the mod event CHIM_ExtensionCommentResult is sent as well.
+        bool (*requestCommentEx)(RE::Actor* speaker, const char* eventType, const char* detailsJson, bool inCombat,
+                                 CommentResultCallback callback, void* context);
+
+        // Level 2. Calls a route of extensionId's server half through CHIM's connection, for the load being played.
+        // method is GET, POST, PUT, PATCH or DELETE; path is what follows /api/v1/ext/<id>/, at most 512 bytes and
+        // without '?'; queryJson is a JSON object of string values, or nullptr or "" for none; bodyJson is any JSON
+        // value (a JSON string reaches the route as written), or nullptr or "" for none. The call is at most 64 KiB and
+        // at most 16 calls wait at once. Any thread. False when refused, with no callback; otherwise callback
+        // (nullptr for none) is called once.
+        bool (*callRoute)(const char* extensionId, const char* method, const char* path, const char* queryJson, const char* bodyJson,
+                          RouteCallback callback, void* context);
     };
 }

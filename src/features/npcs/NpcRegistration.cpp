@@ -393,6 +393,7 @@ namespace chim {
             }
         }
         agent.gender = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
+        agent.essential = argActor->IsEssential();
         if (base->npcClass) {
             agent.className = Text::limit(base->npcClass->GetFullName(), MAX_DETAIL_LENGTH);
         }
@@ -594,6 +595,8 @@ namespace chim {
         if (!argAgent.race.empty()) {
             npc["race"] = argAgent.race;
         }
+        // Always sent: the server replaces its stored flag with each registration (extension API 1.15, isEssential).
+        npc[ESSENTIAL_FIELD] = argAgent.essential;
         if (!argAgent.className.empty()) {
             npc["class"] = argAgent.className;
         }

@@ -93,6 +93,7 @@ Int Function GetApiLevel() Global Native     ; 0 at step 3, 1 from the plugin pa
 |---|---|
 | 0 | Step 3: everything in this section not marked otherwise |
 | 1 | `GetHostilesNearPlayer`, `IsInputCaptured`, the mod events `CHIM_LineSpoken`, `CHIM_MenuOpened`, `CHIM_MenuClosed` and `CHIM_ExtensionRemoved`, the C++ API, and the pushes `ext.say` and `ext.interrupt` |
+| 2 | The bridges of chevo extension API 1.12 to 1.15: `RequestCommentInCombat`, comment results (`CHIM_ExtensionCommentResult`, `POST extensions/comment-result`), `in_combat` on `ext.comment`, the player in `SetActorState`, the C++ `requestCommentEx` and `callRoute`, the pushes `ext.letter` and `ext.director`, full `ext.turn` turns, and `is_essential` in `npc.add` |
 
 Check for CHIM 4 without a Papyrus error when CHIM is missing:
 `SKSE.GetPluginVersion("CHIM") > 0`.
@@ -106,6 +107,34 @@ Bool Function RequestComment(Actor speaker, String eventType, String detailsJson
 
 Same rules as `sendContextEvent` and `requestExtensionComment` today. `RequestComment` follows the
 comment rules: it is skipped while the player talks, another line plays or a fight goes on.
+
+```papyrus
+Bool Function RequestCommentInCombat(Actor speaker, String eventType, String detailsJson) Global Native  ; level 2
+```
+
+Level 2. The same request, but a fight does not hold the line back: it may be asked for and played
+while the player or the speaker fights. Every other rule stays (talking, another line, a narrator
+reply). The request then carries `"in_combat": true` when somebody fights.
+
+#### Comment results (level 2)
+
+Every comment that `RequestComment`, `RequestCommentInCombat`, `requestComment(Ex)` or `ext.comment`
+queued (a `True` return) ends with exactly one result:
+
+| `status` | `numArg` | When |
+|---|---|---|
+| `spoken` | 1 | The line played. |
+| `skipped` | 0 | No line was written: the game's own gate (`busy`, `push_to_talk`, `comment_owned`, `no_speaker`, `not_supported`, `session_changed`, `speaker_gone`, `not_queued`), or the server's `skipped` answer (its `reason`), `refused`, `no_answer` or `withdrawn`. |
+| `failed` | -1 | The server accepted it but the line never played: `interrupted`, `not_played` or `retired` (a newer line, a load or the timeout took its place). |
+
+The result goes three ways:
+
+- Mod event `CHIM_ExtensionCommentResult`: `sender` = the speaker, `numArg` as above, `strArg` =
+  `{"extension_id", "event", "speaker_character_id", "status", "reason", "request_id", "chain_id", "in_combat"}`.
+  Absent text values are `""`; `speaker_character_id` is 0 when the NPC has no character yet.
+- `POST /api/v1/extensions/comment-result` (chevo extension API 1.12), when the speaker has a character.
+  chevo hands it to the extension's deferred `extension.comment.completed` hook.
+- The C++ `requestCommentEx` callback, on the game thread.
 
 ### Busy mouth and overrides
 
@@ -177,7 +206,8 @@ Bool Function ClearActorState(Actor npc, String key) Global Native
 ```
 
 Puts a short fact about an NPC into nearby NPCs' prompts, the same place as
-`withNearbyActorCustomState`. `key` is `<id>.<name>` of your extension. `text` is 1–160 characters.
+`withNearbyActorCustomState`. `npc` may also be the player (level 2, chevo API 1.12): the facts then
+appear as a `<player_state>` section in NPC prompts. `key` is `<id>.<name>` of your extension. `text` is 1–160 characters.
 `ttlSeconds` 1–3,600.
 
 The server keeps the fact for the load until it expires (chevo API 1.7.1, capability `actor_state`).
@@ -260,6 +290,7 @@ survive a load; register again in `OnPlayerLoadGame`.
 | `CHIM_ExtensionRemoved` | Level 1. In a loaded game, after a sync answer lists an extension as removed (its mod folder is gone) | `strArg` = extension id |
 | `CHIM_LineSpoken` | Level 1. An AI line starts: an NPC's, the player's voiced line or a narration line on the speech queue | `strArg` = the line's text as shown; `sender` = the speaker, `None` for the narrator |
 | `CHIM_MenuOpened`, `CHIM_MenuClosed` | Level 1. Any game or SKSE menu opens or closes while a game is loaded | `strArg` = the menu name, for example `InventoryMenu` |
+| `CHIM_ExtensionCommentResult` | Level 2. An extension comment ended ([comment results](#comment-results-level-2)) | `strArg` = result JSON; `numArg` = 1 spoken, 0 skipped, -1 failed; `sender` = the speaker |
 
 `CHIM_ExtensionRemoved` lets a plugin's leftover scripts clean up, for example remove its spells,
 before the user deletes the plugin's ESP. The sync answer (chevo extension API 1.8) repeats its `removed` list
@@ -272,7 +303,7 @@ is sent after `CHIM_Ready` of the next load.
 NPC). Game-authored lines CHIM only voices are not sent. The narrator's private window (a direct narrator reply) is not
 sent either; narration lines inside an NPC reply are.
 
-## C++ API (built, level 1)
+## C++ API (built, level 2)
 
 For SKSE plugins. It replaces private HTTP clients. Header: [CHIM_API.h](CHIM_API.h); `chim.dll` builds against a
 byte copy of it (`src/features/extensions/CHIM_API.h`).
@@ -311,6 +342,8 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 | `completeRequest(requestId, status, detail)` | `CompleteRequest` |
 | `hostilesNearPlayer(radius)` | `GetHostilesNearPlayer`; game thread only, -1 elsewhere |
 | `isInputCaptured()` | `IsInputCaptured`; game thread only, `false` elsewhere |
+| `requestCommentEx(speaker, eventType, detailsJson, inCombat, callback, context)` | Level 2. `RequestComment`, or `RequestCommentInCombat` with `inCombat`. `callback(result, reason, context)` hears the [result](#comment-results-level-2) once on the game thread after a `true` return; `nullptr` for none. |
+| `callRoute(extensionId, method, path, queryJson, bodyJson, callback, context)` | Level 2. [Calls the extension's own server route](#route-calls-level-2). |
 | `addPushListener(extensionId, callback, context)` | Receives that extension's pushes. Returns a handle, or 0 (bad id, null callback, or 64 listeners already). |
 | `removePushListener(handle)` | Unknown handles are ignored. |
 
@@ -336,6 +369,38 @@ Thread rules:
 - Push and confirm callbacks run on the game thread. Keep them short. Strings are valid only during the call. A callback
   must not throw; `chim.dll` logs one that does and keeps the listener.
 - `ChimApiV1` only gains fields at the end. Check `size` before reading a newer field.
+
+### Route calls (level 2)
+
+`callRoute` lets an extension's SKSE plugin reach its own server half without an HTTP client of its own. `chim.dll`
+posts, off the game thread, for the load being played (chevo extension API 1.12):
+
+```json
+POST /api/v1/extensions/route
+{"playthrough_id": "…", "session_id": "…", "extension_id": "my-plugin",
+ "method": "POST", "path": "cases/12", "query": {"page": "2"}, "body": {"verdict": "guilty"}}
+```
+
+- `method`: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `path`: what follows `/api/v1/ext/<id>/`, at most 512 bytes,
+  no `?`. `queryJson`: a JSON object of string values, or `nullptr`/`""`. `bodyJson`: any JSON value (a JSON string
+  reaches the route as written), or `nullptr`/`""` for none. At most 64 KiB in all, and 16 calls waiting at once.
+- The route runs after `app.boot`; its `ExtensionRoute::fromGame()` is true and it sees the load.
+- `callback(httpStatus, routeStatus, bodyJson, context)` runs once on the game thread. `httpStatus` 200: the route ran,
+  `routeStatus` and `bodyJson` are its answer. 404 (`not_found`: not enabled or no route), 409 (`stale_session`), 400
+  (`bad_request`) and 500 (`internal_error`) give `routeStatus` 0 and the error object. `httpStatus` 0 with `"null"`:
+  no answer, or a new load began before it was sent.
+- `false`, with no callback, for a bad argument, no loaded game or 16 calls already waiting.
+
+```cpp
+// Hears the route's answer on the game thread.
+void onCase(int argHttpStatus, int argRouteStatus, const char* argBodyJson, void*) {
+    SKSE::log::info("case answer {} {} {}", argHttpStatus, argRouteStatus, argBodyJson);
+}
+
+if (g_chim && g_chim->size >= offsetof(ChimApi::ChimApiV1, callRoute) + sizeof(g_chim->callRoute)) {
+    g_chim->callRoute("my-plugin", "POST", "cases/12", R"({"page":"2"})", R"({"verdict":"guilty"})", &onCase, nullptr);
+}
+```
 
 ### Example
 
@@ -406,8 +471,10 @@ RPC calls (`rpc.request`) on the game socket. Each runs on the game thread. Ever
 | Method | Extra `params` | Game does |
 |---|---|---|
 | `ext.notify` | `text` (1–160 characters), `chat` (bool) | HUD line; with `chat`, also a system line in CHIM's chat |
-| `ext.comment` | `speaker: {actor, character_id}`, `event` (`ext.<id>.<name>` of the caller), `details` (object up to 2 KiB) | Same path as `RequestComment`: posts `dialogue.extension_comment` |
-| `ext.turn` | `speaker: {actor, character_id}` or `speaker: {"narrator": true}`, `as_player` (string or null) | Waits for the floor, then asks for the turn ([below](#asking-for-a-waiting-turn)) |
+| `ext.comment` | `speaker: {actor, character_id}`, `event` (`ext.<id>.<name>` of the caller), `details` (object up to 2 KiB), `in_combat` (bool, level 2) | Same path as `RequestComment` (`RequestCommentInCombat` with `in_combat`): posts `dialogue.extension_comment`. Its [result](#comment-results-level-2) carries the push's `request_id`. |
+| `ext.turn` | `speaker: {actor, character_id}` or `speaker: {"narrator": true}`, `as_player` (string or null); level 2: `full` (bool), `line`, `rechat` (bool) | Waits for the floor, then asks for the turn ([below](#asking-for-a-waiting-turn)) |
+| `ext.director` | `moment_id`, `roster` (`[{actor, character_id}]`, 1–6, in speaking order), `expires_in_seconds` | Level 2 (chevo API 1.13). Waits for the floor like a turn, then sends the ordinary `dialogue.director.scene` with that `moment_id`, no `text` and the roster in that order (each actor's `rid` and `character_id`, no offers). Kept until 5 seconds before it expires; the scene path owns it once queued. |
+| `ext.letter` | `from` (`{actor, character_id, name}` or `{courier: true}`), `recipient: {player: true}`, `title` (one line, 1–120 characters), `body` (1–4,000 characters), `delivery` (`courier` or `hand`) | Level 2 (chevo API 1.12). Stores `body` under `title` and makes a readable note named `title` (the Background Life letter note). `courier`: given to the vanilla courier. `hand`: when `from.actor` is loaded within 1,024 units in the player's cell, added to the player's inventory with a HUD line "<name> handed you a letter."; otherwise by courier. No receipt. |
 | `ext.action` | `action`, `script`, `actor`, `actor_character_id`, `target` (actor or null), `value`, `args_json` (string), `confirmation` (`none` or `prisma_action`), `timeout_seconds` | [Actions run in game](#actions-run-in-game) |
 | `ext.mod_event` | `event` (`CHIM_Ext_<snake id>_<name>` of the caller), `str_arg` (JSON text up to 4 KiB), `num_arg` | Sends the mod event |
 | `ext.override` | `op: "begin"` with `scope_id`, `actor`, `character_id`, `key`, `value`; or `op: "end"` with `scope_id` | Begins or ends the scoped override in game. Not reported back: the server already has it. |
@@ -446,6 +513,14 @@ the speaker still passes the idle speaker rules as the same `character_id`.
   `skipped` with reason `busy`, or no answer, asks again later. Any other answer ends the turn. A
   non-empty `as_player` is shown in CHIM's chat as the player's line once, when the first request
   is queued.
+- **Full NPC turn** (level 2, `full: true`, chevo API 1.13): the same `dialogue.request` as a typed player line to
+  that NPC (`routing.listener_rid` = the speaker, `target_mode` `direct`, `input_mode` `standard`, reason
+  `extension`, every action offer, scene and Rechat fields), with `dialogue.text` exactly the push's `line` and one
+  extra field `"extension_turn": {"turn_id": "<request_id of ext.turn>", "character_id": <speaker>}`. The player's
+  whisper or shout, Cheat Mode and Auto Chat choices are not attached. `rechat: false` sends no Rechat fields. The line
+  is shown as the player's only when `as_player` was given; the marker the server sends otherwise (`...`) is never
+  shown. A 202 (`accepted`, or `ignored` with `unknown_turn`) ends the wait; no answer asks again; any other answer
+  ends the turn without a chat notice. Without `full`, the short path above is used.
 - **Narrator**: the narrator checkpoint `generate` with a new `operation_id`, the current `scene`, and
   `"trigger": {"kind": "extension", "occurrence_id": "<request_id of ext.turn>"}`. It is sent only
   while the selected narrator is quiet. A `busy` skip asks again; `unknown_turn` or any other answer
@@ -465,6 +540,8 @@ sent; after a load the server answers `stale_session`.
 | | `{"op": "clear"}` | Each load, and each change of place (interior cell or worldspace). After a clear, NPCs still marked busy-mouthed are reported again. |
 | `/api/v1/extensions/actor-state` | `{"rid", "key", "text", "ttl_seconds"}` | `SetActorState`; `ClearActorState` sends `text` `""` and `ttl_seconds` 0. |
 | `/api/v1/extensions/action-result` | `{"request_id", "status", "detail"}` | `CompleteRequest`, a cancelled or unshown confirmation (`skipped`), a script that could not be called (`failed`), or `expired` after `timeout_seconds` or on a load (`detail` `"load"`). Exactly once per request. |
+| `/api/v1/extensions/comment-result` | `{"event", "speaker_character_id", "status", "reason"?, "request_id"?, "chain_id"?, "in_combat"}` | Level 2. Once per extension comment ([comment results](#comment-results-level-2)), tied to the load. `request_id` only for `ext.comment`; `chain_id` once the comment was sent. |
+| `/api/v1/extensions/route` | `{"extension_id", "method", "path", "query"?, "body"?}` | Level 2. `callRoute` ([route calls](#route-calls-level-2)), tied to the load. |
 
 `scope_id` is 1–64 characters of `[A-Za-z0-9_.:-]`, the server's rule; Papyrus scopes may not start
 with `mouth:`.

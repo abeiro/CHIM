@@ -625,6 +625,7 @@ namespace chim {
         // queue a post.
         argVm->RegisterFunction("SendContextEvent", ExtensionApi::SCRIPT_NAME, sendContextEvent, false);
         argVm->RegisterFunction("RequestComment", ExtensionApi::SCRIPT_NAME, requestComment, false);
+        argVm->RegisterFunction("RequestCommentInCombat", ExtensionApi::SCRIPT_NAME, requestCommentInCombat, false);
         argVm->RegisterFunction("SetMouthBusy", ExtensionApi::SCRIPT_NAME, setMouthBusy, true);
         argVm->RegisterFunction("IsMouthBusy", ExtensionApi::SCRIPT_NAME, isMouthBusy, true);
         argVm->RegisterFunction("sendContextEvent", SCRIPT_NAME,
@@ -1528,7 +1529,19 @@ namespace chim {
         return requestExtensionComment(argTag, std::move(argEventType), argSpeaker, std::move(argDetailsJson));
     }
 
+    bool Papyrus::requestCommentInCombat(RE::StaticFunctionTag*, RE::Actor* argSpeaker, std::string argEventType, std::string argDetailsJson) {
+        // The same request, with the fight checks skipped for this line.
+        ExtensionCommentOptions options;
+        options.inCombat = true;
+        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), std::move(options));
+    }
+
     bool Papyrus::requestExtensionComment(RE::StaticFunctionTag*, std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson) {
+        // No options: the comment's result goes to the mod event and the server only.
+        return queueExtensionComment(std::move(argEventType), argSpeaker, std::move(argDetailsJson), {});
+    }
+
+    bool Papyrus::queueExtensionComment(std::string argEventType, RE::Actor* argSpeaker, std::string argDetailsJson, ExtensionCommentOptions argOptions) {
         static const std::regex EVENT_TYPE(R"(^ext\.[a-z0-9]+(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
         argEventType = Text::folded(argEventType);
         if (argEventType.size() > 128 || !std::regex_match(argEventType, EVENT_TYPE)) {
@@ -1560,14 +1573,14 @@ namespace chim {
             spdlog::warn("papyrus_extension_comment_refused event_type={} reason=no_task_interface", argEventType);
             return false;
         }
-        GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker),
-                                 details = std::move(details)]() mutable {
+        GameTask::add(tasks, [session = *session, type = std::move(argEventType), form = proofForm(argSpeaker), details = std::move(details),
+                                 options = std::move(argOptions), speakerId = argSpeaker->GetFormID()]() mutable {
             auto* speaker = admitProofForm<RE::Actor>(form);
             if (!speaker) {
-                spdlog::info("extension_comment_skipped event={} reason=speaker_gone", type);
+                DialogueRequests::skipExtensionComment(session, speakerId, type, options, "speaker_gone");
                 return;
             }
-            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details));
+            DialogueRequests::requestExtensionComment(session, speaker, type, std::move(details), std::move(options));
         });
         return true;
     }
