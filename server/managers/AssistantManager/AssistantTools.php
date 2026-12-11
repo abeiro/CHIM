@@ -1,61 +1,122 @@
 <?php
 
 /**
- * The read-only tools of the distro assistant: DwemerDistro state, chim settings, connectors and logs.
+ * The tools of the distro assistant: DwemerDistro state and logs, CHIM 4 settings, connectors and database,
+ * and the changes it makes directly.
  *
- * Every tool validates its own arguments against an allowlist and returns
- * {summary, text}: a short line for the transcript and redacted, clipped data for the model. Nothing
- * here changes anything; changes are proposals (AssistantProposals). API key values are never read:
- * connectors report only whether a key badge is attached.
+ * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
+ * change tools (set_setting, sql_write, service_operation, game_action, console) run at once, with no approval, and
+ * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
+ * included; only the distro and server logs are still redacted. Files, shell and DDL stay out of reach.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\AssistantManager;
 
+use Chim\Core\Entities\System\AssistantStore;
 use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\SttConnector;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Lib\LogRedactor;
 use Chim\Lib\ServerBuild;
 use Chim\Lib\ServerLogTools;
+use Chim\Managers\ActionsManager\CheatConsoleAction;
+use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
+use RuntimeException;
 
 final class AssistantTools
 {
+    /** Tools that change something; only a turn that ran one may say it made a change. */
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console'];
+    /** The most console commands one answer may run. */
+    public const MAX_CONSOLE_COMMANDS = 20;
     private const LOG_TOOLS = ['overview', 'read_log', 'trace_id', 'recent_llm_requests', 'llm_request'];
+    private const VERBS = ['restart', 'start', 'stop'];
+    // The CHIM server's own stack: stopping or restarting it from a CHIM turn would kill that turn mid-way.
+    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim4'];
+    private const WRITE_KEYWORDS = ['insert', 'update', 'delete', 'with', 'merge'];
+    private const MAX_SQL_CHARS = 8000;
+    private const MAX_QUERY_ROWS = 100;
+    private const MAX_TEXT_CHARS = 12000;
+    private const QUERY_TIMEOUT_SECONDS = 20;
+    // A service operation inside a turn waits at most this long for Core's outcome.
+    private const OPERATION_WAIT_SECONDS = 90;
+    // The model's names of the game actions, mapped to the narrator actions the plugin runs.
+    private const GAME_ACTIONS = [
+        'give_item' => NarratorActions::SPAWN_ITEM,
+        'give_gold' => NarratorActions::GIVE_GOLD,
+        'teleport' => NarratorActions::TELEPORT,
+    ];
 
     /**
-     * Describes every read tool for the system prompt.
+     * Describes the tools of one turn for the system prompt; game_action only for a game that can run it.
      *
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
      * @return array<string, array{description: string, args: array<string, string>}>
      */
-    public static function definitions(): array
+    public static function definitions(array $context): array
     {
-        return [
+        $tools = [
             'distro_status' => ['description' => 'DwemerDistro summary: installed servers, branches, services and their state.', 'args' => ['product' => 'optional: herika, stobe, dialectic, lorkhan or reign (CHIM 4 itself: chim_server)']],
             'distro_health' => ['description' => 'Health checks of the distro or one server (ports, processes, database).', 'args' => ['product' => 'optional server id']],
             'distro_inventory' => ['description' => 'Installed components (TTS, STT, LLM helpers, MCP) with versions and ports.', 'args' => []],
             'service_list' => ['description' => 'Services the distro can report on, with their verbs.', 'args' => []],
             'service_status' => ['description' => 'Live state of one service (process, ports).', 'args' => ['service' => 'service id from service_list']],
             'distro_logs' => ['description' => 'Recent lines of a server, apache or postgres log, optionally filtered.', 'args' => ['source' => 'server id, apache or postgres', 'lines' => '1-200, default 60', 'query' => 'optional plain text filter']],
-            'operation_targets' => ['description' => 'What the assistant could change in the distro (restart/start/stop/update targets) and what is unsupported.', 'args' => []],
-            'chim_settings' => ['description' => 'CHIM 4 server settings that matter for support: models per task, NPC/player TTS, STT, open mic, assistant settings.', 'args' => []],
-            'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model and endpoint host (never keys).', 'args' => ['kind' => 'llm, tts or stt']],
+            'operation_targets' => ['description' => 'Services and components service_operation can restart, start or stop.', 'args' => []],
+            'chim_settings' => ['description' => 'Every CHIM 4 setting with its key, type and current value, plus the assistant settings.', 'args' => ['query' => 'optional text the key must contain, such as "tts" or "llm.background"; also adds descriptions']],
+            'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model, endpoint and API badge id (the keys are in core_api_badge).', 'args' => ['kind' => 'llm, tts or stt']],
             'chim_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
             'server_logs' => ['description' => 'CHIM 4 server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
             'chim_pages' => ['description' => 'Where things are in the CHIM 4 web UI, to point the user at the right page.', 'args' => []],
+            'db_schema' => ['description' => 'The CHIM 4 database: every table with its column count, or the columns of one table.', 'args' => ['table' => 'optional table name, to list its columns (name, type, nullable, default)']],
+            'sql_read' => ['description' => 'Runs one read-only query (SELECT) on the CHIM 4 PostgreSQL database and returns up to ' . self::MAX_QUERY_ROWS . ' rows.', 'args' => ['sql' => 'one SELECT statement']],
+            'set_setting' => ['description' => 'CHANGE: sets any CHIM 4 setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
+            'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM 4 database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
+            'service_operation' => ['description' => 'CHANGE: restarts, starts or stops a distro service or component through DwemerDistro, at once (use operation_targets first).', 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start or stop']],
         ];
+        if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {
+            $tools['game_action'] = [
+                'description' => 'CHANGE: does one thing for the player in the game as your answer is shown: give an item, give gold or move the player to a discovered place. At most one per answer.',
+                'args' => [
+                    'action' => 'give_item, give_gold or teleport',
+                    'item' => 'for give_item, one of: ' . implode(', ', array_column(NarratorActions::ITEM_CATALOG, 'name')),
+                    'count' => 'for give_item, 1-' . NarratorActions::MAX_COUNT,
+                    'amount' => 'for give_gold, 1-' . NarratorActions::MAX_AMOUNT,
+                    'place' => 'for teleport, a place name such as Whiterun or Riverwood',
+                ],
+            ];
+        }
+        if ($context['surface'] === 'game' && ($context['console'] ?? false) === true) {
+            $tools['console'] = [
+                'description' => 'CHANGE: runs Skyrim console commands, any command at all, in order as your answer is shown, exactly as if typed in the'
+                    . ' game console with nothing selected. Name the reference explicitly (player.additem, player.placeatme). Calls add up to '
+                    . self::MAX_CONSOLE_COMMANDS . ' commands per answer. Form IDs: well-known vanilla base IDs and editor IDs work where the'
+                    . ' console accepts them; for items of the loaded game, core_item_description has (plugin, baseid, name) and core_game_files'
+                    . ' has (canonical_name, is_light, formid_prefix), so the console ID is formid_prefix || right(baseid, 6), or'
+                    . ' formid_prefix || right(baseid, 3) when is_light (sql_read, join on plugin = canonical_name, formid_prefix not empty);'
+                    . ' core_npc_actor has known NPCs (plugin, refid, base_plugin, base_formid) in the same local form (an empty plugin'
+                    . ' means refid is already the full ID).',
+                'args' => ['commands' => 'list of 1-' . self::MAX_CONSOLE_COMMANDS . ' console commands, one line of at most ' . CheatConsoleAction::MAX_LENGTH . ' characters each'],
+            ];
+        }
+
+        return $tools;
     }
 
     /**
-     * Runs one read tool and returns its transcript summary and model text.
+     * Runs one tool and returns its transcript summary and model text; a game action also returns its result, and console its commands.
      *
      * @param array<mixed> $args
-     * @return array{summary: string, text: string}
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @return array{summary: string, text: string, game_action?: array<string, mixed>, console?: list<string>}
      * @throws InvalidArgumentException For an unknown tool or bad arguments.
      */
-    public static function call(string $tool, array $args): array
+    public static function call(string $tool, array $args, array $context): array
     {
         return match ($tool) {
             'distro_status' => self::distro('status', self::optionalProduct($args), 'distro status'),
@@ -65,11 +126,18 @@ final class AssistantTools
             'service_status' => self::distro('service', ['status', self::serviceId($args['service'] ?? null)], 'service ' . self::serviceId($args['service'] ?? null)),
             'distro_logs' => self::logs($args),
             'operation_targets' => self::targets(),
-            'chim_settings' => self::settings(),
+            'chim_settings' => self::settings($args['query'] ?? null),
             'chim_connectors' => self::connectors($args['kind'] ?? null),
             'chim_server' => ['summary' => 'CHIM 4 server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
             'server_logs' => self::serverLogs($args),
             'chim_pages' => ['summary' => 'Page map', 'text' => self::pages()],
+            'db_schema' => self::schema($args['table'] ?? null),
+            'sql_read' => self::sqlRead($args['sql'] ?? null),
+            'set_setting' => self::setSetting($args, $context['surface']),
+            'sql_write' => self::sqlWrite($args['sql'] ?? null, $context['surface']),
+            'service_operation' => self::serviceOperation($args, $context['surface']),
+            'game_action' => self::gameAction($args, $context),
+            'console' => self::console($args['commands'] ?? null, $context),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
     }
@@ -87,7 +155,7 @@ final class AssistantTools
         }
         try {
             $data = DistroCli::read([$command, ...$rest]);
-        } catch (\RuntimeException $exception) {
+        } catch (RuntimeException $exception) {
             return ['summary' => ucfirst($summary) . ' (failed)', 'text' => 'The distro read failed: ' . $exception->getMessage()];
         }
 
@@ -124,7 +192,7 @@ final class AssistantTools
     }
 
     /**
-     * Lists change targets from Core's typed operations, or explains why changes are unavailable.
+     * Lists change targets from Core's typed operations, or explains why service changes are unavailable.
      *
      * @return array{summary: string, text: string}
      */
@@ -133,7 +201,7 @@ final class AssistantTools
         if (CoreOperations::available()) {
             try {
                 return ['summary' => 'Changeable targets', 'text' => DistroCli::forModel(CoreOperations::targets())];
-            } catch (\RuntimeException $exception) {
+            } catch (RuntimeException $exception) {
                 return ['summary' => 'Changeable targets (failed)', 'text' => 'Could not list targets: ' . $exception->getMessage()];
             }
         }
@@ -141,57 +209,59 @@ final class AssistantTools
         return [
             'summary' => 'Changeable targets (distro changes unavailable)',
             'text' => 'This DwemerDistro does not offer the typed operations endpoint for CHIM 4 yet (' . (CoreOperations::unavailableReason() ?? 'unknown')
-                . '). Only CHIM 4 setting changes can be proposed. For services, tell the user to update DwemerDistro or use the DwemerDistro launcher.',
+                . '). Settings and database rows can still be changed. For services, tell the user to update DwemerDistro or use the DwemerDistro launcher.',
         ];
     }
 
     /**
-     * Summarizes the support-relevant chim settings with connector labels, never keys.
+     * Lists every published CHIM 4 setting with its current value, or only the keys containing $query.
+     *
+     * Values are shown as stored, secrets included. A query also adds each setting's description.
      *
      * @return array{summary: string, text: string}
      */
-    private static function settings(): array
+    private static function settings(mixed $query): array
     {
         $config = new ConfigManager();
-        $keys = [
-            ConfigManager::LLM_DEFAULT, ConfigManager::LLM_BACKGROUND_LARGE, ConfigManager::LLM_BACKGROUND_SMALL,
-            ConfigManager::LLM_DECISIONS, ConfigManager::LLM_DIRECTOR, ConfigManager::NPC_TTS_CONNECTOR_ID,
-            ConfigManager::PLAYER_TTS, ConfigManager::PLAYER_TTS_CONNECTOR_ID, ConfigManager::STT_CONNECTOR_ID,
-            ConfigManager::OPEN_MIC_ENABLED, ConfigManager::CONVERSATION_MODE,
-            ...array_values(ConfigManager::DIALOGUE_CONNECTORS),
-        ];
-        $values = $config->getMany(...$keys);
-        $assistant = AssistantSettings::all();
-        $assistantConnector = AssistantSettings::connector();
+        $query = is_string($query) ? strtolower(trim($query)) : '';
+        $definitions = array_values(array_filter(
+            $config->definitions(),
+            static fn (array $definition): bool => $query === '' || str_contains($definition['key'], $query)
+        ));
+        $values = $definitions === [] ? [] : $config->getMany(...array_column($definitions, 'key'));
+        $rows = array_map(static fn (array $definition): array => [
+            'key' => $definition['key'],
+            'type' => $definition['type'],
+            'value' => $values[$definition['key']] ?? null,
+        ] + ($query === '' ? [] : ['description' => $definition['description']]), $definitions);
 
-        return ['summary' => 'CHIM 4 settings', 'text' => DistroCli::forModel([
-            'settings' => $values,
-            'assistant' => $assistant + ['effective_connector' => $assistantConnector],
-            'note' => 'Connector values are connector ids; use chim_connectors to see their labels.',
+        return ['summary' => 'CHIM 4 settings' . ($query === '' ? '' : " matching {$query}"), 'text' => self::forModel([
+            'settings' => $rows,
+            'assistant' => AssistantSettings::all() + ['effective_connector' => AssistantSettings::connector()],
+            'note' => 'Connector values are connector ids (chim_connectors). Narrow with query when the list is clipped.',
         ])];
     }
 
     /**
-     * Lists saved connectors of one kind without credentials.
+     * Lists saved connectors of one kind with their endpoint and API badge id.
      *
      * @return array{summary: string, text: string}
      */
     private static function connectors(mixed $kind): array
     {
-        $host = static fn (?string $url): string => is_string($url) ? (string) (parse_url($url, PHP_URL_HOST) ?? '') . (parse_url($url, PHP_URL_PORT) ? ':' . parse_url($url, PHP_URL_PORT) : '') : '';
         $rows = match ($kind) {
             'llm' => array_map(static fn (LlmConnector $c): array => [
                 'id' => $c->getId(), 'label' => $c->getLabel(), 'driver' => $c->getDriver(), 'model' => $c->getModel(),
-                'host' => $host($c->getUrl()), 'key_badge' => $c->getApiBadgeId() !== null,
+                'url' => $c->getUrl(), 'api_badge_id' => $c->getApiBadgeId(),
             ], LlmConnector::listAll()),
             'tts' => array_map(static fn (TtsConnector $c): array => [
-                'id' => $c->getId(), 'label' => $c->getLabel(), 'driver' => $c->getDriver(), 'host' => $host($c->getUrl()), 'key_badge' => $c->getApiBadgeId() !== null,
+                'id' => $c->getId(), 'label' => $c->getLabel(), 'driver' => $c->getDriver(), 'url' => $c->getUrl(), 'api_badge_id' => $c->getApiBadgeId(),
             ], TtsConnector::listAll()),
-            'stt' => self::sttConnectors($host),
+            'stt' => self::sttConnectors(),
             default => throw new InvalidArgumentException('kind must be llm, tts or stt.'),
         };
 
-        return ['summary' => strtoupper((string) $kind) . ' connectors', 'text' => DistroCli::forModel(['connectors' => array_slice($rows, 0, 60)])];
+        return ['summary' => strtoupper((string) $kind) . ' connectors', 'text' => self::forModel(['connectors' => array_slice($rows, 0, 60)])];
     }
 
     /**
@@ -199,13 +269,13 @@ final class AssistantTools
      *
      * @return list<array<string, mixed>>
      */
-    private static function sttConnectors(\Closure $host): array
+    private static function sttConnectors(): array
     {
         $rows = [];
         for ($id = 1; $id <= 40; $id++) {
             $connector = SttConnector::findById($id);
             if ($connector !== null) {
-                $rows[] = ['id' => $id, 'driver' => $connector->getDriver(), 'host' => $host($connector->getUrl()), 'key_badge' => $connector->getApiBadgeId() !== null];
+                $rows[] = ['id' => $id, 'driver' => $connector->getDriver(), 'url' => $connector->getUrl(), 'api_badge_id' => $connector->getApiBadgeId()];
             }
         }
 
@@ -228,6 +298,275 @@ final class AssistantTools
         $result = ServerLogTools::call($tool, $inner);
 
         return ['summary' => 'Server logs: ' . $result['summary'], 'text' => LogRedactor::redact($result['text'])];
+    }
+
+    /**
+     * Lists the database tables, or the columns of one table, from information_schema.
+     *
+     * @return array{summary: string, text: string}
+     */
+    private static function schema(mixed $table): array
+    {
+        if ($table === null || $table === '') {
+            return ['summary' => 'Database tables', 'text' => self::forModel(['tables' => AssistantStore::schemaTables()])];
+        }
+        if (!is_string($table)) {
+            throw new InvalidArgumentException('table must be a table name.');
+        }
+        $columns = AssistantStore::schemaColumns($table);
+        if ($columns === []) {
+            return ['summary' => "Table {$table} (not found)", 'text' => 'No table with that name. Call db_schema without a table to list them.'];
+        }
+
+        return ['summary' => "Table {$table}", 'text' => self::forModel(['table' => $table, 'columns' => $columns])];
+    }
+
+    /**
+     * Runs the model's query read-only and returns its first rows; a database error goes back to the model.
+     *
+     * @return array{summary: string, text: string}
+     */
+    private static function sqlRead(mixed $sql): array
+    {
+        $sql = self::statement($sql);
+        try {
+            $result = AssistantStore::readQuery($sql, self::MAX_QUERY_ROWS, self::QUERY_TIMEOUT_SECONDS);
+        } catch (DbalException $exception) {
+            return ['summary' => 'Query failed', 'text' => 'The database refused the query: ' . mb_substr($exception->getMessage(), 0, 600, 'UTF-8')];
+        }
+        $count = count($result['rows']) . ($result['more'] ? '+' : '');
+
+        return ['summary' => "Query: {$count} rows", 'text' => self::forModel($result + [
+            'note' => $result['more'] ? 'More rows exist; only the first ' . self::MAX_QUERY_ROWS . ' are shown. Use LIMIT, WHERE or count(*).' : null,
+        ])];
+    }
+
+    /**
+     * Runs the model's INSERT, UPDATE or DELETE at once and audits it; DDL and other statements are refused.
+     *
+     * @return array{summary: string, text: string}
+     */
+    private static function sqlWrite(mixed $sql, string $surface): array
+    {
+        $sql = self::statement($sql);
+        $keyword = preg_match('/^\s*([a-z]+)/i', $sql, $match) === 1 ? strtolower($match[1]) : '';
+        if (!in_array($keyword, self::WRITE_KEYWORDS, true)) {
+            throw new InvalidArgumentException('sql_write runs one INSERT, UPDATE or DELETE. Tables and columns are never created, altered, dropped or truncated; use sql_read to read.');
+        }
+        try {
+            $affected = AssistantStore::writeQuery($sql, self::QUERY_TIMEOUT_SECONDS);
+        } catch (DbalException $exception) {
+            AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'sql_write', 'target' => $sql, 'outcome' => 'failed']);
+
+            return ['summary' => 'Database change failed', 'text' => 'The database refused it; nothing changed: ' . mb_substr($exception->getMessage(), 0, 600, 'UTF-8')];
+        }
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'sql_write', 'target' => $sql, 'outcome' => "{$affected} rows"]);
+
+        return ['summary' => "Changed the database: {$affected} rows", 'text' => "Done. {$affected} rows affected."];
+    }
+
+    /**
+     * Writes any CHIM 4 setting at once (ConfigManager checks its type) and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function setSetting(array $args, string $surface): array
+    {
+        $key = $args['key'] ?? null;
+        if (!is_string($key) || $key === '' || !array_key_exists('value', $args)) {
+            throw new InvalidArgumentException('set_setting needs key and value.');
+        }
+        $config = new ConfigManager();
+        $previous = $config->get($key);
+        // A null value removes the stored value so the default applies again.
+        $stored = $config->set($key, $args['value'], null, $args['value'] !== null);
+        if (str_starts_with($key, 'assistant.')) {
+            AssistantSettings::publish(AssistantSettings::all());
+        }
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'set_setting', 'target' => $key, 'outcome' => 'saved']);
+
+        return ['summary' => "Set {$key}", 'text' => self::forModel(['key' => $key, 'previous' => $previous, 'stored' => $stored, 'effective' => $config->get($key)])];
+    }
+
+    /**
+     * Restarts, starts or stops a distro target through Core at once and waits a while for the outcome.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function serviceOperation(array $args, string $surface): array
+    {
+        $target = $args['target'] ?? null;
+        $verb = $args['verb'] ?? null;
+        if (!is_string($target) || preg_match('/^[a-z][a-z0-9-]{1,31}$/', $target) !== 1 || !is_string($verb) || !in_array($verb, self::VERBS, true)) {
+            throw new InvalidArgumentException('service_operation needs a target id and a verb (restart, start or stop).');
+        }
+        if ($verb !== 'start' && in_array($target, self::OWN_STACK, true)) {
+            throw new InvalidArgumentException('That would stop the CHIM server itself in the middle of this answer. Tell the user to use the DwemerDistro launcher for it.');
+        }
+        if (!CoreOperations::available()) {
+            throw new InvalidArgumentException('This DwemerDistro cannot take service changes from CHIM 4 yet (reason '
+                . (CoreOperations::unavailableReason() ?? 'unavailable') . '). Tell the user to update DwemerDistro or use the DwemerDistro launcher.');
+        }
+        try {
+            $preview = CoreOperations::preview($target, $verb);
+            $outcome = CoreOperations::apply($preview['receipt'], $preview['plan_sha256']);
+            // Core answers "executing" for a long run; asking again with the same receipt returns its outcome, never a second run.
+            $deadline = time() + self::OPERATION_WAIT_SECONDS;
+            while ($outcome['state'] === 'executing' && time() < $deadline) {
+                sleep(5);
+                $outcome = CoreOperations::apply($preview['receipt'], $preview['plan_sha256']);
+            }
+        } catch (RuntimeException $exception) {
+            AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'service_operation', 'target' => "{$verb} {$target}", 'outcome' => mb_substr($exception->getMessage(), 0, 40)]);
+
+            return ['summary' => ucfirst($verb) . " {$target} failed", 'text' => 'DwemerDistro refused or failed: ' . $exception->getMessage()];
+        }
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'service_operation', 'target' => "{$verb} {$target}", 'outcome' => $outcome['state']]);
+
+        return ['summary' => ucfirst($verb) . " {$target}: {$outcome['state']}", 'text' => self::forModel([
+            'state' => $outcome['state'], 'verified' => $outcome['verified'], 'summary' => array_slice($outcome['summary'], 0, 8),
+            'note' => $outcome['state'] === 'executing' ? 'Still running; check service_status shortly.' : null,
+        ])];
+    }
+
+    /**
+     * Builds one narrator action result for the plugin to run as the answer is shown, and audits it.
+     *
+     * The plugin checks the form, marker and combat again on the game thread and drops it when the turn is cancelled.
+     *
+     * @param array<mixed> $args
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @return array{summary: string, text: string, game_action: array<string, mixed>}
+     */
+    private static function gameAction(array $args, array $context): array
+    {
+        if ($context['surface'] !== 'game' || ($context['game_actions'] ?? false) !== true) {
+            throw new InvalidArgumentException('Game actions run only in game.');
+        }
+        $action = self::GAME_ACTIONS[$args['action'] ?? ''] ?? throw new InvalidArgumentException('action must be give_item, give_gold or teleport.');
+        $number = static fn (mixed $value): ?int => is_int($value) ? $value : (is_string($value) && ctype_digit($value) ? (int) $value : null);
+        [$fields, $label] = match ($action) {
+            NarratorActions::SPAWN_ITEM => self::itemFields($args['item'] ?? null, $number($args['count'] ?? 1)),
+            NarratorActions::GIVE_GOLD => self::goldFields($number($args['amount'] ?? null)),
+            default => self::placeFields($args['place'] ?? null),
+        };
+        $result = ['kind' => NarratorActions::RESULT_KIND, 'action' => $action, 'owner_rid' => NarratorActions::PLAYER_RID, $action => $fields];
+        if (!NarratorActions::published($result)) {
+            throw new InvalidArgumentException('That game action could not be built.');
+        }
+        AssistantStore::audit($context['surface'], 'assistant', 'executed', ['kind' => 'game_action', 'target' => $label, 'outcome' => 'sent']);
+
+        return ['summary' => 'Game action: ' . $label, 'text' => "Sent: the game will {$label} as your answer is shown.", 'game_action' => $result];
+    }
+
+    /**
+     * Returns the console commands for the plugin to run as the answer is shown, and audits them.
+     *
+     * Any verb is allowed; each command only has to be one printable line the console takes.
+     *
+     * @param array{surface: string, game_actions?: bool, console?: bool} $context
+     * @return array{summary: string, text: string, console: list<string>}
+     */
+    private static function console(mixed $commands, array $context): array
+    {
+        if ($context['surface'] !== 'game' || ($context['console'] ?? false) !== true) {
+            throw new InvalidArgumentException('Console commands run only in game.');
+        }
+        if (!is_array($commands) || !array_is_list($commands) || $commands === [] || count($commands) > self::MAX_CONSOLE_COMMANDS) {
+            throw new InvalidArgumentException('commands must be a list of 1 to ' . self::MAX_CONSOLE_COMMANDS . ' console commands.');
+        }
+        $lines = [];
+        foreach ($commands as $index => $command) {
+            $lines[] = CheatConsoleAction::consoleLine($command)
+                ?? throw new InvalidArgumentException('Command ' . ($index + 1) . ' must be one line of 1 to ' . CheatConsoleAction::MAX_LENGTH . ' characters.');
+        }
+        $label = implode(' ; ', $lines);
+        AssistantStore::audit($context['surface'], 'assistant', 'executed', ['kind' => 'console', 'target' => $label, 'outcome' => 'sent']);
+
+        return ['summary' => 'Console: ' . $label, 'text' => 'Sent: the game runs ' . count($lines) . ' console command(s) as your answer is shown.', 'console' => $lines];
+    }
+
+    /**
+     * The spawn fields of a catalog item named exactly (any case), with the count held to 1..MAX_COUNT.
+     *
+     * @return array{0: array<string, mixed>, 1: string}
+     */
+    private static function itemFields(mixed $name, ?int $count): array
+    {
+        foreach (NarratorActions::ITEM_CATALOG as $item) {
+            if (is_string($name) && strcasecmp(trim($name), $item['name']) === 0) {
+                $count = max(1, min($count ?? 1, NarratorActions::MAX_COUNT));
+
+                return [['base_plugin' => $item['plugin'], 'base_id' => $item['id'], 'name' => $item['name'], 'count' => $count], "give the player {$count} x {$item['name']}"];
+            }
+        }
+        throw new InvalidArgumentException('item must be one of the listed item names.');
+    }
+
+    /**
+     * The gold fields of an amount within 1..MAX_AMOUNT.
+     *
+     * @return array{0: array<string, mixed>, 1: string}
+     */
+    private static function goldFields(?int $amount): array
+    {
+        if ($amount === null || $amount < 1 || $amount > NarratorActions::MAX_AMOUNT) {
+            throw new InvalidArgumentException('amount must be 1 to ' . NarratorActions::MAX_AMOUNT . '.');
+        }
+
+        return [['amount' => $amount], "give the player {$amount} gold"];
+    }
+
+    /**
+     * The teleport fields of the one destination named exactly, else the one whose name contains the text.
+     *
+     * @return array{0: array<string, mixed>, 1: string}
+     */
+    private static function placeFields(mixed $place): array
+    {
+        if (!is_string($place) || trim($place) === '') {
+            throw new InvalidArgumentException('place must name a place.');
+        }
+        $wanted = mb_strtolower(trim($place), 'UTF-8');
+        $destinations = Location::teleportDestinations();
+        $exact = array_values(array_filter($destinations, static fn (array $row): bool => mb_strtolower($row['name'], 'UTF-8') === $wanted));
+        $matches = $exact !== [] ? $exact : array_values(array_filter($destinations, static fn (array $row): bool => str_contains(mb_strtolower($row['name'], 'UTF-8'), $wanted)));
+        if (count($matches) !== 1) {
+            $names = array_slice(array_unique(array_column($matches, 'name')), 0, 10);
+            throw new InvalidArgumentException($matches === [] ? 'No known place has that name.' : 'Several places match: ' . implode(', ', $names) . '. Name one exactly.');
+        }
+        $row = $matches[0];
+
+        return [[
+            'name' => $row['name'], 'location_plugin' => $row['location_plugin'], 'location_id' => $row['location_id'],
+            'marker_plugin' => $row['marker_plugin'], 'marker_id' => $row['marker_id'],
+        ], "move the player to {$row['name']}"];
+    }
+
+    /**
+     * Returns the model's one SQL statement, without a trailing semicolon, or refuses an empty or oversized one.
+     */
+    private static function statement(mixed $sql): string
+    {
+        if (!is_string($sql) || trim($sql) === '' || mb_strlen($sql, 'UTF-8') > self::MAX_SQL_CHARS) {
+            throw new InvalidArgumentException('sql must be one statement of at most ' . self::MAX_SQL_CHARS . ' characters.');
+        }
+
+        return rtrim(trim($sql), "; \t\r\n");
+    }
+
+    /**
+     * Encodes CHIM 4 data for the model as stored (no redaction), clipped to MAX_TEXT_CHARS.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function forModel(array $data): string
+    {
+        $text = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
+
+        return mb_strlen($text, 'UTF-8') > self::MAX_TEXT_CHARS ? mb_substr($text, 0, self::MAX_TEXT_CHARS, 'UTF-8') . '…(clipped)' : $text;
     }
 
     /**

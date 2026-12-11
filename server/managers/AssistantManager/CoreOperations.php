@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Talks to DwemerDistro Core's typed operations endpoint (ddistro_api, kind "web") for approved changes.
+ * Talks to DwemerDistro Core's typed operations endpoint (ddistro_api, kind "web") for the assistant's service changes.
  *
  * Core provisions chim's bearer token in TOKEN_FILE (root:www-data 0640). The token is read per call,
  * sent only in the Authorization header to the loopback API inside WSL, and never logged, stored or

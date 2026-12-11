@@ -103,17 +103,13 @@ final class CheatConsoleAction
     /**
      * Returns the command to publish, or null when it may not be run.
      *
-     * The command is trimmed and must be one line of 1 to MAX_LENGTH characters, valid UTF-8 and free of control
-     * characters. Its verb, the first word after an optional "reference." prefix, must not be in BLOCKED_VERBS.
+     * The command must be a consoleLine() and its verb, the first word after an optional "reference." prefix, must
+     * not be in BLOCKED_VERBS.
      */
     public static function acceptCommand(mixed $value): ?string
     {
-        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $value) === 1) {
-            return null;
-        }
-        $command = trim($value);
-        $length = mb_strlen($command, 'UTF-8');
-        if ($length === 0 || $length > self::MAX_LENGTH) {
+        $command = self::consoleLine($value);
+        if ($command === null) {
             return null;
         }
         $verb = self::verb($command);
@@ -122,6 +118,21 @@ final class CheatConsoleAction
         }
 
         return $command;
+    }
+
+    /**
+     * Returns the trimmed command when it is one line of 1 to MAX_LENGTH characters, valid UTF-8 and free of control
+     * characters, else null. Any verb passes: the distro assistant's console tool uses this check alone.
+     */
+    public static function consoleLine(mixed $value): ?string
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $value) === 1) {
+            return null;
+        }
+        $command = trim($value);
+        $length = mb_strlen($command, 'UTF-8');
+
+        return $length === 0 || $length > self::MAX_LENGTH ? null : $command;
     }
 
     /**
