@@ -16,12 +16,6 @@
             <span class="hud-title">CHIM</span>
             <div class="status-icons">
                 <!-- Inline line icons drawn in the text colour, so they never depend on an emoji font. -->
-                <div class="status-icon" id="link-status" title="Server link">
-                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                        <path d="M3.5 12.5a6.4 6.4 0 0 1 0-9M12.5 3.5a6.4 6.4 0 0 1 0 9M5.6 10.4a3.4 3.4 0 0 1 0-4.8M10.4 5.6a3.4 3.4 0 0 1 0 4.8"/>
-                        <circle cx="8" cy="8" r="1.3"/>
-                    </svg>
-                </div>
                 <div class="status-icon" id="voice-status" title="Voice playing">
                     <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                         <path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/>
@@ -38,9 +32,7 @@
 
         <!-- Every fact keeps its label, so a dash or a colour is never the only signal. -->
         <dl class="facts">
-            <div class="fact"><dt>Server</dt><dd><span class="badge link-badge" id="link-badge"></span></dd></div>
             <div class="fact"><dt>Voice</dt><dd><span class="badge voice-badge" id="voice-badge"></span></dd></div>
-            <div class="fact" id="mic-fact" hidden><dt>Open mic</dt><dd><span class="badge mic-badge" id="mic-badge"></span></dd></div>
             <div class="fact"><dt>LLM mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
             <div class="fact fact-wide"><dt>Profile</dt><dd><span class="target-profile" id="target-profile"></span></dd></div>
         </dl>

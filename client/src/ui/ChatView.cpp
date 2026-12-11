@@ -875,6 +875,8 @@ namespace chim {
             // An NPC turn is newer than a narrator reading still waiting to start, as after a typed line.
             NarratorDialogue::retireBook("npc_turn");
             spdlog::info("chat_continue_speaking_queued");
+            // Like a sent line, the chat closes so the player watches the reply in the game; it is not reopened.
+            close();
         }
     }
 
@@ -1226,6 +1228,8 @@ namespace chim {
         readModelMode();
         // So is whether this place has a stored visual description: a capture may have stored one since.
         readVisualContext();
+        // And the standing scene note, which another opening or the server's page may have changed.
+        sendStandingNote("scene.note.read");
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
         // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
@@ -1316,6 +1320,18 @@ namespace chim {
             }
         } else if (action == "wait" || action == "halt") {
             onOrderCommand(action, token, argOriginEpoch);
+        } else if (action == "standingNoteSave" || action == "standingNoteClear") {
+            // The standing scene note of the opening's game. The chat stays open; the page shows the answer.
+            if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
+                setStatus("The game changed. Open the chat again to change the scene note.");
+                return;
+            }
+            const auto text = readText("text");
+            if (action == "standingNoteSave" && (text.empty() || text.size() > 500)) {
+                setStatus("Write a scene note of up to 500 bytes first.");
+                return;
+            }
+            sendStandingNote(action == "standingNoteSave" ? "scene.note.save" : "scene.note.clear", action == "standingNoteSave" ? text : std::string());
         } else if (action == "continue") {
             onContinue(token, argOriginEpoch, readText("page"), LoadEpoch::parseToken(readText("note")));
         } else if (action == "smartWait") {
@@ -1674,6 +1690,46 @@ namespace chim {
         }, session->localEpoch);
         if (!queued) {
             showVisualContext("unknown", name);
+        }
+    }
+
+    void ChatView::sendStandingNote(const char* argType, const std::string& argText) {
+        // One note per playthrough, kept until cleared. The page shows "loading" until the answer, and the answer
+        // counts only for this opening of this page load; a refusal keeps what the page holds.
+        const auto page = domGeneration;
+        const auto opening = openingSequence;
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto show = [](const char* argStatus, const nlohmann::json& argText, bool argDirector) {
+            callPage(SET_STANDING_NOTE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}, {"status", argStatus},
+                                                     {"text", argText}, {"director", argDirector}}
+                                                     .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        };
+        if (!session) {
+            show("error", nullptr, false);
+            return;
+        }
+        auto body = nlohmann::json{{"type", argType}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}};
+        if (!argText.empty()) {
+            body["text"] = argText;
+        }
+        const bool queued = ApiClient::get().post("/api/v1/dialogue/scene-note", body, [page, opening, show](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, opening, show, status = argResponse.status, answer = argResponse.body]() {
+                if (page != domGeneration || opening != openingSequence || !isOpen) {
+                    return;
+                }
+                const auto text = answer.is_object() ? answer.value("text", nlohmann::json()) : nlohmann::json();
+                const auto director = answer.is_object() ? answer.value("director", nlohmann::json()) : nlohmann::json();
+                if (status != 200 || answer.value("type", std::string()) != "scene.note" || !(text.is_null() || text.is_string()) ||
+                    !director.is_boolean()) {
+                    spdlog::info("chat_standing_note_failed status={}", status);
+                    show("error", nullptr, false);
+                    return;
+                }
+                show("ready", text.is_string() ? nlohmann::json(Text::limit(text.get<std::string>(), 500)) : nlohmann::json(), director.get<bool>());
+            });
+        }, session->localEpoch);
+        if (!queued) {
+            show("error", nullptr, false);
         }
     }
 

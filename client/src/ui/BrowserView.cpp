@@ -36,14 +36,10 @@ namespace chim {
             switch (argPage) {
             case BrowserView::Page::HOME:
                 return "/ui/";
-            case BrowserView::Page::REQUEST_LOGS:
-                return "/ui/?section=control&tab=requests";
             case BrowserView::Page::BACKGROUND_LIFE:
                 return "/ui/?section=roleplay&tab=backgroundlife";
             case BrowserView::Page::BACKGROUND_LIFE_HISTORY:
                 return "/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history";
-            case BrowserView::Page::DIARIES:
-                return "/ui/?section=roleplay&tab=diaries";
             case BrowserView::Page::QUEST_MANAGER:
                 return "/ui/?section=roleplay&tab=questgen";
             }

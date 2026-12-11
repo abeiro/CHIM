@@ -278,7 +278,8 @@ final class TypedChoice
             $criteria[$keys[$index]] = $option['description'];
         }
         if ($question->allowNone) {
-            $criteria[TypedChoiceParser::NONE] = 'None of the other options is right.';
+            // A question's own "none" text (when it abstains) decides better than a generic one.
+            $criteria[TypedChoiceParser::NONE] = $question->noneDescription ?? 'None of the other options is right.';
         }
         $probabilities = ($this->decide)(
             $question->contextJson,
@@ -341,7 +342,7 @@ final class TypedChoice
             $lines[] = "- {$keys[$index]}: {$option['description']}";
         }
         if ($question->allowNone) {
-            $lines[] = '- ' . TypedChoiceParser::NONE . ': none of the options above is right.';
+            $lines[] = '- ' . TypedChoiceParser::NONE . ': ' . ($question->noneDescription ?? 'none of the options above is right.');
         }
 
         return [

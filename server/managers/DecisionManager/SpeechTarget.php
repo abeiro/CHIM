@@ -122,6 +122,7 @@ final class SpeechTarget
             allowNone: true,
             timeoutMs: min($timeoutMs, self::MAX_TIMEOUT_MS),
             cancelWhen: $cancelWhen,
+            noneDescription: 'The line has no single clear addressee.',
         ));
 
         return $answer->isFromModel() ? ($offered[$answer->chosen] ?? null) : null;
