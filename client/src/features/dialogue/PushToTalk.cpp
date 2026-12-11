@@ -201,7 +201,7 @@ namespace chim {
         if (!toAssistant) {
             std::string problem;
             // Pinned, and limited to the group conversation's members like a typed line.
-            target = DialogueRequests::prepareTarget(problem, true, true);
+            target = DialogueRequests::prepareTarget(problem, true, true, true);
             if (!target) {
                 RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
                 return;
@@ -252,7 +252,7 @@ namespace chim {
         }
         std::string problem;
         // Pinned, and limited to the group conversation's members like a typed line.
-        const auto target = DialogueRequests::prepareTarget(problem, true, true);
+        const auto target = DialogueRequests::prepareTarget(problem, true, true, true);
         if (!target) {
             spdlog::info("open_mic_take_refused utterance={} reason=no_listener", argUtterance);
             return false;

@@ -63,6 +63,7 @@
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/actions/CastSpellCapture.h"
@@ -727,6 +728,8 @@ namespace chim {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                     });
+                    // Object NPCs of this save are registered again, before anything else unfinished is resent.
+                    ObjectNpcs::registerAll();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -941,6 +944,7 @@ namespace chim {
             // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
             if (!argEvent.loaded) {
                 NarratorDialogue::onObjectChanged(argEvent.formID, 0);
+                ObjectNpcs::onObjectChanged(argEvent.formID, 0);
             }
             const auto* tasks = SKSE::GetTaskInterface();
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
@@ -1000,6 +1004,7 @@ namespace chim {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
                 if (!event.isCellAttached) {
                     NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
+                    ObjectNpcs::onObjectChanged(event.movedRef->GetFormID(), 0);
                 }
             }
         });
@@ -1353,6 +1358,7 @@ namespace chim {
             ItemEvents::get().onContainerChanged(argEvent);
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
+            ObjectNpcs::onObjectChanged(0, argEvent.baseObj);
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());

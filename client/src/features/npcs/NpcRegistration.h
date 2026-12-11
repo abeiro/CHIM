@@ -73,6 +73,10 @@ namespace chim {
         // npc.add activation: "manual" when the player asked for it (the server then always activates).
         static constexpr auto ACTIVATION_FIELD = "activation";
         static constexpr auto MANUAL_ACTIVATION = "manual";
+        // npc.add fields of a world object the player turned into an NPC: kind "object" and its short biography.
+        static constexpr auto KIND_FIELD = "kind";
+        static constexpr auto OBJECT_KIND = "object";
+        static constexpr auto BIO_FIELD = "bio";
         // Top-level npc.add fields the server requires and echoes in every npc.add.result, also a
         // rejected or failed one. request_id is a new UUID for each attempt.
         static constexpr auto SESSION_FIELD = "session_id";
@@ -115,6 +119,11 @@ namespace chim {
         // The player asked to make argActor AI-driven (manual activation key, game thread): registers it if
         // needed and sends npc.add with activation "manual". Any kind of actor is accepted.
         static void activateManually(RE::Actor* argActor);
+
+        // Registers a world object the player turned into an NPC (game thread). argAgent carries the object's rid,
+        // plugin, base, the player's chosen name, kind "object", its biography and activation "manual". A new agent,
+        // or one known not to have reached the server, is sent now; returns whether npc.add was queued.
+        static bool registerObject(const Agent& argAgent);
 
         // Starts the worker that, every PERIODIC_CHECK_INTERVAL, queues periodicCheck on the game
         // thread. Call once, while the plugin loads.

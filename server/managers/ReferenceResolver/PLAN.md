@@ -315,4 +315,8 @@ Decisions taken for the open questions (revisit if they turn out wrong):
 5. The manifest contains only loaded plugins.
 6. Locations: `core_location`, resolved by `LocationReferenceResolver`
    (`../LocationManager/README.md`), registered in `createDefault()` since
-   2026-11-09. Objects: still open.
+   2026-11-09. Objects: still open as a reference type. Object NPCs (a world
+   object the player turned into an NPC, `npc.add` with `kind: "object"`) are
+   a deliberate exception: they resolve through the actor type and its
+   `core_npc_actor` link, because every NPC feature reads that link. See
+   `../NpcRegistration/README.md` section 6.

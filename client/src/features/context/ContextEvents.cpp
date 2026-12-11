@@ -12,6 +12,7 @@
 #include "core/Uuid.h"
 #include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/Subtitles.h"
@@ -551,6 +552,13 @@ namespace chim {
                 continue;
             }
             scannedWitnesses.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+        }
+        // Object NPCs within the same radius, or held, witness events too, so they remember what they heard.
+        for (const auto& object : ObjectNpcs::around(radius)) {
+            if (scannedWitnesses.size() >= WITNESS_LIMIT) {
+                break;
+            }
+            scannedWitnesses.push_back(object.rid);
         }
         return scannedWitnesses;
     }

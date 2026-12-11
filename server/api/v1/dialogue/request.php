@@ -8796,6 +8796,10 @@ function buildPromptMessages(
             static fn (mixed $row): bool => !is_array($row) || !in_array($row['name'] ?? null, $hiddenActions, true)
         ));
     }
+    // An object the player turned into an NPC can talk but never act, so it is offered no action at all.
+    if ($npcId !== null && Npc::isObject($npcId)) {
+        $offeredRows = [];
+    }
     // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
     if ($contextPayload !== null) {
         $turnInstructions = [];
