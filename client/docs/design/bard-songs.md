@@ -83,7 +83,11 @@ The existing pipeline takes the lyrics and the song audio and returns word timin
 ```
 
 - Samples are at **16 kHz** whatever the original audio rate: seconds = sample / 16000. The JSON does
-  not say so; adding `"sample_rate": 16000` would make it self-describing.
+  not say so, and the pipeline cannot be changed for now, so the rate goes in the **file name**: an
+  alignment file always starts with `16000` (for example `16000_<song>.json`). The server reads the
+  rate from that prefix and refuses a file without it, so a future pipeline with another rate only
+  needs another prefix.
+- The pipeline returns words only, no separated vocal stem.
 - `text` keeps the lyric lines (`\n`, blank line between stanzas); `words` is the same words in order,
   without punctuation.
 - Times are multiples of 1,280 samples (80 ms), the aligner's frame.
@@ -102,8 +106,9 @@ So the server turns it into the timeline below, never the DLL:
    line's start minus a short gap. Stanza breaks become `sections`.
 2. **Word windows:** a word runs from its start to the next word's start, capped (proposed 1.5 s),
    so one-frame words get their sung length and rests do not keep the mouth open.
-3. **Mouth closing in rests and long notes:** from `vocal_energy` of the vocal stem, not from the
-   word ends.
+3. **Mouth closing in rests and long notes:** from `vocal_energy`, not from the word ends. The
+   pipeline gives no vocal stem, so the server computes it: first the loudness of the whole mix
+   inside the word windows (cheap, rough), later a vocal separation step of its own if needed.
 4. **Visemes:** phonemes per word (English dictionary first, as `language` says), consonants short at
    the word edges and the vowel holding the rest of the window, which is what singing looks like.
 
@@ -244,7 +249,7 @@ New `src/features/songs/SongPerformance`, separate from `SpeakerManager`'s line 
 ## Open questions
 
 1. Where the alignment pipeline runs (in the distro, another machine, GPU needs) and how the worker
-   calls it. Can it also return the separated vocal stem, for `vocal_energy`?
+   calls it. The pipeline itself stays as it is.
 2. Which music generator (local or API) and the expected time per song.
 3. Lyrics language: English only at first? Phoneme-to-viseme mapping depends on it.
 4. What happens if the player talks to the bard mid-song: the song continues and the bard does not
