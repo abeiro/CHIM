@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ServerStatus;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\LegacyMigrationNames;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Memory;
@@ -311,11 +312,27 @@ final class ServerStatus
      * Compares the Doctrine migrations in core/dbmanager/migrations with the ones the database has run.
      *
      * It only reads: a database that never ran a migration reports all of them as pending.
+     * A database that comes from chevo, with its migrations recorded under the old
+     * Chevo\Migrations names, is reported on its own line instead of as hundreds of
+     * pending migrations, because running the migrations only renames those rows.
      * Returns true when none is pending.
      */
     private function checkMigrations(): bool
     {
         try {
+            $oldNames = LegacyMigrationNames::countOld(Database::getEntityManager()->getConnection());
+            if ($oldNames > 0) {
+                $this->add(
+                    'Database',
+                    'Migrations',
+                    self::PENDING,
+                    "{$oldNames} applied migrations are still recorded under chevo's names (Chevo\\Migrations).",
+                    'Run the migrations: they rename those rows to Chim\\Migrations first, so none of them runs again.',
+                    ['label' => 'Run migrations', 'url' => '?run=migrations']
+                );
+
+                return false;
+            }
             $factory = self::migrationsFactory();
             $calculator = $factory->getMigrationStatusCalculator();
             $pending = [];
@@ -377,7 +394,9 @@ final class ServerStatus
      * Runs every pending Doctrine migration, as "doctrine-migrations migrate" does, and returns their names.
      *
      * It follows core/dbmanager/migrations.php, so all of them run in one
-     * transaction and a failure leaves the database as it was.
+     * transaction and a failure leaves the database as it was. A database that
+     * comes from chevo first gets its applied migrations renamed from
+     * Chevo\Migrations to Chim\Migrations, so they are not run again.
      *
      * @return list<string>
      * @throws Throwable When the database cannot be reached or a migration fails.
@@ -387,6 +406,7 @@ final class ServerStatus
         require_once self::AUTOLOAD_FILE;
         try {
             Database::boot();
+            LegacyMigrationNames::rename(Database::getEntityManager()->getConnection());
             $factory = self::migrationsFactory();
             $factory->getMetadataStorage()->ensureInitialized();
 
