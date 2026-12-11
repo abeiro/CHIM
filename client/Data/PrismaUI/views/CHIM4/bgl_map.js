@@ -1,6 +1,6 @@
-/* Background Life map: a Canvas 2D view of Skyrim with one pin per roster NPC and the places of the
-   load order the player has discovered, and a local map of each discovered city and town. NPCs are
-   drawn wherever they are, discovered or not. CHIM ships no map image: every picture on the map comes
+/* Background Life map: a Canvas 2D view of Skyrim with one pin per roster NPC and every place of the
+   load order, and a local map of each city and town. Places the player has not discovered are drawn
+   dimmed, as the game's own world map greys them. NPCs are drawn wherever they are. CHIM ships no map image: every picture on the map comes
    from the player's own game.
    World view: wheel zooms around the cursor, dragging pans, Fit shows the whole map. Capitals are
    always shown, towns from 1.4 times the fitted zoom and other places from 2.5 times; their names
@@ -37,6 +37,8 @@
     var MAX_ZOOM = 8;
     // Zooms, as multiples of the fitted map, from which towns, other places and their names appear.
     var DETAIL = {town: 1.4, place: 2.5, label: 3.2};
+    // Opacity of the pin of a place the player has not discovered.
+    var UNDISCOVERED_ALPHA = 0.5;
     // How far an arrow key pans and how much one wheel notch or +/- zooms.
     var PAN_STEP = 80;
     var ZOOM_STEP = 1.25;
@@ -814,8 +816,13 @@
                 if (at.x < -40 || at.y < -40 || at.x > width + 40 || at.y > height + 40) { return; }
                 var r = 2.5;
                 if (marker.kind === 'capital') { r = 5; } else if (marker.kind === 'town') { r = 3.5; }
+                // An undiscovered place is drawn dimmed, with its name in the place colour.
+                if (!marker.discovered) { context.globalAlpha = UNDISCOVERED_ALPHA; }
                 dot(at.x, at.y, r, marker.kind === 'place' ? palette.place : palette.gold);
-                if (marker.kind !== 'place' || zoom >= DETAIL.label) { labels[marker.kind].push({text: marker.name, x: at.x, y: at.y, r: r}); }
+                context.globalAlpha = 1;
+                if (marker.kind !== 'place' || zoom >= DETAIL.label) {
+                    labels[marker.kind].push({text: marker.name, x: at.x, y: at.y, r: r, color: marker.discovered ? palette.text : palette.place});
+                }
             });
             towns.forEach(function (entry) {
                 if (!shown(entry.capital ? 'capital' : 'town')) { return; }
@@ -827,9 +834,9 @@
             // NPC names first, then capitals, towns and other places, each clear of the pins and earlier names.
             var taken = pinBoxes();
             groups.forEach(function (group) { placeLabel(labelOf(group), group.x, group.y, group.r, '600 13px "Segoe UI", sans-serif', palette.gold, taken); });
-            labels.capital.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '600 14px "Segoe UI", sans-serif', palette.text, taken); });
-            labels.town.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '600 12px "Segoe UI", sans-serif', palette.text, taken); });
-            labels.place.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '12px "Segoe UI", sans-serif', palette.text, taken); });
+            labels.capital.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '600 14px "Segoe UI", sans-serif', label.color, taken); });
+            labels.town.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '600 12px "Segoe UI", sans-serif', label.color, taken); });
+            labels.place.forEach(function (label) { placeLabel(label.text, label.x, label.y, label.r, '12px "Segoe UI", sans-serif', label.color, taken); });
         }
 
         function drawTown() {
@@ -1458,7 +1465,7 @@
             });
         }
 
-        // The discovered markers and towns of the map shown; a place without a map field is Skyrim's.
+        // Every marker and town of the map shown, discovered or not; a place without a map field is Skyrim's.
         function placePlaces() {
             var order = {place: 0, town: 1, capital: 2};
             var world = shownWorld();
@@ -1468,15 +1475,15 @@
                 towns = [];
                 return;
             }
-            markers = allPlaces.markers.filter(function (marker) { return marker.discovered && here(marker); }).map(function (marker) {
-                return {name: marker.name, kind: marker.kind, point: project(marker.x, marker.y)};
+            markers = allPlaces.markers.filter(here).map(function (marker) {
+                return {name: marker.name, kind: marker.kind, discovered: marker.discovered, point: project(marker.x, marker.y)};
             }).filter(function (marker) {
                 return marker.point.x >= 0 && marker.point.x <= MAP.width && marker.point.y >= 0 && marker.point.y <= MAP.height;
             }).sort(function (a, b) {
                 // Capitals are drawn last, so their pins sit on top.
                 return order[a.kind] - order[b.kind];
             });
-            towns = prepareTowns(allPlaces.towns.filter(function (entry) { return entry.discovered && here(entry); }));
+            towns = prepareTowns(allPlaces.towns.filter(here));
         }
 
         // Shows another map: its frame, terrain grid and places, at the fitted zoom.
@@ -1593,8 +1600,8 @@
                 return {maps: maps.map(function (entry) { return entry.id; }), shown: shownMap ? shownMap.id : null, world: shownWorld()};
             },
             // Replaces the places: {markers: [{name, kind, x, y, discovered}], towns: [{name, capital, discovered, x, y,
-            // buildings: [{name, x, y, doors}]}]}. Only discovered places are kept; a town that is not hides its
-            // pin and its local map, and an open one goes back to the world.
+            // buildings: [{name, x, y, doors}]}]}. Every place is kept; a town that is gone from the new list
+            // takes its local map with it, and an open one goes back to the world.
             setPlaces: function (places) {
                 allPlaces = places;
                 placePlaces();

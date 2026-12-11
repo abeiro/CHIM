@@ -28,6 +28,8 @@
                 <img class="master-menu-icon" src="images/chim-icon.png" alt="">
                 <span id="master-menu-title">CHIM</span>
             </h1>
+            <!-- CHIM 4: whether the plugin is connected to the CHIM server, under the title. -->
+            <p id="master-menu-server" class="master-menu-server" role="status"></p>
             <button type="button" id="menu-close" class="close-btn" aria-label="Close menu"
                     title="Close (Esc)" data-help-id="close-help">&times;</button>
         </header>
@@ -52,10 +54,8 @@
                                 aria-describedby="interact-help" data-help-id="interact-help">Interact</button>
                     </div>
                     <!-- Reading and server pages, in the original's order. Background Life is CHIM's own page;
-                         Diaries and AI Quest Manager open the server's own pages in the Server browser. -->
+                         Diaries are CHIM's own reading page; AI Quest Manager opens the server's own page in the Server browser. -->
                     <div class="secondary-actions-row">
-                        <button type="button" class="setting-btn" id="history-button" aria-describedby="history-help"
-                                data-help-id="history-help">Conversation history</button>
                         <button type="button" class="setting-btn" id="diaries-button" aria-describedby="diaries-help"
                                 data-help-id="diaries-help">Diaries</button>
                         <button type="button" class="setting-btn" id="background-life-button"
@@ -64,8 +64,6 @@
                                 aria-describedby="quest-manager-help" data-help-id="quest-manager-help">AI Quest Manager</button>
                         <button type="button" class="setting-btn" id="browser-home-button"
                                 aria-describedby="browser-home-help" data-help-id="browser-home-help">Server home</button>
-                        <button type="button" class="setting-btn" id="request-logs-button"
-                                aria-describedby="request-logs-help" data-help-id="request-logs-help">Request logs</button>
                     </div>
                     <!-- CHIM 4: the passive displays together on one row, each saying On or Off. -->
                     <div class="displays-block">
@@ -105,12 +103,10 @@
         <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
         <div class="visually-hidden">
             <p id="chat-help">Open CHIM Chat to type a line</p>
-            <p id="history-help">Read public conversation history for the loaded game</p>
-            <p id="diaries-help">Read and request NPC diaries on the server's Diaries page</p>
+            <p id="diaries-help">Read the diaries NPCs have written in the loaded game</p>
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
             <p id="quest-manager-help">Generate and manage AI quests on the server's AI Quest Manager page</p>
             <p id="browser-home-help">Open the CHIM server home page</p>
-            <p id="request-logs-help">Read the server's request logs</p>
             <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
             <p id="actions-help">Open CHIM Actions</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>

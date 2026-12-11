@@ -2409,15 +2409,16 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
                 purpose: 'event_comment.speaker',
                 instruction: $overheard
                     ? 'A companion of the player overheard this. Decide which companion, if any, would naturally add one brief remark. '
-                        . 'Choose none when the talk is ordinary background chatter nobody would react to.'
+                        . 'Choose none for ordinary background chatter.'
                     : 'Decide which of these characters, if any, would naturally say one brief remark to the player about this right now. '
-                        . 'Choose none unless a remark would feel natural for that character; most moments need no comment.',
+                        . 'Choose none when the event is mundane or nobody here has a reason to react.',
                 context: $context,
                 options: $options,
                 fallback: ChoiceQuestion::NONE,
                 allowNone: true,
                 timeoutMs: 2500,
                 meta: ['chain_id' => $input['chain_id']],
+                noneDescription: 'Nobody here would naturally comment on this.',
             ));
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'DialogueApi', 'Event comment decision failed (' . $exception::class . ').');
@@ -8795,6 +8796,10 @@ function buildPromptMessages(
             $offeredRows,
             static fn (mixed $row): bool => !is_array($row) || !in_array($row['name'] ?? null, $hiddenActions, true)
         ));
+    }
+    // An object the player turned into an NPC can talk but never act, so it is offered no action at all.
+    if ($npcId !== null && Npc::isObject($npcId)) {
+        $offeredRows = [];
     }
     // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
     if ($contextPayload !== null) {

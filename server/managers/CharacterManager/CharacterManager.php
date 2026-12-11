@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcDataKeys;
 use Chim\Managers\FactionManager\NpcFactions;
@@ -47,6 +48,8 @@ final class CharacterManager implements CharacterManagerInterface
             'name' => $npc->getCanonicalName(),
             // Sex and race in words, as the game registered the NPC's actor; '' when unknown.
             'identity' => ActorIdentity::forCharacter($characterId),
+            // A world object the player turned into an NPC: it can talk but cannot move or act.
+            'is_object' => ($npc->getMetadata()['kind'] ?? null) === NpcDAO::OBJECT_KIND,
             // Authored texts plus, while the Dynamic profile flag is set, what the dynamic-biography worker generated.
             ...$npc->getPromptProfileTexts($includeAuthoredSkills),
             'equipment' => [

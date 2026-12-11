@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window (page version 35). While the game has the keyboard only the Recent Context viewer shows, at the
+    CHIM 4 chat window (page version 39). While the game has the keyboard only the Recent Context viewer shows, at the
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
     tabs on the window's edges, the title bar buttons, Ctrl+[ and Ctrl+]; each keeps the state it was last left in.
-    The Scene drawer (left) is about who is here: the target, the group conversation, the NPC's Profile menu, Add
-    BGL and Wait Here. The Advanced drawer (right) holds the server settings (LLM Model, Rechat Mode, Vanilla
-    Dialogue), the private narrator, the window position and the two risky actions, Delete Events and Halt AI
-    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note, Cancel reply
-    and Clear Text. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
+    The Scene drawer (left) is about who is here: the target, the NPCs and Narrator tabs (the group conversation; the
+    narrators to talk to and Manage narrators), the NPC's Profile menu, Add BGL and Wait Here. The Advanced drawer
+    (right) holds the server settings (LLM Model, Rechat Mode, Vanilla Dialogue), the window position and the two risky actions, Delete Events and Halt AI
+    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note and Cancel
+    reply. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
     and Add BGL); the element IDs are part of their wiring.
 -->
 <html lang="en">
@@ -53,21 +53,132 @@
                 <div class="chat-drawer-body">
                     <section class="chat-drawer-section" aria-labelledby="chat-targets-label">
                         <div id="chat-targets-label" class="chatbox-control-label">Who answers</div>
+                        <!-- CHIM 4 addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
+                             full narrator editor stays behind Manage narrators. -->
+                        <div class="chatbox-target-tabs" role="tablist" aria-label="Who answers">
+                            <button id="chat-tab-npcs" class="chatbox-target-tab" type="button" role="tab" aria-selected="true" aria-controls="chat-tabpanel-npcs">NPCs</button>
+                            <button id="chat-tab-narrator" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-narrator" tabindex="-1">Narrator</button>
+                        </div>
                         <div class="chatbox-target-item active" aria-label="Current target">
                             <span class="chatbox-target-meta">
                                 <span id="chat-target-rail" class="chatbox-target-name">No target</span>
                             </span>
                             <span class="chatbox-target-distance">Current</span>
                         </div>
-                        <!-- CHIM 4 addition: the group conversation. Each nearby NPC is a toggle button; chat.js fills the list. -->
+                        <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
+                        <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
+                             added, the members are listed with Add people and End beside them. chat.js fills the list. -->
                         <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
                             <div class="chatbox-group-header">
                                 <div id="chat-group-label" class="chatbox-control-label" tabindex="-1">Group conversation</div>
                                 <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
                             </div>
+                            <div class="chatbox-group-actions">
+                                <button id="chat-group-start" class="focus-btn" type="button">Start group conversation</button>
+                                <button id="chat-group-add" class="focus-btn" type="button" aria-expanded="false" hidden>Add people</button>
+                                <button id="chat-group-end" class="focus-btn" type="button" hidden>End group</button>
+                            </div>
                             <ul id="chat-group-list" class="chatbox-group-list"></ul>
                             <p id="chat-group-more" class="chatbox-group-more" aria-hidden="true" hidden>Scroll for more &#9662;</p>
                             <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
+                        </div>
+                        </div>
+                        <div id="chat-tabpanel-narrator" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-narrator" hidden>
+                            <ul id="chat-narrator-list" class="chatbox-group-list" aria-label="Narrators"></ul>
+                            <p id="chat-narrator-note" class="chatbox-target-empty">Load a game to talk to a narrator.</p>
+                            <div class="chatbox-profile-inline">
+                                <div id="narrator-toggle-label" class="chatbox-control-label">Manage narrators</div>
+                                <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Create, edit, select or retire narrators, pair the web editor and read the transcript">
+                                    <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
+                                    <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
+                                    <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
+                                </button>
+                            </div>
+                            <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
+                            <div id="narrator-panel" class="chatbox-profile-menu" role="group" aria-labelledby="narrator-panel-title narrator-panel-eyebrow" hidden>
+                                <div class="profile-menu-header">
+                                    <div>
+                                        <div id="narrator-panel-eyebrow" class="profile-menu-eyebrow">CHIM 4 extension</div>
+                                        <div id="narrator-panel-title" class="profile-menu-target">Private narrator</div>
+                                        <div id="narrator-panel-slot" class="profile-menu-slot">No narrator selected</div>
+                                    </div>
+                                    <button id="narrator-close" class="profile-menu-close" type="button" aria-label="Close private narrator" title="Close (Esc)">&times;</button>
+                                </div>
+
+                                <div class="profile-menu-section">
+                                    <p id="narrator-automatic" class="narrator-web-note" role="note" hidden></p>
+                                    <div class="narrator-actions">
+                                        <button type="button" id="narrator-target" class="focus-btn focus-btn-compact">Talk to narrator</button>
+                                        <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
+                                    </div>
+                                </div>
+
+                                <!-- CHIM 4 addition: pairing with the local web editor and the player's approval of an edit it staged.
+                                     Nothing here applies on its own; Approve and Decline answer only the edit shown in this opening. -->
+                                <section id="narrator-web" class="profile-menu-section narrator-web" aria-labelledby="narrator-web-title" data-busy="false">
+                                    <div class="narrator-web-header">
+                                        <div id="narrator-web-title" class="profile-menu-label">Local web editor</div>
+                                        <button type="button" id="narrator-web-refresh" class="focus-btn focus-btn-compact" title="Check the pairing and any staged edit again">Refresh</button>
+                                    </div>
+                                    <p id="narrator-web-status" class="narrator-web-status" role="status" aria-live="polite" tabindex="-1">Load a game to pair the web editor.</p>
+                                    <form id="narrator-web-pair" class="narrator-web-pair" autocomplete="off" hidden>
+                                        <label class="profile-menu-label">Pairing code
+                                            <input id="narrator-web-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" aria-describedby="narrator-web-code-note">
+                                        </label>
+                                        <p id="narrator-web-code-note" class="narrator-web-note">Paste or type the code the web editor on this computer shows, then press Pair. The code is sent once and cleared.</p>
+                                        <div class="narrator-actions">
+                                            <button type="submit" id="narrator-web-pair-button" class="focus-btn focus-btn-compact">Pair</button>
+                                            <button type="button" id="narrator-web-clear" class="focus-btn focus-btn-compact">Clear code</button>
+                                        </div>
+                                    </form>
+                                    <div id="narrator-web-paired" class="narrator-actions" hidden>
+                                        <button type="button" id="narrator-web-unpair" class="focus-btn focus-btn-compact">Unpair</button>
+                                    </div>
+                                    <div id="narrator-web-review" class="narrator-web-review" role="group" aria-labelledby="narrator-web-review-title" aria-describedby="narrator-web-review-expiry" hidden>
+                                        <div id="narrator-web-review-title" class="profile-menu-label">Staged web edit</div>
+                                        <p id="narrator-web-review-current" class="narrator-web-note"></p>
+                                        <p id="narrator-web-review-expiry" class="narrator-web-note"></p>
+                                        <dl id="narrator-web-review-values" class="narrator-web-values"></dl>
+                                        <div class="narrator-actions">
+                                            <button type="button" id="narrator-web-approve" class="focus-btn focus-btn-compact focus-btn-primary">Approve edit</button>
+                                            <button type="button" id="narrator-web-decline" class="focus-btn focus-btn-compact focus-btn-danger">Decline edit</button>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <form id="narrator-form" class="profile-menu-section narrator-form">
+                                    <div class="narrator-definition-controls">
+                                        <label class="profile-menu-label">Definition <select id="narrator-definition" class="profile-menu-select"></select></label>
+                                        <button type="button" id="narrator-new" class="focus-btn focus-btn-compact">New narrator</button>
+                                    </div>
+                                    <label class="profile-menu-label">Name <input id="narrator-name" required maxlength="120"></label>
+                                    <label class="profile-menu-label">Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
+                                    <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
+                                    <label class="profile-menu-label">Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
+                                    <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
+                                    <div class="narrator-actions">
+                                        <button type="submit" class="focus-btn focus-btn-compact">Save definition</button>
+                                        <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Select narrator</button>
+                                        <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
+                                        <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk to this object</button>
+                                    </div>
+                                    <!-- Retire asks here, never in a browser dialog. Its history stays on the server and older saves keep it. -->
+                                    <div id="narrator-retire-confirm" class="narrator-web-review" role="group" aria-labelledby="narrator-retire-question" hidden>
+                                        <p id="narrator-retire-question" class="narrator-web-note"></p>
+                                        <div class="narrator-actions">
+                                            <button type="button" id="narrator-retire-yes" class="focus-btn focus-btn-compact focus-btn-danger">Retire</button>
+                                            <button type="button" id="narrator-retire-no" class="focus-btn focus-btn-compact">Keep</button>
+                                        </div>
+                                    </div>
+                                </form>
+
+                                <div class="profile-menu-section">
+                                    <div id="narrator-history-label" class="profile-menu-label">Private transcript</div>
+                                    <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Private narrator transcript"></div>
+                                </div>
+                            </div>
                         </div>
                     </section>
                     <section class="chat-drawer-section" aria-labelledby="profile-toggle-label">
@@ -135,6 +246,8 @@
                         <span class="chat-target-dot" aria-hidden="true"></span>
                         <span id="chat-target" class="target-name no-target">No target</span>
                     </span>
+                    <!-- Continue Speaking sits beside who answers: the NPC goes on talking and the chat closes. -->
+                    <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
                     <span class="chat-header-spacer"></span>
                     <button id="chat-scene-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene drawer (Ctrl+[)">&#9664; Scene</button>
                     <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
@@ -255,13 +368,13 @@
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
                         <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
                     </div>
-                    <!-- CHIM 4 addition: a public Director scene note, written in its own box so a message or a private
-                         narrator draft is never posted by it. Opened by the Scene Note button; Post is the only way to send it. -->
+                    <!-- CHIM 4 addition: the standing scene note, one public line every NPC of this game reads until it is
+                         cleared. A small popout opened by the Scene Note button: Save keeps it, Clear removes it. -->
                     <section id="scene-note" class="scene-note" aria-labelledby="scene-note-title" hidden>
                         <div class="scene-note-header">
-                            <span id="scene-note-title" class="scene-note-title">Public scene note</span>
+                            <span id="scene-note-title" class="scene-note-title">Scene note</span>
                         </div>
-                        <p id="scene-note-audience" class="scene-note-audience">Every eligible NPC in this loaded game can see this note for five minutes.</p>
+                        <p id="scene-note-audience" class="scene-note-audience">Every NPC in this game reads this note until you clear it.</p>
                         <textarea
                             id="scene-note-input"
                             class="scene-note-input"
@@ -271,15 +384,15 @@
                             aria-describedby="scene-note-audience scene-note-hint"
                             spellcheck="true"></textarea>
                         <div class="scene-note-actions">
-                            <button id="scene-note-post" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Post scene note</button>
+                            <button id="scene-note-save" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Save</button>
+                            <button id="scene-note-clear" class="focus-btn focus-btn-compact" type="button">Clear</button>
                             <button id="scene-note-close" class="focus-btn focus-btn-compact" type="button">Close</button>
-                            <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter posts. Esc closes.</span>
+                            <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter saves. Esc closes.</span>
                         </div>
                         <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
                     </section>
                     <!-- One quiet row: what you do most besides talking. More holds the rest of the chat actions. -->
                     <div class="focus-chatbox-actions chat-toolbar">
-                        <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
                         <!-- The original Soulgaze menu: Capture Visual Description, Update Targeted NPC Portrait and Describe
                              Scene. The dot is filled when the current location has a stored visual description, a hollow ring
                              when it has none, and dim while the server has not said. chat.js enables each action only when
@@ -298,12 +411,11 @@
                             </div>
                         </div>
                         <div class="chat-more">
-                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-more-menu" aria-label="More chat actions" title="More: Direct, Scene Note, Cancel reply, Clear Text"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
+                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-more-menu" aria-label="More chat actions" title="More: Direct, Scene Note, Cancel reply"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
                             <div id="chat-more-menu" class="chat-more-menu" role="group" aria-label="More chat actions" hidden>
                                 <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
-                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
+                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a scene note every NPC in this game reads until you clear it">Scene Note</button>
                                 <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
-                                <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
                             </div>
                         </div>
                         <span class="chat-header-spacer"></span>
@@ -375,102 +487,18 @@
                     <div id="assistant-block" class="focus-chatbox-capture-controls" hidden>
                         <button type="button" id="assistant-target" class="focus-btn focus-btn-compact" title="Ask out of character for help with CHIM and DwemerDistro (? at the start of a line)">Talk to the assistant</button>
                     </div>
-                    <details class="chat-fold" data-fold="narrator">
-                        <summary><span class="chatbox-control-label">Private narrator</span><span class="chat-fold-summary" id="chat-fold-narrator"></span></summary>
+                    <!-- CHIM 4 addition: turns the single object aimed at when the chat opened into a real NPC (page version 37). -->
+                    <details class="chat-fold" data-fold="object-npc">
+                        <summary><span class="chatbox-control-label">Make this an NPC</span></summary>
                         <div class="chat-fold-body">
-                            <div class="chatbox-profile-inline">
-                                <div id="narrator-toggle-label" class="chatbox-control-label">Private narrator</div>
-                                <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Open the CHIM 4 private narrator">
-                                    <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
-                                    <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
-                                    <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
-                                </button>
-                            </div>
-                            <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
-                            <div id="narrator-panel" class="chatbox-profile-menu" role="group" aria-labelledby="narrator-panel-title narrator-panel-eyebrow" hidden>
-                                <div class="profile-menu-header">
-                                    <div>
-                                        <div id="narrator-panel-eyebrow" class="profile-menu-eyebrow">CHIM 4 extension</div>
-                                        <div id="narrator-panel-title" class="profile-menu-target">Private narrator</div>
-                                        <div id="narrator-panel-slot" class="profile-menu-slot">No narrator selected</div>
-                                    </div>
-                                    <button id="narrator-close" class="profile-menu-close" type="button" aria-label="Close private narrator" title="Close (Esc)">&times;</button>
+                            <form id="object-npc-form" class="profile-menu-section narrator-form" autocomplete="off">
+                                <label class="profile-menu-label">Name <input id="object-npc-name" required maxlength="120"></label>
+                                <label class="profile-menu-label">Short bio <textarea id="object-npc-bio" maxlength="2000" rows="3"></textarea></label>
+                                <p class="narrator-web-note">Aim at one object, then open chat. The name cannot be changed later.</p>
+                                <div class="narrator-actions">
+                                    <button type="submit" class="focus-btn focus-btn-compact">Make this an NPC</button>
                                 </div>
-
-                                <div class="profile-menu-section">
-                                    <p id="narrator-automatic" class="narrator-web-note" role="note" hidden></p>
-                                    <div class="narrator-actions">
-                                        <button type="button" id="narrator-target" class="focus-btn focus-btn-compact">Talk to narrator</button>
-                                        <button type="button" id="narrator-comment" class="focus-btn focus-btn-compact">Comment on this scene</button>
-                                    </div>
-                                </div>
-
-                                <!-- CHIM 4 addition: pairing with the local web editor and the player's approval of an edit it staged.
-                                     Nothing here applies on its own; Approve and Decline answer only the edit shown in this opening. -->
-                                <section id="narrator-web" class="profile-menu-section narrator-web" aria-labelledby="narrator-web-title" data-busy="false">
-                                    <div class="narrator-web-header">
-                                        <div id="narrator-web-title" class="profile-menu-label">Local web editor</div>
-                                        <button type="button" id="narrator-web-refresh" class="focus-btn focus-btn-compact" title="Check the pairing and any staged edit again">Refresh</button>
-                                    </div>
-                                    <p id="narrator-web-status" class="narrator-web-status" role="status" aria-live="polite" tabindex="-1">Load a game to pair the web editor.</p>
-                                    <form id="narrator-web-pair" class="narrator-web-pair" autocomplete="off" hidden>
-                                        <label class="profile-menu-label">Pairing code
-                                            <input id="narrator-web-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" aria-describedby="narrator-web-code-note">
-                                        </label>
-                                        <p id="narrator-web-code-note" class="narrator-web-note">Paste or type the code the web editor on this computer shows, then press Pair. The code is sent once and cleared.</p>
-                                        <div class="narrator-actions">
-                                            <button type="submit" id="narrator-web-pair-button" class="focus-btn focus-btn-compact">Pair</button>
-                                            <button type="button" id="narrator-web-clear" class="focus-btn focus-btn-compact">Clear code</button>
-                                        </div>
-                                    </form>
-                                    <div id="narrator-web-paired" class="narrator-actions" hidden>
-                                        <button type="button" id="narrator-web-unpair" class="focus-btn focus-btn-compact">Unpair</button>
-                                    </div>
-                                    <div id="narrator-web-review" class="narrator-web-review" role="group" aria-labelledby="narrator-web-review-title" aria-describedby="narrator-web-review-expiry" hidden>
-                                        <div id="narrator-web-review-title" class="profile-menu-label">Staged web edit</div>
-                                        <p id="narrator-web-review-current" class="narrator-web-note"></p>
-                                        <p id="narrator-web-review-expiry" class="narrator-web-note"></p>
-                                        <dl id="narrator-web-review-values" class="narrator-web-values"></dl>
-                                        <div class="narrator-actions">
-                                            <button type="button" id="narrator-web-approve" class="focus-btn focus-btn-compact focus-btn-primary">Approve edit</button>
-                                            <button type="button" id="narrator-web-decline" class="focus-btn focus-btn-compact focus-btn-danger">Decline edit</button>
-                                        </div>
-                                    </div>
-                                </section>
-
-                                <form id="narrator-form" class="profile-menu-section narrator-form">
-                                    <div class="narrator-definition-controls">
-                                        <label class="profile-menu-label">Definition <select id="narrator-definition" class="profile-menu-select"></select></label>
-                                        <button type="button" id="narrator-new" class="focus-btn focus-btn-compact">New narrator</button>
-                                    </div>
-                                    <label class="profile-menu-label">Name <input id="narrator-name" required maxlength="120"></label>
-                                    <label class="profile-menu-label">Personality <textarea id="narrator-personality" maxlength="4000" rows="2"></textarea></label>
-                                    <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
-                                    <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
-                                    <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
-                                    <label class="profile-menu-label">Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
-                                    <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
-                                    <div class="narrator-actions">
-                                        <button type="submit" class="focus-btn focus-btn-compact">Save definition</button>
-                                        <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Select narrator</button>
-                                        <button type="button" id="narrator-retire" class="focus-btn focus-btn-compact focus-btn-danger" hidden>Retire</button>
-                                        <button type="button" id="narrator-talk-object" class="focus-btn focus-btn-compact">Talk to this object</button>
-                                    </div>
-                                    <!-- Retire asks here, never in a browser dialog. Its history stays on the server and older saves keep it. -->
-                                    <div id="narrator-retire-confirm" class="narrator-web-review" role="group" aria-labelledby="narrator-retire-question" hidden>
-                                        <p id="narrator-retire-question" class="narrator-web-note"></p>
-                                        <div class="narrator-actions">
-                                            <button type="button" id="narrator-retire-yes" class="focus-btn focus-btn-compact focus-btn-danger">Retire</button>
-                                            <button type="button" id="narrator-retire-no" class="focus-btn focus-btn-compact">Keep</button>
-                                        </div>
-                                    </div>
-                                </form>
-
-                                <div class="profile-menu-section">
-                                    <div id="narrator-history-label" class="profile-menu-label">Private transcript</div>
-                                    <div id="narrator-history" class="profile-connector-list narrator-history" aria-label="Private narrator transcript"></div>
-                                </div>
-                            </div>
+                            </form>
                         </div>
                     </details>
                     <details class="chat-fold" data-fold="window" open>

@@ -1,8 +1,11 @@
 <?php
 
 /**
- * Stores and reads the Director's public scene notes for the current load of the active playthrough.
+ * Stores and reads the Director's public scene notes for the current load of the active playthrough, and the
+ * playthrough's one standing scene note.
  *
+ * The standing note lives in core_scene_note, one row per playthrough, kept across saves and loads until the
+ * player clears it. It is read before the load's own notes.
  * A note lives in core_director_scene_note for LIFETIME_SECONDS of database
  * wall-clock time and is read only while its playthrough is active and its
  * load session is the one the playthrough last recorded. Writes belong
@@ -93,20 +96,56 @@ final class DirectorSceneNoteDAO
     }
 
     /**
-     * Returns the unexpired notes of this load, oldest first, or none once the playthrough or its load changed.
+     * Returns the standing note of an active playthrough, or null when it has none.
+     */
+    public static function standing(string $playthroughId): ?string
+    {
+        $text = self::connection()->fetchOne(
+            'SELECT n.text FROM core_scene_note n JOIN core_playthrough p ON p.playthrough_id = n.playthrough_id '
+            . 'WHERE n.playthrough_id = ? AND p.active',
+            [$playthroughId]
+        );
+
+        return $text === false || $text === null ? null : (string) $text;
+    }
+
+    /**
+     * Replaces the standing note of the playthrough, or deletes it when $text is null.
+     *
+     * The caller has already checked, inside Playthrough::withActivePlaythrough(), that the playthrough is
+     * active and the load session is current.
+     */
+    public static function setStanding(string $playthroughId, ?string $text): void
+    {
+        if ($text === null) {
+            self::connection()->executeStatement('DELETE FROM core_scene_note WHERE playthrough_id = ?', [$playthroughId]);
+            return;
+        }
+        self::connection()->executeStatement(
+            'INSERT INTO core_scene_note (playthrough_id, text, updated_at) VALUES (?, ?, statement_timestamp()) '
+            . 'ON CONFLICT (playthrough_id) DO UPDATE SET text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
+            [$playthroughId, $text]
+        );
+    }
+
+    /**
+     * Returns the standing note, then the unexpired notes of this load oldest first, or only the standing note
+     * once the load changed; nothing once the playthrough is no longer active.
      *
      * @return list<string>
      */
     public static function current(string $playthroughId, string $sessionId): array
     {
+        $standing = self::standing($playthroughId);
         $texts = self::connection()->fetchFirstColumn(
             'SELECT n.text FROM core_director_scene_note n JOIN core_playthrough p ON p.playthrough_id = n.playthrough_id '
             . 'WHERE n.playthrough_id = ? AND n.session_id = ? AND p.active AND p.companion_comment_session = n.session_id '
             . 'AND n.expires_at > clock_timestamp() ORDER BY n.created_at, n.id LIMIT ' . self::MAX_ACTIVE_NOTES,
             [$playthroughId, $sessionId]
         );
+        $notes = array_map('strval', $texts);
 
-        return array_map('strval', $texts);
+        return $standing === null ? $notes : [$standing, ...$notes];
     }
 
     /**

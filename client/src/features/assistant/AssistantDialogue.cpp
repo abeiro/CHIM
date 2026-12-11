@@ -8,6 +8,8 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/dialogue/CheatConsole.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -22,6 +24,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -35,6 +38,8 @@ namespace chim {
         // The spoken part of an answer, used for the voice and the HUD cue.
         constexpr std::size_t MAX_SPOKEN = 1024;
         constexpr std::size_t MAX_NAME = 128;
+        // The most console commands one answer runs, as the server allows.
+        constexpr std::size_t MAX_CONSOLE_COMMANDS = 20;
         // The full answer goes to the chat log in lines the log accepts; anything past this is left out.
         constexpr std::size_t MAX_LOG_TEXT = 8000;
         constexpr std::size_t AUDIO_TOKEN_LENGTH = 32;
@@ -54,11 +59,14 @@ namespace chim {
             std::string operationId;
         };
 
-        // What a finished turn carries, read from the message payload.
+        // What a finished turn carries, read from the message payload. action is null or the game action result;
+        // console holds the console commands to run in order.
         struct Reply {
             std::string name;
             std::string text;
             std::string spoken;
+            Json action;
+            std::vector<std::string> console;
         };
 
         std::mutex turnMutex;
@@ -254,9 +262,24 @@ namespace chim {
                 presenting = PresentingTurn{argTurn.session, argTurn.operationId};
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [session = argTurn.session, name = argReply.name, text = argReply.text]() {
-                    if (LoadEpoch::matches(session)) {
-                        addToChatLog(name, text);
+                // The game action and the console commands run with the answer, only while this turn's lane is unchanged
+                // and its load still plays.
+                GameTask::add(tasks, [session = argTurn.session, generation = argTurn.generation, name = argReply.name, text = argReply.text,
+                                         action = argReply.action, console = argReply.console]() {
+                    if (!LoadEpoch::matches(session)) {
+                        return;
+                    }
+                    addToChatLog(name, text);
+                    if (laneGeneration.load() != generation) {
+                        return;
+                    }
+                    if (action.is_object()) {
+                        NarratorActions::runForAssistant(session, action);
+                    }
+                    for (const auto& command : console) {
+                        // The console compiler reports no result; the log records each command handed to it.
+                        const bool run = CheatConsole::execute(command);
+                        spdlog::info("assistant_console_run command={} run={}", command, run);
                     }
                 });
             }
@@ -291,6 +314,19 @@ namespace chim {
             }
             if (argReply.text.empty()) {
                 argReply.text = argReply.spoken;
+            }
+            // Only a server this connection told it runs game actions may send one.
+            const auto action = argPayload.find("action");
+            argReply.action = action != argPayload.end() && action->is_object() && ServerHandshake::get().assistantGameActions() ? *action : Json();
+            // Likewise console commands; each must still be one console line, and at most MAX_CONSOLE_COMMANDS run.
+            const auto console = argPayload.find("console");
+            if (console != argPayload.end() && console->is_array() && ServerHandshake::get().assistantConsole()) {
+                for (const auto& entry : *console) {
+                    const auto command = entry.is_string() ? CheatConsole::consoleLine(entry.get<std::string>()) : std::nullopt;
+                    if (command && argReply.console.size() < MAX_CONSOLE_COMMANDS) {
+                        argReply.console.push_back(*command);
+                    }
+                }
             }
             return !argReply.name.empty() && argReply.name.find_first_not_of(" \t") != std::string::npos && !argReply.spoken.empty();
         }
@@ -358,6 +394,13 @@ namespace chim {
         SpeakerManager::get().stopObsoleteNarrator();
         Json body{{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}, {"operation_id", operation},
             {"text", argText}, {"source", argSource}};
+        // Older servers refuse unknown fields, so game_actions and console go only to a server that reports them.
+        if (ServerHandshake::get().assistantGameActions()) {
+            body["game_actions"] = true;
+        }
+        if (ServerHandshake::get().assistantConsole()) {
+            body["console"] = true;
+        }
         const auto bytes = argText.size();
         const auto queued = ApiClient::get().post(GAME_PATH, std::move(body), [operation](const ApiResponse& argResponse) {
             if (argResponse.status == 202) {

@@ -24,6 +24,13 @@
  * stored in core_npc_actor with an empty plugin and the full rid, and since
  * the game reuses such FormIDs, a link whose name differs from the request's
  * moves to a new NPC created for the rid.
+ *
+ * npc.kind "object" registers a world object the player turned into an NPC
+ * through the same identity: core_npc keyed by its core_npc_actor link (the
+ * object's plugin and refid, or its full FF rid). Such an NPC is marked
+ * metadata.kind "object", keeps the player's biography, never joins
+ * Background Life or the biography writers, and gets one random voice the
+ * first time, never a race or gender voice.
  */
 declare(strict_types=1);
 
@@ -31,7 +38,9 @@ namespace Chim\Managers\NpcRegistration;
 
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
+use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\FactionManager\NpcFactions;
 use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 use Chim\Managers\MessageHandler\Notification\MessageNotifierInterface;
@@ -41,6 +50,7 @@ use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Chim\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Managers\TtsStudio\StudioFallbackOverrides;
 use Throwable;
 
 final class NpcRegistrar
@@ -200,6 +210,9 @@ final class NpcRegistrar
         NpcFactions::store($registration['character_id'], $factions);
         // A new NPC has no voice yet, so the same fill rule stores it on creation too.
         Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        if ($request->isObject) {
+            $this->markObject($registration['character_id'], $registration['created'], $request);
+        }
         // Essential is game state a quest can change, so each registration that says it replaces the stored flag.
         if ($request->essential !== null) {
             NpcActor::setEssential($formId->plugin, $formId->baseId, $request->essential);
@@ -274,6 +287,9 @@ final class NpcRegistrar
             );
         }
         Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        if ($request->isObject) {
+            $this->markObject($registration['character_id'], $registration['created'], $request);
+        }
         if ($request->essential !== null) {
             NpcActor::setEssential(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->essential);
         }
@@ -355,6 +371,50 @@ final class NpcRegistrar
             $storedName,
             $request->name
         ));
+    }
+
+    /**
+     * Marks an object NPC and gives it a random voice when it has none yet.
+     *
+     * The voice is chosen once: later registrations keep the stored one, so the
+     * object always sounds the same and is never voiced by race or gender.
+     */
+    private function markObject(int $characterId, bool $created, NpcRegistrationRequest $request): void
+    {
+        $voiceId = Npc::findVoiceId($characterId) === null ? $this->randomObjectVoice($characterId) : null;
+        Npc::markObject($characterId, $request->bio, $voiceId, $created);
+    }
+
+    /**
+     * Picks a random game voice the NPC's TTS connector speaks, or any game voice when none can be confirmed.
+     *
+     * The candidates are the game voice names of the race voice table; only the
+     * connector's own voice map and local samples are read, never the provider.
+     */
+    private function randomObjectVoice(int $characterId): string
+    {
+        $voices = [];
+        foreach (StudioFallbackOverrides::RACES as $definition) {
+            $voices[$definition['male']] = true;
+            $voices[$definition['female']] = true;
+        }
+        $voices = array_keys($voices);
+        try {
+            $connectorId = NpcVoice::connectorId($characterId);
+            if ($connectorId !== null) {
+                $tts = TTSWrapper::fromConnectorId($connectorId);
+                $spoken = array_values(array_filter($voices, static fn (string $voice): bool => $tts->speaksGameVoice($voice)));
+                $voices = $spoken !== [] ? $spoken : $voices;
+            }
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, self::LOG_CLASSIFIER, sprintf(
+                'The voices of NPC %d could not be read (%s); any game voice may be chosen.',
+                $characterId,
+                $exception->getMessage()
+            ));
+        }
+
+        return $voices[random_int(0, count($voices) - 1)];
     }
 
     /**

@@ -7,10 +7,14 @@
  * are answered before the plugin host, so no plugin sees the player's words or the answer. Each
  * request must name the active playthrough and its current load session.
  *
- *   POST game   {playthrough_id, session_id, operation_id, text, source: typed|ptt}
+ *   POST game   {playthrough_id, session_id, operation_id, text, source: typed|ptt, game_actions?: true, console?: true}
  *               202 {"status":"accepted"}; later a message of type "assistant" carries
- *               {operation_id, outcome, name, text, spoken, audio_token, pending_proposal}.
- *               An exact retry of an operation answers 202 again without a second turn.
+ *               {operation_id, outcome, name, text, spoken, audio_token, action, console}. action is null, or one
+ *               narrator action result (NarratorActions::published shape) the plugin runs as it presents the
+ *               answer; it is offered only when the plugin sent game_actions true (health capability
+ *               assistant_game_actions). console lists 0-20 Skyrim console commands the plugin runs in order with the
+ *               answer; the tool is offered only when the plugin sent console true (health capability
+ *               assistant_console). An exact retry of an operation answers 202 again without a second turn.
  *   POST audio  {token} -> {audio: base64 WAV | null}
  *   POST cancel {playthrough_id, session_id, operation_id} -> {cancelled: bool}
  * 400 malformed, 409 {reason: busy|disabled|session|no_connector}, 429 rate limited, 503.
@@ -76,13 +80,17 @@ function handleAssistantGame(string $method, string $route): void
 function assistantGameTurn(array $input): void
 {
     $keys = ['playthrough_id', 'session_id', 'operation_id', 'text', 'source'];
-    if (array_diff(array_keys($input), $keys) !== [] || array_diff($keys, array_keys($input)) !== []) {
+    if (array_diff(array_keys($input), [...$keys, 'game_actions', 'console']) !== [] || array_diff($keys, array_keys($input)) !== []) {
         throw new InvalidArgumentException();
     }
     [$playthrough, $session, $operation] = assistantGameIds($input);
-    if (!in_array($input['source'], ['typed', 'ptt'], true) || !is_string($input['text'])) {
+    if (!in_array($input['source'], ['typed', 'ptt'], true) || !is_string($input['text']) || !is_bool($input['game_actions'] ?? false)
+        || !is_bool($input['console'] ?? false)) {
         throw new InvalidArgumentException();
     }
+    // Only a plugin that runs assistant game actions asks for them; an older plugin never gets one.
+    $gameActions = ($input['game_actions'] ?? false) === true;
+    $console = ($input['console'] ?? false) === true;
     if (!Playthrough::companionCommentSessionMatches($playthrough, $session)) {
         throw new DomainException('session');
     }
@@ -129,9 +137,9 @@ function assistantGameTurn(array $input): void
     }
 
     $payload = ['operation_id' => $operation, 'outcome' => 'failed', 'name' => AssistantSettings::all()['name'],
-        'text' => '', 'spoken' => '', 'audio_token' => null, 'pending_proposal' => false];
+        'text' => '', 'spoken' => '', 'audio_token' => null, 'action' => null, 'console' => []];
     try {
-        $result = AssistantRunner::execute($turnId, ['surface' => 'game']);
+        $result = AssistantRunner::execute($turnId, ['surface' => 'game', 'game_actions' => $gameActions, 'console' => $console]);
         $payload['outcome'] = match ($result['state']) {
             'completed' => 'ready',
             'cancelled' => 'cancelled',
@@ -139,7 +147,8 @@ function assistantGameTurn(array $input): void
         };
         $payload['text'] = $result['text'];
         $payload['spoken'] = $result['spoken'];
-        $payload['pending_proposal'] = $result['proposal'] !== null;
+        $payload['action'] = $payload['outcome'] === 'ready' ? $result['action'] : null;
+        $payload['console'] = $payload['outcome'] === 'ready' ? ($result['console'] ?? []) : [];
         if ($payload['outcome'] !== 'cancelled' && $result['spoken'] !== '') {
             try {
                 $payload['audio_token'] = AssistantAudio::prepare($result['spoken']);
@@ -148,7 +157,7 @@ function assistantGameTurn(array $input): void
             }
         }
         if ((AssistantStore::turn($turnId)['state'] ?? null) === 'cancelled') {
-            $payload = ['outcome' => 'cancelled', 'text' => '', 'spoken' => '', 'audio_token' => null, 'pending_proposal' => false] + $payload;
+            $payload = ['outcome' => 'cancelled', 'text' => '', 'spoken' => '', 'audio_token' => null, 'action' => null, 'console' => []] + $payload;
         }
     } finally {
         try {

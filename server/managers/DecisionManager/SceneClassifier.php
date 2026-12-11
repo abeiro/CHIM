@@ -219,6 +219,7 @@ final class SceneClassifier
             cancelWhen: $cancelWhen,
             // The chat driver then writes no request body or reply to its debug log.
             meta: ['request_id' => $requestId, 'omit_payload_logs' => true],
+            noneDescription: 'No listed genre clearly dominates; it is ordinary conversation.',
         );
     }
 

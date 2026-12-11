@@ -1,7 +1,7 @@
 // The passive CHIM Info HUD, a PrismaUI web view (Data/PrismaUI/views/CHIM4/status_hud.html) that
 // merges the old Status bar card and MiniHUD. It shows the actor under the crosshair with its
-// registration in this load, whether the server link is up, whether a voice line is playing, open
-// mic's state, the active LLM mode and the targeted NPC's profile. The last two come from the
+// registration in this load, whether a voice line is playing, the active LLM mode and the targeted
+// NPC's profile. The server link is shown under the CHIM menu's title instead. The last two come from the
 // server, read by native code only when the HUD is shown, comes back from behind a menu or the
 // registered target changes. The view never takes focus, sends a command or reads the server
 // itself. [Menu] ShowInfoHud decides whether it is on when the game starts; the CHIM menu switch
@@ -25,7 +25,7 @@ namespace chim {
     public:
         static constexpr auto STATUS_PATH = "CHIM4/status_hud.html";
         // The page script sets its version global; a page that answers another version is never shown.
-        static constexpr auto PAGE_VERSION = "5";
+        static constexpr auto PAGE_VERSION = "6";
         // The game is read, and a changed state pushed, at most twice per second while the HUD is shown.
         static constexpr auto POLL_INTERVAL = std::chrono::milliseconds(500);
         // The server is read at most this often, and only for the events above; never by the poll alone.
@@ -40,8 +40,8 @@ namespace chim {
         // starts on when [Menu] ShowInfoHud is set and is then shown once a game is loaded.
         static void init();
 
-        // The CHIM menu's Info HUD switch: closes the menu, then turns the HUD off, or on. Turning it on
-        // when it cannot be shown now tells the player why and leaves it off.
+        // The CHIM menu's Info HUD switch: turns the HUD off, or on, and leaves the menu open. Turning it
+        // on when it cannot be shown now tells the player why and leaves it off.
         static void toggleFromMenu();
 
         // What the CHIM menu shows as the switch's state: whether the player wants the HUD on.

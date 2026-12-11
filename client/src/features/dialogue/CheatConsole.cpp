@@ -14,7 +14,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/SettingsView.h"
@@ -86,7 +86,7 @@ namespace chim {
 
         // True while a CHIM window other than the chat, a pause or a game menu owns the screen.
         bool screenBusy() {
-            if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
+            if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
                 BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible() || ConfirmationView::isVisible() ||
                 InteractView::isVisible()) {
                 return true;
@@ -123,7 +123,7 @@ namespace chim {
         return instance;
     }
 
-    std::optional<std::string> CheatConsole::acceptCommand(const std::string& argCommand) {
+    std::optional<std::string> CheatConsole::consoleLine(const std::string& argCommand) {
         // One line of printable text. Control characters (line breaks included) are refused, not stripped.
         for (const unsigned char character : argCommand) {
             if (character < 0x20 || character == 0x7F) {
@@ -137,11 +137,33 @@ namespace chim {
         if (command.empty() || characters > MAX_LENGTH) {
             return std::nullopt;
         }
-        const auto verb = verbOf(command);
+        return command;
+    }
+
+    std::optional<std::string> CheatConsole::acceptCommand(const std::string& argCommand) {
+        auto command = consoleLine(argCommand);
+        if (!command) {
+            return std::nullopt;
+        }
+        const auto verb = verbOf(*command);
         if (verb.empty() || std::find(BLOCKED_VERBS.begin(), BLOCKED_VERBS.end(), verb) != BLOCKED_VERBS.end()) {
             return std::nullopt;
         }
         return command;
+    }
+
+    bool CheatConsole::execute(const std::string& argCommand) {
+        const auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
+        const auto created = factory ? factory->Create() : nullptr;
+        auto* script = created ? created->As<RE::Script>() : nullptr;
+        if (!script) {
+            return false;
+        }
+        // The form is the engine's temporary console script; it is deleted once the command has run.
+        const std::unique_ptr<RE::Script> owned(script);
+        owned->SetCommand(argCommand);
+        owned->CompileAndRun(nullptr);
+        return true;
     }
 
     std::string CheatConsole::question(const std::string& argNpcName, const std::string& argCommand) {
@@ -447,18 +469,11 @@ namespace chim {
             }
             return;
         }
-        const auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
-        const auto created = factory ? factory->Create() : nullptr;
-        auto* script = created ? created->As<RE::Script>() : nullptr;
-        if (!script) {
+        if (!execute(argCommand)) {
             spdlog::warn("cheat_console_failed message_id={} reason=script_unavailable", argMessageId);
             report(argReceipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
             return;
         }
-        // The form is the engine's temporary console script; it is deleted once the command has run.
-        const std::unique_ptr<RE::Script> owned(script);
-        owned->SetCommand(argCommand);
-        owned->CompileAndRun(nullptr);
         spdlog::info("cheat_console_run message_id={} command={}", argMessageId, argCommand);
         // The console compiler reports no result, so applied means the confirmed command was handed to it.
         report(argReceipt, ActionReceipts::Outcome::APPLIED, "command_run");

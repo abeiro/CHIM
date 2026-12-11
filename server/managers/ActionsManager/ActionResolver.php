@@ -170,6 +170,7 @@ final class ActionResolver
                 allowNone: true,
                 timeoutMs: self::DEADLINE_MS,
                 cancelWhen: $cancelWhen,
+                noneDescription: 'The player did not ask for this control right now: it was a comment, a question, a later plan or a different control.',
             );
             $result = $this->chooseWithFallback($question);
 
@@ -370,13 +371,23 @@ final class ActionResolver
             $rechatNames === [CompanionOrders::SLEEP_ACTION] => 'Choose sleep only when the NPC is going to sleep now in its reply or spoken intent. Otherwise choose none.',
             $rechatNames === [ToastAction::ACTION] => 'Choose a toast only when the NPC is raising a glass now in its reply or spoken intent. Otherwise choose none.',
             $rechatNames === [CompanionOrders::SLEEP_ACTION, ToastAction::ACTION] => 'Choose sleep or a toast only when the NPC is doing that now in its reply or spoken intent. Choose at most one. Otherwise choose none.',
-            ($meta['purpose'] ?? null) === 'dialogue.director' => 'Choose the one companion order the player explicitly requested, or none. Do not invent a target, item or amount.',
+            // A Director instruction is a stage direction, not a request, so the question describes it as one.
+            ($meta['purpose'] ?? null) === 'dialogue.director' => 'The player typed a stage direction in Director Mode. It describes what a companion does next. '
+                . 'Choose the one companion order the direction describes, or none if it describes no listed order '
+                . '(only talk, a feeling, a memory, a future or conditional plan). Do not invent a target, item or amount.',
             default => 'Choose the one offered action that carries out the player\'s explicit request, or none. '
                 . 'Every option is already complete. Do not invent a target, item or amount. '
                 . 'Choose a sale only if the NPC agrees to the sale in its reply and the item is named in the line or reply.',
         };
+        // Spelling out when nothing should happen keeps the model from treating "none" as a vague leftover.
+        $noneDescription = match (true) {
+            $rechatNames !== [] => null,
+            ($meta['purpose'] ?? null) === 'dialogue.director' => 'The direction describes none of the listed orders, or only talk, a feeling, a memory, or a future or conditional plan.',
+            default => 'No listed action should happen now: the player only talked about it, asked a question or spoke hypothetically, '
+                . 'or the NPC refused, delayed or joked.',
+        };
         $purpose = ($meta['purpose'] ?? null) === 'dialogue.director' ? 'director.order' : 'dialogue.action';
-        $question = self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen);
+        $question = self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen, $noneDescription);
         if ($question === null) {
             // Too many options, or too many bytes: narrow to the requested kind of action first.
             $options = $this->narrowed($options, $intent, $byName, $context, $purpose, $meta, $cancelWhen, $distances);
@@ -384,7 +395,7 @@ final class ActionResolver
                 // The model chose no kind of action, the call failed, or the turn was cancelled.
                 return ['action' => ''];
             }
-            $question = $options === [] ? null : self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen);
+            $question = $options === [] ? null : self::actionQuestion($purpose, $instruction, $context, $options, $meta, $cancelWhen, $noneDescription);
             if ($question === null) {
                 // Still too large. The chat fallback reads full definitions instead of a list, when one is set.
                 return $this->chatComplete !== null ? $viaChat() : ['action' => ''];
@@ -426,6 +437,7 @@ final class ActionResolver
      * @param array<string, string> $context
      * @param list<array{id: string, description: string, answer: array<string, mixed>}> $options
      * @param array<string, mixed> $meta
+     * @param string|null $noneDescription When nothing should happen, for this kind of question; null keeps the generic text.
      */
     private static function actionQuestion(
         string $purpose,
@@ -434,6 +446,7 @@ final class ActionResolver
         array $options,
         array $meta,
         ?Closure $cancelWhen,
+        ?string $noneDescription,
     ): ?ChoiceQuestion {
         if ($options === [] || count($options) > ChoiceQuestion::EXTENDED_MAX_OPTIONS) {
             return null;
@@ -453,6 +466,7 @@ final class ActionResolver
                 cancelWhen: $cancelWhen,
                 meta: $meta,
                 maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
+                noneDescription: $noneDescription,
             );
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Building the action question', $exception);

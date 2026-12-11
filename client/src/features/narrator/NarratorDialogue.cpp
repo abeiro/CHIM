@@ -1006,7 +1006,7 @@ namespace chim {
         }
 
         bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, std::string_view argExpectedParent, Json argSettings = {},
-            Json argObject = nullptr) {
+            Json argObject = nullptr, std::function<void(bool)> argDone = {}) {
             // The chat editor's path: any entry, created when it is new, under the current parent.
             if (!Uuid::isValid(argNarrator)) {
                 return false;
@@ -1015,7 +1015,7 @@ namespace chim {
             if (!operation) {
                 return false;
             }
-            return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject));
+            return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject), {}, std::move(argDone));
         }
 
         // The welcome a restored manifest allows, frozen from that exact manifest: its selected ordinary
@@ -2189,8 +2189,9 @@ namespace chim {
         return mutate(argSession, "edit", std::move(argNarrator), argExpectedParent, std::move(argSettings), std::move(argObject));
     }
 
-    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent) {
-        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent);
+    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,
+        std::function<void(bool)> argDone) {
+        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent, {}, nullptr, std::move(argDone));
     }
 
     // The same exclusive mutation as select and edit, sent only to a server that reports narrator_retire. The

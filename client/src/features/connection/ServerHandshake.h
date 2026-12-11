@@ -202,6 +202,12 @@ namespace chim {
             // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
             bool        distroAssistant = false;
             std::string assistantName;
+            // server.capabilities.assistant_game_actions, JSON true on its own: the assistant/game route takes
+            // game_actions and may answer with one narrator action for the plugin to run.
+            bool        assistantGameActions = false;
+            // server.capabilities.assistant_console, JSON true on its own: the assistant/game route takes console and
+            // may answer with console commands for the plugin to run.
+            bool        assistantConsole = false;
             // server.capabilities.plugin_sync, JSON true on its own: the server takes plugins/sync and uploads.
             bool        pluginSync = false;
         };
@@ -367,6 +373,10 @@ namespace chim {
         // Any thread: the assistant name the current connection reported, or empty when it reported none or the
         // assistant is not offered.
         std::string assistantName() const;
+        // Any thread: true while the in-game assistant is offered and the connection reports assistant_game_actions.
+        bool assistantGameActions() const;
+        // Any thread: true while the in-game assistant is offered and the connection reports assistant_console.
+        bool assistantConsole() const;
 
         // Any thread: the current generation while this compatible connection reports plugin_sync as JSON true,
         // else nothing. PluginSync asks before every request of a sync and stops when the answer changes.

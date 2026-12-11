@@ -97,7 +97,7 @@ namespace chim {
     }
 
     void ChatEventDelete::readHistory(const LoadSession& argSession, std::function<void(std::vector<Item>, std::string)> argNext) {
-        // The same read the Conversation History window makes; items come newest first.
+        // The public conversation history read (POST /api/v1/context/history); items come newest first.
         const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
         auto next = std::make_shared<std::function<void(std::vector<Item>, std::string)>>(std::move(argNext));
         const bool queued = ApiClient::get().post("/api/v1/context/history", body,

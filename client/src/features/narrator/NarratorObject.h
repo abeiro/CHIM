@@ -45,5 +45,10 @@ namespace chim {
         // crosshair, held as the one count-1 inventory entry that names it, or revalidated from the current
         // paused chat opening. The caller must not supply a snapshot outside that opening's focus.
         static std::optional<Located> locate(const nlohmann::json& argBinding, const NarratorObjectSelection* argSelection = nullptr);
+
+        // Finds the exact bound reference in this load whether or not the player addresses it: an enabled single
+        // object whose 3D is loaded in an attached cell, or one the player holds as the one count-1 inventory entry
+        // that names it (argHeld then becomes true). Nothing else with the same base or name is ever adopted.
+        static std::optional<Located> find(const nlohmann::json& argBinding, bool& argHeld);
     };
 }

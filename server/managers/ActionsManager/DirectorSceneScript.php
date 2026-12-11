@@ -223,6 +223,7 @@ final class DirectorSceneScript
             fallback: ChoiceQuestion::NONE,
             allowNone: true,
             cancelWhen: $cancelWhen,
+            noneDescription: 'At least one proposed action or target was not explicitly authorized by the direction.',
         ));
 
         return $choice->isFromModel() && $choice->chosen === 'approve' && ($cancelWhen === null || !$cancelWhen());

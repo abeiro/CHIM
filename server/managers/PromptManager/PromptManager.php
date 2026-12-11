@@ -1530,6 +1530,9 @@ final class PromptManager
             ? ''
             : self::section('group', "Part of a group\n" . self::escape(trim($profileGuidance)));
         $parts[] = 'Roleplay as ' . self::escape($npcName);
+        if (($profile['is_object'] ?? false) === true) {
+            $parts[] = 'You are an object, not a person or creature. You can see, hear and speak, but you cannot move or act.';
+        }
         $identity = is_string($profile['identity'] ?? null) ? trim($profile['identity']) : '';
         if ($identity !== '' && !$selection->excludes('character.identity')) {
             $parts[] = 'Your sex and race: ' . self::escape($identity) . '.';

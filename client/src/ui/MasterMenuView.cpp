@@ -7,7 +7,7 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
@@ -18,6 +18,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "net/ServerSocket.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -213,6 +214,8 @@ namespace chim {
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
+            // A socket client id means the plugin is connected to the CHIM server now.
+            {"server", !ServerSocket::get().clientId().empty()},
             {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -264,20 +267,18 @@ namespace chim {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
             handOff("utilities", []() { UtilitiesView::openFromMenu(); });
-        } else if (action == "history") {
-            handOff("history", []() { HistoryView::openFromMenu(); });
         } else if (action == "browserHome") {
             handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
-        } else if (action == "requestLogs") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS); });
         } else if (action == "diaries") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::DIARIES); });
+            handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
         } else if (action == "questManager") {
             handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER); });
         } else if (action == "infoHud") {
+            // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();
+            sendState();
         } else if (action == "actions") {
             handOff("actions", []() { SettingsView::openFromMenu(); });
         } else if (action == "interact") {

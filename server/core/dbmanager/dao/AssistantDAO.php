@@ -4,7 +4,8 @@
  * Reads and writes the distro assistant tables (core_assistant_*) on the shared connection.
  *
  * Only AssistantStore calls this. Every list is bounded; nothing here deletes history except
- * the explicit archive flag. JSON columns are written as JSON text and decoded on read.
+ * the explicit archive flag. JSON columns are written as JSON text and decoded on read. It also runs the
+ * assistant's own SELECT and INSERT/UPDATE/DELETE statements as written, on the same explicit connection.
  */
 declare(strict_types=1);
 
@@ -284,134 +285,83 @@ final class AssistantDAO
     }
 
     /**
-     * Stores a pending proposal.
+     * Runs one model-written query inside a read-only transaction and returns at most $maxRows rows.
      *
-     * @param array<string, mixed> $card
-     * @param array<string, mixed> $plan
+     * The statement is prepared, so only one statement runs; the read-only transaction refuses any write
+     * and the statement timeout keeps a slow query from holding the turn.
+     *
+     * @return array{columns: list<string>, rows: list<array<string, mixed>>, more: bool}
      */
-    public static function createProposal(string $id, string $conversationId, ?string $turnId, string $kind, array $card, array $plan, string $planHash, int $ttlSeconds): void
+    public static function readQuery(string $sql, int $maxRows, int $timeoutSeconds): array
     {
-        self::connection()->executeStatement(
-            'INSERT INTO core_assistant_proposal (id, conversation_id, turn_id, kind, card, plan, plan_hash, state, expires_at) '
-            . "VALUES (:id, :c, :t, :k, CAST(:card AS JSONB), CAST(:plan AS JSONB), :h, 'pending', now() + make_interval(secs => :ttl))",
-            [
-                'id' => $id, 'c' => $conversationId, 't' => $turnId, 'k' => $kind,
-                'card' => json_encode($card, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'plan' => json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'h' => $planHash, 'ttl' => $ttlSeconds,
-            ]
-        );
+        $connection = self::connection();
+        $connection->beginTransaction();
+        try {
+            $connection->executeStatement('SET TRANSACTION READ ONLY');
+            $connection->executeStatement("SET LOCAL statement_timeout = '" . max(1, $timeoutSeconds) . "s'");
+            $result = $connection->prepare($sql)->executeQuery();
+            $rows = [];
+            $more = false;
+            while (($row = $result->fetchAssociative()) !== false) {
+                if (count($rows) >= $maxRows) {
+                    $more = true;
+                    break;
+                }
+                $rows[] = $row;
+            }
+            $result->free();
+            $columns = $rows === [] ? [] : array_keys($rows[0]);
+        } finally {
+            $connection->rollBack();
+        }
+
+        return ['columns' => $columns, 'rows' => $rows, 'more' => $more];
     }
 
     /**
-     * Returns one proposal with `expired` true when its time is up, or null.
-     *
-     * @return array<string, mixed>|null
+     * Runs one model-written INSERT, UPDATE or DELETE as written, commits it and returns the affected row count.
      */
-    public static function proposal(string $id): ?array
+    public static function writeQuery(string $sql, int $timeoutSeconds): int
     {
-        $row = self::connection()->fetchAssociative(
-            'SELECT *, (expires_at < now()) AS expired FROM core_assistant_proposal WHERE id = :id',
-            ['id' => $id]
-        );
+        $connection = self::connection();
+        $connection->beginTransaction();
+        try {
+            $connection->executeStatement("SET LOCAL statement_timeout = '" . max(1, $timeoutSeconds) . "s'");
+            $affected = (int) $connection->prepare($sql)->executeStatement();
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+            throw $exception;
+        }
 
-        return $row === false ? null : self::decodeJsonColumns($row);
+        return $affected;
     }
 
     /**
-     * Returns the pending proposals of a conversation (at most a few).
+     * Lists the tables of the current schema with their column counts, from information_schema.
      *
      * @return list<array<string, mixed>>
      */
-    public static function pendingProposals(string $conversationId): array
+    public static function schemaTables(): array
     {
-        $rows = self::connection()->fetchAllAssociative(
-            "SELECT *, (expires_at < now()) AS expired FROM core_assistant_proposal WHERE conversation_id = :c AND state = 'pending' "
-            . 'ORDER BY created_at DESC LIMIT 5',
-            ['c' => $conversationId]
+        return self::connection()->fetchAllAssociative(
+            "SELECT t.table_name AS table, count(c.column_name) AS columns FROM information_schema.tables t "
+            . 'LEFT JOIN information_schema.columns c ON c.table_schema = t.table_schema AND c.table_name = t.table_name '
+            . "WHERE t.table_schema = current_schema() AND t.table_type = 'BASE TABLE' GROUP BY t.table_name ORDER BY t.table_name"
         );
-
-        return array_map(self::decodeJsonColumns(...), $rows);
     }
 
     /**
-     * Returns the newest pending, unexpired proposal of any conversation (id, conversation, surface), or null.
+     * Lists the columns of one table of the current schema (name, type, nullable, default), from information_schema.
      *
-     * @return array<string, mixed>|null
+     * @return list<array<string, mixed>>
      */
-    public static function latestPending(): ?array
+    public static function schemaColumns(string $table): array
     {
-        $row = self::connection()->fetchAssociative(
-            'SELECT p.id, p.conversation_id, c.surface FROM core_assistant_proposal p '
-            . 'JOIN core_assistant_conversation c ON c.id = p.conversation_id '
-            . "WHERE p.state = 'pending' AND p.expires_at > now() ORDER BY p.created_at DESC LIMIT 1"
-        );
-
-        return $row === false ? null : $row;
-    }
-
-    /**
-     * Marks changes left running past $minutes (their request was stopped) as failed with an unknown outcome.
-     */
-    public static function sweepStaleRunning(int $minutes): int
-    {
-        return self::connection()->executeStatement(
-            "UPDATE core_assistant_proposal SET state = 'failed', "
-            . "result = jsonb_build_object('message', 'The outcome is unknown: the run was interrupted. Check the service state.') "
-            . "WHERE state = 'running' AND decided_at < now() - make_interval(mins => :m)",
-            ['m' => $minutes]
-        );
-    }
-
-    /**
-     * Returns whether any proposal of any conversation is pending and unexpired.
-     */
-    public static function anyPending(): bool
-    {
-        return self::connection()->fetchOne(
-            "SELECT 1 FROM core_assistant_proposal WHERE state = 'pending' AND expires_at > now() LIMIT 1"
-        ) !== false;
-    }
-
-    /**
-     * Counts proposals created in the last $seconds.
-     */
-    public static function recentProposals(int $seconds): int
-    {
-        return (int) self::connection()->fetchOne(
-            'SELECT count(*) FROM core_assistant_proposal WHERE created_at > now() - make_interval(secs => :n)',
-            ['n' => $seconds]
-        );
-    }
-
-    /**
-     * Moves a proposal from $from to $to under compare-and-swap; true when it moved.
-     *
-     * @param array<string, mixed>|null $result
-     * @param array<string, mixed>|null $undo
-     */
-    public static function moveProposal(string $id, string $from, string $to, ?array $result = null, ?array $undo = null): bool
-    {
-        return self::connection()->executeStatement(
-            'UPDATE core_assistant_proposal SET state = :to, decided_at = COALESCE(decided_at, now()), '
-            . 'result = COALESCE(CAST(:r AS JSONB), result), undo = COALESCE(CAST(:u AS JSONB), undo) '
-            . 'WHERE id = :id AND state = :from',
-            [
-                'id' => $id, 'from' => $from, 'to' => $to,
-                'r' => $result === null ? null : json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                'u' => $undo === null ? null : json_encode($undo, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            ]
-        ) === 1;
-    }
-
-    /**
-     * Expires every pending proposal of a conversation (a new turn voids them).
-     */
-    public static function voidPending(string $conversationId): int
-    {
-        return self::connection()->executeStatement(
-            "UPDATE core_assistant_proposal SET state = 'cancelled', decided_at = now() WHERE conversation_id = :c AND state = 'pending'",
-            ['c' => $conversationId]
+        return self::connection()->fetchAllAssociative(
+            'SELECT column_name AS name, data_type AS type, is_nullable AS nullable, column_default AS default '
+            . 'FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :t ORDER BY ordinal_position',
+            ['t' => $table]
         );
     }
 

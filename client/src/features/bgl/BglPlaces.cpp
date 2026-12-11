@@ -182,6 +182,7 @@ namespace chim {
             }
             rootOf[worldId] = root;
         }
+        addLocations(*dataHandler, foundMarkers);
         for (auto& marker : foundMarkers) {
             markers.push_back(std::move(marker));
         }
@@ -236,8 +237,63 @@ namespace chim {
         for (const auto& [worldId, root] : rootOf) {
             roots.insert(root);
         }
-        spdlog::info("bgl_places_walk worlds={} roots={} references={} markers={} persistent_doors={} loaded_doors={} unresolved_doors={} ms={:.1f}",
-            worlds, roots.size(), references, markers.size(), persistentDoors, loadedDoors, unresolvedDoors, walkMs);
+        spdlog::info("bgl_places_walk worlds={} roots={} references={} markers={} location_places={} persistent_doors={} loaded_doors={} unresolved_doors={} ms={:.1f}",
+            worlds, roots.size(), references, markers.size(), locationPlaces, persistentDoors, loadedDoors, unresolvedDoors, walkMs);
+    }
+
+    void BglPlaces::addLocations(RE::TESDataHandler& argData, std::vector<Marker>& argMarkers) {
+        // A named location whose world marker stands outside is a place even without a map marker of its
+        // own: a mod place, a farm or a camp the game draws no icon for. A location that a map marker of
+        // its name already shows nearby, or that lies inside a town (its buildings are on the town's local
+        // map), is left out. The location's type keywords make it a city or a town.
+        const auto before = argMarkers.size();
+        std::vector<Marker> added;
+        for (auto* location : argData.GetFormArray<RE::BGSLocation>()) {
+            if (!location || argMarkers.size() + added.size() >= MAX_MARKERS) {
+                continue;
+            }
+            auto name = Text::limit(Text::from(location->GetFullName()), MAX_NAME);
+            const auto anchor = location->worldLocMarker.get();
+            if (!hasText(name) || !anchor || anchor->extraList.HasType<RE::ExtraMapMarker>()) {
+                continue;
+            }
+            const auto* cell = cellOf(*anchor);
+            const auto* world = cell && !cell->IsInteriorCell() ? anchor->GetWorldspace() : nullptr;
+            const auto  root = world ? rootOfId(world->GetFormID()) : RE::FormID{0};
+            const auto  position = anchor->GetPosition();
+            if (root == 0 || !std::isfinite(position.x) || !std::isfinite(position.y)) {
+                continue;
+            }
+            auto type = RE::MARKER_TYPE::kNone;
+            if (location->HasKeywordString("LocTypeCity")) {
+                type = RE::MARKER_TYPE::kCity;
+            } else if (location->HasKeywordString("LocTypeTown") || location->HasKeywordString("LocTypeSettlement")) {
+                type = RE::MARKER_TYPE::kTown;
+            }
+            const bool settled = type != RE::MARKER_TYPE::kNone;
+            bool       covered = false;
+            for (std::size_t index = 0; index < before && !covered; ++index) {
+                const auto& marker = argMarkers[index];
+                if (rootOfId(marker.world) != root) {
+                    continue;
+                }
+                const float distance = std::hypot(position.x - marker.x, position.y - marker.y);
+                const float townReach = isCapital(marker.type) ? CAPITAL_RADIUS : (isTown(marker.type) ? TOWN_RADIUS : 0.0f);
+                covered = (marker.name == name && distance < DUPLICATE_DISTANCE) || (!settled && distance < townReach);
+            }
+            const bool repeated = std::any_of(added.begin(), added.end(), [&](const Marker& argOther) {
+                return argOther.name == name && rootOfId(argOther.world) == root;
+            });
+            if (covered || repeated) {
+                continue;
+            }
+            // Without a map marker there is nothing to discover, so it is drawn as a known place.
+            added.push_back({std::move(name), static_cast<std::uint16_t>(type), world->GetFormID(), position.x, position.y, 0, true});
+        }
+        locationPlaces = added.size();
+        for (auto& marker : added) {
+            argMarkers.push_back(std::move(marker));
+        }
     }
 
     bool BglPlaces::readDoor(RE::TESObjectREFR& argReference, RE::FormID argWorld, Door& argOut) {
@@ -298,6 +354,10 @@ namespace chim {
         // Discovery only ever turns on in a game, but another save may have discovered less, so both ways count.
         bool changed = false;
         for (auto& marker : markers) {
+            // A place read from a location has no map marker and keeps its flag.
+            if (marker.reference == 0) {
+                continue;
+            }
             const auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(marker.reference);
             const auto* data = reference ? reference->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
             const bool  discovered = data && data->mapData && isDiscovered(*data->mapData);
@@ -383,7 +443,7 @@ namespace chim {
             }
         }
 
-        // Every marker and town is sent with its discovered flag; the page draws only discovered ones.
+        // Every marker and town is sent with its discovered flag; the page dims the undiscovered ones.
         auto        markerList = nlohmann::json::array();
         std::size_t discoveredCount = 0;
         for (const auto& marker : markers) {
@@ -451,7 +511,7 @@ namespace chim {
                 best = distance;
             }
         }
-        if (!home || !home->discovered || !home->hasBuildings) {
+        if (!home || !home->hasBuildings) {
             return std::nullopt;
         }
         return TownHere{home->name, home->capital};
