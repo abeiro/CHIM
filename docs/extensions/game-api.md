@@ -27,6 +27,16 @@ Read-only helpers any mod may call: `getChimServerVersion()`, `getPluginVersion(
 
 Documented in [../design/plugin-actions.md](../design/plugin-actions.md).
 
+**Plugins with a server half do not use these.** Declare actions in `extension.json` and answer
+with `CHIM_API.CompleteRequest` ([actions run in game](#actions-run-in-game)). That is the one
+action path for plugins. The functions below are a separate, game-only path:
+
+- `RegisterAction` adds an entry to the Interact chooser in the CHIM Master Menu. The player picks
+  it; no server code is involved.
+- `RegisterDialogueAction` offers the same entry to the NPC on the player's direct line, for a mod
+  with no server half.
+- Both answer with `CompleteAction(handler, requestId, step, …)`, not `CompleteRequest`.
+
 ```papyrus
 Int Function GetApiVersion() Global Native   ; 1
 Int Function RegisterAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
@@ -41,8 +51,8 @@ Bool Function CompleteAction(Form handler, String requestId, Int step, String st
   complete.
 - Registrations are dropped on every load; register again on `CHIM_InteractActionsReady`.
 
-These are **game-registered** actions. Actions declared by an extension's server half are a
-separate path ([actions run in game](#actions-run-in-game)).
+These are **game-registered** actions for mods without a server half. Use the manifest path
+([actions run in game](#actions-run-in-game)) for a plugin.
 
 ### Mod events sent before step 3
 
@@ -177,6 +187,9 @@ and exclusions as an extension's fact. Several keys on one actor are joined whil
 
 ### Actions run in game
 
+This is the action path for plugins: declare the action in `extension.json`, run its server
+handler, then answer in Papyrus with `CompleteRequest`.
+
 ```papyrus
 Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
 ```
@@ -202,7 +215,9 @@ Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectRe
 
 The dynamic action functions of `CHIMInteractExtensions` are also on `CHIM_API` with the same
 names and rules: `RegisterAction`, `RegisterDialogueAction`, `UnregisterAction`,
-`IsActionPending`, `CompleteAction`.
+`IsActionPending`, `CompleteAction`. They are the game-only Interact chooser path
+([above](#chiminteractextensions-actions-registered-from-papyrus)), not a second action system for
+plugins.
 
 ### Player surroundings and input (level 1)
 

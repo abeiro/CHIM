@@ -10,13 +10,13 @@ kept.
 | `llm()->chat()`, `llm_connector` setting picker, `core()` helpers | built (API 1.5, step 2) |
 | `dialogue.unprompted.decide`, `game()->startTurn()`, `game()->notify()` | built (API 1.6, step 3) |
 | Worker `interval_seconds`, `wakeWorker()` | built (API 1.8.0) |
+| No `permissions` needed | built (API 1.10.0). For an older server, add `"permissions": ["storage.tables", "llm.call"]`. |
 
 ## Manifest (parts)
 
 ```json
 "hooks": ["dialogue.reply.completed", "dialogue.unprompted.decide", "save.loaded"],
 "provides": {"workers": ["promise-checker"]},
-"permissions": ["storage.tables", "llm.call"],
 "settings": {
   "judge_connector": {"type": "llm_connector", "default": 0, "label": "Model that judges promises"}
 }

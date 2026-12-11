@@ -24,7 +24,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `PATCH_PROMPT_ENFORCE_ACTIONS = true` | `withEnforcedActions()` (1.8.0). Turning core's setting off has no equivalent. |
 | A fixed line pushed through `responselog` (`rolecommand\|…`, `DebugNotification`) | `game()->say($speaker, $text)` (1.8.0): voiced, no LLM. `notify()` for a HUD line. |
 | Deleting pending `responselog` rows to stop queued speech | `game()->interrupt($target)` (1.8.0) |
-| Own TTS call with a stored key | `tts()->synthesize()` (1.8.0), needs `tts.call` |
+| Own TTS call with a stored key | `tts()->synthesize()` (1.8.0) |
 | TTS sampling settings per line | `tts.text` `withProviderParams()` (1.8.0) |
 | Rewrite who answers the player | `dialogue.request.received` `withListener($rid)` (1.8.0) |
 | `COOLDOWNMAP` shared by every NPC | `cooldown_seconds` with `cooldown_scope: "all"` (1.8.0) |
@@ -84,7 +84,7 @@ API 1.8.0 to 1.8.2 closed the gaps found porting the old add-ons. The common cas
 | `FUNCSERV`, `AVOID_LLM_CALL` | `VersionedActionProvider::execute()` |
 | `COOLDOWNMAP` | `cooldown_seconds`, with `cooldown_scope` `actor` or `all` (built, API 1.8.0) |
 | `structuredOutputTemplate`, `HOOKS["JSON_TEMPLATE"]` | `dialogue.response.schema` |
-| `FORCE_MOOD`, `EMOTEMOODS` | Allow extra moods: `withEmotions()` (built, API 1.8.0). Force one: `dialogue.reply.parsed` `withData()` (turns off streaming), or a prompt section asking for the mood. |
+| `FORCE_MOOD`, `EMOTEMOODS` | Allow extra moods: `withEmotions()` (built, API 1.8.0). Force one: `withForcedEmotion()` in `dialogue.context.sections` (built, API 1.10.0); lines keep streaming. |
 | `TTS_FFMPEG_FILTERS` | `tts.text` `withVoiceParams()` (built, API 1.7.0); provider sampling with `withProviderParams()` (built, API 1.8.0) |
 | `RANDOM_NARATION = false`, request-type rewrites | `dialogue.unprompted.decide` `skip()` (built, API 1.6) |
 | `$gameRequest` rewrite to take the bored turn | `dialogue.unprompted.decide` `claim()` (built, API 1.6) |

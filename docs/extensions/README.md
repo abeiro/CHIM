@@ -1,6 +1,6 @@
 # CHIM 4 plugins (extensions)
 
-Status: **all four steps are built** (chevo extension API 1.9.2, game API level 1). It follows the
+Status: **all four steps are built** (chevo extension API 1.10.0, game API level 1). It follows the
 owner's CHIM 4 plugin plan of 2026-12-09. Each feature is marked **built** (with the chevo
 extension API version that has it) or **later** (not in version 1).
 
@@ -32,8 +32,9 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | Area | What it gives | Status |
 |---|---|---|
 | Install from the mod | Loose folder in `Data/SKSE/Plugins/CHIM/Extensions/<id>/`, uploaded, migrated and enabled on connect; problems the game finds show on Server Plugins | built (step 1); problems and plain HUD lines (API 1.9.2) |
-| Hooks | 25 hooks: prompt sections, prompt messages, reply data, game events, TTS text, saves, action results, relationship changes, playthrough copies and deletes | built (API 1.5): every AI turn with `turnKind`; step 3 hooks (API 1.6); `core.action.completed` (API 1.7.2); `relationship.changed`, `playthrough.copied`, `playthrough.deleted` (API 1.8.0) |
-| Prompt switches | Hide core or extension actions for one turn, add emotion words, ask for an action; send the player's line to another NPC | built (API 1.8.0) |
+| Lighter manifest | `provides` lists of actions, event types and workers are taken from their objects; `permissions` is optional and ignored | built (API 1.10) |
+| Hooks | 25 hooks: prompt sections, prompt messages, reply data, game events, TTS text, saves, action results, relationship changes, playthrough copies and deletes | built (API 1.5): every AI turn with `turnKind`; step 3 hooks (API 1.6); `core.action.completed` (API 1.7.2); `relationship.changed`, `playthrough.copied`, `playthrough.deleted` (API 1.8.0); `dialogue.listener.resolved` deprecated (API 1.10) |
+| Prompt switches | Hide core or extension actions for one turn, add emotion words, ask for an action; send the player's line to another NPC; force the reply's emotion and listener while lines keep streaming | built (API 1.8.0); forced emotion and listener (API 1.10) |
 | Own data | Own tables, key/value store, per-NPC data that follows saves | built (API 1.5), with any SQL and the save-aware store |
 | UI pages | One page per plugin, opened from its Server Plugins card: chevo's page shell or fully custom pages (own HTML, CSS, JS and PHP) from a `web` folder; served assets; a settings form | built (API 1.5, step 2); custom web pages (API 1.9.0); settings form (API 1.9.2) |
 | Routes and workers | HTTP routes under `/api/v1/ext/<id>/` and background workers | built (API 1.0); interval workers and `wakeWorker()` (API 1.8.0) |
@@ -46,7 +47,21 @@ chevo calls the server half an **extension**. In chevo, "plugin" means an ESP or
 | Talk to the game | HUD lines, comments, full dialogue turns, mod events, Papyrus actions, fixed voiced lines, interrupts | built (API 1.6, step 3); `say()` and `interrupt()` (API 1.8.0) |
 | Unprompted speech | Claim or skip idle lines, Rechat, narration and core comments | built (API 1.6, step 3) |
 | Game API | `CHIM_API` Papyrus, mod events, a C++ API for DLLs | `CHIM_API` and mod events built (step 3); C++ API, `ext.say`/`ext.interrupt` and the level 1 events built (game API level 1) |
-| Author kit | Scaffold, dev mode, PHPUnit base class, a full sample, `build.ps1` with Papyrus compile and release zip | built (API 1.8.2); scaffold `--with web` (API 1.9.0); `pack` runs `php -l`, `help`, `build.ps1 -Compile`/`-Zip` (API 1.9.2) |
+| Author kit | Scaffold, dev mode, PHPUnit base class, a full sample, `build.ps1` with Papyrus compile and release zip | built (API 1.8.2); scaffold `--with web` (API 1.9.0); `pack` runs `php -l`, `help`, `build.ps1 -Compile`/`-Zip` (API 1.9.2); `pack`/`link` hook warnings, a one-page scaffold (API 1.10) |
+
+## Version numbers
+
+Three numbers matter to a plugin author:
+
+| Number | What it is | Where to read it | What you write |
+|---|---|---|---|
+| Plugin `version` | Your own release, such as `1.2.0` | Your manifest `version` | Raise it for every release. Match your GitHub tag. |
+| chevo extension API | What the server offers (now 1.10.0) | `ExtensionApi::VERSION`; health `extension_api.version` | The manifest `api` range, such as `^1.10.0`: the lowest version whose features you use. A server outside the range does not load the plugin. |
+| Game API level | What `chim.dll` offers (now level 1) | `CHIM_API.GetApiLevel()` in Papyrus | Nothing in the manifest. Check it in your Papyrus before you call a newer function. |
+
+`CHIM_API.GetApiVersion()` is the game API major (1). It changes only with a new script name. The
+`CHIMInteractExtensions` script has its own `GetApiVersion()` (also 1). Details:
+[versioning.md](versioning.md).
 
 ## Build steps
 
@@ -98,7 +113,8 @@ A server-only plugin needs no ESP. If you add one, its only master is `Skyrim.es
    }
    ```
 
-   Set `api` to the lowest version whose features you use ([versioning.md](versioning.md#ranges)).
+   Set `api` to the lowest version whose features you use ([version numbers](#version-numbers)).
+   No `permissions` are needed: plugins are trusted.
 4. Write the entry class in `src/MyModExtension.php` ([server-api.md](server-api.md)):
 
    ```php

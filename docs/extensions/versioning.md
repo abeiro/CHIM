@@ -5,11 +5,14 @@
 | Thing | Form | Where | Status |
 |---|---|---|---|
 | An extension | SemVer `X.Y.Z[-pre]` | manifest `version`, the only version record | built |
-| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.9.2) |
+| chevo extension API | SemVer | `ExtensionApi::VERSION`, checked against the manifest `api` range | built (1.10.0) |
 | Game API | major + level, written `1.<level>` | script name `CHIM_API` (major 1), `CHIM_API.GetApiLevel()` | built (1.1) |
 | C++ interface | struct version | `ChimApiV1`, later `ChimApiV2` | built (game API level 1) |
 | Sync protocol | integer | `sync` field (1) | built (step 1) |
 | `CHIMInteractExtensions` | integer | `GetApiVersion()` (1) | built |
+
+The three an author meets (plugin `version`, chevo extension API, game API level) are explained in
+one table in [README.md](README.md#version-numbers).
 
 The manifest has no format number of its own. New fields arrive with a chevo API minor version, and
 an extension that uses them raises its `api` range.
@@ -34,6 +37,7 @@ an extension that uses them raises its `api` range.
 | 1.9.0 | Custom web pages: the manifest `web` folder served at `/ui/ext/<id>/web/`, page `url` and `frame` (`none`, `nav`, `shell`), reserved page ids `web` and `assets`, `ExtensionWebRequest`, `window.chimExtension`, the `new --with web` part. Capability: `web_pages` | built |
 | 1.9.1 | Manifest `image` (a picture on Server Plugins, served at `/api/v1/extensions/<id>/image`) | built |
 | 1.9.2 | Game problems with plugin folders saved for Server Plugins (`POST extensions/sync/problem`); refused folders remembered by hash, not uploaded every launch; a refused downgrade keeps the newer copy running; the settings form for plugin pages (`components/extension-settings.twig`, `assets/extension-settings.js`); `pack` runs `php -l`; `help`; scaffold `homepage`/`image` stubs, `build.ps1 -Compile`/`-Zip`. Capability: `extension_problems` | built |
+| 1.10.0 | `withForcedEmotion()` and `withForcedListener()` on `dialogue.context.sections`, also for comment and extension turns ([server-api.md](server-api.md#forced-emotion-and-listener)); `provides` lists of event types, actions and workers taken from their objects when left out; `permissions` optional and ignored; `provides.response_fields` ignored; `pack`/`link` hook warnings; `dialogue.listener.resolved` deprecated; the scaffold writes one page. Capabilities: `forced_reply_fields`, `derived_provides`, `optional_permissions`, `hook_check` | built |
 
 Refusing `llm_drivers`, `tts_drivers`, `prompt_templates`, `editable_entities` and `per_profile` in
 1.5.0 is a deliberate exception to "minor versions only add": those keys never did anything. A
@@ -83,6 +87,10 @@ the data. A version lower than the installed one is a downgrade ([sync.md](sync.
 
 ## Deprecation
 
+- `dialogue.listener.resolved` is deprecated since chevo API 1.10 and removed in API 2. It still
+  runs; chevo logs one warning when it builds the registry. Use `withForcedListener()`
+  ([server-api.md](server-api.md#forced-emotion-and-listener)).
+- `permissions` and `provides.response_fields` are accepted and ignored since API 1.10.
 - Old Papyrus calls stay as aliases of `CHIM_API` ([game-api.md](game-api.md#aliases-and-deprecation)).
   Each logs one warning per load, naming the new call.
 - An alias is removed no sooner than game API 2. The removal release is written in the alias table
