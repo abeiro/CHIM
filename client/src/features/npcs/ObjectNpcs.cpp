@@ -5,6 +5,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/DialogueResults.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/references/ReferenceResolver.h"
@@ -252,7 +253,9 @@ namespace chim {
     }
 
     void ObjectNpcs::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
-        // Same rule as a talking object: the exact reference leaving, or any container change of its base.
+        // Same rule as a talking object: the exact reference leaving, or any container change of its base. A Rechat
+        // exchange the object takes part in ends by the same rule.
+        DialogueResults::onObjectChanged(argReference, argBase);
         RE::FormID reference = 0;
         {
             std::lock_guard lock(mutex);

@@ -75,7 +75,8 @@ namespace chim {
         static void watchReply(const ObjectNpcPresence& argObject, const LoadSession& argSession);
 
         // Any thread, plain IDs only: argReference was unloaded or detached, or a reference of argBase changed
-        // container. Cancels the watched reply and its playback when it matches.
+        // container. Cancels the watched reply and its playback when it matches, and ends a Rechat exchange whose
+        // audience holds that object (DialogueResults::onObjectChanged).
         static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
 
         // Any thread: a line of object NPC argSpeakerId ended, so its reply no longer needs watching.

@@ -25,6 +25,7 @@
 #include "features/interact/InteractCompositions.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/dialogue/ActionReceipts.h"
 #include "features/dialogue/Toast.h"
 #include "features/orders/CompanionOrders.h"
@@ -464,6 +465,10 @@ namespace chim {
             RE::ActorHandle handle;
             std::int64_t characterId;
             std::string registration;
+            // An object NPC (ObjectNpcs): handle stays empty, formId is its reference and base its base form, so an
+            // unload, move or container change of it ends the exchange (DialogueResults::onObjectChanged).
+            bool object = false;
+            RE::FormID base = 0;
         };
 
         struct RechatQualifiedHearer {
@@ -582,6 +587,9 @@ namespace chim {
         std::mutex rechatMutex;
         std::condition_variable rechatReady;
         std::optional<RechatExchange> exchange;
+        // True while the exchange holds an object NPC, so the frequent unload and container events skip rechatMutex
+        // otherwise. Written under rechatMutex; read without it by onObjectChanged.
+        std::atomic_bool rechatHasObject{false};
         std::atomic_bool rechatSamplePending{false};
         // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
         // once it changes. Written under rechatMutex; read without it by the speaker.
@@ -659,15 +667,20 @@ namespace chim {
             return argActor && argActor->AsActorState() && !SpeakerEligibility::awake(*argActor);
         }
 
-        // Checks exact registration and engine reference on the input-poll thread only.
+        // True while argRid is still the registration captured for argIdentity: the same active, managed character.
+        bool rechatRegistrationCurrent(const RechatExchange& argExchange, const std::string& argRid, const RechatActor& argIdentity) {
+            const auto agent = AgentRegistry::get().findRequest(argRid, argExchange.session.sessionId, argIdentity.registration);
+            return agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == argIdentity.characterId;
+        }
+
+        // Checks exact registration and engine reference on the input-poll thread only. An object NPC is never an actor.
         RE::NiPointer<RE::Actor> currentRechatActor(const RechatExchange& argExchange, const std::string& argRid) {
             const auto found = argExchange.audience.find(argRid);
-            if (found == argExchange.audience.end()) {
+            if (found == argExchange.audience.end() || found->second.object) {
                 return {};
             }
             const auto& identity = found->second;
-            const auto agent = AgentRegistry::get().findRequest(argRid, argExchange.session.sessionId, identity.registration);
-            if (!agent || !agent->active || agent->state != Agent::State::MANAGED || agent->characterId != identity.characterId) {
+            if (!rechatRegistrationCurrent(argExchange, argRid, identity)) {
                 return {};
             }
             auto actor = identity.handle.get();
@@ -679,22 +692,59 @@ namespace chim {
             return actor;
         }
 
-        // Why an NPC cannot hear the speaker, or nullptr when it can: within [Context] ListenDistance;
+        // One member of the audience able to take part now: a present actor (actor set), or an object NPC, which has no
+        // actor. formId is 0 when the member is absent; position is where it hears and speaks from.
+        struct RechatVoice {
+            RE::FormID               formId = 0;
+            RE::NiPointer<RE::Actor> actor;
+            RE::NiPoint3             position;
+
+            explicit operator bool() const { return formId != 0; }
+        };
+
+        // Game thread. argRid of the audience as it can take part now. An actor must pass currentRechatActor. An object
+        // NPC has no AI process, sleep or combat, so it only needs the same registration and to be present: loaded near
+        // the player, or held, when it hears and speaks from the player.
+        RechatVoice currentRechatVoice(const RechatExchange& argExchange, const std::string& argRid) {
+            const auto found = argExchange.audience.find(argRid);
+            if (found == argExchange.audience.end()) {
+                return {};
+            }
+            if (!found->second.object) {
+                auto actor = currentRechatActor(argExchange, argRid);
+                if (!actor) {
+                    return {};
+                }
+                const auto position = actor->GetPosition();
+                return {actor->GetFormID(), std::move(actor), position};
+            }
+            if (!rechatRegistrationCurrent(argExchange, argRid, found->second)) {
+                return {};
+            }
+            std::string name;
+            auto* reference = ObjectNpcs::speaker(found->second.formId, name);
+            if (!reference || !reference->Is3DLoaded() || !reference->GetParentCell()) {
+                return {};
+            }
+            return {found->second.formId, {}, reference->GetPosition()};
+        }
+
+        // Why a member cannot hear the speaker, or nullptr when it can: within [Context] ListenDistance;
         // no line-of-sight test.
-        const char* hearingFailure(RE::Actor* argSpeaker, RE::Actor* argHearer) {
+        const char* hearingFailure(const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
             if (!argSpeaker || !argHearer) {
                 return "unregistered";
             }
-            if (argSpeaker == argHearer) {
+            if (argSpeaker.formId == argHearer.formId) {
                 return "speaker";
             }
             // No same-cell test: it is not reliable "in the wild". In exterior worldspaces two actors
             // standing close together can be in adjacent cells, which cut Rechat lines mid-sentence.
-            const float distance = argSpeaker->GetPosition().GetDistance(argHearer->GetPosition());
+            const float distance = argSpeaker.position.GetDistance(argHearer.position);
             return std::isfinite(distance) && distance <= Config::get().listenDistance ? nullptr : "distance";
         }
 
-        bool canHear(RE::Actor* argSpeaker, RE::Actor* argHearer) {
+        bool canHear(const RechatVoice& argSpeaker, const RechatVoice& argHearer) {
             return hearingFailure(argSpeaker, argHearer) == nullptr;
         }
 
@@ -723,6 +773,7 @@ namespace chim {
                 exchange->line->phase = RechatLine::Phase::Failed;
             }
             exchange.reset();
+            rechatHasObject = false;
             rechatNarratorWaiting = false;
             rechatReady.notify_all();
         }
@@ -878,7 +929,7 @@ namespace chim {
             const auto line = std::move(exchange->completedLine);
             const auto messageId = exchange->completedMessage;
             exchange->completedMessage = 0;
-            const auto speaker = currentRechatActor(*exchange, line->speaker);
+            const auto speaker = currentRechatVoice(*exchange, line->speaker);
             auto* player = RE::PlayerCharacter::GetSingleton();
             const bool current = line->chain == exchange->chain && line->ordinal == exchange->ordinal && line->request == exchange->turnRequest &&
                 !exchange->line && !exchange->pendingParent && !exchange->isLastTurn(line->ordinal);
@@ -898,8 +949,7 @@ namespace chim {
                         (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
                         continue;
                     }
-                    const auto hearer = currentRechatActor(*exchange, rid);
-                    if (canHear(speaker.get(), hearer.get())) {
+                    if (canHear(speaker, currentRechatVoice(*exchange, rid))) {
                         hearers.push_back(rid);
                     }
                 }
@@ -972,8 +1022,8 @@ namespace chim {
             if (forced) {
                 line.forceSample = false;
             }
-            const auto speaker = currentRechatActor(argExchange, line.speaker);
-            const auto prior = currentRechatActor(argExchange, line.priorSpeaker);
+            const auto speaker = currentRechatVoice(argExchange, line.speaker);
+            const auto prior = currentRechatVoice(argExchange, line.priorSpeaker);
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* ui = RE::UI::GetSingleton();
             // A line whose next speaker is chosen after it was played keeps its samples through a pause: nobody moves
@@ -989,7 +1039,7 @@ namespace chim {
             const bool sampleExpired = !starting && !line.betweenParts && argNow - line.sampled > RECHAT_WAIT;
             if (!speaker || !player ||
                 !ui || ui->GameIsPaused() || sampleExpired ||
-                (line.ordinal > 0 && !canHear(speaker.get(), prior.get()))) {
+                (line.ordinal > 0 && !canHear(speaker, prior))) {
                 if (starting) {
                     spdlog::info("rechat_sample result=failed speaker_present={} ordinal={}", static_cast<bool>(speaker), line.ordinal);
                 }
@@ -1017,8 +1067,7 @@ namespace chim {
                 }
             }
             std::erase_if(line.hearers, [&](const std::string& rid) {
-                const auto hearer = currentRechatActor(argExchange, rid);
-                const char* failure = hearingFailure(speaker.get(), hearer.get());
+                const char* failure = hearingFailure(speaker, currentRechatVoice(argExchange, rid));
                 if (failure && starting) {
                     spdlog::info("rechat_hearer_dropped rid={} reason={}", rid, failure);
                 }
@@ -1470,6 +1519,47 @@ namespace chim {
         resetRechat(true);
     }
 
+    void DialogueResults::onObjectChanged(RE::FormID argReference, RE::FormID argBase) {
+        // Same rule as an object NPC's direct reply (ObjectNpcs::onObjectChanged): its exact reference leaving, or any
+        // container change of its base. Matched by plain IDs; the reset runs on the game thread, for this exchange only.
+        if (!rechatHasObject.load()) {
+            return;
+        }
+        RE::FormID  reference = 0;
+        std::string chain;
+        std::string sessionId;
+        {
+            std::lock_guard lock(rechatMutex);
+            if (!exchange) {
+                return;
+            }
+            for (const auto& [rid, member] : exchange->audience) {
+                if (member.object && ((argReference != 0 && argReference == member.formId) || (argBase != 0 && argBase == member.base))) {
+                    reference = member.formId;
+                    break;
+                }
+            }
+            if (reference == 0) {
+                return;
+            }
+            chain = exchange->chain;
+            sessionId = exchange->session.sessionId;
+        }
+        SpeakerManager::get().stopSpeaker(reference);
+        if (const auto* tasks = SKSE::GetTaskInterface()) {
+            GameTask::add(tasks, [reference, chain, sessionId]() {
+                {
+                    std::lock_guard lock(rechatMutex);
+                    if (!exchange || exchange->chain != chain || exchange->session.sessionId != sessionId) {
+                        return;
+                    }
+                }
+                spdlog::info("rechat_ended reason=object_changed reference={:08X} chain={}", reference, chain);
+                resetRechat(true);
+            });
+        }
+    }
+
     std::string_view DialogueResults::rechatMode() {
         // No copy: the input poll asks on every tick. Config's text lives as long as the plugin.
         const auto choice = rechatChoice.load();
@@ -1503,7 +1593,8 @@ namespace chim {
     }
 
     void DialogueResults::beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
-        const std::map<std::string, std::uint64_t>& argGroup, std::optional<std::uint64_t> argNarrationV2Generation) {
+        const std::map<std::string, std::uint64_t>& argGroup, std::optional<std::uint64_t> argNarrationV2Generation,
+        const ObjectNpcPresence* argObjectResponder) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
         resetRechat();
         const auto mode = rechatMode();
@@ -1512,8 +1603,9 @@ namespace chim {
         }
         const auto chainId = text(argRequest, "chain_id");
         const auto sessionId = argSession.sessionId;
-        if (!argResponder || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
-            spdlog::info("rechat_not_started reason={} {}", !argResponder ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread",
+        const bool responderGiven = argResponder || argObjectResponder;
+        if (!responderGiven || !ActorCondition::onMainThread() || !LoadEpoch::matches(argSession)) {
+            spdlog::info("rechat_not_started reason={} {}", !responderGiven ? "no_responder" : !LoadEpoch::matches(argSession) ? "load" : "thread",
                 turnIds({}, chainId, sessionId));
             return;
         }
@@ -1526,7 +1618,7 @@ namespace chim {
         fresh.session = argSession;
         fresh.narrationV2Generation = argNarrationV2Generation;
         fresh.chain = text(argRequest, "chain_id");
-        fresh.responder = ReferenceResolver::toRid(argResponder->GetFormID());
+        fresh.responder = argResponder ? ReferenceResolver::toRid(argResponder->GetFormID()) : argObjectResponder->rid;
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
@@ -1547,7 +1639,19 @@ namespace chim {
                 fresh.audience.try_emplace(rid, RechatActor{id, handle, agent->characterId, agent->requestId});
             }
         };
-        capture(argResponder);
+        // An object NPC present now (ObjectNpcs) joins by the same registration rules, keyed by its reference.
+        const auto captureObject = [&](const ObjectNpcPresence& argObject) {
+            const auto agent = AgentRegistry::get().find(argObject.rid);
+            if (agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId > 0 &&
+                agent->sessionId == argSession.sessionId && !agent->requestId.empty()) {
+                fresh.audience.try_emplace(argObject.rid, RechatActor{argObject.reference, {}, agent->characterId, agent->requestId, true, argObject.base});
+            }
+        };
+        if (argResponder) {
+            capture(argResponder);
+        } else {
+            captureObject(*argObjectResponder);
+        }
         // Group members go in before the other present actors, so the audience limit never leaves one out.
         // Only the members present in actors.present are captured; the audience stays a truthful hearing list.
         for (const auto& row : argRequest["actors"]["present"]) {
@@ -1557,13 +1661,21 @@ namespace chim {
                 capture(RE::TESForm::LookupByID<RE::Actor>(id));
             }
         }
+        // actors.present lists object NPCs within listening range too; one is captured only while it is still present.
+        const auto objects = ObjectNpcs::around(Config::get().listenDistance);
         for (const auto& row : argRequest["actors"]["present"]) {
             if (fresh.audience.size() >= MAX_RECHAT_AUDIENCE) {
                 break;
             }
-            const auto id = formId(text(row, "rid"));
-            if (id != 0) {
-                capture(RE::TESForm::LookupByID<RE::Actor>(id));
+            const auto rid = text(row, "rid");
+            const auto id = formId(rid);
+            if (id == 0) {
+                continue;
+            }
+            if (auto* actor = RE::TESForm::LookupByID<RE::Actor>(id)) {
+                capture(actor);
+            } else if (const auto object = std::ranges::find(objects, rid, &ObjectNpcPresence::rid); object != objects.end()) {
+                captureObject(*object);
             }
         }
         if (!fresh.audience.contains(fresh.responder) || fresh.audience.size() < 2) {
@@ -1616,6 +1728,7 @@ namespace chim {
             std::erase_if(endedRechatChains, [&](const EndedRechatChain& argEnded) {
                 return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
             });
+            rechatHasObject = std::ranges::any_of(fresh.audience, [](const auto& argMember) { return argMember.second.object; });
             exchange = std::move(fresh);
         }
     }
@@ -1664,15 +1777,15 @@ namespace chim {
         }
         rechatNarratorWaiting = false;
         const auto parent = std::move(exchange->pendingParent);
-        const auto responder = currentRechatActor(*exchange, exchange->pendingResponder);
-        const auto speaker = currentRechatActor(*exchange, parent->speaker);
+        const auto responder = currentRechatVoice(*exchange, exchange->pendingResponder);
+        const auto speaker = currentRechatVoice(*exchange, parent->speaker);
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
         // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
         // A pause or the last allowed turn ends further speech and leaves admitted offers stored.
         // A missing actor, a hearing failure, or a changed ordinal is an unsafe break.
         const bool paused = ui && ui->GameIsPaused();
-        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker.get(), responder.get()) || parent->ordinal != exchange->ordinal;
+        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker, responder) || parent->ordinal != exchange->ordinal;
         if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {
             if (unsafeFollowUp) {
                 dropRechatActionOffers();
@@ -1728,20 +1841,22 @@ namespace chim {
             {"session_id", exchange->session.sessionId}, {"chain_id", chain}, {"parent_request_id", parent->request},
             {"responder_rid", exchange->responder}, {"responder_character_id", actor.characterId},
             {"gamets", gamets}, {"gametm", gametm}};
+        // An object NPC responder has no actor: nothing below is read from one for it, and it is offered no action.
+        auto* responderActor = responder.actor.get();
         // The responder was pinned above; its state is read only when this poll runs on the main thread
         // (an SKSE task may not), and older servers ignore the key.
-        if (auto state = DialogueRequests::voiceState(responder.get(), exchange->session, chain, gamets, gametm);
+        if (auto state = responderActor ? DialogueRequests::voiceState(responderActor, exchange->session, chain, gamets, gametm) : nlohmann::json();
             !state.is_null() && state["owner_rid"] == exchange->responder) {
             body["responder_voice_state"] = std::move(state);
         }
         // What the responder can see from its own eyes, for its reply (main thread only, like the voice state).
-        if (auto perception = NpcPerception::get().forReply(responder.get());
+        if (auto perception = responderActor ? NpcPerception::get().forReply(responderActor) : std::nullopt;
             perception && (*perception)["owner_rid"] == exchange->responder) {
             body["npc_perception"] = std::move(*perception);
         }
         // The scene around the responder now: location, actors, the player's look, and the responder's state,
         // equipped items and condition.
-        if (auto scene = SceneObservation::forUnpromptedLine({responder.get()}); !scene.is_null()) {
+        if (auto scene = responderActor ? SceneObservation::forUnpromptedLine({responderActor}) : nlohmann::json(); !scene.is_null()) {
             body[SceneObservation::FIELD] = std::move(scene);
         }
         auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
@@ -1784,15 +1899,15 @@ namespace chim {
         bool sleepOffered = false;
         bool toastOffered = false;
         std::optional<std::uint64_t> actionGeneration;
-        if (ActorCondition::onMainThread() && responder) {
+        if (ActorCondition::onMainThread() && responderActor) {
             actionGeneration = ServerHandshake::get().actionReceiptsGeneration();
             if (actionGeneration) {
                 const auto sleepNow = ServerHandshake::get().sleepOrdersGeneration();
                 const auto toastNow = ServerHandshake::get().toastGeneration();
                 sleepOffered = sleepNow == actionGeneration &&
-                    CompanionOrders::get().offerRechatSleep(*responder, exchange->session, chain, parentRequest, actor.characterId, *actionGeneration);
+                    CompanionOrders::get().offerRechatSleep(*responderActor, exchange->session, chain, parentRequest, actor.characterId, *actionGeneration);
                 toastOffered = toastNow == actionGeneration &&
-                    Toast::get().offerRechat(*responder, exchange->session, chain, parentRequest, actor.characterId, *actionGeneration);
+                    Toast::get().offerRechat(*responderActor, exchange->session, chain, parentRequest, actor.characterId, *actionGeneration);
             }
         }
         if (sleepOffered) {

@@ -8,9 +8,12 @@ An object NPC is not a talking object. A talking object (`narrators.md`) is a pr
 
 - **Typed chat:** while the object is under the crosshair, held, or was the object the chat opened on, a typed line goes to it before any actor. The chat header names it.
 - **Push-to-talk:** a press while the object is under the crosshair or held chooses it. Looking away afterwards does not matter; the line is sent while the same object is still within hearing or held.
+- **Naming it:** see "Untargeted speech" below. Say "Skull, what do you know?" without aiming at anything, and the object can be chosen like a nearby NPC.
+- **Nobody else near:** when no NPC can answer, a typed or spoken line goes to the nearest object NPC within hearing (or held). The chat header then names it.
 - **Voice:** the reply plays from the object's position. While the player holds it, it plays from the player. The subtitle reads `Name: text`, and Recent Context shows the line under its name.
 - The object has no face: no lip sync, expression, head tracking or vanilla voice mute.
-- It is offered no action, and its line never opens a Rechat exchange.
+- It is offered no action, also in Rechat.
+- It takes part in Rechat like an NPC: see "Rechat" below.
 
 ## Voice
 
@@ -33,7 +36,31 @@ On the server the object is an ordinary `core_npc`, linked through `core_npc_act
 
 `rid` is the object reference, `base_rid` its base, `plugin` the reference's plugin (none for `FF`), `name` the chosen name and `activation` `"manual"`. Race, gender, class, voice and factions are not sent.
 
-A line to the object is an ordinary `dialogue.request` with `routing.listener_rid` set to the object's rid. It carries `location`, `actors` and the player's text only: no listener inventory, condition snapshot, gear, factions, Rechat fields or action offers. Object NPCs within `[Context] ListenDistance`, or held, are added to `actors.present` (`is_creature` false) and to the witnesses of context events.
+A line to the object is an ordinary `dialogue.request` with `routing.listener_rid` set to the object's rid. It carries `location`, `actors`, the player's text and the Rechat fields of a line to an NPC (`rechat_mode`, `rechat_audience` and the rest), but no listener inventory, condition snapshot, gear, factions or action offers. `routing.reason` is `crosshair` for an aimed, held or chat object and `nearest` otherwise (named by the speech-target decision, or the fallback). Object NPCs within `[Context] ListenDistance`, or held, are added to `actors.present` (`is_creature` false) and to the witnesses of context events.
+
+## Untargeted speech
+
+A spoken line with nobody under the crosshair and nothing held goes through the speech-target decision (`server/api/v1/speech/target.php`, `SpeechTarget`: a name at the start of the line first, then a decision model; never a chat model). The candidate list is unchanged for actors. Present object NPCs are added after them:
+
+- Each one within hearing (`DialogueRequests::MAX_LISTENER_DISTANCE`) or held, managed and registered in this session, is offered as `{id, name, distance}`. `id` is the object's rid, `name` its NPC name.
+- Objects only fill places the actors left. They never push the list past 8 candidates, so a scene where the decision ran before still runs it.
+- A group conversation offers its members only. Objects are never members, so none is offered then.
+- One actor plus one object NPC is two candidates, so an untargeted spoken line there now waits for the decision (at most 2 seconds, as for two actors). This is what lets the player name the object.
+- When the decision names the object, the line goes through the object path (`sendToObject`): positional voice, named subtitle and the reply watch.
+
+**Actor-first default.** When the player names nobody, or the decision fails, the existing fallback stays: the nearest actor that can answer. An object answers an unnamed line only when no actor can. Typed lines do not use the speech-target decision; they keep crosshair, held object, the chat's own object, then nearest actor, then nearest object.
+
+## Rechat
+
+An object NPC hears and speaks in Rechat like an NPC. With Lydia and a skull NPC near the player, a line to either can lead to the other answering.
+
+- **Opening:** a line to the object opens Rechat (`beginRechat` with the object as responder), the same as a line to an NPC. A line to an NPC captures the object NPCs in `actors.present` into `rechat_audience` too, up to the usual 8.
+- **Side path:** the plugin's audience keeps actors by `ActorHandle`, as before. An object member is kept by its reference FormID and base instead (`RechatActor.object`). Its checks use `ObjectNpcs`: it can take part while it has the same registration and is present (loaded near the player, or held, when it hears and speaks from the player's position). Objects have no AI process, combat, sleep or head tracking, so none of those checks apply to them. Hearing is the same distance rule (`[Context] ListenDistance`) for both.
+- **Follow-ups:** a follow-up to an object carries no voice state, perception, scene reading or action offers (no Rechat sleep or toast). The server already offers object NPCs no action.
+- **Group conversations:** objects cannot be chosen as group members. While a group conversation is on, only its members answer; an object still hears, and a line to it opens no Rechat.
+- **Server:** no server change was needed. Objects resolve as actors (`core_npc_actor`), so `DialogueRechat::resolve`, `rechatListeners` and `rechatAddresses` find them from `actors.present` and `rechat_audience`.
+
+**Cancelling.** Rechat stays cancellable. A cell change, a new player line, Cancel reply and loading a game end it as before. An object member's unload, cell detach, or any container change of its base (picking it up, dropping it, storing it) stops its playing line and ends the exchange on the server (`dialogue.cancel` with `rechat_only`). Later lines of that chain are refused as stale and never play.
 
 ## Saves
 
@@ -46,7 +73,8 @@ A reply addressed to an object is watched until its first line ends or 120 secon
 ## Limits (v1)
 
 - No actions, lip sync, expressions or head tracking for the object.
-- No Rechat or group conversation with the object; an NPC's Rechat never picks it.
-- It is not offered as a server speech-target candidate for an untargeted spoken line; aim at it or hold it.
+- It cannot be a group-conversation member, so it never answers in Rechat while a group conversation is on.
+- NPCs do not turn their heads to an object they speak to; they face the player.
+- Any container change of the object's base, even of another copy, ends a Rechat exchange it is part of (the same rule as its direct reply).
 - Existing talking objects are not converted, binding by base type or stack is not supported, and an item given to an NPC is not followed.
 - The name cannot be changed.
