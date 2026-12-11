@@ -37,7 +37,7 @@ namespace chim {
             }
         });
 
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::warn("utilities_disabled reason=prisma_missing");
             return;
@@ -52,6 +52,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
             const auto epoch = LoadEpoch::current();
@@ -225,7 +226,7 @@ namespace chim {
     void UtilitiesView::open() {
         // Shows the window with mouse focus; the game pauses while it is open, as with the chat.
         if (!prisma || !view) {
-            RE::DebugNotification("CHIM utilities need PrismaUI.", nullptr, false);
+            RE::DebugNotification("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!domReady || !pageChecked || domGeneration != latestDomGeneration.load()) {

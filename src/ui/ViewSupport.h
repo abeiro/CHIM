@@ -4,6 +4,7 @@
 #pragma once
 
 #include "skyrim/GameTask.h"
+#include "ui/UiHost.h"
 
 #include <cstdint>
 #include <functional>
@@ -21,8 +22,12 @@ namespace chim {
                 ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
         }
 
-        // Runs argWork on the game thread; PrismaUI calls back on its own thread.
+        // Runs argWork on the game thread; the UI host calls back on its own thread. Inside a Magelight page
+        // callback the work goes through Magelight, as SKSE's queue must not be used there.
         static void onGameThread(std::function<void()> argWork) {
+            if (UiHost::postFromPageCallback(argWork)) {
+                return;
+            }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 GameTask::add(tasks, std::move(argWork));
             }

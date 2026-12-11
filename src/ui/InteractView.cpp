@@ -450,7 +450,7 @@ namespace chim {
     void InteractView::init() {
         // Without PrismaUI the chooser is never offered. The listener copies the command before the
         // page's buffer goes away, and notes the load and page so a late command can be refused.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::info("interact_view_disabled reason=prisma_missing");
             return;
@@ -465,6 +465,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();

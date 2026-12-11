@@ -23,7 +23,7 @@ namespace chim {
 
     void HistoryView::init() {
         // No commands or key listener are registered when Prisma is unavailable.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             return;
         }
@@ -36,6 +36,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, "chim4HistoryCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             const auto epoch = LoadEpoch::ready();

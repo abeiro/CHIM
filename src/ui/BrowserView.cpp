@@ -59,7 +59,7 @@ namespace chim {
 
     void BrowserView::init() {
         // The local shell can load without contacting the configured server.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             return;
         }
@@ -72,6 +72,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, "chim4BrowserCommand", [](const char* argJson) {
             const auto page = latestGeneration.load();
             auto json = Text::from(argJson);

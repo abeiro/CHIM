@@ -260,7 +260,7 @@ namespace chim {
 
     void BackgroundLifeView::init() {
         // No commands are registered when Prisma is unavailable.
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             return;
         }
@@ -273,6 +273,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         // Terrain tiles reach the page whenever they are ready; an answer for a closed page is dropped.
         BglTerrain::setSink([](const std::vector<BglTerrain::Tile>& argTiles) { sendTerrain(argTiles); });
         api(prisma)->RegisterJSListener(view, "chim4BglCommand", [](const char* argJson) {

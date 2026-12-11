@@ -54,8 +54,6 @@
 
 namespace chim {
     namespace {
-        constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
-
         // Event threads retire a world selection without touching its game-thread-owned snapshot.
         struct ObjectOpeningLifetime {
             std::atomic<std::uint64_t> generation{1};
@@ -69,7 +67,7 @@ namespace chim {
 
             // The initial focus-menu open belongs to this opening; closing it ends that continuity.
             void menuChanged(std::string_view argName, bool argOpening) {
-                if ((argOpening && argName != PRISMA_FOCUS_MENU) || (!argOpening && argName == PRISMA_FOCUS_MENU)) {
+                if ((argOpening && argName != UiHost::focusMenuName()) || (!argOpening && argName == UiHost::focusMenuName())) {
                     ++generation;
                 }
             }
@@ -117,7 +115,7 @@ namespace chim {
             // The chat may submit while its own focus menu is open. The cue still waits for it to close.
             bool turnAllowed() const {
                 return foregroundHook && menusKnown && (blockingMenus.empty() ||
-                    (chatFocused && blockingMenus.size() == 1 && blockingMenus.contains(PRISMA_FOCUS_MENU)));
+                    (chatFocused && blockingMenus.size() == 1 && blockingMenus.contains(UiHost::focusMenuName())));
             }
 
             bool admissionCurrent(std::uint64_t argAdmission) const {
@@ -385,7 +383,7 @@ namespace chim {
             }
         });
 
-        prisma = PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1);
+        prisma = UiHost::request();
         if (!prisma) {
             spdlog::warn("chat_disabled reason=prisma_missing");
             return;
@@ -407,6 +405,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();
@@ -1075,7 +1074,7 @@ namespace chim {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
         if (!prisma || !view) {
-            RE::DebugNotification("CHIM chat needs PrismaUI.", nullptr, false);
+            RE::DebugNotification("CHIM chat needs Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!domReady || !pageChecked || !isCurrentPage(domGeneration)) {
