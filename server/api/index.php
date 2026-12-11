@@ -288,6 +288,11 @@ if (in_array($route, ['assistant/game', 'assistant/audio', 'assistant/cancel'], 
     require __DIR__ . '/v1/assistant/game.php';
     return;
 }
+// DwemerDistro Core's tool callbacks for the distro assistant; Core's bearer token is checked there.
+if ($route === 'assistant/tool') {
+    require __DIR__ . '/v1/assistant/tool.php';
+    return;
+}
 if (preg_match('~^assistant/(status|settings|conversations|turns|proposals|audit)(/|$)~', $route) === 1) {
     require __DIR__ . '/v1/assistant/web.php';
     return;

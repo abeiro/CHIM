@@ -110,6 +110,71 @@ final class AssistantStore
     }
 
     /**
+     * Returns the turn that runs as a DwemerDistro Core request, with its data decoded, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function turnByCoreRequest(string $coreRequestId): ?array
+    {
+        return self::decodeData(AssistantDAO::turnByCoreRequest($coreRequestId));
+    }
+
+    /**
+     * Lists the open DwemerDistro-answered turns, oldest first, with their data decoded.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function distroTurns(int $limit = 20): array
+    {
+        return array_map(static fn (array $row): array => self::decodeData($row), AssistantDAO::distroTurns($limit));
+    }
+
+    /**
+     * Stores a turn's DwemerDistro link data and, once known, its Core request id.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function saveTurnData(string $turnId, array $data, ?string $coreRequestId = null): void
+    {
+        AssistantDAO::saveTurnData($turnId, $data, $coreRequestId);
+    }
+
+    /**
+     * Changes a turn's data under a row lock; $change gets the current data and returns the new data.
+     *
+     * @param \Closure(array<string, mixed>): array<string, mixed> $change
+     */
+    public static function changeTurnData(string $turnId, \Closure $change): void
+    {
+        AssistantDAO::changeTurnData($turnId, $change);
+    }
+
+    /**
+     * Records the DwemerDistro Core conversation a conversation continues in.
+     */
+    public static function setCoreConversation(string $conversationId, string $coreConversationId): void
+    {
+        AssistantDAO::setCoreConversation($conversationId, $coreConversationId);
+    }
+
+    /**
+     * Decodes a turn row's JSON data into an array (empty when absent).
+     *
+     * @param array<string, mixed>|null $row
+     * @return ($row is null ? null : array<string, mixed>)
+     */
+    private static function decodeData(?array $row): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+        $data = is_string($row['data'] ?? null) ? json_decode($row['data'], true) : null;
+        $row['data'] = is_array($data) ? $data : [];
+
+        return $row;
+    }
+
+    /**
      * Moves a turn between states under compare-and-swap.
      *
      * @param list<string> $from

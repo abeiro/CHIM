@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Talks to DwemerDistro Core's typed operations endpoint (ddistro_api, kind "web") for the assistant's service changes.
+ * Talks to DwemerDistro Core's web client API (ddistro_api, kind "web"): the typed operations for the assistant's service
+ * changes, and the unified DwemerDistro assistant (tools manifest, conversations and requests).
  *
  * Core provisions chim's bearer token in TOKEN_FILE (root:www-data 0640). The token is read per call,
  * sent only in the Authorization header to the loopback API inside WSL, and never logged, stored or
@@ -157,6 +158,80 @@ final class CoreOperations
     }
 
     /**
+     * Registers CHIM 4's assistant tools and instructions with Core; returns the manifest revision. Core raises the
+     * revision only when they change, so this is cheap to repeat.
+     *
+     * @param array{tools: list<array<string, mixed>>, instructions: string} $manifest
+     */
+    public static function registerTools(array $manifest): int
+    {
+        $decoded = self::json(self::call('POST', '/client/tools', $manifest, 20.0));
+
+        return is_int($decoded['revision'] ?? null) ? $decoded['revision'] : throw new RuntimeException('core_tools_invalid');
+    }
+
+    /**
+     * Opens a new Core conversation for this client and returns its id.
+     */
+    public static function createConversation(): string
+    {
+        $decoded = self::json(self::call('POST', '/conversations', [], 30.0));
+
+        return is_string($decoded['id'] ?? null) ? $decoded['id'] : throw new RuntimeException('core_conversation_invalid');
+    }
+
+    /**
+     * Submits one message to a Core conversation; an exact retry with the same key returns the same request.
+     *
+     * @return array{id: string, state: string}
+     */
+    public static function startRequest(string $conversationId, string $message, string $context, string $idempotencyKey): array
+    {
+        $body = ['message' => $message, 'context' => $context, 'idempotency_key' => $idempotencyKey];
+        $decoded = self::json(self::call('POST', '/conversations/' . rawurlencode($conversationId) . '/requests', $body, 30.0));
+        if (!is_string($decoded['id'] ?? null) || !is_string($decoded['state'] ?? null)) {
+            throw new RuntimeException('core_request_invalid');
+        }
+
+        return ['id' => $decoded['id'], 'state' => $decoded['state']];
+    }
+
+    /**
+     * Reads one Core request: its state and its answer so far.
+     *
+     * @return array{state: string, answer: string}
+     */
+    public static function request(string $requestId): array
+    {
+        $decoded = self::json(self::call('GET', '/requests/' . rawurlencode($requestId), null, 10.0));
+
+        return [
+            'state' => is_string($decoded['state'] ?? null) ? $decoded['state'] : 'outcome_unknown',
+            'answer' => is_string($decoded['answer'] ?? null) ? $decoded['answer'] : '',
+        ];
+    }
+
+    /**
+     * Asks Core to cancel a request, best-effort.
+     */
+    public static function cancelRequest(string $requestId): void
+    {
+        self::call('POST', '/requests/' . rawurlencode($requestId) . '/cancel', [], 10.0);
+    }
+
+    /**
+     * Returns whether a bearer token presented to CHIM 4 is this client's own Core token (Core's tool callbacks).
+     */
+    public static function matchesToken(string $candidate): bool
+    {
+        try {
+            return $candidate !== '' && hash_equals(self::token(), $candidate);
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
      * Decodes a JSON answer or throws a short error code from Core's error envelope.
      *
      * @param array{status: int, body: string} $answer
@@ -168,7 +243,8 @@ final class CoreOperations
         if ($answer['status'] >= 200 && $answer['status'] < 300 && is_array($decoded) && !isset($decoded['error'])) {
             return $decoded;
         }
-        $code = is_array($decoded['error'] ?? null) ? ($decoded['error']['code'] ?? 'failed') : 'failed';
+        $error = $decoded['error'] ?? null;
+        $code = is_array($error) ? ($error['code'] ?? 'failed') : (is_string($error) ? $error : 'failed');
 
         throw new RuntimeException('core_' . preg_replace('/[^a-z0-9_]/', '', strtolower((string) $code)));
     }
@@ -202,7 +278,8 @@ final class CoreOperations
         ];
         if ($body !== null) {
             $headers[] = 'Content-Type: application/json';
-            $options[CURLOPT_POSTFIELDS] = json_encode($body, JSON_THROW_ON_ERROR);
+            // Core takes only a JSON object; an empty body is {} rather than [].
+            $options[CURLOPT_POSTFIELDS] = json_encode($body === [] ? new \stdClass() : $body, JSON_THROW_ON_ERROR);
         }
         $options[CURLOPT_HTTPHEADER] = $headers;
         curl_setopt_array($handle, $options);

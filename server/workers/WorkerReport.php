@@ -68,6 +68,20 @@ final class WorkerReport
     }
 
     /**
+     * Returns a report for a run whose pending units wait on another service that is still working on them (the
+     * distro assistant's Core requests): more_pending even without progress, so the supervisor checks again soon.
+     */
+    public static function waiting(string $worker, int $unitsDone, int $pending): self
+    {
+        $report = new self($worker);
+        $report->unitsDone = $unitsDone;
+        $report->unitsPending = $pending;
+        $report->status = $pending > 0 ? self::MORE_PENDING : self::DONE;
+
+        return $report;
+    }
+
+    /**
      * Records a unit that failed and why; it will be tried again on a later run.
      */
     public function addFailure(string $unit, string $error): void

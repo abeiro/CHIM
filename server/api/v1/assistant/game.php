@@ -15,6 +15,9 @@
  *               assistant_game_actions). console lists 0-20 Skyrim console commands the plugin runs in order with the
  *               answer; the tool is offered only when the plugin sent console true (health capability
  *               assistant_console). An exact retry of an operation answers 202 again without a second turn.
+ *               With progress true (health capability assistant_progress), a turn the DwemerDistro assistant has
+ *               queued for a few seconds first sends one "assistant" message {operation_id, outcome: "waiting", name};
+ *               the final message follows. A DwemerDistro turn may take up to AssistantRelay::TURN_SECONDS.
  *   POST audio  {token} -> {audio: base64 WAV | null}
  *   POST cancel {playthrough_id, session_id, operation_id} -> {cancelled: bool}
  * 400 malformed, 409 {reason: busy|disabled|session|no_connector}, 429 rate limited, 503.
@@ -27,6 +30,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\AssistantManager\AssistantAudio;
+use Chim\Managers\AssistantManager\AssistantRelay;
 use Chim\Managers\AssistantManager\AssistantRunner;
 use Chim\Managers\AssistantManager\AssistantSettings;
 use Chim\Managers\MessageHandler\MessageHandler;
@@ -80,17 +84,20 @@ function handleAssistantGame(string $method, string $route): void
 function assistantGameTurn(array $input): void
 {
     $keys = ['playthrough_id', 'session_id', 'operation_id', 'text', 'source'];
-    if (array_diff(array_keys($input), [...$keys, 'game_actions', 'console']) !== [] || array_diff($keys, array_keys($input)) !== []) {
+    if (array_diff(array_keys($input), [...$keys, 'game_actions', 'console', 'progress']) !== [] || array_diff($keys, array_keys($input)) !== []) {
         throw new InvalidArgumentException();
     }
     [$playthrough, $session, $operation] = assistantGameIds($input);
     if (!in_array($input['source'], ['typed', 'ptt'], true) || !is_string($input['text']) || !is_bool($input['game_actions'] ?? false)
-        || !is_bool($input['console'] ?? false)) {
+        || !is_bool($input['console'] ?? false) || !is_bool($input['progress'] ?? false)) {
         throw new InvalidArgumentException();
     }
     // Only a plugin that runs assistant game actions asks for them; an older plugin never gets one.
     $gameActions = ($input['game_actions'] ?? false) === true;
     $console = ($input['console'] ?? false) === true;
+    // Only a plugin that shows a "waiting" notice asks for one (health capability assistant_progress).
+    $progress = ($input['progress'] ?? false) === true;
+    $distro = AssistantRelay::enabled();
     if (!Playthrough::companionCommentSessionMatches($playthrough, $session)) {
         throw new DomainException('session');
     }
@@ -106,11 +113,16 @@ function assistantGameTurn(array $input): void
     $messageId = $messages->enqueue(
         $messages->createRequest('assistant:' . $playthrough),
         'assistant',
-        new DateTimeImmutable('+600 seconds')
+        new DateTimeImmutable('+' . ($distro ? AssistantRelay::TURN_SECONDS + 60 : 600) . ' seconds')
     )->id;
     try {
         $conversation = AssistantStore::gameConversation($playthrough);
         $turnId = AssistantRunner::accept((string) $conversation['id'], 'game', $input['text'], (string) $input['source'], $operation, $session);
+        if ($distro) {
+            // The DwemerDistro assistant answers; the assistant worker submits the turn and completes the message.
+            AssistantRelay::queue($turnId, AssistantRunner::cleanText($input['text']),
+                ['surface' => 'game', 'game_actions' => $gameActions, 'console' => $console, 'progress' => $progress], $messageId);
+        }
     } catch (UniqueConstraintViolationException) {
         // The same operation arrived twice at once; the other request owns the turn.
         assistantGameCancelMessage($messages, $messageId);
@@ -119,6 +131,10 @@ function assistantGameTurn(array $input): void
     } catch (Throwable $exception) {
         assistantGameCancelMessage($messages, $messageId);
         throw $exception;
+    }
+    if ($distro) {
+        sendJsonResponse(202, ['status' => 'accepted']);
+        return;
     }
     $acknowledgement = '{"status":"accepted"}';
     if (ob_get_level() > 0) {
@@ -221,6 +237,16 @@ function assistantGameCancel(array $input): void
     [, $session, $operation] = assistantGameIds($input);
     $turn = AssistantStore::turnByOperation($operation);
     $cancelled = $turn !== null && $turn['session_id'] === $session && AssistantRunner::cancel((string) $turn['id']);
+    // A DwemerDistro-answered turn has no request waiting to complete its message, so it is closed here.
+    $messageId = $cancelled && is_string($turn['data'] ?? null) ? (json_decode($turn['data'], true)['message_id'] ?? null) : null;
+    if (is_int($messageId)) {
+        try {
+            MessageHandler::createDefault()->complete($messageId, ['operation_id' => $operation, 'outcome' => 'cancelled', 'name' => AssistantSettings::all()['name'],
+                'text' => '', 'spoken' => '', 'audio_token' => null, 'action' => null, 'console' => []]);
+        } catch (Throwable) {
+            Logger::log(Logger::WARN, 'AssistantApi', 'game_cancel_notification_failed');
+        }
+    }
     sendJsonResponse(200, ['cancelled' => $cancelled]);
 }
 

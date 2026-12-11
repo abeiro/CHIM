@@ -5,7 +5,9 @@
 // When the server reports assistant_game_actions, an answer may carry one narrator action (an item, gold or a
 // teleport), and when it reports assistant_console, up to 20 Skyrim console commands of any verb. Both run on the
 // game thread as the answer is presented, without a confirmation; a turn that was cancelled or superseded runs
-// nothing. Nothing it says reaches NPC prompts, memories or the recent context.
+// nothing. Nothing it says reaches NPC prompts, memories or the recent context. The DwemerDistro assistant can be
+// slow, so an accepted question shows "<name> is thinking...", and a server that reports assistant_progress may
+// also say the question is waiting for the DwemerDistro assistant before the answer arrives.
 #pragma once
 
 #include "core/LoadEpoch.h"
@@ -29,8 +31,10 @@ namespace chim {
         static constexpr auto MESSAGE_TYPE = "assistant";
         // The longest line the server takes, in UTF-8 bytes; longer text is cut, never refused.
         static constexpr std::size_t MAX_TEXT_BYTES = 2000;
-        // A turn with no finished reply after this long is dropped and cancelled on the server.
-        static constexpr auto RESULT_WAIT = std::chrono::seconds(120);
+        // A turn with no finished reply after this long is dropped and cancelled on the server. The DwemerDistro
+        // assistant may queue a request for up to 10 minutes and then run a long turn; the server gives up at 15
+        // minutes (AssistantRelay::TURN_SECONDS), so this waits a minute longer.
+        static constexpr auto RESULT_WAIT = std::chrono::seconds(960);
         // The label the chat's mode tile uses while the server reports no name. It is never spoken or credited.
         static constexpr auto INTERNAL_LABEL = "Assistant";
 
