@@ -3,7 +3,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/NpcOverrides.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -567,7 +567,7 @@ namespace chim {
         const auto type = body.find("type");
         const auto eventType = body.find("event_type");
         if (type != body.end() && type->is_string() && type->get_ref<const std::string&>() == "context.event.ignored") {
-            // event_type is a string and may be empty when an extension drops the event. Nothing was stored.
+            // event_type is a string and may be empty when a plugin drops the event. Nothing was stored.
             if (eventType != body.end() && eventType->is_string()) {
                 spdlog::info("context_event_ignored event_type={}", eventType->dump());
                 return;

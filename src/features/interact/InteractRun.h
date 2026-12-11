@@ -79,9 +79,9 @@ namespace chim {
             bool whole = false;
             // A planned step this client will not run. It is recorded refused with this reason, never executed.
             const char* rejected = nullptr;
-            // A planned plugin action (namespace:action) from the extensions this plan request offered. It carries no
+            // A planned plugin action (namespace:action) from the plugin actions this plan request offered. It carries no
             // evidence; its outcome is the handler's report or the registry's native close, labelled by source.
-            bool extension = false;
+            bool plugin = false;
             // The plan step's plugin_rev: the registration revision the server planned against.
             std::int64_t pluginRev = 0;
         };
@@ -194,9 +194,9 @@ namespace chim {
         static constexpr auto SOURCE_PLUGIN_REPORTED = "plugin_reported";
         static constexpr auto SOURCE_NATIVE = "native";
 
-        // One plugin action this plan request offered the planner as an extension. Captured on the game thread from
-        // PluginActions::eligible(); the step bounds are these, never a bound the answer brings.
-        struct Extension {
+        // One plugin action this plan request offered the planner. Captured on the game thread from
+        // InteractActions::eligible(); the step bounds are these, never a bound the answer brings.
+        struct PluginAction {
             std::string id;
             std::string description;
             // TARGET_LIVING | TARGET_DEAD | TARGET_OBJECT. The player (self) is never a plugin action target.
@@ -209,16 +209,16 @@ namespace chim {
             // The registration revision this load holds for the id. A plan step echoes it as plugin_rev.
             std::uint64_t revision = 0;
         };
-        static constexpr std::size_t MAX_EXTENSIONS = 16;
-        static constexpr std::size_t MAX_EXTENSION_DESCRIPTION_BYTES = 240;
+        static constexpr std::size_t MAX_PLUGIN_ACTIONS = 16;
+        static constexpr std::size_t MAX_PLUGIN_ACTION_DESCRIPTION_BYTES = 240;
 
-        // The plan request's extensions array, chevo's shape: {id,description,targets:[living|dead|object],
-        // item:optional|required|forbidden,min,max,whole,rev}, at most MAX_EXTENSIONS, in the order given. A descriptor
+        // The plan request's plugins array, chevo's shape: {id,description,targets:[living|dead|object],
+        // item:optional|required|forbidden,min,max,whole,rev}, at most MAX_PLUGIN_ACTIONS, in the order given. A descriptor
         // chevo would drop (bad id, reserved namespace, empty description, broken bounds, rev outside 1..2^31-1) is left out.
-        static nlohmann::json extensionsJson(const std::vector<Extension>& argExtensions);
+        static nlohmann::json pluginsJson(const std::vector<PluginAction>& argPluginActions);
 
         // True for a namespace:action id: [a-z][a-z0-9_]{0,30} on each side of one colon, namespace not chim or recipe.
-        static bool extensionId(std::string_view argEffect);
+        static bool pluginActionId(std::string_view argEffect);
 
         // True for a recorded plugin step whose handler reported success (unknown/plugin_succeeded).
         static bool pluginSucceeded(const Record& argRecord);
@@ -348,10 +348,10 @@ namespace chim {
         // A step with a shape this client cannot read rejects the whole answer. A readable step that breaks a bound,
         // names an effect this build does not run, or targets the wrong kind is kept with a rejected reason, so it is
         // recorded refused and never executed. argTargetBit is the opening's target kind.
-        // A namespace:action step is run only when argExtensions offered that id; its value must sit inside that
+        // A namespace:action step is run only when argPluginActions offered that id; its value must sit inside that
         // descriptor's bounds. A second pickup/consume_world, inventory op or cast_selected_magic is refused.
         static std::optional<PlanAdmission> parsePlanAdmission(const nlohmann::json& argBody, std::uint8_t argTargetBit, bool argHaveItem,
-            bool argHaveMagic, const std::vector<Extension>& argExtensions = {});
+            bool argHaveMagic, const std::vector<PluginAction>& argPluginActions = {});
 
         // True when argWitness is evidence of the kind argStep's effect needs, every number is finite, and the
         // direction rules of that kind hold.

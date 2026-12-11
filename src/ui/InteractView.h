@@ -1,7 +1,7 @@
 // Player Interact chooser for the PrismaUI page Data/PrismaUI/views/CHIM4/interact.html.
 // The page only shows what this view sends and echoes one choice. This view captures the target (the
 // crosshair reference, else scenery the camera looks at within interact.max_range, else the player),
-// asks PluginActions which actions fit, adds the server's Interact compositions when the target is a
+// asks InteractActions which actions fit, adds the server's Interact compositions when the target is a
 // living actor in reach, and starts only an action from that list. When the server offers interact_plan
 // and interact.freetext, a "Describe what you do" box sends a free-text plan with an optional Item and
 // Magic choice; the server plans it, the run executes natively and the server narrates the result.
@@ -12,7 +12,7 @@
 
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractSnapshot.h"
-#include "features/interact/PluginActions.h"
+#include "features/interact/InteractActions.h"
 
 #include <nlohmann/json.hpp>
 
@@ -63,7 +63,7 @@ namespace chim {
         // The one completion for the attempt this chooser started. The registry calls this when it
         // records that completion; this view does not poll. A matching call updates the page once.
         // A call for another attempt, another load, or a chooser that has moved on does nothing.
-        static void notifyCompletion(const PluginActions::Completion& argCompletion);
+        static void notifyCompletion(const InteractActions::Completion& argCompletion);
 
         // Any thread, including while InteractCompositions holds its own lock: the work is always queued
         // to the game thread. InteractCompositions calls this when the run argRequestId settles or is
@@ -100,7 +100,7 @@ namespace chim {
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
         // Applies one queued completion on the game thread.
-        static void deliverCompletion(const PluginActions::Completion& argCompletion);
+        static void deliverCompletion(const InteractActions::Completion& argCompletion);
 
         // Game thread. Shows the finished composition argRequestId once, from the service's observation.
         static void deliverComposition(const std::string& argRequestId);

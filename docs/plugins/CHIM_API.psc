@@ -1,0 +1,133 @@
+Scriptname CHIM_API Hidden
+{Game API for CHIM 4 plugins, game API 2, level 0. chim.dll registers these natives.
+Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
+Spec: docs/plugins/game-api.md}
+
+; ----- Host -----
+
+; Returns 2, or 0 when chim.dll is not loaded.
+Int Function GetApiVersion() Global Native
+
+; Returns the additive level within version 2. Level 0 is the first release of version 2.
+Int Function GetApiLevel() Global Native
+
+; ----- Events and turns -----
+
+; Records one context event "plugin.<id>.<name>" declared by an enabled plugin. actors and roles have
+; the same length, at most 16. payloadJson is a JSON object of at most 16 KiB with a "text".
+; Returns True when queued.
+Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
+
+; Asks speaker to take one turn about a plugin event "plugin.<id>.<name>". The owner plugin answers on the
+; server in plugin.turn.requested: a short line, a full turn, or a skip. detailsJson is a JSON object of at
+; most 2 KiB, or "". inCombat lets the turn be asked for and played while the player or the speaker fights.
+; Returns True when queued. Every True return ends with mod event CHIM_PluginTurnResult (sender = speaker,
+; strArg = JSON with plugin_id, event, turn_id, status, reason; numArg 1 spoken, 0 skipped, -1 failed).
+Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, Bool inCombat) Global Native
+
+; ----- Busy mouth and overrides -----
+
+; Marks or clears an NPC whose mouth an animation uses. The server is told. Marks end on load.
+Function SetMouthBusy(Actor npc, Bool busy) Global Native
+
+; Returns True while npc is marked busy.
+Bool Function IsMouthBusy(Actor npc) Global Native
+
+; Starts a scoped override: key "mute", "busy", "listen_distance" or "comment_cooldown". Ends on
+; EndOverride, a game load or a cell change. Returns True when applied.
+Bool Function BeginOverride(Actor npc, String key, String value, String scopeId) Global Native
+
+; Ends every override started with scopeId. Returns True when one was active.
+Bool Function EndOverride(String scopeId) Global Native
+
+; ----- NPC control -----
+
+; Stops CHIM's companion orders, Background Life driving and schedule tasks for npc until ResumeActor
+; or a game load. Returns True when released.
+Bool Function ReleaseActor(Actor npc, String scopeId) Global Native
+
+; Gives control back to CHIM for the NPC released with scopeId. Returns True when one was released.
+Bool Function ResumeActor(String scopeId) Global Native
+
+; ----- Player confirmation -----
+
+; Shows Allow and Cancel with text. The answer arrives as mod event CHIM_Confirmed (strArg = token,
+; numArg 1 allowed, 0 cancelled, -1 timed out). Returns False when the prompt cannot be shown.
+Bool Function Confirm(Actor npc, String text, String token) Global Native
+
+; ----- Plugin status and settings -----
+
+; Returns 0 absent, 1 pending, 2 enabled, 3 disabled by the player, 4 incompatible, 5 failed,
+; 6 missing a required game file.
+Int Function GetPluginStatus(String id) Global Native
+
+; Returns the version the game knows for id, or "".
+String Function GetPluginVersion(String id) Global Native
+
+; Returns True when id is enabled and at least minVersion ("" = any version).
+Bool Function IsPluginEnabled(String id, String minVersion) Global Native
+
+; Returns the current value of a plugin setting as text, or "" when unknown.
+String Function GetPluginSetting(String id, String key) Global Native
+
+; ----- Live actor state -----
+
+; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600).
+; key is "<plugin id>.<name>". npc may be the player. Returns True when set.
+Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
+
+; Removes a fact set by SetActorState. Returns True when it was set.
+Bool Function ClearActorState(Actor npc, String key) Global Native
+
+; ----- Actions -----
+
+; Reports the outcome of a plugin action chim.dll passed to <script>.OnChimAction. status is
+; succeeded, failed, skipped or unknown; detail at most 200 bytes. Exactly one call returns True.
+Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+
+; ----- Interact chooser actions (game only) -----
+
+; Registrations belong to the current game load only and are discarded when a save is loaded or a new
+; game starts. CHIM sends the mod event "CHIM_InteractActionsReady" once per load when it is ready: in
+; OnInit and in a player alias's OnPlayerLoadGame, call RegisterForModEvent("CHIM_InteractActionsReady", ...),
+; register immediately, and register again whenever the event arrives.
+;
+; actionId: "namespace:action", lowercase letters, digits and underscores, each part 1-31 characters,
+;   starting with a letter. The namespace "chim" is reserved. One handler form owns an ID per load.
+; description: 1-240 bytes of UTF-8 without control characters. It is shown to the player as data.
+; targetFlags: sum of 1 (living actor), 2 (dead actor), 4 (non-actor reference).
+; itemRequirement: 0 optional, 1 a selected inventory item is required, 2 no item may be selected.
+; minValue/maxValue: finite inclusive bounds within -1000000 to 1000000. wholeNumber requires integers.
+;
+; Returns 1 registered, 2 updated by the same handler, or an error: -1 invalid handler, -2 invalid ID,
+; -3 invalid description, -4 invalid target flags, -5 invalid item requirement, -6 invalid bounds,
+; -7 ID owned by another handler, -8 registry full.
+Int Function RegisterInteractAction(Form handler, String actionId, String description, Int targetFlags, Int itemRequirement, Float minValue, Float maxValue, Bool wholeNumber) Global Native
+
+; Removes an action registered by handler. Returns True when handler owned it.
+Bool Function UnregisterInteractAction(Form handler, String actionId) Global Native
+
+; When the player starts one registered action in the Interact chooser, or a free-text Interact plan runs it
+; as a step, CHIM sends one event to the owning handler form:
+;   Event OnChimInteractAction(String requestId, Int step, String actionId, ObjectReference target, Form itemBase, Float value)
+; itemBase is read-only context: the base form of the selected item, or None. Never move or remove inventory
+; through it.
+;
+; IsInteractActionPending is the live check: True only while this handler's exact request step is open,
+; before its 15-second real-time deadline, while this handler still owns the registration and the target
+; is still loaded and eligible.
+Bool Function IsInteractActionPending(Form handler, String requestId, Int step) Global Native
+
+; Reports "succeeded", "failed", "skipped" or "unknown" with up to 200 bytes of detail for the attempt
+; captured at dispatch. Exactly one call returns True; a second call, a stale id or step, another form, a
+; new load or a passed deadline returns False. CHIM records "unknown" if no result arrives within 15 seconds.
+Bool Function CompleteInteractAction(Form handler, String requestId, Int step, String status, String detail) Global Native
+
+; ----- Player surroundings and input -----
+
+; Returns how many living actors within radius game units of the player are hostile to the player or in
+; combat. radius is 1 to 8192. Returns -1 for a radius out of range or while no game is loaded.
+Int Function GetHostilesNearPlayer(Float radius) Global Native
+
+; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
+Bool Function IsInputCaptured() Global Native

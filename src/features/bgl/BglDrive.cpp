@@ -569,7 +569,7 @@ namespace chim {
             return RpcOutcome::failure("player_released", "The player reset this actor; bgl.release acknowledges it first.");
         }
         if (NpcControl::get().isReleased(actor->GetFormID())) {
-            return RpcOutcome::failure("extension_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
+            return RpcOutcome::failure("plugin_released", "A plugin holds this actor for a scene (CHIM_API.ReleaseActor).");
         }
         std::string targetError;
         auto* target = targetOf(argParams.value("target", nlohmann::json()), targetError);

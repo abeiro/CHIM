@@ -6,8 +6,8 @@
 
 #include "features/speech/FacialAnimation.h"
 #include "features/speech/MouthBusy.h"
-#include "features/extensions/ExtensionApi.h"
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/PluginApi.h"
+#include "features/plugins/NpcOverrides.h"
 #include "features/speech/NamedGesture.h"
 #include "features/speech/HeadTracking.h"
 #include "features/speech/VanillaVoiceMute.h"
@@ -903,7 +903,7 @@ namespace chim {
         bool       heard = false;
         const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
-            // stopSpeaker() names this line when an extension interrupts its speaker.
+            // stopSpeaker() names this line when a plugin interrupts its speaker.
             if (stopGeneration.load() != argGeneration || interruptedLine.load() == lineSerial || (argLine.commentCurrent && !argLine.commentCurrent()) ||
                 (argLine.journalCurrent && !argLine.journalCurrent())) {
                 return true;
@@ -1531,7 +1531,7 @@ namespace chim {
         }
         // Plugins hear every AI line as it starts (CHIM_LineSpoken); a game line is the game's own. The narrator has no sender.
         if (!argLine.gameLine) {
-            ExtensionApi::sendModEvent(ExtensionApi::LINE_SPOKEN_EVENT, argLine.subtitle.empty() ? argLine.text : argLine.subtitle, 0.0f,
+            PluginApi::sendModEvent(PluginApi::LINE_SPOKEN_EVENT, argLine.subtitle.empty() ? argLine.text : argLine.subtitle, 0.0f,
                 argLine.speakerId == SpeechLine::NARRATOR_ID ? 0 : actor->GetFormID());
         }
 

@@ -10,7 +10,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueResults.h"
-#include "features/extensions/ExtensionApi.h"
+#include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -57,7 +57,6 @@ namespace chim {
         constexpr auto OVERHEARD_REPEAT = std::chrono::seconds(120);
         constexpr std::size_t MAX_AMBIENT_LINES = 16;
         constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";
-        constexpr auto COMMENT_RESULT_PATH = "/api/v1/extensions/comment-result";
 
         // Only the guarded game-thread update reads and writes these encounter fields.
         struct Encounter {
@@ -106,13 +105,15 @@ namespace chim {
             // Event comment only: the game event the line is about, sent as event, and its details.
             std::string event;
             nlohmann::json details;
-            // Extension turn only: ext.turn's request id, sent as turn_id, and who hears the server's answer.
+            // Plugin turn only: its turn id, sent as turn_id (a requested turn's is also its chain), and who hears the
+            // server's answer to a short turn the server pushed.
             std::string turn;
             std::function<void(const ApiResponse&)> answer;
-            // Extension comment only: its options, the speaker's form, whether the server answered 202, the outcome
-            // of its bound line (a SpeechOutcome, or -1) and whether its one result was reported.
-            bool extension = false;
-            ExtensionCommentOptions options;
+            // Requested turn only (CHIM_API.RequestTurn): its options. For every plugin turn: the speaker's form, whether
+            // the server answered 202, the outcome of its bound line (a SpeechOutcome, or -1) and whether its one result
+            // was reported.
+            bool requested = false;
+            PluginTurnOptions options;
             RE::FormID speakerId = 0;
             std::atomic_bool accepted{false};
             std::atomic_int lineOutcome{-1};
@@ -183,55 +184,18 @@ namespace chim {
                 actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kSearchingInCombat));
         }
 
-        // Reports how one extension comment ended: POST extensions/comment-result when the speaker has a character,
-        // the mod event CHIM_ExtensionCommentResult with the speaker as sender, and argOptions.done on the game thread.
-        // argResult is 1 spoken, 0 skipped or -1 failed. Any thread.
-        void reportExtensionComment(const LoadSession& argSession, const std::string& argEvent, std::int64_t argCharacter, RE::FormID argSpeaker,
-            const std::string& argChain, const ExtensionCommentOptions& argOptions, int argResult, std::string argReason) {
-            static const std::regex REASON(R"(^[a-z][a-z0-9_]{0,39}$)");
-            if (!std::regex_match(argReason, REASON)) {
-                argReason.clear();
-            }
-            const char* status = argResult > 0 ? "spoken" : (argResult == 0 ? "skipped" : "failed");
-            // ext.<id>.<name>: the id is the part between the first two dots.
-            const auto idEnd = argEvent.find('.', 4);
-            const auto extensionId = argEvent.size() > 4 && idEnd != std::string::npos ? argEvent.substr(4, idEnd - 4) : std::string();
-            if (argCharacter > 0) {
-                nlohmann::json body = {{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}, {"event", argEvent},
-                    {"speaker_character_id", argCharacter}, {"status", status}, {"in_combat", argOptions.inCombat}};
-                if (!argReason.empty()) {
-                    body["reason"] = argReason;
-                }
-                if (Uuid::isValid(argOptions.requestId)) {
-                    body["request_id"] = argOptions.requestId;
-                }
-                if (Uuid::isValid(argChain)) {
-                    body["chain_id"] = argChain;
-                }
-                ApiClient::get().post(COMMENT_RESULT_PATH, std::move(body), [argEvent](const ApiResponse& argResponse) {
-                    if (!argResponse.withdrawn && argResponse.status != 200) {
-                        spdlog::info("extension_comment_result_not_recorded event={} status={}", argEvent, argResponse.status);
-                    }
-                }, argSession.localEpoch);
-            }
-            const nlohmann::json text = {{"extension_id", extensionId}, {"event", argEvent}, {"speaker_character_id", argCharacter},
-                {"status", status}, {"reason", argReason}, {"request_id", argOptions.requestId}, {"chain_id", argChain},
-                {"in_combat", argOptions.inCombat}};
-            ExtensionApi::sendModEvent(ExtensionApi::COMMENT_RESULT_EVENT, text.dump(), static_cast<float>(argResult), argSpeaker);
-            if (argOptions.done) {
-                GameTask::add(SKSE::GetTaskInterface(), [done = argOptions.done, argResult, argReason]() { done(argResult, argReason); });
-            }
-            spdlog::info("extension_comment_result event={} status={} reason={} chain_id={}", argEvent, status, argReason.empty() ? "-" : argReason,
-                argChain.empty() ? "-" : argChain);
-        }
-
-        // Reports comment's result once, from whichever thread ends it first.
-        void reportExtensionComment(Comment& comment, int argResult, std::string argReason) {
-            if (!comment.extension || comment.reported.exchange(true)) {
+        // Ends comment's plugin turn once, from whichever thread ends it first: argResult 1 spoken, 0 skipped or -1 failed.
+        // argReport sends what the game decided to POST plugins/turn-result; a requested turn's caller always hears it.
+        void finishPluginTurn(Comment& comment, int argResult, std::string argReason, PluginTurns::Report argReport) {
+            if (comment.turn.empty() || comment.reported.exchange(true)) {
                 return;
             }
-            reportExtensionComment(comment.session, comment.event, comment.character, comment.speakerId, comment.chain, comment.options, argResult,
-                std::move(argReason));
+            PluginTurns::Requested requested;
+            requested.event = comment.event;
+            requested.characterId = comment.character;
+            requested.speakerId = comment.speakerId;
+            requested.options = comment.options;
+            PluginTurns::finish(comment.session, comment.turn, comment.requested ? &requested : nullptr, argResult, std::move(argReason), argReport);
         }
 
         // Companions that leave the player or cannot be resolved are never eligible to speak.
@@ -334,10 +298,11 @@ namespace chim {
             if (!pending.compare_exchange_strong(expected, nullptr)) {
                 return false;
             }
-            // An extension comment the server accepted ends here: spoken when its line was delivered, else failed.
-            if (comment->extension && comment->accepted.load()) {
+            // A plugin turn the server accepted ends here: spoken when its line was delivered, else failed, which the server
+            // hears too.
+            if (!comment->turn.empty() && comment->accepted.load()) {
                 if (comment->delivered.load()) {
-                    reportExtensionComment(*comment, 1, {});
+                    finishPluginTurn(*comment, 1, {}, PluginTurns::Report::NONE);
                 } else {
                     const auto outcome = comment->lineOutcome.load();
                     const char* reason = "retired";
@@ -346,7 +311,7 @@ namespace chim {
                     } else if (outcome == static_cast<int>(SpeechOutcome::SKIPPED)) {
                         reason = "not_played";
                     }
-                    reportExtensionComment(*comment, -1, reason);
+                    finishPluginTurn(*comment, -1, reason, PluginTurns::Report::SERVER);
                 }
             }
             SpeakerManager::get().stopObsoleteCompanionComment();
@@ -425,19 +390,31 @@ namespace chim {
                 body["details"] = comment->details;
             }
             if (!ApiClient::get().post(REQUEST_PATH, std::move(body), [comment](const ApiResponse& response) {
-                    if (comment->extension) {
-                        if (response.status == 202) {
-                            // Retired before the answer came: no line of it will be bound.
-                            comment->accepted.store(true);
-                            if (pending.load() != comment) {
-                                reportExtensionComment(*comment, -1, "retired");
+                    if (response.status == 202 && !comment->turn.empty()) {
+                        // Retired before the answer came: no line of it will be bound.
+                        comment->accepted.store(true);
+                        if (pending.load() != comment) {
+                            finishPluginTurn(*comment, -1, "retired", PluginTurns::Report::SERVER);
+                        }
+                    } else if (comment->requested) {
+                        const auto status = response.status == 200 && response.body.is_object() ? response.body.value("status", std::string()) : std::string();
+                        if (status == "started") {
+                            // The owner made it a full turn: plugin.turn follows under the same turn id, and its result
+                            // comes when that turn ends.
+                            if (!comment->reported.exchange(true)) {
+                                PluginTurns::Requested requested;
+                                requested.event = comment->event;
+                                requested.characterId = comment->character;
+                                requested.speakerId = comment->speakerId;
+                                requested.options = comment->options;
+                                PluginTurns::get().awaitFull(comment->session, comment->turn, std::move(requested));
                             }
+                        } else if (status == "skipped") {
+                            // The server already ended it.
+                            finishPluginTurn(*comment, 0, response.body.value("reason", std::string("server_skipped")), PluginTurns::Report::NONE);
                         } else {
-                            std::string reason = response.withdrawn ? "withdrawn" : (response.status == 0 ? "no_answer" : "refused");
-                            if (response.status == 200 && response.body.is_object()) {
-                                reason = response.body.value("reason", std::string("server_skipped"));
-                            }
-                            reportExtensionComment(*comment, 0, std::move(reason));
+                            const char* reason = response.withdrawn ? "withdrawn" : (response.status == 0 ? "no_answer" : "refused");
+                            finishPluginTurn(*comment, -1, reason, response.withdrawn ? PluginTurns::Report::NONE : PluginTurns::Report::SERVER);
                         }
                     }
                     if (response.status != 202) {
@@ -1084,22 +1061,27 @@ namespace chim {
         return roster;
     }
 
-    bool DialogueRequests::requestExtensionComment(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
-        nlohmann::json argDetails, ExtensionCommentOptions argOptions) {
-        return requestExtensionLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {}, std::move(argOptions));
+    bool DialogueRequests::requestPluginTurn(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+        nlohmann::json argDetails, PluginTurnOptions argOptions) {
+        return requestPluginLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {}, std::move(argOptions));
     }
 
-    void DialogueRequests::skipExtensionComment(const LoadSession& argSession, RE::FormID argSpeakerId, const std::string& argEvent,
-        const ExtensionCommentOptions& argOptions, const char* argReason) {
-        // The character is the registered one, when the speaker has any; without it only the server report is left out.
-        spdlog::info("extension_comment_skipped event={} reason={}", argEvent, argReason);
+    void DialogueRequests::skipPluginTurn(const LoadSession& argSession, RE::FormID argSpeakerId, const std::string& argEvent,
+        const PluginTurnOptions& argOptions, const char* argReason) {
+        // The character is the registered one, when the speaker has any; without it the server cannot be told.
+        spdlog::info("plugin_turn_skipped event={} reason={}", argEvent, argReason);
         const auto agent = argSpeakerId ? AgentRegistry::get().find(ReferenceResolver::toRid(argSpeakerId)) : std::nullopt;
-        reportExtensionComment(argSession, argEvent, agent ? agent->characterId : 0, argSpeakerId, {}, argOptions, 0, argReason);
+        PluginTurns::Requested requested;
+        requested.event = argEvent;
+        requested.characterId = agent ? agent->characterId : 0;
+        requested.speakerId = argSpeakerId;
+        requested.options = argOptions;
+        PluginTurns::finish(argSession, Uuid::random(), &requested, 0, argReason, PluginTurns::Report::BEFORE_ASKING);
     }
 
-    bool DialogueRequests::requestExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
+    bool DialogueRequests::requestShortPluginTurn(const LoadSession& argSession, RE::Actor* argSpeaker, std::int64_t argCharacterId,
         const std::string& argTurnId, std::function<void(const ApiResponse&)> argAnswer) {
-        return requestExtensionLine(argSession, argSpeaker, {}, nlohmann::json::object(), argTurnId, argCharacterId, std::move(argAnswer), {});
+        return requestPluginLine(argSession, argSpeaker, {}, nlohmann::json::object(), argTurnId, argCharacterId, std::move(argAnswer), {});
     }
 
     const char* DialogueRequests::unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat) {
@@ -1130,10 +1112,10 @@ namespace chim {
         return nullptr;
     }
 
-    bool DialogueRequests::requestFullExtensionTurn(const LoadSession& argSession, RE::Actor* argSpeaker, ExtensionTurnLine argTurn) {
+    bool DialogueRequests::requestFullPluginTurn(const LoadSession& argSession, RE::Actor* argSpeaker, PluginTurnLine argTurn) {
         // Same floor and speaker rules as a short turn; the request itself is the typed line's (sendTo).
         const auto skip = [&argTurn](const char* argReason) {
-            spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurn.turnId, argReason);
+            spdlog::info("plugin_turn_waiting turn_id={} reason={}", argTurn.turnId, argReason);
             return false;
         };
         if (const auto* busy = unpromptedFloorBusy(argSession)) {
@@ -1147,33 +1129,34 @@ namespace chim {
             return skip("character_mismatch");
         }
         // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
-        CombatBark::get().invalidate("extension_turn");
+        CombatBark::get().invalidate("plugin_turn");
         DialogueResults::resetRechat(true);
-        if (!sendTo(argSpeaker, "extension", argTurn.line, "standard", argSession, 0, 0, {}, true, std::nullopt, std::nullopt, false, false, &argTurn)) {
+        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, 0, {}, true, std::nullopt, std::nullopt, false, false, &argTurn)) {
             return skip("not_queued");
         }
-        spdlog::info("extension_turn_requested turn_id={} rid={} character_id={} full=true shown={} rechat={}", argTurn.turnId,
+        spdlog::info("plugin_turn_requested turn_id={} rid={} character_id={} length=full shown={} rechat={}", argTurn.turnId,
             ReferenceResolver::toRid(speaker->formId), speaker->characterId, argTurn.showLine, argTurn.rechat);
         return true;
     }
 
-    bool DialogueRequests::requestExtensionLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
+    bool DialogueRequests::requestPluginLine(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
         nlohmann::json argDetails, const std::string& argTurnId, std::int64_t argCharacterId, std::function<void(const ApiResponse&)> argAnswer,
-        ExtensionCommentOptions argOptions) {
-        const bool turn = !argTurnId.empty();
-        const bool inCombat = !turn && argOptions.inCombat;
+        PluginTurnOptions argOptions) {
+        // A turn the server pushed already has its id; a requested turn gets one here.
+        const bool pushed = !argTurnId.empty();
+        const bool inCombat = !pushed && argOptions.inCombat;
         const auto skip = [&](const char* reason) {
-            if (turn) {
-                spdlog::info("extension_turn_waiting turn_id={} reason={}", argTurnId, reason);
+            if (pushed) {
+                spdlog::info("plugin_turn_waiting turn_id={} reason={}", argTurnId, reason);
             } else {
-                skipExtensionComment(argSession, argSpeaker ? argSpeaker->GetFormID() : 0, argEvent, argOptions, reason);
+                skipPluginTurn(argSession, argSpeaker ? argSpeaker->GetFormID() : 0, argEvent, argOptions, reason);
             }
             return false;
         };
         if (const auto* busy = unpromptedFloorBusy(argSession, inCombat)) {
             return skip(busy);
         }
-        if (!ServerHandshake::get().extensionComments()) {
+        if (!pushed && !ServerHandshake::get().pluginTurnRequests()) {
             return skip("not_supported");
         }
         auto speaker = argSpeaker && (inCombat || !fighting(*argSpeaker)) ? idleSpeaker(argSpeaker, argSession) : std::nullopt;
@@ -1195,11 +1178,12 @@ namespace chim {
         comment->chain = Uuid::random();
         comment->event = argEvent;
         comment->details = std::move(argDetails);
-        comment->turn = argTurnId;
+        // A requested turn's id is its chain too, as the server answers its line under chain_id = turn_id.
+        comment->turn = pushed ? argTurnId : comment->chain;
         comment->answer = std::move(argAnswer);
-        comment->extension = !turn;
+        comment->requested = !pushed;
         comment->speakerId = speaker->formId;
-        if (!turn) {
+        if (!pushed) {
             comment->options = argOptions;
         }
         comment->gamets = SaveState::currentGamets();
@@ -1207,10 +1191,10 @@ namespace chim {
         comment->input = inputGeneration.load();
         comment->connection = ServerSocket::get().connectionEpoch();
         comment->expires = Clock::now() + START_TIMEOUT;
-        if (!dispatch(comment, turn ? "dialogue.extension_turn" : "dialogue.extension_comment")) {
+        if (!dispatch(comment, pushed ? "dialogue.plugin_turn" : "dialogue.plugin_turn_request")) {
             return skip("not_queued");
         }
-        spdlog::info("extension_line_requested event={} turn_id={} chain_id={} rid={} character_id={} in_combat={}", argEvent, argTurnId,
+        spdlog::info("plugin_line_requested event={} turn_id={} chain_id={} rid={} character_id={} in_combat={}", argEvent, comment->turn,
             comment->chain, comment->rid, comment->character, inCombat);
         return true;
     }

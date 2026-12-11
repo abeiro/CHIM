@@ -5,7 +5,7 @@
 #include "skyrim/Crosshair.h"
 
 #include "core/Config.h"
-#include "features/extensions/NpcOverrides.h"
+#include "features/plugins/NpcOverrides.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"

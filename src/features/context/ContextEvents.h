@@ -79,9 +79,9 @@ namespace chim {
         static void send(const char* argEventType, std::initializer_list<Character> argCharacters, nlohmann::json argPayload,
             const std::string& argChainId = {});
 
-        // An event another mod sent with CHIM_Functions.sendContextEvent (game thread). argEventType is an
-        // extension type (ext.<extension id>.<name>) that the caller already checked; the server refuses it
-        // unless that extension is enabled and declares the type. argCharacters are the actors the mod
+        // An event another mod sent with CHIM_API.SendContextEvent (game thread). argEventType is an
+        // plugin type (plugin.<plugin id>.<name>) that the caller already checked; the server refuses it
+        // unless that plugin is enabled and declares the type. argCharacters are the actors the mod
         // named, each with its role. Every witnesses() rid not already listed is added with role present,
         // the same audience as a spoken line, so the NPCs near the player learn of it as they would hear
         // a line said there. Same readiness rules as send().

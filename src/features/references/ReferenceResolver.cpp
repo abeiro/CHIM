@@ -1,4 +1,4 @@
-// Plugin manifest and rid formatting. See ReferenceResolver.h.
+// Load order and rid formatting. See ReferenceResolver.h.
 
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/PluginForms.h"
@@ -9,38 +9,38 @@
 #include <format>
 
 namespace chim {
-    void ReferenceResolver::sendPluginManifest(std::function<void()> argOnAccepted) {
-        // The manifest is built here, on the game thread, because TESDataHandler is engine data;
+    void ReferenceResolver::sendLoadOrder(std::function<void()> argOnAccepted) {
+        // The load order is built here, on the game thread, because TESDataHandler is engine data;
         // only the finished JSON goes to the network worker.
         dataLoaded = true;
-        auto manifest = buildManifest();
-        if (manifest.is_null()) {
+        auto loadOrder = buildLoadOrder();
+        if (loadOrder.is_null()) {
             return;
         }
-        const auto pluginCount = manifest["plugins"].size();
-        const bool queued = ApiClient::get().post(MANIFEST_PATH, std::move(manifest), [pluginCount, onAccepted = std::move(argOnAccepted)](const ApiResponse& argResponse) {
+        const auto fileCount = loadOrder["game_files"].size();
+        const bool queued = ApiClient::get().post(LOAD_ORDER_PATH, std::move(loadOrder), [fileCount, onAccepted = std::move(argOnAccepted)](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
-                const auto stored = argResponse.body.is_object() ? argResponse.body.value("plugins", 0) : 0;
-                spdlog::info("plugin_manifest_synchronized sent={} stored={}", pluginCount, stored);
+                const auto stored = argResponse.body.is_object() ? argResponse.body.value("game_files", 0) : 0;
+                spdlog::info("load_order_synchronized sent={} stored={}", fileCount, stored);
                 if (onAccepted) {
                     onAccepted();
                 }
             } else if (argResponse.status == 0) {
-                spdlog::warn("plugin_manifest_failed reason=no_response error={}", argResponse.error);
+                spdlog::warn("load_order_failed reason=no_response error={}", argResponse.error);
             } else {
                 const auto error = argResponse.body.is_object() && argResponse.body.contains("error") ? argResponse.body["error"].dump() : "";
-                spdlog::warn("plugin_manifest_rejected status={} error={}", argResponse.status, error);
+                spdlog::warn("load_order_rejected status={} error={}", argResponse.status, error);
             }
         });
         if (queued) {
-            spdlog::info("plugin_manifest_queued plugins={}", pluginCount);
+            spdlog::info("load_order_queued game_files={}", fileCount);
         }
     }
 
-    void ReferenceResolver::sendPluginManifestIfDataLoaded() {
+    void ReferenceResolver::sendLoadOrderIfDataLoaded() {
         // A socket that connects during the loading screen is covered by the kDataLoaded send.
         if (dataLoaded) {
-            sendPluginManifest();
+            sendLoadOrder();
         }
     }
 
@@ -103,27 +103,27 @@ namespace chim {
         return RE::TESForm::LookupByID<RE::Actor>(argFormId);
     }
 
-    nlohmann::json ReferenceResolver::buildManifest() {
-        // The data handler's compiled file lists hold only the loaded plugins, already in load order.
+    nlohmann::json ReferenceResolver::buildLoadOrder() {
+        // The data handler's compiled file lists hold only the loaded game files, already in load order.
         // Skyrim VR has light plugins only through skyrimvresl.dll, whose list PluginForms reads.
         auto* dataHandler = RE::TESDataHandler::GetSingleton();
         if (!dataHandler) {
-            spdlog::error("plugin_manifest_skipped reason=no_data_handler");
+            spdlog::error("load_order_skipped reason=no_data_handler");
             return nullptr;
         }
 
-        auto plugins = nlohmann::json::array();
+        auto gameFiles = nlohmann::json::array();
         const auto* const* mods = dataHandler->GetLoadedMods();
         for (std::uint32_t index = 0; mods && index < dataHandler->GetLoadedModCount(); ++index) {
             if (const auto* file = mods[index]) {
-                plugins.push_back({{"name", std::string(file->GetFilename())}, {"compile_index", file->GetCompileIndex()}});
+                gameFiles.push_back({{"name", std::string(file->GetFilename())}, {"compile_index", file->GetCompileIndex()}});
             }
         }
         for (const auto* file : PluginForms::loadedLightFiles(*dataHandler)) {
             if (file) {
-                plugins.push_back({{"name", std::string(file->GetFilename())}, {"is_light", true}, {"small_file_compile_index", file->GetSmallFileCompileIndex()}});
+                gameFiles.push_back({{"name", std::string(file->GetFilename())}, {"is_light", true}, {"small_file_compile_index", file->GetSmallFileCompileIndex()}});
             }
         }
-        return {{"type", "plugins.manifest"}, {"plugins", std::move(plugins)}};
+        return {{"type", "load_order"}, {"game_files", std::move(gameFiles)}};
     }
 }
