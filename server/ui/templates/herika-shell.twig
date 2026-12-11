@@ -31,17 +31,24 @@
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/distro-assistant.css">
 </head>
 <body class="hub-page herika-pilot">
-<a class="herika-skip-link" href="#main-content">Skip to content</a>
+{# embedded: the page is shown inside another chevo page (Server Plugins → Open frames a plugin's page), which
+   already draws the menus and the assistant; only the page itself is drawn. #}
+{% set embedded = embedded|default(false) %}
 {% set current_section = current_section|default('configuration') %}
+{% set config_tab = config_tab|default(null) %}
+{% if not embedded %}
+<a class="herika-skip-link" href="#main-content">Skip to content</a>
 <div class="chim-navbar-wrapper">
 {% include 'components/top-nav.twig' %}
 </div>
+{% endif %}
 <main class="d-flex flex-column">
+{% if not embedded %}
     <div class="top-area">
         {# The row of the current menu's pages (components/chim-nav.twig), Control Panel included. #}
-        {% set config_tab = config_tab|default(null) %}
 {% block section_navigation %}{% include 'components/chim-nav.twig' %}
 {% endblock %}    </div>
+{% endif %}
     <div class="content-area flex-grow-1 d-flex overflow-hidden" style="min-height: 0;">
         <div id="{{ config_tab|default('page')|e }}" class="tab-content active">
             <div class="embed-wrap">
@@ -67,7 +74,7 @@
 {# One label for every save (playthrough) the UI shows; see save-label.js. #}
 <script src="{{ ui_base_path|e }}/assets/save-label.js"></script>
 {# The distro assistant bubble and panel, outside the page frame (components/distro-assistant.twig). #}
-{% include 'components/distro-assistant.twig' %}
+{% if not embedded %}{% include 'components/distro-assistant.twig' %}{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
