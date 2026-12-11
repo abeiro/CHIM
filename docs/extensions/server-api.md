@@ -113,7 +113,6 @@ for the whole answer, for every extension and every NPC.
 - Built (API 1.6): `action()` no longer needs `dialogue.reply.parsed`, because core calls action
   handlers itself. An extension with actions keeps streaming unless it declares that hook for
   another reason.
-- The plugin's Server Plugins card shows "Turns off line streaming" while either hook is declared (built, API 1.5).
 
 ### Step 3 and later hooks
 
