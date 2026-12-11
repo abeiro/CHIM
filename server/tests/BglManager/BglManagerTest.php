@@ -5,25 +5,25 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\BglTrack\BglTrackWorker;
-use Chevo\Workers\WorkerLimits;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\BglTrack\BglTrackWorker;
+use Chim\Workers\WorkerLimits;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;

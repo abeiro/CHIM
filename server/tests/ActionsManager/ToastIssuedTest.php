@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ComeCloserIssuedDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ToastAction;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ToastAction;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use PHPUnit\Framework\TestCase;
@@ -35,7 +35,7 @@ final class ToastIssuedTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $this->lydia = (int) $this->connection->fetchOne(

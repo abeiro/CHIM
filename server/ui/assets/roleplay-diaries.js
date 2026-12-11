@@ -93,7 +93,7 @@
         try {
             response = await fetch(`${apiRoot}/diary/${route}`, {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chevo-Request': 'requested-diary'},
+                headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': 'requested-diary'},
                 body: JSON.stringify(body),
             });
         } catch {

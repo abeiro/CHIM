@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Core\DbManager\Dao\NpcBiographyApplicationDAO;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\PluginManager\PluginBioPack;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Dao\NpcBiographyApplicationDAO;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\PluginBioPack;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
 use InvalidArgumentException;
 
 class Npc extends AbstractNpc

@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MessageHandler\Notification;
+namespace Chim\Managers\MessageHandler\Notification;
 
-use Chevo\Managers\MessageHandler\Message\MessageException;
-use Chevo\Managers\MessageHandler\Message\MessageNotification;
+use Chim\Managers\MessageHandler\Message\MessageException;
+use Chim\Managers\MessageHandler\Message\MessageNotification;
 
 final class HttpMessageNotifier implements MessageNotifierInterface
 {

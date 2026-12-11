@@ -43,5 +43,5 @@ Other details:
 
 ## Server
 
-The server side is described in chevo `managers/FactionManager/README.md`, "Send All Factions". It never writes the user's
+The server side is described in chim `managers/FactionManager/README.md`, "Send All Factions". It never writes the user's
 name, description or visibility.

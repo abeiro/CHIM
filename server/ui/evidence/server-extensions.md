@@ -33,7 +33,7 @@ bookmarks still address game-plugin records through the existing editor.
   values. Escape closed the dialog. This does not change the existing API's
   access boundary or promise general error-text redaction.
 - At 390px the dialog was 348px wide at x=21; document width stayed 390px.
-  Screenshot: `D:/build/chevo-web-server-extensions/browser/detail-390.jpg`.
+  Screenshot: `D:/build/chim-web-server-extensions/browser/detail-390.jpg`.
 - Browser error logs were empty. PHP lint, JavaScript syntax and diff checks
   passed. Root/nested page and asset HTTP checks passed.
 
@@ -65,7 +65,7 @@ Browser evidence on the disposable Time Awareness extension:
 - Missing-extension Enable was disabled; no settings were invented for it.
 - Narrow final dialog measured 348 by 590px with document width 390px. Metadata
   is collapsed so the form and actions fit. Screenshot:
-  `D:/build/chevo-web-extension-controls/browser/settings-390.jpg`.
+  `D:/build/chim-web-extension-controls/browser/settings-390.jpg`.
 - Browser error logs were empty. Exact-handler VM probes separately passed
   successful, refused, unknown and malformed outcomes, pending duplicate
   suppression and unknown retry blocking. These were not browser fault tests.

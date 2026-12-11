@@ -1,7 +1,7 @@
 /*
   TTS connectors page additions on top of connectors.css (HerikaServer ui/core/tts_connectors.php page styles,
   MIT, see assets/herika/LICENSE-HerikaServer). Scoped to .tts-connectors-page so the other connector families
-  are untouched. "chevo:" marks additions the donor did not have.
+  are untouched. "chim:" marks additions the donor did not have.
 */
 .tts-connectors-page [hidden] { display: none !important; }
 
@@ -12,12 +12,12 @@
 .tts-connectors-page .tts-action-row :is(.btn-save, .btn-primary, .btn-danger, .btn-cancel) { margin: 0; }
 .tts-connectors-page .tts-action-row > a.btn-cancel { display: inline-flex; align-items: center; text-decoration: none; }
 
-/* Donor .conn-usage: "N assignments", then the chevo detail of where. */
+/* Donor .conn-usage: "N assignments", then the chim detail of where. */
 .tts-connectors-page .tts-usage-detail { display: block; margin-top: 2px; color: #9fb1c9; overflow-wrap: anywhere; }
 .tts-connectors-page .connector-readiness[data-state="configured"] { color: #6dd19c; }
 .tts-connectors-page .connector-readiness:is([data-state="incomplete"], [data-state="error"]) { color: #ffb862; }
 
-/* Donor .meta-group h3 sat inline; chevo: provider voice note and per-field validation. */
+/* Donor .meta-group h3 sat inline; chim: provider voice note and per-field validation. */
 .tts-connectors-page .meta-group .tts-voice-help:empty { display: none; }
 .tts-connectors-page .meta-group > .field-help { margin: -8px 0 12px; }
 .tts-connectors-page .field-block label .value-tag { margin-left: 8px; }

@@ -1,11 +1,11 @@
 <?php
 
 /**
- * Thrown by GameService::startTurn() and runAction() when no game is connected to chevo (API 1.6).
+ * Thrown by GameService::startTurn() and runAction() when no game is connected to chim (API 1.6).
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 use RuntimeException;
 

@@ -3,11 +3,11 @@
 /** Projects description administration and serializes writes through the existing custom system entity. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\ItemDescriptionAdmin;
-use Chevo\Core\Entities\System\ItemDescriptionCustom;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\ItemDescriptionAdmin;
+use Chim\Core\Entities\System\ItemDescriptionCustom;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -188,7 +188,7 @@ final class ItemDescriptionAdminDAO
             return ['applied' => $apply, 'preview_digest' => $digest, ...$counts,
                 'kept' => $reset ? 0 : count($stored) - $counts['updated'] - $counts['unchanged'] - $counts['protected'],
                 'protected_keys' => $protectedKeys, 'replace_manual' => $replaceManual,
-                'rows' => $rows, 'backup' => ['format' => 'chevo-item-descriptions-1', 'rows' => self::publicRows($stored)]];
+                'rows' => $rows, 'backup' => ['format' => 'chim-item-descriptions-1', 'rows' => self::publicRows($stored)]];
         });
     }
 

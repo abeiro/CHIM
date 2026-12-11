@@ -8,13 +8,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState;
+namespace Chim\Tests\SaveState;
 
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Managers\Diary\DiaryConsentScope;
-use Chevo\Migrations\Version20261125190000;
-use Chevo\Migrations\Version20261128221500;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Managers\Diary\DiaryConsentScope;
+use Chim\Migrations\Version20261125190000;
+use Chim\Migrations\Version20261128221500;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\Exception\IrreversibleMigration;
@@ -45,7 +45,7 @@ final class AutomaticDiaryScopeStorageTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->apply(Version20261125190000::class);
         $db = $this->schema->connection;

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\WorldManager;
+namespace Chim\Managers\WorldManager;
 
 interface WorldManagerInterface
 {

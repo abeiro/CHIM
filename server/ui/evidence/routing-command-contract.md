@@ -45,7 +45,7 @@ result. Native NPC/reference identities and registration rules are not a
 name-hash filesystem map. No native regeneration operation or arbitrary profile
 execution is added. Existing identity/storage ownership remains required.
 
-External `chevo-web-routing-command-contract/source-results.json` retains four
+External `chim-web-routing-command-contract/source-results.json` retains four
 pinned source hashes; `toggle-results.json` records the extracted cases. No full
 donor bootstrap, real file write, global setting change, profile execution,
 provider or game operation ran. Native contracts were inspected in current

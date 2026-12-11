@@ -370,7 +370,7 @@
                 return work();
             });
         }
-        const key = 'chevo.' + name;
+        const key = 'chim.' + name;
         try {
             const lease = Number(window.localStorage.getItem(key));
             if (lease && Date.now() - lease < 90000) throw new Error('Another tab is setting up this service. Wait for it, then reload.');

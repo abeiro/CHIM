@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Stt;
+namespace Chim\Tests\Stt;
 
-use Chevo\Drivers\Stt\SpeechWav;
+use Chim\Drivers\Stt\SpeechWav;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

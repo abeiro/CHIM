@@ -40,7 +40,7 @@ Supported in-app browser on the isolated migrated runtime:
   the exact editable draft. Cancel and Escape closed confirmation dialogs.
 - Final 390px confirmation was 348px wide, with document width 390px and a red
   destructive action. Screenshot:
-  `D:/build/chevo-web-connector-actions/browser/delete-confirm-390.jpg`.
+  `D:/build/chim-web-connector-actions/browser/delete-confirm-390.jpg`.
 - Exact deletion-handler VM probes passed success, refusal, unknown and
   malformed responses, pending locks, duplicate suppression and retained drafts.
   These are not browser fault tests.
@@ -49,7 +49,7 @@ Supported in-app browser on the isolated migrated runtime:
 After explicit user authorization, the browser permanently deleted disposable
 clone 14. It returned to the LLM list and the clone was absent. Browser error
 logs remained empty. Screenshot:
-`D:/build/chevo-web-connector-actions/browser/after-delete.jpg`.
+`D:/build/chim-web-connector-actions/browser/after-delete.jpg`.
 No source connector was deleted. Browser network faults and slow-request
 navigation remain unverified.
 The descriptor-only TTS model-label defect recorded by this slice was later

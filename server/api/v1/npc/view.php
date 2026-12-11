@@ -3,9 +3,9 @@
 /** Returns a bounded NPC information read without registering or updating the target. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\CharacterManager\NpcViewRead;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\CharacterManager\NpcViewRead;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 header('Cache-Control: no-store');
@@ -33,6 +33,6 @@ try {
 } catch (DomainException) {
     sendJsonResponse(409, ['error' => 'The loaded game is no longer active.']);
 } catch (Throwable $exception) {
-    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'NpcViewApi', 'Reading NPC information failed (' . $exception::class . ')');
+    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'NpcViewApi', 'Reading NPC information failed (' . $exception::class . ')');
     sendJsonResponse(503, ['error' => 'NPC information is unavailable.']);
 }

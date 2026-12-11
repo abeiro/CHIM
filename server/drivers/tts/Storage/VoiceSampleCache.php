@@ -14,9 +14,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Storage;
+namespace Chim\Drivers\Tts\Storage;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
 use InvalidArgumentException;
 
 final class VoiceSampleCache

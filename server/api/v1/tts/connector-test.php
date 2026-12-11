@@ -11,7 +11,7 @@
  *
  * Answered only for a user the web server logged in or a browser on this
  * machine (LocalAccess). The POST must also come from the UI page with
- * X-Chevo-Request: voice-preview (VoicePreview::refusal()). api/index.php
+ * X-Chim-Request: voice-preview (VoicePreview::refusal()). api/index.php
  * dispatches this script before plugins. This script requires Content-Length
  * and bounds the body before reading it. Each
  * POST is a new, possibly paid, provider call. There is no GET. Failures
@@ -20,11 +20,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\CharacterManager\VoicePreview;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\CharacterManager\VoicePreview;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

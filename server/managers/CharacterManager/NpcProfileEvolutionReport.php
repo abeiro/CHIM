@@ -11,14 +11,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Workers\TextCompletion;
 use RuntimeException;
 
 final class NpcProfileEvolutionReport

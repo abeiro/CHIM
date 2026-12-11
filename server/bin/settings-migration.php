@@ -25,9 +25,9 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\ConfigManager\SettingsMigration;
-use Chevo\Managers\ConfigManager\SettingsProjection;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ConfigManager\SettingsMigration;
+use Chim\Managers\ConfigManager\SettingsProjection;
 
 require __DIR__ . '/../vendor/autoload.php';
 

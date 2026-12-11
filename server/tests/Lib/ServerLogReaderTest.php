@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\LogRedactor;
-use Chevo\Lib\ServerLogAssistant;
-use Chevo\Workers\TextCompletion;
-use Chevo\Lib\ServerLogFailure;
-use Chevo\Lib\ServerLogReader;
-use Chevo\Lib\ServerLogExport;
+use Chim\Lib\LogRedactor;
+use Chim\Lib\ServerLogAssistant;
+use Chim\Workers\TextCompletion;
+use Chim\Lib\ServerLogFailure;
+use Chim\Lib\ServerLogReader;
+use Chim\Lib\ServerLogExport;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -23,7 +23,7 @@ final class ServerLogReaderTest extends TestCase
     /** Creates an isolated source; the production journal is untouched. */
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir() . '/chevo-server-logs-' . bin2hex(random_bytes(6));
+        $this->directory = sys_get_temp_dir() . '/chim-server-logs-' . bin2hex(random_bytes(6));
         mkdir($this->directory, 0700);
     }
 
@@ -192,7 +192,7 @@ final class ServerLogReaderTest extends TestCase
     {
         $root = str_replace(chr(92), '/', dirname(__DIR__, 2));
         file_put_contents($this->directory . '/php-errors.log',
-            "[27-Nov-2026 07:10:13 UTC] PHP Warning:  oops in /tmp/chevo-test.ab12/lib/X.php on line 4\n"
+            "[27-Nov-2026 07:10:13 UTC] PHP Warning:  oops in /tmp/chim-test.ab12/lib/X.php on line 4\n"
             . "[27-Nov-2026 07:10:14 UTC] PHP Warning:  oops in Command line code on line 1\n"
             . "[27-Nov-2026 07:10:15 UTC] PHP Warning:  oops in {$root}/lib/Y.php on line 9\n");
         $rows = ServerLogReader::page($this->directory, ServerLogReader::parseQuery(['source' => 'php']))['items'];

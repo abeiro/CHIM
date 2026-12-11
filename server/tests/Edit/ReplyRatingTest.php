@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\DialogueResponses;
-use Chevo\Core\Entities\System\ReplyRating;
-use Chevo\Managers\ReplyReview\ReplyReview;
-use Chevo\Core\DbManager\Database;
-use Chevo\Tests\Llm\Support\ReplyLogFixture;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\DialogueResponses;
+use Chim\Core\Entities\System\ReplyRating;
+use Chim\Managers\ReplyReview\ReplyReview;
+use Chim\Core\DbManager\Database;
+use Chim\Tests\Llm\Support\ReplyLogFixture;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Exception\DriverException;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -91,7 +91,7 @@ final class ReplyRatingTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $fixture = new ReplyLogFixture(Database::getEntityManager(), false);

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ListenerManager;
+namespace Chim\Managers\ListenerManager;
 
 final class Listener
 {

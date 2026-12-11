@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ConfigManager;
+namespace Chim\Tests\ConfigManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ConfigManager\SettingsMigration;
-use Chevo\Managers\ConfigManager\SettingsProjection;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\WorkerLimits;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\SettingsMigration;
+use Chim\Managers\ConfigManager\SettingsProjection;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\WorkerLimits;
 use PHPUnit\Framework\TestCase;
 
 final class SettingsMigrationTest extends TestCase
@@ -41,7 +41,7 @@ final class SettingsMigrationTest extends TestCase
     {
         $this->db = WorkerDatabase::create();
         if ($this->db === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $connection = $this->db->connection;
         foreach ([1, 2, 3, 5] as $id) {

@@ -10,7 +10,7 @@
  * The chance is rolled once per exchange, when the root is admitted: up to the
  * smaller finite cap, one independent roll per follow-up, stopping at the first
  * that fails. The root reply never depends on any of it. HerikaServer rolled
- * after selecting the first follow-up responder. Chevo freezes the budget
+ * after selecting the first follow-up responder. Chim freezes the budget
  * earlier, using the NPC that answers the player's line.
  *
  * The result is stored once in the server-owned root request JSON as
@@ -23,9 +23,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 
 final class DialogueRechatPolicy

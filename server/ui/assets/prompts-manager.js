@@ -415,7 +415,7 @@
         const timer = window.setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
         const headers = { Accept: 'application/json' };
         if (method !== 'GET') {
-            Object.assign(headers, { 'Content-Type': 'application/json', 'X-Chevo-Request': 'prompt-templates', 'If-Match': etag });
+            Object.assign(headers, { 'Content-Type': 'application/json', 'X-Chim-Request': 'prompt-templates', 'If-Match': etag });
         }
         try {
             const response = await fetch(api + path, {

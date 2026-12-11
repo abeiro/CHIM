@@ -13,18 +13,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemoryEmbedding;
+namespace Chim\Workers\MemoryEmbedding;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClient;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Throwable;
 
 final class MemoryEmbeddingWorker implements WorkerInterface

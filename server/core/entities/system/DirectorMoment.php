@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\Base\AbstractDirectorMoment;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\Base\AbstractDirectorMoment;
 
 class DirectorMoment extends AbstractDirectorMoment
 {

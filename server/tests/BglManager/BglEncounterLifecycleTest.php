@@ -11,11 +11,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\DbManager\Dao\BglEncounterDAO;
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\BglEncounterDAO;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -37,7 +37,7 @@ final class BglEncounterLifecycleTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $connection = $this->schema->connection;
         foreach ([self::PLAYTHROUGH => true, self::OTHER_PLAYTHROUGH => false] as $playthrough => $active) {
@@ -203,7 +203,7 @@ final class BglEncounterLifecycleTest extends TestCase
 
     public function testEncounterBindingsResolveNormalAndLightActorsAndRefuseAmbiguity(): void
     {
-        (new \Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize([
+        (new \Chim\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize([
             ['name' => 'Skyrim.esm', 'compile_index' => 0],
             ['name' => 'Fixture.esl', 'small_file_compile_index' => 1],
         ], new \DateTimeImmutable());
@@ -214,7 +214,7 @@ final class BglEncounterLifecycleTest extends TestCase
         };
         $add(self::AGGRESSOR, 'skyrim.esm', '0001A67E');
         $add(self::DEFENDER, 'fixture.esl', '00000ABC');
-        $manager = \Chevo\Managers\BglManager\BglManager::createDefault();
+        $manager = \Chim\Managers\BglManager\BglManager::createDefault();
         $this->assertSame([], $manager->encounterCandidates(self::PLAYTHROUGH, self::AGGRESSOR));
         foreach ([self::AGGRESSOR, self::DEFENDER] as $id) {
             $this->schema->connection->executeStatement(
@@ -225,12 +225,12 @@ final class BglEncounterLifecycleTest extends TestCase
                 ], JSON_THROW_ON_ERROR)],
             );
         }
-        $config = new \Chevo\Managers\ConfigManager\ConfigManager();
-        $effective = $config->effectiveValuesForCharacter(self::AGGRESSOR, ...\Chevo\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES);
-        foreach (\Chevo\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES as $key) {
+        $config = new \Chim\Managers\ConfigManager\ConfigManager();
+        $effective = $config->effectiveValuesForCharacter(self::AGGRESSOR, ...\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES);
+        foreach (\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_PREFERENCES as $key) {
             $this->assertFalse($effective[$key], $key);
         }
-        $this->assertFalse($config->getForCharacter(\Chevo\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_INITIATE, self::AGGRESSOR));
+        $this->assertFalse($config->getForCharacter(\Chim\Managers\ConfigManager\ConfigManager::BGL_ENCOUNTER_INITIATE, self::AGGRESSOR));
         $this->assertSame([], $manager->encounterCandidates(self::PLAYTHROUGH, self::AGGRESSOR));
         $this->assertSame([], $manager->encounterCandidates(self::PLAYTHROUGH, self::DEFENDER));
         $this->assertSame([
@@ -253,11 +253,11 @@ final class BglEncounterLifecycleTest extends TestCase
         $this->assertSame($key, $this->encounters->nextOutcome(self::PLAYTHROUGH, self::SESSION)['encounter_key']);
         $this->assertNull($this->encounters->nextOutcome(self::PLAYTHROUGH, self::OTHER_SESSION));
         $calls = [];
-        $broker = new \Chevo\Managers\BglManager\BglEncounterBroker(
+        $broker = new \Chim\Managers\BglManager\BglEncounterBroker(
             static function (string $method, array $params) use (&$calls): array {
                 $calls[] = [$params['actor']['refid'], $params['operation_id']];
                 if (count($calls) === 2) {
-                    throw new \Chevo\Managers\GameRpc\GameTimeoutException('Missing fixture receipt');
+                    throw new \Chim\Managers\GameRpc\GameTimeoutException('Missing fixture receipt');
                 }
 
                 return array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'actor'])) + [

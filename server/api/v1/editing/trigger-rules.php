@@ -13,17 +13,17 @@
  * - DELETE /edit/trigger-rules/{id}       deletes a rule and its fires (204)
  *
  * Reads answer anyone, like the generic edit routes. A change needs
- * LocalAccess (403 forbidden), then SameOriginRequest with X-Chevo-Request:
+ * LocalAccess (403 forbidden), then SameOriginRequest with X-Chim-Request:
  * trigger-rules-edit (403 invalid_origin). See managers/TriggerManager/README.md.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\TriggerManager\TriggerRuleEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\TriggerManager\TriggerRuleEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

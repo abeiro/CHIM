@@ -33,7 +33,7 @@ Two extracted PHP groups passed:
 
 No real directory enumeration, cache deletion, speech/vision/model request,
 database connection, utility process, log read or archive creation ran. External
-`chevo-web-diagnostic-support-contract` retains all 15 pinned hashes and
+`chim-web-diagnostic-support-contract` retains all 15 pinned hashes and
 `pure-results.json`. No generated INI was installed.
 
 Native voice preview, scoped Memories and recorded status remain separate
@@ -63,7 +63,7 @@ Two extracted-loop fake-connector groups passed: displayed chunks concatenate
 normally (a separate unused accumulator repeats prefixes), and a never-done
 fixture reaches the fixture's own call bound without connector close on its
 injected exception. No unbounded probe ran. External
-`chevo-web-legacy-llm-test` retains the pinned blob hash, extracted loop and
+`chim-web-legacy-llm-test` retains the pinned blob hash, extracted loop and
 `pure-results.json`. No real configuration, database, provider or actions ran.
 
 Native provider diagnostics still need explicit initiation, route/scope binding,

@@ -3,7 +3,7 @@
 /** Moves the previous global MCP setting values to one installation-wide access mode. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

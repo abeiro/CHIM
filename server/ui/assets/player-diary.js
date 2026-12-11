@@ -1,5 +1,5 @@
 /**
- * Player Diary panel on the Player page (Settings › Player), wired to the chevo Player diary API
+ * Player Diary panel on the Player page (Settings › Player), wired to the chim Player diary API
  * (api/v1/diary/player.php, managers/Diary/PlayerDiaries.php).
  *
  * app.twig loads this script on the Player page only. The script tag carries what the front controller decided
@@ -9,11 +9,11 @@
  *   data-session-id      its current load session (local-active only)
  * A browser that is not on this machine gets no playthrough or session, and the panel only explains why.
  *
- * app.js calls window.ChevoPlayerDiary.mount(container, { playthroughId, apiRoot, uiBase }) for the playthrough it
+ * app.js calls window.ChimPlayerDiary.mount(container, { playthroughId, apiRoot, uiBase }) for the playthrough it
  * shows, and unmount() when it leaves the record. The full panel appears only when that playthrough is the active one
  * with a known load session; any other playthrough gets a short note with a link to the active one.
  *
- * Every call is POST `${apiRoot}/player-diary/<route>` with X-Chevo-Request: player-diary and same-origin
+ * Every call is POST `${apiRoot}/player-diary/<route>` with X-Chim-Request: player-diary and same-origin
  * credentials. Settings and settings/save carry playthrough_id and session_id (per-playthrough settings). A switch
  * save never touches standing consent: with no consent it sends standing_consent false (no change), with a consent
  * (current or stale) it sends standing_consent "keep", so a stale grant is never silently granted again. Server
@@ -114,7 +114,7 @@
         try {
             response = await fetch(`${state.apiRoot}/player-diary/${route}`, {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin', signal: state.controller.signal,
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Chevo-Request': MARKER },
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': MARKER },
                 body: JSON.stringify(body),
             });
         } catch (error) {
@@ -727,5 +727,5 @@
     };
 
     window.addEventListener('pagehide', unmount);
-    window.ChevoPlayerDiary = { mount, unmount, dirty };
+    window.ChimPlayerDiary = { mount, unmount, dirty };
 })();

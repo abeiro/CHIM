@@ -6,12 +6,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\QuestEngine;
+namespace Chim\Tests\QuestEngine;
 
-use Chevo\Core\DbManager\Dao\VanillaQuestDecisionDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\QuestEngine\VanillaQuestRules;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\VanillaQuestDecisionDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\QuestEngine\VanillaQuestRules;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +29,7 @@ final class VanillaQuestRunsTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         Playthrough::restoreLoad(self::OTHER_PLAYTHROUGH, 10, null, self::SESSION);

@@ -1,6 +1,6 @@
 # Director Mode
 
-In chevo Global Settings, open Task connectors, choose a Director model, and
+In chim Global Settings, open Task connectors, choose a Director model, and
 enable Director Mode. In CHIM chat, choose Direct to give the current eligible
 companion an order. Send and Enter continue to submit normal dialogue.
 

@@ -11,15 +11,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 
 final class Hooks
 {

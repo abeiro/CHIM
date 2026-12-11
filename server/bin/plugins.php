@@ -27,7 +27,7 @@
  * settings (a secret only as set or not), or changes the ones given, such as min_hours=30 or label='"Hi"'.
  * "uninstall" removes a disabled plugin; --delete-data also drops its
  * tables and deletes its stored and NPC data. "pack" reads a plugin
- * folder without touching chevo: it checks the manifest, runs "php -l" on
+ * folder without touching chim: it checks the manifest, runs "php -l" on
  * every PHP file (any syntax error fails it), and prints the file list and
  * folder hash the game will send when it syncs that folder. "pack" and
  * "link" also warn (API 1.10), without failing, about hooks the manifest
@@ -38,7 +38,7 @@
  *
  * The author kit (API 1.8.2): "new" writes a working two-half plugin
  * skeleton into <target folder>/<id>/ (the current folder by default), never
- * into chevo's plugins/ folder or the plugin store. "link" runs an
+ * into chim's plugins/ folder or the plugin store. "link" runs an
  * plugin straight from an author's folder, such as one under /mnt/c
  * (source "dev"): it installs and enables it at once, sync and scan leave it
  * alone, and the next request after a change to its manifest or migration
@@ -49,13 +49,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginEvent;
-use Chevo\Managers\PluginManager\PluginHookCheck;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginScaffold;
-use Chevo\Managers\PluginManager\PluginSync;
-use Chevo\Managers\PluginManager\ManifestReader;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginEvent;
+use Chim\Managers\PluginManager\PluginHookCheck;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginScaffold;
+use Chim\Managers\PluginManager\PluginSync;
+use Chim\Managers\PluginManager\ManifestReader;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -63,7 +63,7 @@ $command = $argv[1] ?? 'list';
 $id = $argv[2] ?? '';
 const PLUGINS_CLI_HELP = <<<'TEXT'
 Manage CHIM 4 server plugins. Run inside the DwemerDistro WSL, for example:
-  php /opt/chevo/bin/plugins.php <command>
+  php /opt/chim/bin/plugins.php <command>
 
 Plugin authors:
   new <id> [--with section,action,page,event,worker,papyrus] [<folder>]
@@ -86,12 +86,12 @@ Managing installed plugins:
   retry-events [<id>]    Make given-up events deliverable again.
 
 Advanced:
-  scan                   Read chevo's own plugins/ folder (bundled or hand-copied plugins).
+  scan                   Read chim's own plugins/ folder (bundled or hand-copied plugins).
   upgrade <id>           Run a waiting upgrade of a scanned plugin.
   rebuild                Rewrite cache/plugins.php from the enabled plugins.
   help                   Show this help.
 
-Problems are in the chevo log on [Plugins] lines, and on the Server Plugins page.
+Problems are in the chim log on [Plugins] lines, and on the Server Plugins page.
 
 TEXT;
 // Prints one result line as JSON.
@@ -106,7 +106,7 @@ try {
     }
 
     if ($command === 'pack') {
-        // No database: an author can run this anywhere chevo's code is.
+        // No database: an author can run this anywhere chim's code is.
         if ($id === '' || !is_dir($id)) {
             throw new InvalidArgumentException('Usage: php bin/plugins.php pack <plugin folder>');
         }
@@ -145,7 +145,7 @@ try {
     }
 
     if ($command === 'new') {
-        // No database either: the skeleton goes wherever the author works, never where chevo runs plugins from.
+        // No database either: the skeleton goes wherever the author works, never where chim runs plugins from.
         $parts = [];
         $target = null;
         $arguments = array_slice($argv, 3);

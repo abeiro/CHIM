@@ -1,14 +1,14 @@
 # Background Life maps
 
 The Background Life page (Roleplay → Background Life) can draw any worldspace the location catalog knows. Each map
-is described by one small JSON file. The file is text only: chevo never ships or stores a map image in Git. Terrain
+is described by one small JSON file. The file is text only: chim never ships or stores a map image in Git. Terrain
 pictures are built by the CHIM plugin from the player's own game files and stay on the player's machine.
 
 ## Where maps come from
 
 | Source | Folder | Notes |
 | --- | --- | --- |
-| Shipped | `data/maps/*.json` | Skyrim and Solstheim. Versioned with chevo. |
+| Shipped | `data/maps/*.json` | Skyrim and Solstheim. Versioned with chim. |
 | User or mod | `cache/bgl-map/maps/*.json` | Git and updates leave this folder alone. A file with the id of a shipped map replaces it. |
 | Automatic | none | Any other worldspace that is its own map and has placed catalog places. Its id is `ws-<plugin>-<form id>`, it is named after the worldspace and sized to its places, and it has no holds. |
 

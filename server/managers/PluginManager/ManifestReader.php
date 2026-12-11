@@ -13,11 +13,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Managers\ContextManager\EventTypeDefinition;
-use Chevo\Managers\PluginManager\Api\PluginApi;
-use Chevo\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\ContextManager\EventTypeDefinition;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\Api\Hooks;
 use InvalidArgumentException;
 use JsonException;
 
@@ -38,7 +38,7 @@ final class ManifestReader
     private const SETTING_NAME_PATTERN = '/^[a-z][a-z0-9_]{0,63}$/';
     public const ROUTE_PATTERN = '#^(GET|POST|PUT|PATCH|DELETE) (?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\})(?:/(?:[a-z0-9_-]+|\{[a-zA-Z][a-zA-Z0-9_]*\}))*$#';
 
-    // "$schema" only lets editors find the JSON Schema; chevo ignores its value.
+    // "$schema" only lets editors find the JSON Schema; chim ignores its value.
     private const ALLOWED_FIELDS = [
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
@@ -73,7 +73,7 @@ final class ManifestReader
     // The plugin's web folder, served at /ui/plugin/<id>/web/<path> when it exists. The one "page" opens a file in it.
     public const WEB_FOLDER = 'web';
     private const PAGE_FIELDS = ['url', 'title', 'icon', 'frame'];
-    // What chevo draws around the page: "shell" puts it inside the page shell, "none" leaves the whole document to it.
+    // What chim draws around the page: "shell" puts it inside the page shell, "none" leaves the whole document to it.
     public const PAGE_FRAMES = ['shell', 'none'];
     // Plain relative path segments: no "..", hidden names, empty segments or backslashes.
     private const PLAIN_PATH_PATTERN = '#^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$#D';
@@ -178,7 +178,7 @@ final class ManifestReader
         $image = $this->image($data['image'] ?? null, $directory, $problems);
         $migrationProblems = PluginMigrator::problemsIn($directory);
         array_push($problems, ...$migrationProblems);
-        // What the plugin offers, taken from the keys of its objects, so chevo knows it without loading any code.
+        // What the plugin offers, taken from the keys of its objects, so chim knows it without loading any code.
         $provides = array_filter([
             'actions' => array_map('strval', array_keys($actions)),
             'workers' => $workerNames,
@@ -240,7 +240,7 @@ final class ManifestReader
     }
 
     /**
-     * Checks "content" (API 1.8): JSON files under assets/ with content chevo shows while the plugin is enabled.
+     * Checks "content" (API 1.8): JSON files under assets/ with content chim shows while the plugin is enabled.
      *
      * "lore" names {"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}, ...]},
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
@@ -411,8 +411,8 @@ final class ManifestReader
             $root = realpath($directory);
             if (preg_match('/^(?:[A-Za-z_][A-Za-z0-9_]*\\\\)+$/', $prefix) !== 1) {
                 $problems[] = "Autoload prefix \"{$prefix}\" must be a namespace ending with a backslash.";
-            } elseif (str_starts_with($prefix, 'Chevo\\')) {
-                $problems[] = "Autoload prefix \"{$prefix}\" is reserved for chevo itself.";
+            } elseif (str_starts_with($prefix, 'Chim\\')) {
+                $problems[] = "Autoload prefix \"{$prefix}\" is reserved for chim itself.";
             } elseif ($resolved === false || !is_dir($resolved) || $root === false
                 || ($resolved !== $root && !str_starts_with($resolved, $root . DIRECTORY_SEPARATOR))) {
                 $problems[] = "Autoload folder for \"{$prefix}\" must exist inside the plugin folder.";
@@ -446,7 +446,7 @@ final class ManifestReader
 
         $result = [];
         if ($field === 'requires') {
-            // Game files, SKSE plugins and the game API level are checked by the game during its scan; chevo only
+            // Game files, SKSE plugins and the game API level are checked by the game during its scan; chim only
             // checks their form (game_api_level in gameApiLevel()).
             $this->gameRequirements($value['game_files'] ?? null, 'game_files', self::MAX_REQUIRED_GAME_FILES, $problems);
             $this->gameRequirements($value['skse'] ?? null, 'skse', self::MAX_REQUIRED_SKSE, $problems);
@@ -581,7 +581,7 @@ final class ManifestReader
      *
      * {"title", "url", "icon", "frame"}: the title (1 to 60 characters) is required; url names a file or folder in
      * web/ ("web/" by default, which serves its index file); icon is one emoji; frame is "shell" (the default: the
-     * page sits inside chevo's page shell) or "none" (the page is the whole document). Returns the checked page with
+     * page sits inside chim's page shell) or "none" (the page is the whole document). Returns the checked page with
      * its url as the path below web/ ("" for the folder itself), or null when there is none.
      *
      * @param list<string> $problems
@@ -794,7 +794,7 @@ final class ManifestReader
     /**
      * Checks "event_types": the context event types the plugin adds, each with its payload fields.
      *
-     * Each type is switched on or off for prompts by the boolean setting include_<name>. chevo adds that setting
+     * Each type is switched on or off for prompts by the boolean setting include_<name>. chim adds that setting
      * (on by default) when the manifest leaves it out; one the manifest declares must be a boolean. Only checked
      * declarations are returned, in a fixed shape.
      *
@@ -875,7 +875,7 @@ final class ManifestReader
      * Checks the payload fields of one declared event type: name, type, and options for enums.
      *
      * "text" is not declared: every plugin event carries it as its
-     * narrative line, and chevo checks it itself.
+     * narrative line, and chim checks it itself.
      *
      * @param list<string> $problems
      * @return array<string, array<string, mixed>> Field name => checked declaration.

@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\ServerBuild;
+use Chim\Lib\ServerBuild;
 use PHPUnit\Framework\TestCase;
 
 final class ServerBuildTest extends TestCase
@@ -19,7 +19,7 @@ final class ServerBuildTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->file = tempnam(sys_get_temp_dir(), 'chevo-build-');
+        $this->file = tempnam(sys_get_temp_dir(), 'chim-build-');
     }
 
     /**

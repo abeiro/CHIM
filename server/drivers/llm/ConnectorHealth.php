@@ -10,14 +10,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\FirstTextTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Lib\Logger;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\FirstTextTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Lib\Logger;
 use DateTimeImmutable;
 use Throwable;
 

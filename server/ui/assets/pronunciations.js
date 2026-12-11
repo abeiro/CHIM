@@ -787,7 +787,7 @@
         status.textContent = `Generating “${line}”…`;
         try {
             const response = await fetch(apiRoot + (useRules ? '/studio/audition' : '/studio/pronunciation-test'), {method: 'POST', cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
-                headers: {Accept: 'audio/wav, application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'tts-studio'},
+                headers: {Accept: 'audio/wav, application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'tts-studio'},
                 body: JSON.stringify({connector_id: connector.id, voice_id: voice, text: line})});
             if (!response.ok) throw await fail(response);
             const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();

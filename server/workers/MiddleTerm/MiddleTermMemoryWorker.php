@@ -15,21 +15,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MiddleTerm;
+namespace Chim\Workers\MiddleTerm;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Workers\LlmTextCompletion;
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Workers\LlmTextCompletion;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use RuntimeException;
 use Throwable;
 

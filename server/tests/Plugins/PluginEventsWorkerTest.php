@@ -2,22 +2,22 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Core\Entities\System\PluginEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
-use Chevo\Managers\PluginManager\DatabaseEventQueue;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Workers\PluginEvents\PluginEventsWorker;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\PluginEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
+use Chim\Managers\PluginManager\DatabaseEventQueue;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Workers\PluginEvents\PluginEventsWorker;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
@@ -34,10 +34,10 @@ final class PluginEventsWorkerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         FixtureLog::reset();
-        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
     }
 
     protected function tearDown(): void

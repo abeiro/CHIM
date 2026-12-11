@@ -33,7 +33,7 @@ argument. Those shared interfaces warranted testing despite disjoint paths.
   allowlisted saved data, UTC precision, rejected writes, and unchanged owned
   and shared server rows.
 - Actual Home Twig, served JavaScript and real isolated GETs composed in a DOM
-  emulator at `/`, `/chevo` and `/review/nested`: three groups passed. This is
+  emulator at `/`, `/chim` and `/review/nested`: three groups passed. This is
   not browser, visual, keyboard or responsive acceptance.
 
 Class roots were checked against the composed tree. Read-only installed
@@ -47,7 +47,7 @@ checkout's CRLF copy and failed. The corrected probe compared against the raw
 composed source; the final complete HTTP and DOM runs passed. No product patch
 or dependency change was needed.
 
-Local evidence is under the `chevo-web-target-composition` artifact directory:
+Local evidence is under the `chim-web-target-composition` artifact directory:
 `source-results.json`, `interface-results.json`, `focused.xml`,
 `config-rechat.xml`, `http-results.json` and `composed-results.json`.
 Local configuration, generated source and probe code are not part of this PR.
@@ -77,7 +77,7 @@ actual Twig/client/isolated-GET simulated DOM groups at the same three mounts.
 Database/class-root guards passed first; the owned HTTP server stopped and its
 schema was dropped afterward. Shared server rows were unchanged.
 
-External `chevo-web-current-composition` retains `composition.json`,
+External `chim-web-current-composition` retains `composition.json`,
 `focused.xml`, `http-results.json` and `composed-results.json`. This updates the
 tested source witness, not the published stack's ancestry or a whole-port
 acceptance claim. No new runtime code, real browser, provider or gameplay test

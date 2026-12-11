@@ -3,7 +3,7 @@
 /**
  * Lists the maps the Background Life page can draw.
  *
- * GET /api/v1/bgl/maps. No parameters. One entry per map (BglMapRegistry): the manifests shipped with chevo
+ * GET /api/v1/bgl/maps. No parameters. One entry per map (BglMapRegistry): the manifests shipped with chim
  * (data/maps), those a user or mod added (cache/bgl-map/maps), and an automatic map for any other worldspace with
  * placed catalog places. Each has its id, name, source (shipped, user or auto), worldspace, cell bounds, tile
  * levels, regions (holds or none), attribution, and how many catalog places and stored tiles it has. Maps whose
@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\BglManager\BglMapRegistry;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\BglManager\BglMapRegistry;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

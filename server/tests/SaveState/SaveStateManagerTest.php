@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState;
+namespace Chim\Tests\SaveState;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\SaveState\SaveSignal;
-use Chevo\Managers\SaveState\SaveStateManager;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\SaveState\SaveSignal;
+use Chim\Managers\SaveState\SaveStateManager;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -47,7 +47,7 @@ final class SaveStateManagerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $this->messages = new MessageHandler(new FakeMessageNotifier(), 600, 65536, static fn (): DateTimeImmutable => new DateTimeImmutable('now'));

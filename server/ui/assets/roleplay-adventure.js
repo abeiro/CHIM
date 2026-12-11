@@ -8,11 +8,11 @@
     if (window.ChimEditorRedirecting) return;
     const root = document.querySelector('.roleplay-page');
     const content = document.querySelector('#roleplay-content');
-    if (!window.ChevoRoleplayActivity) {
+    if (!window.ChimRoleplayActivity) {
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no journal was requested. Reload this page.</p>';
         return;
     }
-    const {api, count, escape, loadFilters, pagination, params, readPage, showError, url:link, signal} = window.ChevoRoleplayActivity;
+    const {api, count, escape, loadFilters, pagination, params, readPage, showError, url:link, signal} = window.ChimRoleplayActivity;
     const PAGE = 100;
     const gameMaximum = 922337203623;
 

@@ -10,7 +10,7 @@
  *
  * Rows are captured by one AFTER DELETE statement trigger on each timeline
  * table, which copies the statement's deleted rows in a single insert. It
- * copies only while the transaction has set chevo.timeline_branch to a branch
+ * copies only while the transaction has set chim.timeline_branch to a branch
  * id, which only PlaythroughDAO does around a rollback cut, so every other
  * delete (retention, editors, restores) is unaffected. Rows removed by cascade
  * from a cut parent are captured the same way. Memory embeddings and the
@@ -24,7 +24,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
@@ -108,7 +108,7 @@ final class Version20261202090000 extends AbstractMigration
             CREATE OR REPLACE FUNCTION core_timeline_archive_row() RETURNS trigger LANGUAGE plpgsql
             SET search_path FROM CURRENT AS $body$
             DECLARE
-                branch TEXT := current_setting('chevo.timeline_branch', true);
+                branch TEXT := current_setting('chim.timeline_branch', true);
             BEGIN
                 IF branch IS NOT NULL AND branch <> '' THEN
                     INSERT INTO core_timeline_branch_row (branch_id, table_name, row_data)

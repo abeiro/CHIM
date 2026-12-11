@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\CheckInventoryAction;
-use Chevo\Managers\ActionsManager\CheckInventoryDetail;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\PromptManager\PromptManager;
+use Chim\Managers\ActionsManager\CheckInventoryAction;
+use Chim\Managers\ActionsManager\CheckInventoryDetail;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\PromptManager\PromptManager;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

@@ -1,5 +1,5 @@
 // Adds an NPC's point-of-view scan (PerceptionScan) to a request that asks the server for that NPC's reply, so the
-// reply knows what the NPC can see (chevo NpcPerception). Scans happen only then: a player line or other
+// reply knows what the NPC can see (chim NpcPerception). Scans happen only then: a player line or other
 // dialogue.request to the NPC, a Rechat follow-up it answers, and its companion, bored or event comment. Only while
 // the server advertises npc_perception and [Perception] Enabled is on. A scan of the same NPC taken a moment ago
 // (REUSE_SECONDS, same cell, moved less than REUSE_DISTANCE) is reused instead of scanning again.

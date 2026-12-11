@@ -10,7 +10,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
 use InvalidArgumentException;
 

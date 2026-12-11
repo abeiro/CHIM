@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptManager;
 use JsonException;
 
 final class DirectorSpokenLine

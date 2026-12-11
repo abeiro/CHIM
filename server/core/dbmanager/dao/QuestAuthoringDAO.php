@@ -45,10 +45,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\QuestAuthoring\QuestDefinition;
-use Chevo\Managers\QuestAuthoring\QuestDefinitionInvalid;
+use Chim\Managers\QuestAuthoring\QuestDefinition;
+use Chim\Managers\QuestAuthoring\QuestDefinitionInvalid;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -632,7 +632,7 @@ final class QuestAuthoringDAO
         $connection = self::connection();
         $outcome = PlaythroughDAO::withActivePlaythrough($playthroughId, static function () use ($connection, $playthroughId, $write): array {
             $connection->executeStatement(
-                "SELECT pg_advisory_xact_lock(hashtext('chevo.ai_quest'), hashtext(CAST(:playthrough AS text)))",
+                "SELECT pg_advisory_xact_lock(hashtext('chim.ai_quest'), hashtext(CAST(:playthrough AS text)))",
                 ['playthrough' => $playthroughId]
             );
 

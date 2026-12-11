@@ -7,21 +7,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractNpcCustom;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Drivers\Llm\Http\HttpRequest;
-use Chevo\Managers\CharacterManager\NpcProfileEvolutionCompletion;
-use Chevo\Managers\CharacterManager\NpcProfileEvolutionRefused;
-use Chevo\Managers\CharacterManager\NpcProfileEvolutionReport;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\Llm\Support\FakeTransport;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Drivers\Llm\Http\HttpRequest;
+use Chim\Managers\CharacterManager\NpcProfileEvolutionCompletion;
+use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
+use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\Llm\Support\FakeTransport;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

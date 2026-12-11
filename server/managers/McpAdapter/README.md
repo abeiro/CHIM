@@ -98,7 +98,7 @@ runs. There are no delete tools.
 | `npc_biography_read` | `GET /edit/npc/{character_id}` | `character_id`; returns `npc_static_bio`, `personality`, `appearance`, `occupation` |
 | `knowledge_list` | `GET /edit/oghma-custom` | `q`, `limit`, `offset` |
 | `knowledge_read` | `GET /edit/oghma-custom/{topic}` | `topic` |
-| `server_log_overview` | `Chevo\Lib\ServerLogTools` `overview`: last-hour error and warning counts of the main logs, the newest errors and the build | none |
+| `server_log_overview` | `Chim\Lib\ServerLogTools` `overview`: last-hour error and warning counts of the main logs, the newest errors and the build | none |
 | `server_log_read` | `ServerLogTools` `read_log` over the Server Logs reader | `source`, `levels`, `query`, `minutes` (1-10080), `limit` (1-60) |
 | `server_log_trace` | `ServerLogTools` `trace_id`: the journal events with one exact ID | `id` |
 

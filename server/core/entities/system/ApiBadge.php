@@ -15,18 +15,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\DbManager\Dao\ApiBadgeDAO;
-use Chevo\Lib\CoreSharedKeyStore;
-use Chevo\Lib\SharedKeyStore;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\DbManager\Dao\ApiBadgeDAO;
+use Chim\Lib\CoreSharedKeyStore;
+use Chim\Lib\SharedKeyStore;
+use Chim\Lib\SharedKeyUnavailableException;
 
 class ApiBadge extends AbstractApiBadge
 {
     /** What configuration checks receive for a linked badge instead of a secret; never sent to a provider. */
-    public const VALIDATION_PLACEHOLDER = 'chevo-linked-key-check';
+    public const VALIDATION_PLACEHOLDER = 'chim-linked-key-check';
 
     private static ?SharedKeyStore $sharedKeys = null;
     private static int $validating = 0;

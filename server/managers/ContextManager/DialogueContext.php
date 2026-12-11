@@ -7,9 +7,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\ContextEvent;
 
 final class DialogueContext
 {

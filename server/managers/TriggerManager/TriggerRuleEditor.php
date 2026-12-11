@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TriggerManager;
+namespace Chim\Managers\TriggerManager;
 
-use Chevo\Core\Entities\System\TriggerFire;
-use Chevo\Core\Entities\System\TriggerRule;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\TriggerFire;
+use Chim\Core\Entities\System\TriggerRule;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use InvalidArgumentException;
 use JsonException;

@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DirectorSceneCatalog;
-use Chevo\Managers\ActionsManager\DirectorSceneLine;
-use Chevo\Managers\ActionsManager\DirectorSceneScript;
-use Chevo\Managers\ActionsManager\DirectorSceneSpeech;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ActionsManager\GiveGoldToAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\RentRoomAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
-use Chevo\Managers\ActionsManager\ToastAction;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
+use Chim\Managers\ActionsManager\DirectorSceneScript;
+use Chim\Managers\ActionsManager\DirectorSceneSpeech;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\ToastAction;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;

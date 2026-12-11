@@ -3,10 +3,10 @@
 /**
  * Turns a completed upload into an "uploaded" backup after checking it.
  *
- * The file must be a .chevo-backup archive this or another chevo server made: exactly manifest.json and
+ * The file must be a .chim-backup archive this or another chim server made: exactly manifest.json and
  * database.dump, a format-1 manifest, a dump whose SHA-256 matches the manifest, a table of contents pg_restore can
- * read in full, the chevo migration table, no schema other than public, no extension outside a short list and none of
- * the cluster-level object types a chevo backup never holds. A backup from a newer chevo than this server is refused,
+ * read in full, the chim migration table, no schema other than public, no extension outside a short list and none of
+ * the cluster-level object types a chim backup never holds. A backup from a newer chim than this server is refused,
  * because this server could not restore it. Nothing is restored here.
  *
  * These checks reject wrong and damaged files; they do not make a hostile archive safe. An uploaded dump is untrusted
@@ -14,7 +14,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 use InvalidArgumentException;
 use RuntimeException;
@@ -39,7 +39,7 @@ final class BackupImporter
     /**
      * Checks and publishes one completed upload, and returns the new manifest. The upload is removed either way.
      *
-     * @throws InvalidArgumentException When the file is not an acceptable chevo backup; the message says why.
+     * @throws InvalidArgumentException When the file is not an acceptable chim backup; the message says why.
      * @throws BackupBusy When a backup is being made.
      */
     public function import(string $uploadId): array
@@ -85,8 +85,8 @@ final class BackupImporter
             self::checkContents($contents);
             $newest = self::newestMigration();
             if ($newest !== '' && self::shortVersion($source['schema_version']) > $newest) {
-                throw new InvalidArgumentException('This backup comes from a newer chevo (' . self::shortVersion($source['schema_version'])
-                    . ') than this server (' . $newest . '). Update chevo before uploading it.');
+                throw new InvalidArgumentException('This backup comes from a newer chim (' . self::shortVersion($source['schema_version'])
+                    . ') than this server (' . $newest . '). Update chim before uploading it.');
             }
             unlink($temporary . '/' . BackupStore::MANIFEST_FILE);
             $manifest = [
@@ -99,7 +99,7 @@ final class BackupImporter
                 'server_version' => $source['server_version'],
                 'schema_version' => $source['schema_version'],
                 'migration_count' => $source['migration_count'],
-                'chevo_build' => $source['chevo_build'],
+                'chim_build' => $source['chim_build'],
                 'bytes' => $bytes,
                 'sha256' => $digest,
                 'verified' => true,
@@ -133,14 +133,14 @@ final class BackupImporter
         }
         if (!is_array($manifest) || !is_string($manifest['id'] ?? null) || !BackupStore::isId($manifest['id'])
             || !BackupManifest::valid($manifest, $manifest['id'])) {
-            throw new InvalidArgumentException('The manifest in the file is not a chevo backup manifest this server understands.');
+            throw new InvalidArgumentException('The manifest in the file is not a chim backup manifest this server understands.');
         }
 
         return $manifest;
     }
 
     /**
-     * Checks pg_restore's table of contents for objects a chevo backup never holds.
+     * Checks pg_restore's table of contents for objects a chim backup never holds.
      */
     private static function checkContents(string $contents): void
     {
@@ -156,24 +156,24 @@ final class BackupImporter
             $entry = $match[1];
             foreach (self::FORBIDDEN_TYPES as $type) {
                 if (str_starts_with($entry, $type . ' ')) {
-                    throw new InvalidArgumentException('The dump holds a ' . strtolower($type) . ', which a chevo backup never does.');
+                    throw new InvalidArgumentException('The dump holds a ' . strtolower($type) . ', which a chim backup never does.');
                 }
             }
             // A downloaded pre-update backup is a whole-database dump: its CREATE DATABASE entry and leftover test or
             // retired schemas are accepted here and left out when it is restored.
             if (preg_match('/\ASCHEMA - (\S+)/', $entry, $schema) === 1 && $schema[1] !== 'public'
-                && preg_match('/\Achevo_(?:test|retired)_[a-z0-9_]+\z/', $schema[1]) !== 1) {
-                throw new InvalidArgumentException('The dump holds the schema "' . $schema[1] . '"; a chevo backup holds only public.');
+                && preg_match('/\Achim_(?:test|retired)_[a-z0-9_]+\z/', $schema[1]) !== 1) {
+                throw new InvalidArgumentException('The dump holds the schema "' . $schema[1] . '"; a chim backup holds only public.');
             }
             if (preg_match('/\AEXTENSION - (\S+)/', $entry, $extension) === 1 && !in_array($extension[1], self::ALLOWED_EXTENSIONS, true)) {
-                throw new InvalidArgumentException('The dump needs the extension "' . $extension[1] . '", which chevo does not use.');
+                throw new InvalidArgumentException('The dump needs the extension "' . $extension[1] . '", which chim does not use.');
             }
             if (str_starts_with($entry, 'TABLE public doctrine_migration_versions ')) {
                 $migrationTable = true;
             }
         }
         if (!$migrationTable) {
-            throw new InvalidArgumentException('The dump has no chevo migration table, so it is not a chevo database.');
+            throw new InvalidArgumentException('The dump has no chim migration table, so it is not a chim database.');
         }
     }
 

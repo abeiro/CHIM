@@ -30,7 +30,7 @@ default activation, review/recovery and partial failure.
 
 Three extracted fake-DB groups passed: previous-default-plus-null predicate,
 null-only predicate without a previous default, and no queries when migration
-is unchecked. External `chevo-web-profile-import-actions` retains the pinned
+is unchecked. External `chim-web-profile-import-actions` retains the pinned
 hash, branch and `results.json`. No real import, transaction, promotion, NPC
 assignment, provider or browser operation ran. Independent review and native
 acceptance remain open; documentation only, no merge or deployment.

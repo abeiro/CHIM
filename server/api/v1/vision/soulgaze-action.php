@@ -11,15 +11,15 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ActionsManager\UseSoulGazeAction;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\VisionManager\Gallery;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Managers\ActionsManager\UseSoulGazeAction;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\VisionManager\Gallery;
 
 $uuid = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 $messageId = $_SERVER['HTTP_X_CHIM_ACTION_MESSAGE_ID'] ?? null;

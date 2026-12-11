@@ -32,23 +32,23 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Drivers\Stt\Exception\STTConfigurationException;
-use Chevo\Drivers\Stt\Exception\STTException;
-use Chevo\Drivers\Stt\OpenMicRateLimit;
-use Chevo\Drivers\Stt\SpeechWav;
-use Chevo\Drivers\Stt\STTWrapper;
-use Chevo\Drivers\Stt\TranscriptGuard;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\OpenMicRateLimit;
+use Chim\Drivers\Stt\SpeechWav;
+use Chim\Drivers\Stt\STTWrapper;
+use Chim\Drivers\Stt\TranscriptGuard;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Support;
+namespace Chim\Tests\Support;
 
-use Chevo\Lib\SharedKeyStore;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Lib\SharedKeyStore;
+use Chim\Lib\SharedKeyUnavailableException;
 use PDO;
 
 final class AbsentSharedKeyStore implements SharedKeyStore

@@ -29,7 +29,7 @@ Current managers include:
 | [`FactionManager`](./FactionManager/) | Stores the factions NPCs belong to, decides who may hear of each and serves the Factions page. |
 | [`WorldManager`](./WorldManager/) | Describes location, game date/time and nearby items; hold, weather and items wait for WorldState. |
 | [`LocationManager`](./LocationManager/) | Keeps the location catalog the DLL exports: stable location IDs, hierarchy, holds and global positions. |
-| [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, read tools over DwemerDistro and chevo, approved changes only. |
+| [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, read tools over DwemerDistro and chim, approved changes only. |
 | [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's middle-term memory, written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
 | [`OghmaManager`](./OghmaManager/README.md) | Gives the dialogue the Skyrim knowledge articles an NPC may know for the place and the player's line, with authored additions; the catalog is imported with `bin/oghma-catalog.php`. |
 | [`RumorManager`](./RumorManager/) | Interface for rumors; the implementation is a placeholder that returns nothing. |
@@ -111,13 +111,13 @@ provider-specific transport details
 
 ## Namespaces and autoloading
 
-Managers use the `Chevo\Managers` namespace and are loaded through Composer:
+Managers use the `Chim\Managers` namespace and are loaded through Composer:
 
 ```json
 {
   "autoload": {
     "psr-4": {
-      "Chevo\\Managers\\": "managers/"
+      "Chim\\Managers\\": "managers/"
     }
   }
 }
@@ -126,7 +126,7 @@ Managers use the `Chevo\Managers` namespace and are loaded through Composer:
 For example:
 
 ```php
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 ```
 
 The corresponding file path is:
@@ -160,7 +160,7 @@ When adding a manager:
 
 1. Choose a focused application responsibility.
 2. Create a directory under `managers/`.
-3. Use the `Chevo\Managers\<Name>` namespace.
+3. Use the `Chim\Managers\<Name>` namespace.
 4. Define typed input/output contracts.
 5. Inject external collaborators where practical.
 6. Add a local `README.md` describing the public contract.

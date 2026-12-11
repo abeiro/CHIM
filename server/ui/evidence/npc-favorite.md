@@ -30,7 +30,7 @@ refresh before resolving a stale expected value.
 
 ## Evidence
 
-Controller artifacts: `artifacts/chevo-web-npc-favorite-guard` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-favorite-guard` in CHIM.
 
 - 32 PostgreSQL/SQLite checks cover both directions, no-op without row rewrite,
   stale/missing/nonbinary flags, IDs/body types/unknown fields, locked NPCs,
@@ -76,7 +76,7 @@ explicit reload retains applied URL filters/search/page and sends no retry.
 Generic editor field editing remains under its existing contract. The modal/
 dedicated NPC editor and other card actions still have separate parity work.
 
-Controller UI artifacts: `artifacts/chevo-web-npc-favorite-cards` in CHIM.
+Controller UI artifacts: `artifacts/chim-web-npc-favorite-cards` in CHIM.
 
 - 26 full-client DOM scenarios include the previous 19 list/order/filter cases,
   both favorite directions, exact typed payload, separate link/button structure,

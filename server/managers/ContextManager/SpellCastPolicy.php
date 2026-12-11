@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\ConfigManager;
 
 final class SpellCastPolicy
 {

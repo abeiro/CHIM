@@ -22,7 +22,7 @@ namespace chim {
         static constexpr auto LINE_PATH = "/api/v1/dialogue/director-scene/line";
         static constexpr auto REQUEST_TYPE = "dialogue.director.scene";
         static constexpr auto LINE_TYPE = "dialogue.director.scene.line";
-        static constexpr auto PLAN_SCHEMA = "chevo.director_scene.plan.v1";
+        static constexpr auto PLAN_SCHEMA = "chim.director_scene.plan.v1";
         static constexpr std::size_t MAX_ACTORS = 6;
         static constexpr std::size_t MIN_ACTORS = 2;
 

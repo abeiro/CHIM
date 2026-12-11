@@ -58,7 +58,7 @@ Those runtime paths remain with that owner; no owner message was sent.
 
 ## Verification
 
-Controller artifacts: `artifacts/chevo-web-npc-prompt-head-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-prompt-head-contract` in CHIM.
 
 - 36 native checks use a uniquely owned PostgreSQL schema and the actual
   character reader, config explanation and prompt renderer. Five cases cover

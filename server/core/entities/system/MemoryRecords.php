@@ -3,10 +3,10 @@
 /** Validates administrative memory reads and middle-term summary edits, without invoking retrieval or workers. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\MemoryRecordDAO;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\MemoryRecordDAO;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 
 final class MemoryRecords
@@ -18,7 +18,7 @@ final class MemoryRecords
     public const MAX_DIGESTS = 100;
     public const MAX_WINDOW_EVENTS = 50;
     public const MAX_RECALLS = 50;
-    // X-Chevo-Request value required to create, replace or clear a middle-term summary from a page of this server.
+    // X-Chim-Request value required to create, replace or clear a middle-term summary from a page of this server.
     public const EDIT_MARKER = 'npc-middle-term-edit';
 
     /** Keeps both list and detail requests inside the chosen timeline and owner filters. */

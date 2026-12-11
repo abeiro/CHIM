@@ -1,5 +1,5 @@
 // What one NPC can see from its own eyes: a bounded scan of the people and objects in a cone in front of it that
-// it has a clear line of sight to, tagged for the server's npc_perception field (chevo NpcPerception).
+// it has a clear line of sight to, tagged for the server's npc_perception field (chim NpcPerception).
 #pragma once
 
 #include <nlohmann/json.hpp>
@@ -37,7 +37,7 @@ namespace chim {
         std::size_t   sightChecks = 0;
         std::vector<PerceptionTag> tags;
 
-        // {"owner_rid", "cell", "tags": [...]} as chevo's NpcPerception reads it.
+        // {"owner_rid", "cell", "tags": [...]} as chim's NpcPerception reads it.
         nlohmann::json toJson() const;
         // One short line per tag for a text report, such as the Inspect Surroundings result.
         std::string toText() const;

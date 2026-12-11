@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Core\Entities\System\TtsConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\Entities\System\TtsConnector;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;

@@ -38,7 +38,7 @@ state ownership, cancellation, model/output validation and recovery must be
 defined before adding a bulk button. Legacy method/flag behavior is evidence,
 not a design to reproduce automatically.
 
-External `chevo-web-api-reconciliation` retains source joins, dispatcher hash and
+External `chim-web-api-reconciliation` retains source joins, dispatcher hash and
 `batch-results.json`. Other support buckets, complete handler semantics, target
 integration, independent review and native/browser/game acceptance remain open.
 Documentation only; no merge, deployment or runtime changes.

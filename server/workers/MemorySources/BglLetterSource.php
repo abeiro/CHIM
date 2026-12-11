@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemorySources;
+namespace Chim\Workers\MemorySources;
 
-use Chevo\Core\Entities\System\BglLetter;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\PlayerName;
+use Chim\Core\Entities\System\BglLetter;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\PlayerName;
 
 final class BglLetterSource implements MemorySourceInterface
 {

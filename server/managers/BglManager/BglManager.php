@@ -12,24 +12,24 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Core\Entities\System\BglLedger;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\GameFile;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\LocationManager\LocationTags;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Workers\BglLife\BglLifeWorker;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\GameFile;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\LocationManager\LocationTags;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Workers\BglLife\BglLifeWorker;
 use DomainException;
 use InvalidArgumentException;
 

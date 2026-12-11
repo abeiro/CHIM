@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
 use DateTimeImmutable;
 use DateTimeZone;
 

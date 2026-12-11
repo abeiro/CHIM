@@ -5,11 +5,11 @@
  * and adds the new core_physical_observation detail table keyed by character_id.
  *
  * Nothing is deleted. The retired tables move with ALTER TABLE ... SET SCHEMA
- * into chevo_retired_20261106, which keeps their rows, owners, indexes,
+ * into chim_retired_20261106, which keeps their rows, owners, indexes,
  * constraints and owned sequences; their foreign keys into other schemas are
  * then dropped, so deleting or pruning live rows never changes an archive.
  * Each dropped column is first copied, with the keys of its row, into
- * chevo_retired_20261106.<table>_columns for every row that holds a value
+ * chim_retired_20261106.<table>_columns for every row that holds a value
  * other than the column default. Captured context events, a player character
  * and registration protocol 2 had no live writer; when a database holds them
  * up() refuses before changing anything, instead of turning pending captured
@@ -24,14 +24,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 final class Version20261106120000 extends AbstractMigration
 {
-    private const ARCHIVE = 'chevo_retired_20261106';
+    private const ARCHIVE = 'chim_retired_20261106';
 
     // Retired tables moved as they are; the old core_physical_observation is added only when it has the old shape.
     private const RETIRED = [

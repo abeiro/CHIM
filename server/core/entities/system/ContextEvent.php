@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\Entities\Base\AbstractContextEvent;
-use Chevo\Lib\PlayerName;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\Entities\Base\AbstractContextEvent;
+use Chim\Lib\PlayerName;
 use DateTimeImmutable;
 
 class ContextEvent extends AbstractContextEvent

@@ -3,9 +3,9 @@
 /** Adds the server-owned NPC defaults profile: an empty core_profiles row (NULL prompt, no metadata) with the immutable role npc_defaults. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 

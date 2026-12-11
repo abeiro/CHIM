@@ -11,10 +11,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
 
 final class EventMonitor
 {

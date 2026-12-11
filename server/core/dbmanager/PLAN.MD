@@ -83,7 +83,7 @@ The corresponding application-facing classes are in
 `(character_id, baseid, plugin)` so multiple actors can represent the same
 character while remaining distinct by base record and plugin.
 
-The DAO classes use the `Chevo\Core\DbManager\Dao` namespace. Most are
+The DAO classes use the `Chim\Core\DbManager\Dao` namespace. Most are
 singleton-backed, so the EntityManager is provided once per process. A DAO
 that participates in an existing transaction may receive the shared Doctrine
 connection instead; callers still remain inside the entity/database layers.
@@ -92,7 +92,7 @@ performs the underlying repository calls.
 
 ## Setup
 
-`Chevo\Core\DbManager\Database` is the only place that creates the
+`Chim\Core\DbManager\Database` is the only place that creates the
 EntityManager and configures the DAOs. Every entry point (API scripts, workers,
 command-line tools) starts with:
 
@@ -139,7 +139,7 @@ Validate the required Doctrine DBAL mappings and configuration before relying on
 Use Doctrine Migrations to track schema changes. Review migrations before applying them to a live database; do not rely on automatic schema updates in production.
 
 Migration classes are stored under `core/dbmanager/migrations` and use the
-`Chevo\Migrations` namespace. The Doctrine migration configuration in
+`Chim\Migrations` namespace. The Doctrine migration configuration in
 `core/dbmanager/migrations.php` points to this directory.
 
 ## Initial validation

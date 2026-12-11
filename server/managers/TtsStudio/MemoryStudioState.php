@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
 /**
  * Holds Studio documents in memory. Tests use it so nothing is written to the database.

@@ -21,16 +21,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ProfileSettingsPresetDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\ProfileSettingsPresetDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 
 final class ProfileSettingsPreset
 {
-    public const FORMAT = 'chevo-profile-settings-preset';
+    public const FORMAT = 'chim4-profile-settings-preset';
     public const DONOR_FORMAT = 'chim-profile-settings-preset';
     public const VERSION = 1;
     public const MAX_NAME_LENGTH = 60;

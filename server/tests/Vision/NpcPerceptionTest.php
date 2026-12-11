@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Vision;
+namespace Chim\Tests\Vision;
 
-use Chevo\Managers\VisionManager\NpcPerception;
-use Chevo\Managers\VisionManager\ObjectNotes;
+use Chim\Managers\VisionManager\NpcPerception;
+use Chim\Managers\VisionManager\ObjectNotes;
 use PHPUnit\Framework\TestCase;
 
 final class NpcPerceptionTest extends TestCase

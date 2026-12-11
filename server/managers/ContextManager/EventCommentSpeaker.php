@@ -43,10 +43,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Closure;
 use DateTimeImmutable;
 use InvalidArgumentException;

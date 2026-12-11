@@ -27,11 +27,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\PrivateThoughtDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PrivateThoughts\PrivateThoughts;
+use Chim\Core\DbManager\Dao\PrivateThoughtDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Managers\PrivateThoughts\PrivateThoughts;
 
 // Run as its own script, the leaf is not a way around api/index.php: it answers nothing but 404.
 if ((get_included_files()[0] ?? null) === __FILE__) {

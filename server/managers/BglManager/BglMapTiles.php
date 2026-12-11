@@ -4,7 +4,7 @@
  * Keeps the Background Life map's terrain tiles, one folder per map: pictures of the player's own game, stored on
  * this server only.
  *
- * chevo ships no map image. The CHIM plugin builds hill-shaded terrain tiles from the player's own terrain LOD
+ * chim ships no map image. The CHIM plugin builds hill-shaded terrain tiles from the player's own terrain LOD
  * textures of a worldspace and uploads them (POST /bgl/map-tiles); bin/bgl-map-import.php copies them in by hand
  * too. They are kept under cache/bgl-map, which Git ignores, so they never leave this machine: Skyrim's in
  * cache/bgl-map/terrain (where earlier imports already are), every other map's in cache/bgl-map/<map id>/terrain.
@@ -14,7 +14,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
 use InvalidArgumentException;
 

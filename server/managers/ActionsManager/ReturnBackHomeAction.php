@@ -3,12 +3,12 @@
 /** Dialogue can request a trip to this managed NPC's home through Background Life. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\ConfigManager\ConfigManager;
 
 final class ReturnBackHomeAction
 {

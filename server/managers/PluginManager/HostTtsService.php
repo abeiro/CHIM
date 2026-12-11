@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\NpcDialogueAudio;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\PluginManager\Api\GameService;
-use Chevo\Managers\PluginManager\Api\TtsService;
-use Chevo\Managers\Narrator\NarratorAuthoring;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcDialogueAudio;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\PluginManager\Api\GameService;
+use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Managers\Narrator\NarratorAuthoring;
 use InvalidArgumentException;
 use Throwable;
 

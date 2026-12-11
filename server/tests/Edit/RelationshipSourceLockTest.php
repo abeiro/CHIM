@@ -9,16 +9,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\Entities\System\RelationshipWorkState;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\Entities\System\RelationshipWorkState;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -43,7 +43,7 @@ final class RelationshipSourceLockTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $holder = null;
         try {
@@ -120,13 +120,13 @@ final class RelationshipSourceLockTest extends TestCase
             self::assertSame('relationship-automatic-lock', $described['marker']);
             self::assertNull(EntityEditor::relationshipAutomaticLockRefusal([], 'GET'));
             self::assertSame('invalid_origin', EntityEditor::relationshipAutomaticLockRefusal([
-                'HTTP_X_CHEVO_REQUEST' => 'npc-relationships',
+                'HTTP_X_CHIM_REQUEST' => 'npc-relationships',
                 'CONTENT_TYPE' => 'application/json',
                 'HTTP_HOST' => 'localhost',
                 'HTTP_ORIGIN' => 'http://localhost',
             ], 'PUT'));
             self::assertNull(EntityEditor::relationshipAutomaticLockRefusal([
-                'HTTP_X_CHEVO_REQUEST' => 'relationship-automatic-lock',
+                'HTTP_X_CHIM_REQUEST' => 'relationship-automatic-lock',
                 'CONTENT_TYPE' => 'application/json',
                 'HTTP_HOST' => 'localhost',
                 'HTTP_ORIGIN' => 'http://localhost',

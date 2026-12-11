@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 final class BackupBusy extends \RuntimeException
 {

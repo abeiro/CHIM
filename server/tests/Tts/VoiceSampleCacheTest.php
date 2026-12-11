@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleConflictException;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

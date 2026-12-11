@@ -5,18 +5,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractNpcCustom;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chevo\Managers\McpAdapter\EditRoutes;
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Managers\McpAdapter\McpTools;
-use Chevo\Managers\McpAdapter\ToolRefusal;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
+use Chim\Managers\McpAdapter\EditRoutes;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Managers\McpAdapter\McpTools;
+use Chim\Managers\McpAdapter\ToolRefusal;
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

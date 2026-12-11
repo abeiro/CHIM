@@ -1,13 +1,13 @@
 <?php
 
 /**
- * Sent with playthrough.started (deferred): chevo saw a playthrough for the first time and made it the active one.
+ * Sent with playthrough.started (deferred): chim saw a playthrough for the first time and made it the active one.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
 use InvalidArgumentException;
 
 final class PlaythroughStartedEvent implements DeferredEvent

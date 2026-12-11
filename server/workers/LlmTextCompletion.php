@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers;
+namespace Chim\Workers;
 
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
 
 final class LlmTextCompletion implements TextCompletion
 {

@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Lib\Logger;
 use Closure;
 use DomainException;
 use InvalidArgumentException;

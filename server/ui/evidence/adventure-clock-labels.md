@@ -41,7 +41,7 @@ Validation on the isolated branch:
   clocks at three mounts. Both changed PHP files lint, JavaScript syntax and
   complete diff checks pass. No repository test files were added.
 
-Scratch probes/results: `artifacts/chevo-web-adventure-clock-labels/` outside Git.
+Scratch probes/results: `artifacts/chim-web-adventure-clock-labels/` outside Git.
 The implementation used the existing user-authorized fallback while the UI
 worker was quota-limited. Real browser layout/keyboard/download acceptance and
 independent review remain open; simulated DOM and HTTP do not replace them.

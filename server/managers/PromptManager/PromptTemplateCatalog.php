@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PromptManager;
+namespace Chim\Managers\PromptManager;
 
 final class PromptTemplateCatalog
 {

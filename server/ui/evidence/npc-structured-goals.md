@@ -47,7 +47,7 @@ and independent settings forms stay intact.
 
 ## Validation and limits
 
-External controller artifacts: `artifacts/chevo-web-npc-structured-goals` in CHIM.
+External controller artifacts: `artifacts/chim-web-npc-structured-goals` in CHIM.
 
 - 74 full-client simulated DOM scenarios pass: previous 62 plus twelve Goals
   groups. They use the real native Goals schema and cover single named-field

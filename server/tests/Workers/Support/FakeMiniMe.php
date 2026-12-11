@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers\Support;
+namespace Chim\Tests\Workers\Support;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Managers\MemoryManager\DialogueIntent;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
+use Chim\Core\Entities\System\Memory;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
 use Closure;
 
 final class FakeMiniMe implements MiniMeClientInterface

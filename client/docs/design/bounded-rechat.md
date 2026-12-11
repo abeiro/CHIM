@@ -71,4 +71,4 @@ Turning the setting off, or rolling back either side, does not change an exchang
 
 The off-game probe checks the last-line rule against these JSON shapes. Audible playback, start timing and output completion require native acceptance.
 
-Requires the paired chevo Rechat server change. The Skyrim input-poll cadence, live NPC hearing, lip sync and configured provider behavior require native acceptance.
+Requires the paired chim Rechat server change. The Skyrim input-poll cadence, live NPC hearing, lip sync and configured provider behavior require native acceptance.

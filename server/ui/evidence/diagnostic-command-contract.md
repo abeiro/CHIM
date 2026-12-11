@@ -52,7 +52,7 @@ redacted, user-reviewed diagnostic-bundle plan. Native request-log dialogs and
 recorded Home status do not implement this assistant. No generic SQL/file reader
 or credential-bearing proxy is added.
 
-External evidence: `chevo-web-diagnostic-command-contract/source-results.json`
+External evidence: `chim-web-diagnostic-command-contract/source-results.json`
 retains three pinned source hashes; `helper-results.json` retains five checks.
 Independent review and browser/native acceptance remain open. This audit changes
 documentation only, without merge, deployment or runtime operations.

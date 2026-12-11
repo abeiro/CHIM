@@ -5,22 +5,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractNpcCustom;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chevo\Core\Entities\System\NpcProfileRevision;
-use Chevo\Managers\CharacterManager\NpcHypnosis;
-use Chevo\Managers\CharacterManager\NpcHypnosisRefused;
-use Chevo\Managers\CharacterManager\NpcHypnosisRequest;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
+use Chim\Core\Entities\System\NpcProfileRevision;
+use Chim\Managers\CharacterManager\NpcHypnosis;
+use Chim\Managers\CharacterManager\NpcHypnosisRefused;
+use Chim\Managers\CharacterManager\NpcHypnosisRequest;
+use Chim\Workers\TextCompletion;
 use RuntimeException;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -96,7 +96,7 @@ final class NpcProfileRevisionTest extends TestCase
     {
         $page = [
             'HTTP_HOST' => 'localhost:8081',
-            'HTTP_X_CHEVO_REQUEST' => EntityEditor::PROFILE_RESTORE_MARKER,
+            'HTTP_X_CHIM_REQUEST' => EntityEditor::PROFILE_RESTORE_MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -104,7 +104,7 @@ final class NpcProfileRevisionTest extends TestCase
 
         self::assertNull(EntityEditor::profileRestoreRefusal($page));
         self::assertSame('invalid_origin', EntityEditor::profileRestoreRefusal([]));
-        self::assertSame('invalid_origin', EntityEditor::profileRestoreRefusal(['HTTP_X_CHEVO_REQUEST' => 'npc-manual-save'] + $page));
+        self::assertSame('invalid_origin', EntityEditor::profileRestoreRefusal(['HTTP_X_CHIM_REQUEST' => 'npc-manual-save'] + $page));
         self::assertSame('invalid_origin', EntityEditor::profileRestoreRefusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page));
         self::assertSame(NpcProfileRevision::RETENTION, 30);
     }

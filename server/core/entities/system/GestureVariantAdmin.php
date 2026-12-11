@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\GestureVariantAdminDAO;
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Dao\GestureVariantAdminDAO;
+use Chim\Core\DbManager\Editor\EditError;
 
 final class GestureVariantAdmin
 {

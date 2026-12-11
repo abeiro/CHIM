@@ -1,13 +1,13 @@
 <?php
 
 /**
- * A checked plugin.json: everything chevo needs to know about a plugin before running its code.
+ * A checked plugin.json: everything chim needs to know about a plugin before running its code.
  *
  * Instances are created only by ManifestReader, so every field here is valid.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
 final class PluginManifest
 {
@@ -19,7 +19,7 @@ final class PluginManifest
      * @param array<string, list<string>> $provides What the plugin offers, derived from its objects: "actions",
      *     "workers" and "context_event_types" name lists; a key is absent when the list is empty.
      * @param array<string, array<string, mixed>> $settings Setting name => declaration with "type" and "default",
-     *     including the include_<event type> switches chevo derives.
+     *     including the include_<event type> switches chim derives.
      * @param array<string, array<string, mixed>> $eventTypes Event type name => declaration with "description",
      *     "fields", "roles", "visible_to_npcs" and "lifetime_hours".
      * @param array{title: string, url: string, frame: string, icon: string}|null $page The one page Server Plugins
@@ -85,12 +85,12 @@ final class PluginManifest
     }
 
     /**
-     * Tells why this chevo cannot run the plugin, or returns null when it can.
+     * Tells why this chim cannot run the plugin, or returns null when it can.
      */
     public function incompatibility(string $apiVersion, string $phpVersion): ?string
     {
         if (!VersionConstraint::parse($this->api)->allows($apiVersion)) {
-            return "It needs plugin API {$this->api}; this chevo provides {$apiVersion}.";
+            return "It needs plugin API {$this->api}; this chim provides {$apiVersion}.";
         }
         if ($this->php !== null && !VersionConstraint::parse($this->php)->allows($phpVersion)) {
             return "It needs PHP {$this->php}; this server runs {$phpVersion}.";

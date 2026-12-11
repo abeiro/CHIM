@@ -12,9 +12,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcActor;
 
 final class PluginBioPack
 {

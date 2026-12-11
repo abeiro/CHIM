@@ -14,9 +14,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Managers\VisionManager\Gallery;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Managers\VisionManager\Gallery;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

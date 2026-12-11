@@ -229,7 +229,7 @@ namespace chim {
                 spdlog::warn("plugin_ignored folder={} reason=name_mismatch", argPlugin.id);
                 return false;
             }
-            // chevo refuses the whole sync request when one entry's version is not SemVer, so such a manifest is
+            // chim refuses the whole sync request when one entry's version is not SemVer, so such a manifest is
             // refused here and only its own plugin fails.
             static const std::regex VERSION_PATTERN(R"(^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$)");
             const auto version = manifest.find("version");

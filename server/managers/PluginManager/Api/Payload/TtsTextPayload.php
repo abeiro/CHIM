@@ -6,7 +6,7 @@
  * The cache key was chosen from the original text, so a filter must give the
  * same result every time for the same text. withVoiceParams() (plugin API
  * 1.7) asks for another tempo, pitch or voice filter for this one line, and
- * since 1.10.1 a wobble or muffle (for example a drunk slur); chevo applies
+ * since 1.10.1 a wobble or muffle (for example a drunk slur); chim applies
  * them with ffmpeg after the voice is made, so every driver gets them.
  * withProviderParams() (API 1.8) passes sampling parameters to the provider;
  * only drivers that send request options (PocketTTS, Higgs, Inworld) use them,
@@ -14,9 +14,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use InvalidArgumentException;
 
 final class TtsTextPayload

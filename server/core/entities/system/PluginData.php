@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PluginDataDAO;
+use Chim\Core\DbManager\Dao\PluginDataDAO;
 use DateTimeImmutable;
 
 final class PluginData
@@ -139,7 +139,7 @@ final class PluginData
     }
 
     /**
-     * Deletes everything chevo keeps for a plugin outside its own tables.
+     * Deletes everything chim keeps for a plugin outside its own tables.
      */
     public static function purge(string $pluginId): void
     {

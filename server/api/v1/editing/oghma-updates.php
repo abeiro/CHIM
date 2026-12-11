@@ -21,22 +21,22 @@
  *        rules you typed (Manual) are kept unless replace_manual is true
  *
  * Reads are local or web-server authenticated. Writes also need the
- * same-page marker X-Chevo-Request: oghma-updates and a JSON body. An
+ * same-page marker X-Chim-Request: oghma-updates and a JSON body. An
  * append's text and tags are never edited here; only its status changes.
  * The bundled rule package is never changed; authored rules live beside it
  * (DynamicOghmaAdmin).
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\OghmaUpdateDAO;
-use Chevo\Core\DbManager\Dao\QuestMilestoneDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\OghmaValues;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\OghmaManager\DynamicOghmaAdmin;
-use Chevo\Managers\OghmaManager\OghmaGameplayStatus;
+use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
+use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\OghmaValues;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\OghmaManager\DynamicOghmaAdmin;
+use Chim\Managers\OghmaManager\OghmaGameplayStatus;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);
@@ -74,7 +74,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             Database::boot();
             sendJsonResponse(200, OghmaGameplayStatus::describe());
         } catch (Throwable $exception) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Reading Gameplay Dynamic Oghma status failed (' . $exception::class . ')');
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Reading Gameplay Dynamic Oghma status failed (' . $exception::class . ')');
             sendJsonResponse(503, ['error' => 'Gameplay Dynamic Oghma is temporarily unavailable.']);
         }
         return;
@@ -94,7 +94,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             Database::boot();
             $changed = OghmaUpdateDAO::setStatus((int) $match[1], $match[2] === 'suppress' ? OghmaUpdateDAO::STATUS_SUPPRESSED : OghmaUpdateDAO::STATUS_ACTIVE);
         } catch (Throwable $exception) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Changing a Dynamic Oghma update failed (' . $exception::class . ')');
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Changing a Dynamic Oghma update failed (' . $exception::class . ')');
             sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
             return;
         }
@@ -141,7 +141,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             : OghmaUpdateDAO::listActive($topic === null ? null : OghmaValues::canonicalTopic($topic), $status, $limit, $offset, $system, $kind, $query);
         sendJsonResponse(200, $page);
     } catch (Throwable $exception) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Listing Dynamic Oghma updates failed (' . $exception::class . ')');
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Listing Dynamic Oghma updates failed (' . $exception::class . ')');
         sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
     }
 }
@@ -214,7 +214,7 @@ function handleOghmaUpdateAuthoring(string $method, string $operation): void
     } catch (DomainException) {
         sendJsonResponse(409, ['error' => 'Too many authored rules.']);
     } catch (Throwable $error) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'OghmaManager', 'dynamic_oghma_authoring_failed (' . $error::class . ')');
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaManager', 'dynamic_oghma_authoring_failed (' . $error::class . ')');
         sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
     }
 }

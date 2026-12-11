@@ -19,7 +19,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\InteractManager;
+namespace Chim\Managers\InteractManager;
 
 final class InteractEffects
 {

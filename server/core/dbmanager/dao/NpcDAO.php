@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\NpcDataKeys;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcDataKeys;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;

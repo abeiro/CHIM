@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ActionOfferCaptureDAO;
-use Chevo\Core\Entities\Base\AbstractActionOfferCapture;
+use Chim\Core\DbManager\Dao\ActionOfferCaptureDAO;
+use Chim\Core\Entities\Base\AbstractActionOfferCapture;
 
 class ActionOfferCapture extends AbstractActionOfferCapture
 {

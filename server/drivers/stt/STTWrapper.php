@@ -13,17 +13,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt;
+namespace Chim\Drivers\Stt;
 
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Lib\SharedKeyUnavailableException;
-use Chevo\Core\Entities\System\SttConnector;
-use Chevo\Drivers\Stt\Drivers\DeepgramTranscriptionDriver;
-use Chevo\Drivers\Stt\Drivers\InworldTranscriptionDriver;
-use Chevo\Drivers\Stt\Drivers\LocalWhisperDriver;
-use Chevo\Drivers\Stt\Drivers\OpenAiTranscriptionDriver;
-use Chevo\Drivers\Stt\Exception\STTConfigurationException;
-use Chevo\Drivers\Stt\Exception\STTException;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Drivers\Stt\Drivers\DeepgramTranscriptionDriver;
+use Chim\Drivers\Stt\Drivers\InworldTranscriptionDriver;
+use Chim\Drivers\Stt\Drivers\LocalWhisperDriver;
+use Chim\Drivers\Stt\Drivers\OpenAiTranscriptionDriver;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Stt\Exception\STTException;
 use Closure;
 
 final class STTWrapper

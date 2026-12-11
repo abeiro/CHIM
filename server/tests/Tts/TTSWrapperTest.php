@@ -6,29 +6,29 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\Base\AbstractNpcActor;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\TTSProcessResult;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\CharacterManager\VoicePreview;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
-use Chevo\Tests\Tts\Support\TestTtsConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\Base\AbstractNpcActor;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\Entities\System\Profile;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\TTSProcessResult;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\CharacterManager\VoicePreview;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Tests\Tts\Support\TestTtsConnector;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -498,9 +498,9 @@ final class TTSWrapperTest extends TestCase
 
     public function testStudioOverridesApplyToRaceFallbacks(): void
     {
-        $key = \Chevo\Managers\TtsStudio\StudioFallbackOverrides::KEY;
+        $key = \Chim\Managers\TtsStudio\StudioFallbackOverrides::KEY;
         $now = new \DateTimeImmutable();
-        \Chevo\Core\DbManager\Dao\ConfigSettingDAO::update($key, [
+        \Chim\Core\DbManager\Dao\ConfigSettingDAO::update($key, [
             'NordRace' => ['male' => 'studio_voice', 'female' => ''],
         ], $now);
         try {
@@ -508,7 +508,7 @@ final class TTSWrapperTest extends TestCase
             $this->assertNull(NpcVoiceFallback::candidate('NordRace', 'female'));
             $this->assertSame('maleorc', NpcVoiceFallback::candidate('Orc', 'male'));
         } finally {
-            \Chevo\Core\DbManager\Dao\ConfigSettingDAO::update($key, null, $now, present: false);
+            \Chim\Core\DbManager\Dao\ConfigSettingDAO::update($key, null, $now, present: false);
         }
     }
 
@@ -981,17 +981,17 @@ final class TTSWrapperTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => 'voice-preview', 'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CHIM_REQUEST' => 'voice-preview', 'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
         ];
-        $loggedIn = ['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan', 'REMOTE_USER' => 'alice', 'AUTH_TYPE' => 'Basic'];
+        $loggedIn = ['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'alice', 'AUTH_TYPE' => 'Basic'];
 
         $this->assertNull(VoicePreview::refusal($local, 'GET'));
         $this->assertNull(VoicePreview::refusal($page, 'POST'));
         $this->assertNull(VoicePreview::refusal($loggedIn, 'GET'));
-        $this->assertNull(VoicePreview::refusal($loggedIn + ['HTTP_ORIGIN' => 'http://chevo.lan'] + $page, 'POST'));
+        $this->assertNull(VoicePreview::refusal($loggedIn + ['HTTP_ORIGIN' => 'http://chim.lan'] + $page, 'POST'));
         $this->assertSame('invalid_origin', VoicePreview::refusal($local, 'POST'));
-        $this->assertSame('invalid_origin', VoicePreview::refusal(['HTTP_X_CHEVO_REQUEST' => 'tts-studio'] + $page, 'POST'));
+        $this->assertSame('invalid_origin', VoicePreview::refusal(['HTTP_X_CHIM_REQUEST' => 'tts-studio'] + $page, 'POST'));
         $this->assertSame('invalid_origin', VoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         // The page itself cannot unlock a request from elsewhere, through another host name, or through a proxy.
         $this->assertSame('forbidden', VoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));

@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\DecisionManager;
+namespace Chim\Tests\DecisionManager;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\Drivers\OpenRouterJsonDriver;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\Response\TypedChoiceParser;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\SpeechTarget;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Tests\Llm\Support\FakeTransport;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Response\TypedChoiceParser;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\SpeechTarget;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Tests\Llm\Support\FakeTransport;
 use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;

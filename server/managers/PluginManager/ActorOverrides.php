@@ -14,15 +14,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Core\DbManager\Database;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use Throwable;
-use Chevo\Lib\Logger;
+use Chim\Lib\Logger;
 
 final class ActorOverrides
 {

@@ -9,13 +9,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 use RuntimeException;
 
 final class BackupArchive
 {
-    public const PLUGIN = '.chevo-backup';
+    public const PLUGIN = '.chim-backup';
 
     private const BLOCK = 512;
 
@@ -67,7 +67,7 @@ final class BackupArchive
     /**
      * Extracts an uploaded archive into an empty folder.
      *
-     * @throws \InvalidArgumentException When the file is not a chevo backup archive.
+     * @throws \InvalidArgumentException When the file is not a chim backup archive.
      */
     public static function extract(string $archive, string $folder): void
     {
@@ -132,8 +132,8 @@ final class BackupArchive
             . '0'
             . str_repeat("\0", 100)
             . "ustar\0" . '00'
-            . str_pad('chevo', 32, "\0")
-            . str_pad('chevo', 32, "\0")
+            . str_pad('chim', 32, "\0")
+            . str_pad('chim', 32, "\0")
             . str_repeat("\0", 8) . str_repeat("\0", 8)
             . str_repeat("\0", 155)
             . str_repeat("\0", 12);
@@ -148,7 +148,7 @@ final class BackupArchive
     private static function readHeader(string $header): array
     {
         if (substr($header, 257, 5) !== 'ustar') {
-            throw new \InvalidArgumentException('This is not a chevo backup file.');
+            throw new \InvalidArgumentException('This is not a chim backup file.');
         }
         $stored = trim(substr($header, 148, 8), " \0");
         $blank = substr_replace($header, '        ', 148, 8);

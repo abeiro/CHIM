@@ -32,7 +32,7 @@ Four cases establish:
 The replay used empty event results to observe control flow/queries/headers.
 It does not prove donor row formatting or actual CSV transfer. Extracted function
 UTF-8 SHA-256: `2a7365c31a35a3f2e7fd1f051812a71dab830a4a5c250cfbe68af404ce92309f`.
-Artifacts: `artifacts/chevo-web-adventure-export-contract/` outside Git, including
+Artifacts: `artifacts/chim-web-adventure-export-contract/` outside Git, including
 the extracted-function harness, four captured query/header results and summary.
 
 ## Type coverage must remain explicit

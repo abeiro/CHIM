@@ -16,7 +16,7 @@ Validation: 14 full-module simulated DOM/API groups passed, covering Export and
 Clone refusal for six malformed/wrong identities and valid exports with stable
 or changed in-memory record identity. All 11 existing connector-picker DOM
 groups passed, plus JavaScript syntax and diff checks. External
-`chevo-web-profile-transfer-identity/results.json` retains focused evidence.
+`chim-web-profile-transfer-identity/results.json` retains focused evidence.
 No browser, native write, provider, merge or deployment ran. Independent review,
 browser acceptance and target integration remain open. The authorized Codex
 fallback was used while the UI worker remained unavailable.
@@ -34,7 +34,7 @@ Fourteen additional simulated full-module groups passed: six malformed response
 cases for each of Import and Clone, plus matching success for both. All 11 picker
 regressions passed with their successful-create fixture updated to return the
 full submitted native record rather than an ID-only stub. Syntax/diff checks
-passed. Evidence is in `chevo-web-profile-transfer-acknowledgment`; no native
+passed. Evidence is in `chim-web-profile-transfer-acknowledgment`; no native
 creation or browser test ran. Independent review and integration remain open.
 
 A later isolated native probe verified create/read serialization: typed ID,
@@ -43,7 +43,7 @@ metadata matched the submitted values. It used the existing schema fixture in
 the guarded isolated database and dropped its owned schema in finally. Shared
 profile count remained unchanged. Three relevant backend files matched current
 source after CRLF normalization. Evidence:
-`chevo-web-profile-transfer-native/results.json`. This is EntityEditor/database
+`chim-web-profile-transfer-native/results.json`. This is EntityEditor/database
 proof, not an HTTP/browser create or a concurrent multi-read snapshot test.
 
 Creation acknowledgment now compares the complete submitted behavior-override
@@ -56,7 +56,7 @@ Ten full-module simulated Import/Clone groups passed for metadata loss, changed
 false, extra/missing overrides and reordered-key success. Five exact comparison
 cases cover nested values, arrays, null presence and types. The preceding 14
 acknowledgment and 11 picker groups still pass, as do syntax/diff checks.
-Evidence: `chevo-web-profile-transfer-overrides/results.json`. No native write,
+Evidence: `chim-web-profile-transfer-overrides/results.json`. No native write,
 browser, merge or deployment ran for this follow-up; review/integration stay open.
 
 An isolated native empty-map probe confirmed PHP returns `metadata.settings`
@@ -65,6 +65,6 @@ array at this map root to `{}`; nested array/object distinctions remain strict.
 Eight additional Import/Clone DOM groups accept both empty representations and
 refuse null/nonempty arrays. The earlier 40 checks still pass. The native probe
 used an owned temporary schema, dropped it in finally and preserved shared
-profile count. Evidence: `chevo-web-profile-transfer-native/empty-results.json`
-and `chevo-web-profile-transfer-empty/results.json`. This corrects the initial
+profile count. Evidence: `chim-web-profile-transfer-native/empty-results.json`
+and `chim-web-profile-transfer-empty/results.json`. This corrects the initial
 guard's false unknown outcome for empty profiles; no browser proof is implied.

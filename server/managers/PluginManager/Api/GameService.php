@@ -3,14 +3,14 @@
 /**
  * What a plugin may send to the running game, returned by PluginContext::game().
  *
- * Every call goes through chevo's game connection (notify-server, then chim.dll)
+ * Every call goes through chim's game connection (notify-server, then chim.dll)
  * and is meant for the load the game is playing now. Nothing is kept across a
  * load or a disconnect, so a push never reaches the wrong save. Character ids
- * are chevo ids; chevo turns them into the game's actor references.
+ * are chim ids; chim turns them into the game's actor references.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 interface GameService
 {
@@ -27,7 +27,7 @@ interface GameService
     /**
      * Shows one HUD line, 1 to 160 characters; with ['chat' => true] also a system line in CHIM's chat. False when dropped.
      *
-     * ['delay_seconds' => 1..3600] holds the line in chevo and sends it later, unless the game loads or disconnects first.
+     * ['delay_seconds' => 1..3600] holds the line in chim and sends it later, unless the game loads or disconnects first.
      *
      * @param array{chat?: bool, delay_seconds?: int} $options
      * @throws \InvalidArgumentException When the text or an option is out of range.
@@ -59,7 +59,7 @@ interface GameService
      * Starts a Director scene among 1 to 6 NPCs (API 1.13) and returns its moment id; null when dropped.
      *
      * $instruction (1 to 1,000 characters) is the scene direction and $characterIds the cast in speaking order.
-     * chevo's Director plans the scene with each actor's offered actions and the game plays it when nobody else is
+     * chim's Director plans the scene with each actor's offered actions and the game plays it when nobody else is
      * speaking, like a scene the player starts. Dropped when Director Mode is off, no Director model is set, or
      * the plugin called it more than twice in 10 seconds.
      *
@@ -116,7 +116,7 @@ interface GameService
     /**
      * Speaks one fixed line in game without the LLM. False when dropped.
      *
-     * $speaker is a character id or self::NARRATOR, and $text 1 to 500 characters. chevo voices the line with the
+     * $speaker is a character id or self::NARRATOR, and $text 1 to 500 characters. chim voices the line with the
      * speaker's own voice (tts.text runs) and sends it as plugin.say; a line whose voice fails goes as text only. The
      * line is not written to the dialogue history; record it yourself with core()->recordEvent() when NPCs should
      * remember it. Synthesis blocks, so call it outside filters the game waits on.
@@ -141,7 +141,7 @@ interface GameService
      *
      * $from is the NPC who wrote it, or self::COURIER for a letter with no NPC sender; $recipient is self::PLAYER.
      * $title is one line of 1 to 120 characters and $body 1 to 4,000 characters. The game shows a letter's text by its
-     * title, so chevo adds " 2", " 3"... to a title that a Background Life letter of this playthrough, or a plugin
+     * title, so chim adds " 2", " 3"... to a title that a Background Life letter of this playthrough, or a plugin
      * letter of the last two days, already has. The game places the note with the courier, as Background Life letters
      * are carried; ['delivery' => 'hand'] has an NPC sender that is near the player hand it over instead.
      * ['delay_seconds' => 1..3600] holds it like notify(). Record the letter with core()->recordEvent() when NPCs

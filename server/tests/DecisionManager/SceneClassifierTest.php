@@ -6,22 +6,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\DecisionManager;
+namespace Chim\Tests\DecisionManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractContextEvent;
-use Chevo\Core\Entities\Base\AbstractLlmConnector;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\SceneClassifier;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\QuestEngine\QuestProgression;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractContextEvent;
+use Chim\Core\Entities\Base\AbstractLlmConnector;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\SceneClassifier;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\QuestEngine\QuestProgression;
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

@@ -8,11 +8,11 @@
  * in the extension store, user_disabled keeps the user's "off" across syncs,
  * state_reason is the short reason code shown to the game, and last_seen_at is
  * the last sync that listed the extension. Rows that exist already came from
- * chevo's own extensions/ folder, so they become "bundled".
+ * chim's own extensions/ folder, so they become "bundled".
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

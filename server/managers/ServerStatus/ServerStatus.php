@@ -12,18 +12,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ServerStatus;
+namespace Chim\Managers\ServerStatus;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Server;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginState;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClient;
-use Chevo\Workers\Supervisor\WorkerSupervisor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Server;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginState;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Workers\Supervisor\WorkerSupervisor;
 use Doctrine\Migrations\Configuration\Migration\ConfigurationArray;
 use Doctrine\Migrations\Configuration\Connection\ExistingConnection;
 use Doctrine\Migrations\DependencyFactory;
@@ -636,7 +636,7 @@ final class ServerStatus
                 ['php' => PHP_VERSION, 'checks' => $lines, 'plugins' => (object) $this->pluginStates]
             );
         } catch (Throwable $exception) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'ServerStatus', 'Unable to record the server status: ' . $exception->getMessage());
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'ServerStatus', 'Unable to record the server status: ' . $exception->getMessage());
         }
     }
 
@@ -744,7 +744,7 @@ final class ServerStatus
     }
 
     /**
-     * Turns "Chevo\Migrations\Version20261027130000" into "Version20261027130000" for display.
+     * Turns "Chim\Migrations\Version20261027130000" into "Version20261027130000" for display.
      */
     private static function shortVersion(string $version): string
     {

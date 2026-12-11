@@ -19,16 +19,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\DbManager\Dao\BglEncounterDAO;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameDeadlineExceededException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\CrosshairDescription;
+use Chim\Core\DbManager\Dao\BglEncounterDAO;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameDeadlineExceededException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\CrosshairDescription;
 use Closure;
 
 final class BglEncounterBroker

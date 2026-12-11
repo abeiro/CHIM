@@ -50,45 +50,45 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
 use BackedEnum;
-use Chevo\Core\DbManager\Dao\ApiBadgeDAO;
-use Chevo\Core\DbManager\Dao\ConnectorReferences;
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Core\DbManager\Dao\NpcProfileRevisionDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Core\Entities\System\ApiKeyAdmin;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\NpcDataKeys;
-use Chevo\Core\Entities\System\NpcProfileRevision;
-use Chevo\Core\Entities\System\NpcProfileValues;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\OghmaCustom;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Core\Entities\System\SaveLabel;
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\Relationships\RelationshipBuildPreview;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Drivers\Stt\STTWrapper;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\ContextManager\EventMonitor;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\ApiBadgeDAO;
+use Chim\Core\DbManager\Dao\ConnectorReferences;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Dao\NpcProfileRevisionDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\ApiKeyAdmin;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcDataKeys;
+use Chim\Core\Entities\System\NpcProfileRevision;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\SaveLabel;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\Relationships\RelationshipBuildPreview;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Drivers\Stt\STTWrapper;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\ContextManager\EventMonitor;
+use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -204,9 +204,9 @@ final class EntityEditor
     public const RELATIONSHIPS_PATH = 'relationships';
     // The path segment after an NPC key that lists and restores previous profile edits: /npc/{id}/profile-revisions.
     public const PROFILE_REVISIONS_PATH = 'profile-revisions';
-    // X-Chevo-Request value of a profile restore from a page of this server.
+    // X-Chim-Request value of a profile restore from a page of this server.
     public const PROFILE_RESTORE_MARKER = NpcProfileRevision::RESTORE_MARKER;
-    // X-Chevo-Request value for DELETE and PATCH. PUT stays without it so existing clients keep working.
+    // X-Chim-Request value for DELETE and PATCH. PUT stays without it so existing clients keep working.
     public const RELATIONSHIP_ORIGIN_MARKER = 'npc-relationships';
     // The last segment of the source-wide automatic-update lock. It is not a character ID.
     public const RELATIONSHIP_AUTOMATIC_LOCK_PATH = 'automatic-lock';
@@ -216,7 +216,7 @@ final class EntityEditor
     public const RELATIONSHIP_PLAYER_ATTITUDE_PATH = 'player-attitude';
     // The last segment of a user-invoked relationship preview. It is not a character ID and it writes nothing.
     public const RELATIONSHIP_BUILD_PREVIEW_PATH = RelationshipBuildPreview::PATH;
-    // X-Chevo-Request value for changing that lock from a page of this server.
+    // X-Chim-Request value for changing that lock from a page of this server.
     public const RELATIONSHIP_AUTOMATIC_LOCK_MARKER = 'relationship-automatic-lock';
     // The six authored fields a relationship change replaces, in the order a client shows them.
     private const RELATIONSHIP_FIELDS = [
@@ -844,7 +844,7 @@ final class EntityEditor
      *
      * GET and PUT are unchanged, so an existing six-field PUT needs no marker.
      * DELETE and PATCH, including DELETE of one source's outgoing rows, must
-     * come from a page of this server with X-Chevo-Request npc-relationships.
+     * come from a page of this server with X-Chim-Request npc-relationships.
      *
      * @param array<string, mixed> $server The request's $_SERVER values.
      */
@@ -861,7 +861,7 @@ final class EntityEditor
      * Tells whether a source automatic-update lock change must be refused before any database work.
      *
      * GET is not checked. PUT must come from a page of this server with
-     * X-Chevo-Request relationship-automatic-lock. A directed pair PUT keeps its own rules.
+     * X-Chim-Request relationship-automatic-lock. A directed pair PUT keeps its own rules.
      *
      * @param array<string, mixed> $server The request's $_SERVER values.
      */
@@ -935,7 +935,7 @@ final class EntityEditor
     /**
      * Returns why a profile restore is refused before any database work, or null when the page may send it.
      *
-     * A restore must come from a page of this server with X-Chevo-Request npc-profile-restore.
+     * A restore must come from a page of this server with X-Chim-Request npc-profile-restore.
      * Listing versions is a read and is not checked here.
      *
      * @param array<string, mixed> $server The request's $_SERVER values.

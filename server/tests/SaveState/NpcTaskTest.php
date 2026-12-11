@@ -5,18 +5,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState;
+namespace Chim\Tests\SaveState;
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ContextManager\NpcTaskReminders;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ContextManager\NpcTaskReminders;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
@@ -49,7 +49,7 @@ final class NpcTaskTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $npc = fn (string $name): int => (int) $this->connection->fetchOne(
@@ -530,7 +530,7 @@ final class NpcTaskTest extends TestCase
             ['p' => self::PLAYTHROUGH]
         );
         require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261126100000.php';
-        $migration = new \Chevo\Migrations\Version20261126100000($this->connection, new NullLogger());
+        $migration = new \Chim\Migrations\Version20261126100000($this->connection, new NullLogger());
         $migration->up(new Schema());
         foreach ($migration->getSql() as $query) {
             $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());

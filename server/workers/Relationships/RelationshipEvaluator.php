@@ -3,10 +3,10 @@
 /** Evaluates a small batch of already qualified dialogue for one directed pair. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Workers\TextCompletion;
 use InvalidArgumentException;
 
 final readonly class RelationshipEvaluator

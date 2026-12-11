@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 use Throwable;
 

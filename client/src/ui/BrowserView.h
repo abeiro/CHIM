@@ -10,7 +10,7 @@
 namespace chim {
     class BrowserView {
     public:
-        // The only server pages this view opens. Each maps to one fixed chevo path in serverUrl; there is
+        // The only server pages this view opens. Each maps to one fixed chim path in serverUrl; there is
         // no way to ask for any other path.
         enum class Page { HOME, REQUEST_LOGS, BACKGROUND_LIFE, BACKGROUND_LIFE_HISTORY, DIARIES, QUEST_MANAGER };
         // Page version checked against window.chim4BrowserVersion before the view is used.

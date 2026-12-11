@@ -43,7 +43,7 @@ fractional-second exclusion or invalid-date normalization.
 
 ## Validation
 
-Scratch evidence: `artifacts/chevo-web-adventure-export-api/` outside Git.
+Scratch evidence: `artifacts/chim-web-adventure-export-api/` outside Git.
 Passed: 2438 database assertions, 59 owned HTTP checks, 29 simulated DOM groups,
 15 HTTP/composed DOM groups, and the existing editor suite (19 tests,
 378 assertions), plus three changed PHP lints, JavaScript syntax and diff checks.

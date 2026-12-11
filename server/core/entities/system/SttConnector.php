@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\SttConnectorDAO;
-use Chevo\Core\Entities\Base\AbstractSttConnector;
+use Chim\Core\DbManager\Dao\SttConnectorDAO;
+use Chim\Core\Entities\Base\AbstractSttConnector;
 
 class SttConnector extends AbstractSttConnector
 {

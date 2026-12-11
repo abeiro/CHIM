@@ -8,8 +8,8 @@
 
   "api": "^2.0",
 
-  "entry": "Chim\\TimeAwareness\\TimeAwarenessPlugin",
-  "autoload": {"psr-4": {"Chim\\TimeAwareness\\": "src/"}},
+  "entry": "TimeAwareness\\TimeAwarenessPlugin",
+  "autoload": {"psr-4": {"TimeAwareness\\": "src/"}},
 
   "hooks": ["dialogue.context.sections", "dialogue.reply.completed"],
 

@@ -10,7 +10,7 @@
  * api/index.php requires this script before the plugin host is built, so
  * no plugin filter sees the request or its answer. The request must be
  * local (LocalAccess) and from a page of this server (SameOriginRequest with
- * X-Chevo-Request: stt-test). It takes no query string, and a POST body is
+ * X-Chim-Request: stt-test). It takes no query string, and a POST body is
  * refused before it is read when Content-Length is missing or above 256 bytes.
  * Those checks finish before the database is opened. The provider call, when
  * one is made, holds the same cache/stt.lock as speech transcription, so a
@@ -30,16 +30,16 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\SttConnector;
-use Chevo\Drivers\Stt\Exception\STTConfigurationException;
-use Chevo\Drivers\Stt\Exception\STTException;
-use Chevo\Drivers\Stt\SpeechWav;
-use Chevo\Drivers\Stt\STTWrapper;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\SpeechWav;
+use Chim\Drivers\Stt\STTWrapper;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

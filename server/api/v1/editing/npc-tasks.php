@@ -15,12 +15,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
 
 /** Answers one task operation after the access, path, method, origin and body checks, in that order. */
 function handleNpcTaskEdit(string $method, string $operation): void

@@ -1,5 +1,5 @@
 {
-    "note": "Names, descriptions and default visibility chevo ships for base-game factions. Town, hold, job and bandit records have no display name in the game. Descriptions come from the donor faction descriptions listed in resources/item-descriptions (not-shipped.json). A value saved on the Factions page wins.",
+    "note": "Names, descriptions and default visibility chim ships for base-game factions. Town, hold, job and bandit records have no display name in the game. Descriptions come from the donor faction descriptions listed in resources/item-descriptions (not-shipped.json). A value saved on the Factions page wins.",
     "factions": [
         {"plugin": "Dawnguard.esm", "local_formid": "00003375", "name": "Dawnguard", "visibility": "public"},
         {"plugin": "Dawnguard.esm", "local_formid": "00003376", "name": "Volkihar vampires", "visibility": "secret"},

@@ -63,7 +63,7 @@ namespace chim {
         // arrive on dialogue.action instead of on the reply's first line.
         static constexpr auto TWO_STEP_CAPABILITY = "confirmed_trading_two_step";
         static constexpr auto RESULT_FIELD = "trade_offer";
-        // Request flag and dialogue.action name. Chevo decides from the flag; the plugin only publishes it.
+        // Request flag and dialogue.action name. Chim decides from the flag; the plugin only publishes it.
         static constexpr auto GOLD_CAPABILITY = "take_gold_from_player";
         static constexpr auto GOLD_ACTION = GOLD_CAPABILITY;
         // The reply or action field. Exactly chain_id, owner_rid, character_id and amount. No item fields.

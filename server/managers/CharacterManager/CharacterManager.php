@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcDataKeys;
-use Chevo\Managers\FactionManager\NpcFactions;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcDataKeys;
+use Chim\Managers\FactionManager\NpcFactions;
 
 final class CharacterManager implements CharacterManagerInterface
 {

@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\DialogueRequestDAO;
-use Chevo\Core\Entities\Base\AbstractDialogueRequest;
+use Chim\Core\DbManager\Dao\DialogueRequestDAO;
+use Chim\Core\Entities\Base\AbstractDialogueRequest;
 use DateTimeImmutable;
 
 class DialogueRequest extends AbstractDialogueRequest

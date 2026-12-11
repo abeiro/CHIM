@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractLlmRequestLog;
+use Chim\Core\Entities\Base\AbstractLlmRequestLog;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\ArrayParameterType;

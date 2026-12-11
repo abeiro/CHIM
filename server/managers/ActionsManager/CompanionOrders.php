@@ -58,13 +58,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Core\DbManager\Dao\ComeCloserIssuedDAO;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\NearbyItemObservation;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\NearbyItemObservation;
 use Throwable;
 
 final class CompanionOrders

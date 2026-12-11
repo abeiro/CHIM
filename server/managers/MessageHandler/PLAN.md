@@ -28,7 +28,7 @@ The implementation will follow the current project patterns:
 
 - Doctrine entities in `core/entities/base` and `core/entities/system`;
 - a dedicated DAO configured through `core/dbmanager/Database`;
-- `MessageHandler` under the `Chevo\Lib` namespace;
+- `MessageHandler` under the `Chim\Lib` namespace;
 - `notify-server.php` using the library without duplicating queue logic;
 - HTTP routing in `api/index.php` and a controller under `api/v1`;
 - `Logger` for errors, cancellations, expirations, and notification failures.

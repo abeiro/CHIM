@@ -2,7 +2,7 @@
 
 After the player and participating nearby teammates finish fighting or searching, CHIM waits three quiet seconds. It selects the nearest living, registered participant who is still following, breaking ties by reference ID. If nobody qualifies or dialogue is busy, the encounter is consumed without a comment.
 
-Comments are disabled by default. In chevo, set `dialogue.companion_comments.enabled` and `dialogue.companion_comments.chance` (default 50) at the global, profile or NPC scope. An admitted generation attempt starts the shared 30-second cooldown. A reply that cannot start within 15 seconds is dropped.
+Comments are disabled by default. In chim, set `dialogue.companion_comments.enabled` and `dialogue.companion_comments.chance` (default 50) at the global, profile or NPC scope. An admitted generation attempt starts the shared 30-second cooldown. A reply that cannot start within 15 seconds is dropped.
 
 The player update hook (Steam Skyrim 1.6.1170, or Skyrim VR 1.4.15) observes combat and searching on the game thread. Other runtimes or an occupied hook leave comments unavailable. The request pins the follower's handle, RID, character ID, session and encounter UUID. New input, renewed combat, a load, loss of the socket or departure of that follower stops only the owned line. The server queues one voice result separately from ordinary dialogue and stores no player utterance for it.
 
@@ -49,7 +49,7 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 - A pair, or a scene, gets at most one `overheard_conversation` every 120 seconds.
 - It is offered only to followers who are within `[Context] ListenDistance` of both speakers and are neither of them. It needs a server that picks speakers.
 
-**Server settings.** In chevo, these decide at the global, profile or NPC scope whether anyone speaks:
+**Server settings.** In chim, these decide at the global, profile or NPC scope whether anyone speaks:
 - `dialogue.event_comments.*` (types, readiness, per-event chance and cooldown, per-NPC cooldown);
 - `dialogue.interjections.enabled`;
 - `dialogue.unprompted.*`.

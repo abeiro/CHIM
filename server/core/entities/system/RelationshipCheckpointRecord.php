@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\Entities\Base\AbstractRelationshipCheckpoint;
+use Chim\Core\Entities\Base\AbstractRelationshipCheckpoint;
 
 final class RelationshipCheckpointRecord extends AbstractRelationshipCheckpoint
 {

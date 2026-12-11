@@ -11,18 +11,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\NpcDialogueAudio;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Npc;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcDialogueAudio;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Throwable;
 
 final class DirectorSceneSpeech

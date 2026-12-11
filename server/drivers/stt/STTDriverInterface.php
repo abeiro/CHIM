@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt;
+namespace Chim\Drivers\Stt;
 
-use Chevo\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\Exception\STTException;
 
 interface STTDriverInterface
 {

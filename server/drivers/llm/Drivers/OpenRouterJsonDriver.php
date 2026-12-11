@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Drivers;
+namespace Chim\Drivers\Llm\Drivers;
 
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\LLMRequest;
 
 final class OpenRouterJsonDriver extends OpenAiJsonDriver
 {

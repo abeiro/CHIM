@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\MemoryDAO;
-use Chevo\Core\Entities\Base\AbstractMemory;
+use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\Entities\Base\AbstractMemory;
 use InvalidArgumentException;
 
 class Memory extends AbstractMemory

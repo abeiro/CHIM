@@ -13,7 +13,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestAuthoring;
+namespace Chim\Managers\QuestAuthoring;
 
 final class QuestAssetCatalog
 {

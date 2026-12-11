@@ -15,11 +15,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Supervisor;
+namespace Chim\Workers\Supervisor;
 
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Workers\WorkerReport;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Workers\WorkerReport;
 use Closure;
 use RuntimeException;
 use Throwable;
@@ -159,7 +159,7 @@ final class WorkerSupervisor
         // Error output goes to a temporary file, so a run that writes a lot of it can never block on a full pipe.
         $errorFile = tmpfile();
         // The child sees it is supervised, so it leaves the journal entry for this run to the supervisor.
-        $environment = ['CHEVO_WORKER_SUPERVISED' => '1'] + getenv();
+        $environment = ['CHIM_WORKER_SUPERVISED' => '1'] + getenv();
         $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $errorFile], $pipes, null, $environment);
         if (!is_resource($process)) {
             DiagnosticEvents::failure(DiagnosticEvents::WORKER_FAILED, ['worker' => $worker]);

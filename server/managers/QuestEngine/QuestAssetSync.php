@@ -28,13 +28,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Dao\QuestAuthoringDAO;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\QuestAuthoring\QuestAssetCatalog;
-use Chevo\Managers\QuestAuthoring\QuestDefinition;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\QuestAuthoring\QuestAssetCatalog;
+use Chim\Managers\QuestAuthoring\QuestDefinition;
 use Closure;
 
 final class QuestAssetSync
@@ -123,7 +123,7 @@ final class QuestAssetSync
      * Sends one unit and returns true when the game answered for exactly that scope.
      *
      * @param array{method: string, params: array<string, mixed>, signature: string} $unit
-     * @throws \Chevo\Managers\GameRpc\GameRpcException When the call fails or the game refuses it.
+     * @throws \Chim\Managers\GameRpc\GameRpcException When the call fails or the game refuses it.
      */
     public function send(array $unit): bool
     {

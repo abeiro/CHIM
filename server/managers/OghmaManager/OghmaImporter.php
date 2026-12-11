@@ -17,11 +17,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\OghmaCustom;
-use Chevo\Core\Entities\System\OghmaValues;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Core\Entities\System\OghmaValues;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use JsonException;
@@ -36,9 +36,9 @@ final class OghmaImporter
     ];
 
     // Formats of the files this class reads and writes.
-    public const PACKAGE_FORMAT = 'chevo-oghma-catalog';
-    public const CUSTOM_FORMAT = 'chevo-oghma-custom';
-    public const REVIEW_FORMAT = 'chevo-oghma-legacy-review';
+    public const PACKAGE_FORMAT = 'chim-oghma-catalog';
+    public const CUSTOM_FORMAT = 'chim-oghma-custom';
+    public const REVIEW_FORMAT = 'chim-oghma-legacy-review';
     private const FORMAT_VERSION = 1;
 
     // The fields of a package row, in the order its row checksum covers them.

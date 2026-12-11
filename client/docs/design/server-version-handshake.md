@@ -2,7 +2,7 @@
 
 The plugin learns which CHIM server build it is connected to and whether both speak a compatible
 protocol. `CHIM_Functions.getChimServerVersion()` returns that version to Papyrus. The server side
-is described in chevo `api/v1/HEALTH.md`.
+is described in chim `api/v1/HEALTH.md`.
 
 ## What is asked, and when
 

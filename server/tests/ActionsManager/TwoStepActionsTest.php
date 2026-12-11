@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Drivers\Llm\Response\ActionResolutionParser;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\ActionsManager;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\InspectAction;
+use Chim\Drivers\Llm\Response\ActionResolutionParser;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\InspectAction;
 use PHPUnit\Framework\TestCase;
 
 final class TwoStepActionsTest extends TestCase

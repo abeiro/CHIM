@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\LocalAccess;
+use Chim\Lib\LocalAccess;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -76,8 +76,8 @@ final class LocalAccessTest extends TestCase
             'empty forwarding header' => [$local + ['HTTP_X_FORWARDED_HOST' => '']],
             // Request headers arrive as HTTP_*; none of them is the server's login.
             'client Remote-User header' => [['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost', 'HTTP_REMOTE_USER' => 'admin', 'HTTP_AUTH_TYPE' => 'Basic']],
-            'user without auth type (nginx without login)' => [['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan', 'REMOTE_USER' => 'admin']],
-            'blank user' => [['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan', 'REMOTE_USER' => ' ', 'AUTH_TYPE' => 'Basic']],
+            'user without auth type (nginx without login)' => [['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'admin']],
+            'blank user' => [['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => ' ', 'AUTH_TYPE' => 'Basic']],
         ];
     }
 
@@ -87,7 +87,7 @@ final class LocalAccessTest extends TestCase
     public function testWebServerLoginPasses(): void
     {
         $this->assertTrue(LocalAccess::allows([
-            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan', 'REMOTE_USER' => 'admin', 'AUTH_TYPE' => 'Basic',
+            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'admin', 'AUTH_TYPE' => 'Basic',
             'HTTP_X_FORWARDED_FOR' => '10.0.0.9',
         ]));
     }

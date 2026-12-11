@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
 use Closure;
 use InvalidArgumentException;

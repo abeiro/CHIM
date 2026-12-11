@@ -19,13 +19,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\OghmaArticleDAO;
-use Chevo\Core\DbManager\Dao\OghmaCatalogStateDAO;
-use Chevo\Core\DbManager\Dao\OghmaCustomDAO;
-use Chevo\Core\DbManager\Dao\OghmaSubjectDAO;
-use Chevo\Core\Entities\Base\AbstractOghmaCatalogState;
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\OghmaCatalogStateDAO;
+use Chim\Core\DbManager\Dao\OghmaCustomDAO;
+use Chim\Core\DbManager\Dao\OghmaSubjectDAO;
+use Chim\Core\Entities\Base\AbstractOghmaCatalogState;
 use DateTimeImmutable;
 use DomainException;
 use RuntimeException;

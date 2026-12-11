@@ -40,7 +40,7 @@ migration, producer/worker or provider changes.
 
 ## Evidence and remaining work
 
-Controller artifacts: `artifacts/chevo-web-event-calendar-read` in CHIM.
+Controller artifacts: `artifacts/chim-web-event-calendar-read` in CHIM.
 
 - 55 PostgreSQL/SQLite checks use 1010 selected-timeline records and one foreign
   record: complete beyond-page counts, microsecond UTC boundaries under a

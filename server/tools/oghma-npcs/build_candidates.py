@@ -14,7 +14,7 @@ import re
 import sys
 
 FACTS, CATALOG, BIOS, OUT = sys.argv[1:5]
-# Optional: a "location name<TAB>hold name" file (chevo's location catalog), so places outside towns get their hold.
+# Optional: a "location name<TAB>hold name" file (chim's location catalog), so places outside towns get their hold.
 LOCATION_HOLDS = sys.argv[5] if len(sys.argv) > 5 else None
 HOLD_NAMES = {'whiterun': 'whiterun', 'the rift': 'rift', 'the reach': 'reach', 'eastmarch': 'eastmarch', 'haafingar': 'haafingar',
               'falkreath': 'falkreath', 'the pale': 'pale', 'winterhold': 'winterhold', 'hjaalmarch': 'hjaalmarch', 'solstheim': 'solstheim'}

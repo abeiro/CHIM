@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The version of the plugin API that this chevo provides, and what it offers by name.
+ * The version of the plugin API that this chim provides, and what it offers by name.
  *
  * The version follows SemVer: a minor release only adds hooks, fields or
  * services; anything that breaks an existing plugin needs a new major.
@@ -10,7 +10,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 final class PluginApi
 {

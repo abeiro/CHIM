@@ -8,9 +8,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\Entities\Base\AbstractNarratorDefinition;
+use Chim\Core\Entities\Base\AbstractNarratorDefinition;
 
 final class NarratorDefinition extends AbstractNarratorDefinition
 {

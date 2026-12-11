@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Logging;
+namespace Chim\Drivers\Llm\Logging;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\StreamHandle;
 use Throwable;
 
 final class CapturingLlmRequestRecorder implements LlmRequestRecorder

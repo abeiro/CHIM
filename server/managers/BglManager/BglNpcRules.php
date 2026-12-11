@@ -17,16 +17,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
 
 final class BglNpcRules
 {

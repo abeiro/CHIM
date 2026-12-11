@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Response;
+namespace Chim\Drivers\Llm\Response;
 
 use InvalidArgumentException;
 

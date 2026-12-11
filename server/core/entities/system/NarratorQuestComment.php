@@ -10,11 +10,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NarratorQuestCommentDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNarratorQuestComment;
+use Chim\Core\DbManager\Dao\NarratorQuestCommentDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNarratorQuestComment;
 
 final class NarratorQuestComment extends AbstractNarratorQuestComment
 {

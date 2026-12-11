@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -182,7 +182,7 @@ final class TriggerDAO
             $ruleId, $cooldownSeconds, $playthroughId, $sessionId, $cooldownKey, $characterId, $eventId, $action, $text, $priority,
             $waitSeconds, $status, $reason
         ): ?int {
-            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chevo.trigger_fire'), ?)", [$ruleId]);
+            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chim.trigger_fire'), ?)", [$ruleId]);
             if ($cooldownSeconds > 0) {
                 $recent = $connection->fetchOne(
                     'SELECT 1 FROM core_trigger_fire WHERE rule_id = ? AND cooldown_key = ? '

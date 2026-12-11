@@ -8,31 +8,31 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractActionReceipt;
-use Chevo\Core\Entities\Base\AbstractPlaythrough;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Core\Entities\Base\AbstractTimelineControl;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\CastKnownSpellAction;
-use Chevo\Managers\ActionsManager\AddBountyAction;
-use Chevo\Managers\ActionsManager\CheckInventoryAction;
-use Chevo\Managers\ActionsManager\PayBountyAction;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\EndConversationAction;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\EquipGearAction;
-use Chevo\Managers\ActionsManager\ToastAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\MakeFollowerAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractActionReceipt;
+use Chim\Core\Entities\Base\AbstractPlaythrough;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\Entities\Base\AbstractTimelineControl;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\CastKnownSpellAction;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\CheckInventoryAction;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\EndConversationAction;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\ToastAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\MakeFollowerAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use DateTimeImmutable;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
@@ -627,7 +627,7 @@ final class ActionReceiptTest extends TestCase
      */
     private function message(array $payload, bool $delivered = false, bool $cancel = false, bool $finish = true, ?DateTimeImmutable $expiresAt = null, array $request = []): array
     {
-        $handler = new \Chevo\Managers\MessageHandler\MessageHandler(
+        $handler = new \Chim\Managers\MessageHandler\MessageHandler(
             new FakeMessageNotifier(),
             60,
             1024,

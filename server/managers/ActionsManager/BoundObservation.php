@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 use DateTimeImmutable;
 
 final class BoundObservation

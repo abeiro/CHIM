@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\Entities\System\ItemDescription;
+use Chim\Core\Entities\System\ItemDescription;
 use Throwable;
 
 final class ObjectNotes

@@ -1,7 +1,7 @@
 /* Locations: the "Available Locations" modal styles of HerikaServer 47eaae92 ui/home.php (.modal, .modal-content, .close-btn,
    .modal-table; MIT, see herika/LICENSE-HerikaServer) for the list and the record modal, and the Oghma page's tab strip
    (ui/oghma_upload.php) for the record kind. Scoped to .locations-page; main.css, chim-theme.css and fonts come from the shell.
-   Marked "chevo:" where CHIM 4 adds something the donor's read-only modal did not have. */
+   Marked "chim:" where CHIM 4 adds something the donor's read-only modal did not have. */
 .locations-page #title-text { font-family: 'MagicCards', serif; }
 
 .locations-page .tab-navigation {
@@ -35,7 +35,7 @@
 .locations-page .modal-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
 .locations-page .modal-table th, .locations-page .modal-table td { padding: 8px; text-align: left; border-bottom: 1px solid #3a3a3a; color: #d4d4d4; overflow-wrap: anywhere; }
 .locations-page .modal-table th { background: #1a1a1a; color: #f8f9fa; }
-/* chevo: each name opens its record, so the name cell is a full-width button that reads as the donor's plain cell. */
+/* chim: each name opens its record, so the name cell is a full-width button that reads as the donor's plain cell. */
 body .locations-page .modal-table .location-open {
     display: block;
     width: 100%;
@@ -86,7 +86,7 @@ dialog.locations-modal .locations-facts { width: 100%; border-collapse: collapse
 dialog.locations-modal .locations-facts th, dialog.locations-modal .locations-facts td { padding: 8px; text-align: left; border-bottom: 1px solid #3a3a3a; color: #d4d4d4; overflow-wrap: anywhere; vertical-align: top; }
 dialog.locations-modal .locations-facts th { width: 38%; background: #1a1a1a; color: #f8f9fa; font-weight: 600; }
 dialog.locations-modal .hint { color: #aaa; }
-/* chevo: the named-place editor, in the donor modal form idiom (orange label, small hint, dark field). */
+/* chim: the named-place editor, in the donor modal form idiom (orange label, small hint, dark field). */
 dialog.locations-modal .locations-form label { display: block; margin-top: 14px; color: rgb(242, 124, 17); font-weight: 600; font-size: 13px; }
 dialog.locations-modal .locations-form small { display: block; color: #999; margin-bottom: 6px; font-size: 12px; line-height: 1.4; }
 dialog.locations-modal .locations-form input { width: 100%; margin: 0; background-color: rgba(26, 26, 26, 0.8); color: #e9efff; border: 1px solid #3a3a3a; padding: 10px 12px; border-radius: 6px; }
@@ -101,7 +101,7 @@ dialog.locations-modal [data-location-editor-status] { margin: 10px 0 0; color: 
 dialog.locations-modal [data-location-editor-status]:empty { display: none; }
 dialog.locations-modal [hidden], .locations-page [hidden] { display: none !important; }
 
-/* chevo: one list of game and custom locations. The donor's 600px modal box is widened for the five columns. */
+/* chim: one list of game and custom locations. The donor's 600px modal box is widened for the five columns. */
 .locations-page .tab-navigation { max-width: none; }
 .locations-page .locations-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .locations-page .locations-table { overflow-x: auto; }
@@ -109,12 +109,12 @@ dialog.locations-modal [hidden], .locations-page [hidden] { display: none !impor
 .locations-page .locations-muted { display: block; color: #999; font-size: 12px; }
 .locations-page .modal-table td .locations-badge { margin-left: 4px; }
 
-/* chevo: the game sync state, above the list. */
+/* chim: the game sync state, above the list. */
 .locations-page .locations-sync { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: #262626; color: #d4d4d4; }
 .locations-page .locations-sync p { margin: 0; }
 .locations-page .locations-sync-warning { margin-top: 6px !important; padding: 8px 10px; border: 1px solid #8b6a2f; border-radius: 6px; background: #3a2f1c; color: #ffd9a0; }
 
-/* chevo: Source buttons (the library pages' filter-buttons idiom) and the search, hold, type and cleared filters. */
+/* chim: Source buttons (the library pages' filter-buttons idiom) and the search, hold, type and cleared filters. */
 .locations-page .locations-filters { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .locations-page .locations-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .locations-page .locations-source strong { color: #f8f9fa; }
@@ -137,7 +137,7 @@ body .locations-page .locations-source .alphabet-button[aria-pressed="true"] {
 .locations-badge-override { border-color: #6a8b2f; background: #26331a; color: #c9e59a; }
 .locations-badge-hidden { border-color: #6b6b6b; background: #2a2a2a; color: #aaa; }
 
-/* chevo: the editor's description, type, parent and placement fields. */
+/* chim: the editor's description, type, parent and placement fields. */
 dialog.locations-modal .modal-content { max-width: 760px; }
 dialog.locations-modal .locations-form textarea,
 dialog.locations-modal .locations-form select,

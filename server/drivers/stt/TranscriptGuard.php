@@ -19,7 +19,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt;
+namespace Chim\Drivers\Stt;
 
 final class TranscriptGuard
 {

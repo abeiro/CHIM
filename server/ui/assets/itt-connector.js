@@ -1,6 +1,6 @@
 /**
  * ITT Connector page (configuration?tab=ittcfg): the HerikaServer ui/itt_connectors.php layout, wording and edit flow
- * bound to chevo's ITT connector records through /api/v1/edit/itt-connector.
+ * bound to chim's ITT connector records through /api/v1/edit/itt-connector.
  *
  * The donor edited one global connector and saved it as the active one. Here every record keeps its ID, Save never
  * changes which connector Settings or a profile uses, and keys are referenced by API badge ID only (never guessed
@@ -53,8 +53,8 @@
     sizeFrame();
     window.addEventListener('resize',sizeFrame);
 
-    // Donor ITTConnector maps and conf_schema.json ITT titles, limited to the drivers chevo runs.
-    // Chevo's "local" driver is the donor's "custom" (any OpenAI-compatible vision endpoint).
+    // Donor ITTConnector maps and conf_schema.json ITT titles, limited to the drivers chim runs.
+    // Chim's "local" driver is the donor's "custom" (any OpenAI-compatible vision endpoint).
     const services = {
         openrouter:{name:'OpenRouter',title:'OpenRouter API',model:'Model to use'},
         local:{name:'Custom',title:'Custom OpenAI-Compatible Service',model:'Model to use for image analysis.'},
@@ -70,7 +70,7 @@
         for (const [,order] of grouped) for (const driver of order || []) rest.delete(driver);
         return grouped.map(([label,order]) => [label,order || [...rest]]).filter(([,order]) => order.length);
     };
-    // Donor ittFieldLabel() and the descriptions of its provider fields; only "model" is read by chevo's vision driver.
+    // Donor ittFieldLabel() and the descriptions of its provider fields; only "model" is read by chim's vision driver.
     const fieldLabel = (name) => ({API_KEY:'API Key',URL:'URL',url:'URL',AI_PROMPT:'Prompt',AI_VISION_PROMPT:'Vision Prompt'})[name]
         || name.replace(/[_-]+/g,' ').trim().toLowerCase().replace(/\b\w/g,(c) => c.toUpperCase());
     const donorOnly = {max_tokens:'Maximum tokens to generate',detail:'Low or high fidelity image understanding',
@@ -275,7 +275,7 @@
             return;
         }
         if (!creating && !id) {
-            // Donor .settings-empty-note when nothing is configured; otherwise the chevo catalog prompt.
+            // Donor .settings-empty-note when nothing is configured; otherwise the chim catalog prompt.
             if (!list.items.length && !query && !offset) {
                 content.innerHTML = `<div class="settings-empty-note">No ITT connector is configured yet. Choose <a href="${escape(url({new:'1'}))}">New</a> or a service on the left.</div>`;
             } else placeholder('No connector selected','No ITT connector is open. Select one from the list, or choose New.');
@@ -431,7 +431,7 @@
         };
 
         // Donor syncDriverFields(): the active service card, the provider title and the Custom note follow the Service.
-        // URL and API Badge stay visible for every chevo service (the donor hid them only for llama.cpp, which chevo lacks).
+        // URL and API Badge stay visible for every chim service (the donor hid them only for llama.cpp, which chim lacks).
         const syncDriver = () => {
             const current = driver?.value || '';
             markService(current);
@@ -728,7 +728,7 @@
             const tested = await fetch(endpoint,{
                 method:'POST',
                 signal,
-                headers:{...headers,'Content-Type':'application/json','X-Chevo-Request':'connector-test'},
+                headers:{...headers,'Content-Type':'application/json','X-Chim-Request':'connector-test'},
                 body:JSON.stringify(sent),
             });
             const answer = await readAnswer(tested);

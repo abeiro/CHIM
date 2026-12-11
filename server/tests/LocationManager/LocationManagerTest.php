@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\LocationManager;
+namespace Chim\Tests\LocationManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractLocation;
-use Chevo\Core\Entities\Base\AbstractLocationMarker;
-use Chevo\Core\Entities\Base\AbstractLocationCatalogState;
-use Chevo\Core\Entities\Base\AbstractLocationCustom;
-use Chevo\Core\Entities\Base\AbstractLocationState;
-use Chevo\Core\Entities\Base\AbstractGameFile;
-use Chevo\Core\Entities\Base\AbstractWorldspace;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractLocation;
+use Chim\Core\Entities\Base\AbstractLocationMarker;
+use Chim\Core\Entities\Base\AbstractLocationCatalogState;
+use Chim\Core\Entities\Base\AbstractLocationCustom;
+use Chim\Core\Entities\Base\AbstractLocationState;
+use Chim\Core\Entities\Base\AbstractGameFile;
+use Chim\Core\Entities\Base\AbstractWorldspace;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;

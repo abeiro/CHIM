@@ -61,7 +61,7 @@
     const post = async (path, marker, body) => {
         const response = await fetch(root.dataset.apiRoot + path, {
             method: 'POST', signal: controller.signal, cache: 'no-store',
-            headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chevo-Request': marker},
+            headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': marker},
             body: JSON.stringify(body),
         }).catch(error => { if (!controller.signal.aborted) error.message = UNKNOWN; throw error; });
         return {status: response.status, data: await response.json().catch(() => ({}))};

@@ -11,9 +11,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BookManager;
+namespace Chim\Managers\BookManager;
 
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
 use DomainException;
 use InvalidArgumentException;
 

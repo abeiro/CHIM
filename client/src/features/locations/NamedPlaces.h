@@ -3,8 +3,8 @@
 // place, from the Utilities window. The DLL sends only the player's position, the worldspace and the
 // chosen values; the server stores the place, picks its parent and hold, decides which place holds a
 // position and tells NPCs about it in the dialogue scene. Places exist outdoors only: an interior has
-// no map position. The same places are edited on chevo's Locations page (Custom Locations).
-// Server side: POST /api/v1/locations/place (chevo, managers/LocationManager/README.md).
+// no map position. The same places are edited on chim's Locations page (Custom Locations).
+// Server side: POST /api/v1/locations/place (chim, managers/LocationManager/README.md).
 
 #pragma once
 

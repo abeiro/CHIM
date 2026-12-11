@@ -3,11 +3,11 @@
 // Validates transient faction readings and describes them only to the answering NPC.
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceField;
 use stdClass;
 
 final class FactionObservation {

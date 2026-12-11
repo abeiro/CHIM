@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\PlayerLineDelivery;
+use Chim\Managers\ContextManager\PlayerLineDelivery;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

@@ -6,22 +6,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\LocationManager;
+namespace Chim\Tests\LocationManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractLocation;
-use Chevo\Core\Entities\Base\AbstractLocationMarker;
-use Chevo\Core\Entities\Base\AbstractLocationCatalogState;
-use Chevo\Core\Entities\Base\AbstractLocationCustom;
-use Chevo\Core\Entities\Base\AbstractLocationState;
-use Chevo\Core\Entities\Base\AbstractGameFile;
-use Chevo\Core\Entities\Base\AbstractWorldspace;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\LocationManager\LocationPlaceInput;
-use Chevo\Managers\LocationManager\VicinityFinder;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\WorldManager\LocationObservation;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractLocation;
+use Chim\Core\Entities\Base\AbstractLocationMarker;
+use Chim\Core\Entities\Base\AbstractLocationCatalogState;
+use Chim\Core\Entities\Base\AbstractLocationCustom;
+use Chim\Core\Entities\Base\AbstractLocationState;
+use Chim\Core\Entities\Base\AbstractGameFile;
+use Chim\Core\Entities\Base\AbstractWorldspace;
+use Chim\Core\Entities\System\Location;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\LocationManager\LocationPlaceInput;
+use Chim\Managers\LocationManager\VicinityFinder;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\WorldManager\LocationObservation;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;

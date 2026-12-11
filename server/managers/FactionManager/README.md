@@ -108,4 +108,4 @@ visibility: a name (the game's or the shown one, ignoring case) or
 `/api/v1/edit/factions` (`api/v1/editing/factions.php`): list with search,
 plugin, visibility, source and NPCs (`used`: `yes` or `no`) filters, change one faction, or set the
 visibility of every faction found. Changes need a local browser or a logged-in
-user and `X-Chevo-Request: factions-edit`.
+user and `X-Chim-Request: factions-edit`.

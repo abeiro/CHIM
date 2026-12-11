@@ -3,12 +3,12 @@
 /** Applies one explicit biography inside the transaction creating its NPC and actor link. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\NpcBiographyTemplate;
-use Chevo\Core\Entities\System\NpcProfileValues;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;

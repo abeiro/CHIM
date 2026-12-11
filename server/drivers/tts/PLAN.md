@@ -32,7 +32,7 @@ new driver layer.
 
 ## 3. Proposed directory structure
 
-All classes use the `Chevo\Drivers\Tts` namespace and are loaded from
+All classes use the `Chim\Drivers\Tts` namespace and are loaded from
 `drivers/tts/`.
 
 ```text
@@ -364,7 +364,7 @@ responsibility of the caller.
 - Enforce connect, transfer, total-duration, response-size, and clone-upload
   limits.
 
-The shared `Chevo\Lib\Logger` should be used with a stable classifier such as
+The shared `Chim\Lib\Logger` should be used with a stable classifier such as
 `TTSWrapper`, `TTSDriver`, or the concrete provider name.
 
 ## 12. Testing strategy

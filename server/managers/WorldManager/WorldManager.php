@@ -9,11 +9,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\WorldManager;
+namespace Chim\Managers\WorldManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\LocationManager\VicinityFinder;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\LocationManager\VicinityFinder;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 use Throwable;
 
@@ -89,7 +89,7 @@ final class WorldManager implements WorldManagerInterface
             try {
                 $looseItems = $this->descriptions->describeNearby($nearbyItems['items'], $crosshairRid);
             } catch (\Throwable $exception) {
-                \Chevo\Lib\SoftFailure::log('WorldManager', 'Describing nearby items', $exception);
+                \Chim\Lib\SoftFailure::log('WorldManager', 'Describing nearby items', $exception);
                 // Catalog failure removes only the optional sample.
                 $looseItems = [];
             }

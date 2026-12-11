@@ -262,8 +262,8 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 
 ## Wire messages
 
-What `chim.dll` and chevo send each other for plugins. Authors never send these; they are here for
-CHIM and chevo developers. Actors are `{"plugin": "<game file>", "refid": "<local id>"}` with the
+What `chim.dll` and chim send each other for plugins. Authors never send these; they are here for
+CHIM and chim developers. Actors are `{"plugin": "<game file>", "refid": "<local id>"}` with the
 `character_id` next to them.
 
 **Server to game:** RPC calls on the game socket, each with `playthrough_id`, `session_id`,

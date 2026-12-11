@@ -3,9 +3,9 @@
 /** Binds one short transcript to exact IDs offered by the game for that take. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DecisionManager;
+namespace Chim\Managers\DecisionManager;
 
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Closure;
 use InvalidArgumentException;
 

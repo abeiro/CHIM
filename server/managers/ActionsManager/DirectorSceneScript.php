@@ -16,16 +16,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Closure;
 use InvalidArgumentException;
 
 final class DirectorSceneScript
 {
-    public const SCHEMA = 'chevo.director_scene.plan.v1';
+    public const SCHEMA = 'chim.director_scene.plan.v1';
     public const MESSAGE_TYPE = 'dialogue.director.scene';
     public const PLAYER = 'player';
     public const MAX_ACTORS = 6;

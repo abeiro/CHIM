@@ -3,22 +3,22 @@
 /**
  * Talks to DwemerDistro Core's typed operations endpoint (ddistro_api, kind "web") for approved changes.
  *
- * Core provisions chevo's bearer token in TOKEN_FILE (root:www-data 0640). The token is read per call,
+ * Core provisions chim's bearer token in TOKEN_FILE (root:www-data 0640). The token is read per call,
  * sent only in the Authorization header to the loopback API inside WSL, and never logged, stored or
- * returned. chevo never sends a command, path or script: only {target, verb, branch?} to preview and
+ * returned. chim never sends a command, path or script: only {target, verb, branch?} to preview and
  * {receipt, plan_sha256} to apply, exactly as Core's preview showed them. When the token or endpoint is
  * missing, available() is false and the assistant stays read-only for distro changes.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
 use RuntimeException;
 
 final class CoreOperations
 {
     public const BASE_URL = 'http://127.0.0.1:18423/v1';
-    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chevo.token';
+    public const TOKEN_FILE = '/etc/dwemerdistro/assistant-clients/chim.token';
     private const CACHE_SECONDS = 60;
     // Shared across requests so status polls do not call Core each time; holds no token, only the capability answer.
     private const CACHE_FILE = __DIR__ . '/../../cache/assistant-core-capabilities.json';
@@ -41,7 +41,7 @@ final class CoreOperations
     }
 
     /**
-     * Returns whether Core offers chevo typed operations (token present and capability reported).
+     * Returns whether Core offers chim typed operations (token present and capability reported).
      */
     public static function available(): bool
     {

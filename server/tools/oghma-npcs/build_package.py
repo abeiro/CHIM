@@ -4,7 +4,7 @@ Usage: python -I build_package.py <candidates.jsonl> <bind_only.jsonl> <generate
                                   <npc_biographies.sql> <package out dir> <review.md> <model>
 
 Reads every generated articles-*.jsonl in <generated dir> (the last good line per topic wins). Writes articles.json,
-subjects.json and manifest.json (format chevo-oghma-catalog 1, catalog_version starting "npcs-") and a review file:
+subjects.json and manifest.json (format chim-oghma-catalog 1, catalog_version starting "npcs-") and a review file:
 what is missing, what was flagged, and a sample. Text that repeats ten or more words in a row from the stock
 biographies or the supplied catalog is refused, so no article copies existing text. Nothing is sent anywhere.
 """
@@ -158,7 +158,7 @@ open(os.path.join(OUT, 'subjects.json'), 'wb').write(subjects_json)
 reader_json = php_json(dict(sorted(reader_tags.items()))).encode('utf-8')
 open(os.path.join(OUT, 'reader_tags.json'), 'wb').write(reader_json)
 manifest = {
-    'format': 'chevo-oghma-catalog', 'format_version': 1, 'catalog_version': CATALOG_VERSION,
+    'format': 'chim-oghma-catalog', 'format_version': 1, 'catalog_version': CATALOG_VERSION,
     'articles_file': 'articles.json', 'articles_sha256': hashlib.sha256(articles_json).hexdigest(),
     'articles_bytes': len(articles_json), 'row_count': len(rows), 'row_fields': ROW_FIELDS,
     'subjects_file': 'subjects.json', 'subjects_sha256': hashlib.sha256(subjects_json).hexdigest(),

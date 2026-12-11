@@ -20,7 +20,7 @@ declare(strict_types=1);
 $navigation = [
     // The Configuration hub tabs: the router's list of /configuration?tab= keys (the CHIM menus below regroup them). Donor config_hub.php groups, labels, icons and order (HerikaServer 47eaae92), with one
     // Settings entry (the Global Settings page); Profiles, Narration and Player are in the `settings` list below.
-    // Action Catalog keeps its chevo name: it is read-only, not the donor's Action Editor. Locations and Animations have
+    // Action Catalog keeps its chim name: it is read-only, not the donor's Action Editor. Locations and Animations have
     // no donor tab, so they follow the donor tabs. TTS Studio is a sub-tab of TTS (the `tts` row), so its pages mark TTS.
     // `entity` is the record type each tab opened in the old editor; CHIM NPCs still opens there (#entity/npc).
     'hub' => [
@@ -107,7 +107,7 @@ $navigation = [
         ['key' => 'studio', 'icon' => '📢', 'label' => 'Studio', 'href' => '/tts-studio'],
     ],
 
-    // TTS Studio's Voice Management row. Order follows HerikaServer origin/aiagent ui/xtts_clone.php, with chevo's
+    // TTS Studio's Voice Management row. Order follows HerikaServer origin/aiagent ui/xtts_clone.php, with chim's
     // server-local Voice Samples first. Every tab but Pronunciations (`own_page`) is a ?tab= of /tts-studio, which
     // tts-studio-providers.js switches in place. `provider` tabs share the provider panel and start "Not Checked".
     'studio' => [

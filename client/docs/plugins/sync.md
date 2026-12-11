@@ -2,7 +2,7 @@
 
 How CHIM installs, updates and removes plugins, and what the player sees. Sync protocol 1.
 
-When Skyrim connects, `chim.dll` tells chevo which plugin folders the game has. chevo asks for the
+When Skyrim connects, `chim.dll` tells chim which plugin folders the game has. chim asks for the
 files it lacks, installs each plugin, runs its migrations and turns it on. **Sync is always full:** a
 plugin that came from a mod and is missing from the game is turned off.
 
@@ -16,9 +16,9 @@ plugin that came from a mod and is missing from the game is turned off.
 | Mod removed | Turned off at the next connect (reason `absent`). Data kept. The game half gets `CHIM_PluginRemoved` once. |
 | Mod returns | Turned on again. No data lost. |
 | User turns it off on Server Plugins | Stays off. Sync never turns it on. A new version is still installed. |
-| chevo switches it off (5 failures in 10 minutes) | Stays off (`auto_disabled`) until the user turns it on. |
+| chim switches it off (5 failures in 10 minutes) | Stays off (`auto_disabled`) until the user turns it on. |
 | User uninstalls it on Server Plugins | Removed. With "also delete its data": `uninstall()`, every `.down.sql`, and the `plugin_<snake>_` tables dropped. If the mod is still installed, the next connect installs it again, so Server Plugins suggests Disable instead. |
-| chevo redeployed | Untouched: installed copies live outside chevo's code, in `/var/lib/chevo/plugins/<id>/<folder hash>/`. |
+| chim redeployed | Untouched: installed copies live outside chim's code, in `/var/lib/chim/plugins/<id>/<folder hash>/`. |
 | MO2 profile switched | Sync follows the profile that connected last. Each copy is uploaded once, so switching back uploads nothing unless files changed. |
 
 The game scans the folders once per game session. A file changed while Skyrim runs is seen after a
@@ -44,7 +44,7 @@ done             status cache, HUD lines, CHIM_PluginsReady
   `chim_plugin_hashes.json` in the SKSE log folder.
 - The sync request also sends `game_api` and `game_api_level`.
 - A folder with a scan problem is reported, not uploaded. A copy already running keeps running.
-- A copy chevo refused once (bad manifest, newer `api`, failed install, refused downgrade) is
+- A copy chim refused once (bad manifest, newer `api`, failed install, refused downgrade) is
   remembered by its folder hash, so it is not uploaded again until something changes.
 - Without the `plugin_sync` capability there is no sync: every plugin waits with reason
   `server_too_old`.
@@ -78,12 +78,12 @@ then one line per plugin that was installed, updated or has a problem, at most 5
 - Each line shows once per game session. Lines are plain ASCII, because the HUD font may lack dashes.
 - "Updated to" needs the version that ran before. The game keeps it in `chim_plugins_installed.json`
   in the SKSE log folder. The removals it already announced are in `chim_plugins_removed.json` there.
-- Status changes outside a sync (the user turns a plugin off, chevo switches one off) arrive as a
+- Status changes outside a sync (the user turns a plugin off, chim switches one off) arrive as a
   `plugins.status` push. The game shows a line only for `failed`.
 
 ### Server Plugins
 
-The Server Plugins page in chevo lists every plugin with its version, state, source (`Game mod`,
+The Server Plugins page in chim lists every plugin with its version, state, source (`Game mod`,
 `Bundled`, `Dev (linked folder)`), last error and the problems the game reported for its folder. A
 folder that never installed gets a "Not installed" card. **Open** shows the plugin's page.
 
@@ -122,7 +122,7 @@ folder that never installed gets a "Not installed" card. **Open** shows the plug
 
 | Case | Winner |
 |---|---|
-| Bundled in chevo's `plugins/` and from a mod | The higher version; on a tie the mod copy |
+| Bundled in chim's `plugins/` and from a mod | The higher version; on a tie the mod copy |
 | Linked in dev mode and from a mod | The linked copy. Sync never uploads over it. |
 | In two mods | One merged folder ([layout.md](layout.md#two-mods-in-one-folder)) |
 
@@ -135,7 +135,7 @@ source}}`.
 ## Send All Factions (CHIM MCM)
 
 Not a plugin feature, but it shares the connect: the MCM Status page has **Send All Factions**. It
-sends every faction of the load order to chevo's Factions page in batches of 200, so the player can
+sends every faction of the load order to chim's Factions page in batches of 200, so the player can
 name, describe or hide a faction before meeting its members. It never overwrites the user's names,
 descriptions or visibility.
 

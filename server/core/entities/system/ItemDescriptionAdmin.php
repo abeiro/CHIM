@@ -3,10 +3,10 @@
 /** Validates description administration without changing catalog imports or runtime lookup rules. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ItemDescriptionAdminDAO;
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Dao\ItemDescriptionAdminDAO;
+use Chim\Core\DbManager\Editor\EditError;
 use InvalidArgumentException;
 
 final class ItemDescriptionAdmin
@@ -75,7 +75,7 @@ final class ItemDescriptionAdmin
     /** Exports every authored row or refuses the entire export; no paging or silent truncation. */
     public static function export(): array
     {
-        return ['format' => 'chevo-item-descriptions-1', 'rows' => ItemDescriptionAdminDAO::export()];
+        return ['format' => 'chim-item-descriptions-1', 'rows' => ItemDescriptionAdminDAO::export()];
     }
 
     /** Reviews a complete bounded import/reset, then applies exactly that snapshot under a write lock. */
@@ -90,10 +90,10 @@ final class ItemDescriptionAdmin
         }
         $rows = [];
         if (!$reset) {
-            if (($body['format'] ?? null) !== 'chevo-item-descriptions-1' || !isset($body['rows'])
+            if (($body['format'] ?? null) !== 'chim-item-descriptions-1' || !isset($body['rows'])
                 || !is_array($body['rows']) || !array_is_list($body['rows']) || $body['rows'] === []
                 || count($body['rows']) > self::MAX_TRANSFER_ROWS) {
-                throw new InvalidArgumentException('Supply format chevo-item-descriptions-1 and 1–2000 rows.');
+                throw new InvalidArgumentException('Supply format chim-item-descriptions-1 and 1–2000 rows.');
             }
             foreach ($body['rows'] as $input) {
                 if (!is_array($input)) {

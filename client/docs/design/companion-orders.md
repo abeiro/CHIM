@@ -8,7 +8,7 @@ Code: `src/features/orders/CompanionOrders` (offer, binding, lifecycle) and
 `src/features/orders/OrderQuest` (the only code that changes the order quest).
 Records: inside `CHIM.esp`, generated at build time by `plugin/build_companion_orders.py`
 (earlier builds shipped them as the separate `CHIM_CompanionOrders.esp`, which existing installs
-keep; see [Record sets and upgrades](#record-sets-and-upgrades)). Server side: chevo
+keep; see [Record sets and upgrades](#record-sets-and-upgrades)). Server side: chim
 `managers/ActionsManager/README.md`.
 
 ## Records
@@ -684,8 +684,8 @@ instruction, welcome, cheatmode and a responder who is not the pinned one do not
 
 ## Paired protocol
 
-This client needs a chevo server that understands `companion_orders` and returns
-`companion_order` (chevo `managers/ActionsManager/README.md`).
+This client needs a chim server that understands `companion_orders` and returns
+`companion_order` (chim `managers/ActionsManager/README.md`).
 
 - New client, older server: the flag is ignored and no reply carries an order.
 - Older client, new server: no request carries the flag, so the actions are never offered.

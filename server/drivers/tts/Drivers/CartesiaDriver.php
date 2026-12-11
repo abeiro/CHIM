@@ -15,18 +15,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Drivers;
+namespace Chim\Drivers\Tts\Drivers;
 
-use Chevo\Drivers\Tts\Audio\PcmWavValidator;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Exception\TTSUnsupportedOperationException;
-use Chevo\Drivers\Tts\Http\TTSHttpRequest;
-use Chevo\Drivers\Tts\Http\TTSHttpTransportInterface;
-use Chevo\Drivers\Tts\Storage\AudioCacheInterface;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSJob;
-use Chevo\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\Audio\PcmWavValidator;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Exception\TTSUnsupportedOperationException;
+use Chim\Drivers\Tts\Http\TTSHttpRequest;
+use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
+use Chim\Drivers\Tts\Storage\AudioCacheInterface;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSJob;
+use Chim\Drivers\Tts\TTSRequest;
 use UnexpectedValueException;
 
 final class CartesiaDriver extends AbstractHttpTtsDriver

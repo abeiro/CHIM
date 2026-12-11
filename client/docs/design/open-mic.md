@@ -1,7 +1,7 @@
 # Open mic speech input
 
 Status: built on branches `codex/open-mic-capture` (capture and speech detection) and
-`codex/open-mic` (the feature), with the chevo server branches `codex/open-mic-settings` and
+`codex/open-mic` (the feature), with the chim server branches `codex/open-mic-settings` and
 `codex/open-mic-transcript-guards`. Compiled; not yet run in game with a microphone.
 
 Open mic lets the player talk to NPCs without holding a key. The plugin listens, cuts each

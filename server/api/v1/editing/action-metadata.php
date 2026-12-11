@@ -14,7 +14,7 @@
  *
  * Checks run in this order, all before any database work and before any
  * plugin is loaded: LocalAccess (403 forbidden), the path shape (404),
- * the method (405 with Allow), SameOriginRequest with X-Chevo-Request:
+ * the method (405 with Allow), SameOriginRequest with X-Chim-Request:
  * action-metadata for a change (403 invalid_origin), then the query and the
  * bounded body (400). Only a request that passes those checks, and that names
  * an action this process has not already declared, loads enabled registry
@@ -28,13 +28,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionMetadataEditor;
-use Chevo\Managers\PluginManager\PluginHost;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionMetadataEditor;
+use Chim\Managers\PluginManager\PluginHost;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

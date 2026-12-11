@@ -274,7 +274,7 @@ right away.
   away no longer counts.
 - `context.include.first_meeting` (default on, every scope) turns the note
   off, such as for an NPC the player knew before anything was recorded (a
-  spouse, a housecarl, a save from before CHEVO was installed). The count is
+  spouse, a housecarl, a save from before CHIM was installed). The count is
   one query that stops after `context.first_meeting.exchanges` exchanges, and
   runs only while the switch is on.
 
@@ -785,7 +785,7 @@ summarized from a deleted event stay (the NPC already remembers); `preview()`
 lists them. Private thoughts and physical observations go with their event.
 
 Every delete opens a `core_timeline_branch` with cause `edit` and sets
-`chevo.timeline_branch`, so the archive trigger keeps every removed row,
+`chim.timeline_branch`, so the archive trigger keeps every removed row,
 cascades included. Undo (`EditArchiveDAO::restore()`) puts every archived row
 back with its own id, parents first, or nothing; it is refused as `rewound`
 when a later load went back before the deleted events, and as `conflict` when

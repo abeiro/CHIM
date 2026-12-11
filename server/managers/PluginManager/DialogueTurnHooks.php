@@ -13,16 +13,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
-use Chevo\Managers\PromptManager\PromptManager;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PromptManager\PromptManager;
 
 final class DialogueTurnHooks
 {

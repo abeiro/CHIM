@@ -3,10 +3,10 @@
 /** Exposes built-in rules and evaluates an explicit draft without reading settings or calling a voice provider. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Lib\PronunciationDictionary;
-use Chevo\Lib\PronunciationScope;
+use Chim\Lib\PronunciationDictionary;
+use Chim\Lib\PronunciationScope;
 use InvalidArgumentException;
 
 final class PronunciationPreview

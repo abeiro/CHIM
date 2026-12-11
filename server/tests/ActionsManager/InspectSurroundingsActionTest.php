@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 

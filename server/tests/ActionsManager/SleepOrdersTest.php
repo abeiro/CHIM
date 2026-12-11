@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\DialogueManager\ResolvedGesture;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\DialogueManager\ResolvedGesture;
 use PHPUnit\Framework\TestCase;
 
 final class SleepOrdersTest extends TestCase

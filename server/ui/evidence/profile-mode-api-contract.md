@@ -44,7 +44,7 @@ Four donor-class groups passed with fake database/NPC persistence:
 - Valid metadata edits preserve unrelated keys; malformed JSON decodes to empty.
 
 These do not certify probability distribution, every runtime override/fallback,
-API concurrency or gameplay. External `chevo-web-profile-randomizer-contract`
+API concurrency or gameplay. External `chim-web-profile-randomizer-contract`
 retains four pinned source hashes and `pure-results.json`. No full API/bootstrap,
 real profile/NPC/configuration write, provider or game operation ran.
 

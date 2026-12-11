@@ -337,7 +337,7 @@ the name of the NPC spoken to is sent to the chosen provider in the `prompt`
 how long the provider keeps it follows that provider's own policy. Ordinary
 provider errors apply to requests with or without a name.
 
-This change adds the `Chevo\Drivers\Stt\` namespace to `composer.json`; after
+This change adds the `Chim\Drivers\Stt\` namespace to `composer.json`; after
 updating, run `composer dump-autoload` (or `composer install`) so the classes load.
 
 ### Moving from the earlier `stt` block

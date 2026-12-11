@@ -2,7 +2,7 @@
 
 Copied from HerikaServer `47eaae92` (MIT, see `LICENSE-HerikaServer`; Bootstrap keeps its own MIT header).
 `ui/templates/herika-shell.twig` loads these files for every page that extends it (all pages except CHIM NPCs and
-`/entity/*`, which still use `shell.twig`). Keep them verbatim; chevo rules go in `shell-pilot.css`. The router
+`/entity/*`, which still use `shell.twig`). Keep them verbatim; chim rules go in `shell-pilot.css`. The router
 serves them as `/ui/assets/herika-<file>`.
 
 | File | Donor source | Change |
@@ -15,7 +15,7 @@ serves them as `/ui/assets/herika-<file>`.
 | `main.css` | `ui/css/main.css` | Google Fonts `@import` removed (no runtime external fetch; faces unused here) |
 | `config-hub.css` | inline `<style>` of `ui/core/config_hub.php` | none |
 | `api-badge.css` | inline `<style>` of `ui/core/api_badge.php` | `main` rule renamed `.herika-embed-main`; font `url()` |
-| `shell-pilot.css`, `shell.js` | chevo | embed frame geometry, skip link; brand dropdown without bootstrap.bundle.js |
+| `shell-pilot.css`, `shell.js` | chim | embed frame geometry, skip link; brand dropdown without bootstrap.bundle.js |
 
 Reused unchanged from `ui/assets/`: `hub-navigation.css` (identical to donor `ui/css/hub-navigation.css` apart from
 line endings), `DwemerDynamics.png`, `serverlogo.png`, `navbarback.png`, `favicon.ico`, `MagicCardsNormal.ttf`

@@ -8,7 +8,7 @@
  * those copies, and POST .../cleanup {preview_token} moves them into the server's recovery store. Nothing is purged:
  * POST .../{copy_id}/recover with {} puts the exact deleted copy back. Only copy rows move, so copies of the active
  * playthrough can be deleted too. A 409 means an expired or stale review, or a refusal.
- * Every request, the read included, sends X-Chevo-Request: playthrough-copies with a JSON Content-Type, as the
+ * Every request, the read included, sends X-Chim-Request: playthrough-copies with a JSON Content-Type, as the
  * route's same-origin check requires. One write runs at a time; every write, answered or not, is followed by a fresh
  * read so the lists show the server's state. A restore asks for confirmation first and is offered only while the
  * copy's original playthrough is listed and inactive; whether its retained saves still match is the server's call.
@@ -79,7 +79,7 @@
         try {
             reply = await fetch(url, {
                 method: write ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 ...(write ? {body: JSON.stringify(body)} : {}),
             });
         } catch {

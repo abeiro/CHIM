@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
+use Chim\Core\Entities\System\LlmRequestLog;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\EventTypeRegistry;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\MemoryContext\MemoryContextWorker;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
-use Chevo\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\MemoryContext\MemoryContextWorker;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
+use Chim\Core\Entities\System\ContextEvent;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +37,7 @@ final class MemoryContextWorkerTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->lydia = $this->database->addNpc('Lydia');
         $this->faendal = $this->database->addNpc('Faendal');

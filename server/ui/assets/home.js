@@ -367,7 +367,7 @@
     };
     // Optional saved facts populate independently of the existing Home reads.
     const renderSummary = async (scope) => {
-        const options = {'Content-Type':'application/json', 'X-Chevo-Request':'home-summary'};
+        const options = {'Content-Type':'application/json', 'X-Chim-Request':'home-summary'};
         const summary = await api('/home-summary?' + new URLSearchParams({playthrough_id:scope}), undefined, options);
         if (disposed || summary.scope !== 'active_playthrough' || summary.playthrough_id !== scope) return;
 
@@ -436,7 +436,7 @@
         window.ChimHomeSkyrimStats?.select(scope.toLowerCase());
         // The quests the loaded save tracks: a live journal read, shown only while a playthrough is active.
         const quests = root.querySelector('[data-home-quests]');
-        if (quests) window.ChevoActiveQuests?.mount(quests, {apiRoot: root.dataset.apiRoot, uiBase: root.dataset.uiBase, compact: true, limit: 3});
+        if (quests) window.ChimActiveQuests?.mount(quests, {apiRoot: root.dataset.apiRoot, uiBase: root.dataset.uiBase, compact: true, limit: 3});
         status.innerHTML = `<span class="save-scope-chip" title="Save ID ${escape(scope)}">${escape(window.SaveLabel.chip(current))}</span>`;
         const detail = window.SaveLabel.detail(current);
         if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);

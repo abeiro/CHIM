@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ReferenceResolver\Support;
+namespace Chim\Tests\ReferenceResolver\Support;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\Base\AbstractNpcActor;
-use Chevo\Core\Entities\Base\AbstractNpcBiographyApplication;
-use Chevo\Core\Entities\Base\AbstractNpcBiographyTemplate;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRule;
-use Chevo\Core\Entities\Base\AbstractGameFile;
-use Chevo\Core\Entities\Base\AbstractProfile;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\Base\AbstractNpcActor;
+use Chim\Core\Entities\Base\AbstractNpcBiographyApplication;
+use Chim\Core\Entities\Base\AbstractNpcBiographyTemplate;
+use Chim\Core\Entities\Base\AbstractNpcProfileRule;
+use Chim\Core\Entities\Base\AbstractGameFile;
+use Chim\Core\Entities\Base\AbstractProfile;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

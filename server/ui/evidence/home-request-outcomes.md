@@ -33,7 +33,7 @@ and retires reads. No polling or provider request is added.
 
 ## Evidence
 
-Controller artifacts: `artifacts/chevo-web-home-request-outcomes` in the CHIM
+Controller artifacts: `artifacts/chim-web-home-request-outcomes` in the CHIM
 workspace; probes are external to the PR.
 
 - 23 PostgreSQL/SQLite checks: 20,049 fixture rows, exact microsecond lower/upper

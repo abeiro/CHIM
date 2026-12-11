@@ -5,7 +5,7 @@
  *
  * api/index.php routes that exact path here before any plugin hook and
  * before the generic edit route. The leaf checks LocalAccess, then the method,
- * then SameOriginRequest with X-Chevo-Request: narrators for a POST. A list
+ * then SameOriginRequest with X-Chim-Request: narrators for a POST. A list
  * with no playthrough_id returns every playthrough, no narrators, and one
  * default_narrator {id, revision, settings, built_in} preview. Naming a
  * playthrough adds its authored narrators, each with origin created or
@@ -34,18 +34,18 @@
  * bindings, form ids and checkpoint tokens are never returned.
  *
  * Voice preview is not this path. It is GET and POST /api/v1/tts/narrator-preview
- * (NarratorVoicePreview): saved settings only, X-Chevo-Request: voice-preview
+ * (NarratorVoicePreview): saved settings only, X-Chim-Request: voice-preview
  * on POST, and the same LocalAccess rule as this leaf (this machine, or
  * REMOTE_USER and AUTH_TYPE set by the web server). A body sent here cannot
  * speak, and a preview filter is not stored on the narrator.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\Narrator\NarratorAuthoring;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\Narrator\NarratorAuthoring;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

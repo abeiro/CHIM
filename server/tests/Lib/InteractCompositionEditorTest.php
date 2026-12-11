@@ -7,9 +7,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Managers\InteractManager\InteractCompositionEditor;
+use Chim\Managers\InteractManager\InteractCompositionEditor;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -22,7 +22,7 @@ final class InteractCompositionEditorTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => InteractCompositionEditor::MARKER,
+            'HTTP_X_CHIM_REQUEST' => InteractCompositionEditor::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -32,7 +32,7 @@ final class InteractCompositionEditorTest extends TestCase
         $this->assertSame('forbidden', InteractCompositionEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
         $this->assertSame('invalid_origin', InteractCompositionEditor::refusal($local, 'PUT'));
         $this->assertNull(InteractCompositionEditor::refusal($page, 'POST'));
-        $this->assertSame('invalid_origin', InteractCompositionEditor::refusal(['HTTP_X_CHEVO_REQUEST' => 'action-metadata'] + $page, 'PUT'));
+        $this->assertSame('invalid_origin', InteractCompositionEditor::refusal(['HTTP_X_CHIM_REQUEST' => 'action-metadata'] + $page, 'PUT'));
     }
 
     /**

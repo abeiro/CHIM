@@ -24,18 +24,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Diary;
+namespace Chim\Managers\Diary;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
-use Chevo\Managers\ContextManager\SmartWaitScene;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
+use Chim\Managers\ContextManager\SmartWaitScene;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 use JsonException;
 

@@ -211,7 +211,7 @@
     // A donor operation with no CHIM 4 contract is named with its reason, and offers no control.
     const unavailable = (label, items) => `<details class="activity-unavailable"><summary>${escape(label)}</summary><ul>${items.map(([name, reason]) => `<li><strong>${escape(name)}</strong>: ${escape(reason)}</li>`).join('')}</ul></details>`;
 
-    window.ChevoRoleplayActivity = {addTools, api, count, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal:requests.signal};
+    window.ChimRoleplayActivity = {addTools, api, count, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal:requests.signal};
 })();
 
 /**
@@ -223,11 +223,11 @@
     if (window.ChimEditorRedirecting) return;
     if (document.querySelector('.roleplay-page')?.dataset.activityTab !== 'eventlog') return;
     const content = document.querySelector('#roleplay-content');
-    if (!window.ChevoRoleplayActivity) {
+    if (!window.ChimRoleplayActivity) {
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no events were requested. Reload this page.</p>';
         return;
     }
-    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChevoRoleplayActivity;
+    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
     const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
     let scope = null;
     // Deleting is done by roleplay-event-edits.js on the paged view (select rows, Delete latest, Recently deleted).
@@ -479,7 +479,7 @@
                 <p class="activity-summary">${list.total} events · newest game time first, then PC clock order, recorded time and event ID</p>${referencePanel}<div data-event-list></div>${footer}`;
             showList(content.querySelector('[data-event-list]'), table(list.items, q || eventType ? 'No events in this playthrough match these filters.' : 'No events are recorded in this playthrough.', () => false, true));
             // roleplay-event-edits.js adds the delete controls to this page of events.
-            document.dispatchEvent(new CustomEvent('chevo:eventlog-page', {detail:{scope, content, list:content.querySelector('[data-event-list]'), total:list.total}}));
+            document.dispatchEvent(new CustomEvent('chim:eventlog-page', {detail:{scope, content, list:content.querySelector('[data-event-list]'), total:list.total}}));
         }
         const reference = content.querySelector('[data-event-reference]');
         reference.addEventListener('toggle', () => { loadReference(reference); });

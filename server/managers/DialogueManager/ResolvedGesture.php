@@ -10,12 +10,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DialogueManager;
+namespace Chim\Managers\DialogueManager;
 
-use Chevo\Core\Entities\System\GestureVariant;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\GestureVariant;
+use Chim\Lib\Logger;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Throwable;
 
 final class ResolvedGesture

@@ -6,10 +6,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\ContextManager\DialogueRechatChoice;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\DialogueRechatChoice;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

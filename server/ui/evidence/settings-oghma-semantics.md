@@ -40,7 +40,7 @@ These checks do not simulate database retrieval or force donor extraction.
 The five existing simulated-DOM Profiles groups passed against the complete
 current settings module, including dirty-only name writes, inactive references
 and preserved active forms. JavaScript syntax and whitespace checks passed.
-Local artifacts: `chevo-web-oghma-setting-semantics/results.json` and
+Local artifacts: `chim-web-oghma-setting-semantics/results.json` and
 `inactive-dom-results.json`, with probe code outside Git. No repository tests
 or dependencies were added. No browser/visual acceptance, independent review,
 provider call, database write, deployment, merge or native-game test occurred.

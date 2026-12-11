@@ -6,12 +6,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\NpcInfoRead;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ContextManager\NpcInfoRead;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
 use Closure;
 use PHPUnit\Framework\TestCase;
 
@@ -32,12 +32,12 @@ final class NpcInfoReadTest extends TestCase
         $this->assertNull(NpcInfoRead::refusal($page, 'POST'));
         $this->assertSame('forbidden', NpcInfoRead::refusal([
             'REMOTE_ADDR' => '203.0.113.8',
-            'HTTP_HOST' => 'chevo.example',
+            'HTTP_HOST' => 'chim.example',
             'REMOTE_USER' => 'editor',
             'AUTH_TYPE' => 'Basic',
         ], 'POST'));
         $this->assertSame('method_not_allowed', NpcInfoRead::refusal($page, 'GET'));
-        $this->assertSame('invalid_origin', NpcInfoRead::refusal(['HTTP_X_CHEVO_REQUEST' => 'player-summary'] + $page, 'POST'));
+        $this->assertSame('invalid_origin', NpcInfoRead::refusal(['HTTP_X_CHIM_REQUEST' => 'player-summary'] + $page, 'POST'));
         $this->assertSame('invalid_origin', NpcInfoRead::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         $this->assertSame('forbidden', NpcInfoRead::refusal(['HTTP_X_FORWARDED_FOR' => '203.0.113.8'] + $page, 'POST'));
     }
@@ -671,7 +671,7 @@ final class NpcInfoReadTest extends TestCase
         return [
             'REMOTE_ADDR' => '127.0.0.1',
             'HTTP_HOST' => 'localhost:8081',
-            'HTTP_X_CHEVO_REQUEST' => NpcInfoRead::MARKER,
+            'HTTP_X_CHIM_REQUEST' => NpcInfoRead::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',

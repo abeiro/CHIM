@@ -3,7 +3,7 @@
 // Adds a bounded request-time loose-item observation to the existing item section.
 declare(strict_types=1);
 
-namespace Chevo\Managers\PromptManager;
+namespace Chim\Managers\PromptManager;
 
 final class NearbyLooseItemLines {
     private const MAX_ITEMS = 12;

@@ -45,7 +45,7 @@ idempotency/unknown outcomes and recovery with that owner.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-npc-event-history-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-event-history-contract` in CHIM.
 Six GET-only root/nested checks confirm read-only context-event operations and
 record-key refusal (400) of the unsupported /npc/1/history path. No event content
 or private record values are retained. A pure ContextEventInput validation

@@ -5,9 +5,9 @@ the DLL. It provides durable delivery semantics without knowing the schema of
 the payload produced by dialogue, health, or other application subsystems.
 
 The implementation is in
-[`MessageHandler.php`](/var/www/html/chevo/managers/MessageHandler/MessageHandler.php).
+[`MessageHandler.php`](/var/www/html/chim/managers/MessageHandler/MessageHandler.php).
 The architectural decisions and full implementation plan are documented in
-[`PLAN.md`](/var/www/html/chevo/managers/MessageHandler/PLAN.md).
+[`PLAN.md`](/var/www/html/chim/managers/MessageHandler/PLAN.md).
 
 ## Responsibilities
 

@@ -36,7 +36,7 @@ frequency projection.
 
 ## Verification
 
-External controller artifacts: `artifacts/chevo-web-home-dialogue-words` in CHIM.
+External controller artifacts: `artifacts/chim-web-home-dialogue-words` in CHIM.
 
 - 30 PostgreSQL/SQLite checks use 10005 dialogue rows plus newer foreign and
   non-dialogue rows. Exactly the newest 10000 lines contribute 60000 eligible
@@ -79,7 +79,7 @@ expandable table includes every displayed word/count and remains available if
 glyph measurement fails. No external script or new dependency is introduced.
 Exact donor layout and readability across real fonts/widths remain unverified.
 
-External UI artifacts: `artifacts/chevo-web-home-dialogue-word-cloud` in CHIM.
+External UI artifacts: `artifacts/chim-web-home-dialogue-word-cloud` in CHIM.
 Eleven rendered-Home DOM scenarios cover the 100-word measured-box packing,
 viewBox inclusion, narrow reflow, pointer/focus/keyboard counts, no resize reads,
 invalid results, scope races, explicit empty/error states, metric failure,

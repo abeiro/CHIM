@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Core\Entities\System\LlmRequestLogBrowser;
-use Chevo\Tests\Llm\Support\ReplyLogFixture;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Core\Entities\System\LlmRequestLogBrowser;
+use Chim\Tests\Llm\Support\ReplyLogFixture;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

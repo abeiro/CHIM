@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\PluginFormId;
 
 final class PayBountyAction
 {

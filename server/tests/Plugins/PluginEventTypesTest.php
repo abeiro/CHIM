@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\EventTypeDefinition;
-use Chevo\Managers\ContextManager\EventTypeRegistry;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\InvalidManifestException;
-use Chevo\Managers\PluginManager\ManifestReader;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\EventTypeDefinition;
+use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\InvalidManifestException;
+use Chim\Managers\PluginManager\ManifestReader;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -32,7 +32,7 @@ final class PluginEventTypesTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->registryFile = sys_get_temp_dir() . '/chevo-event-types-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-event-types-' . bin2hex(random_bytes(4)) . '.php';
     }
 
     /**
@@ -145,7 +145,7 @@ final class PluginEventTypesTest extends TestCase
      */
     public function testBadDeclarationsAreReported(): void
     {
-        $directory = sys_get_temp_dir() . '/chevo-event-types-' . bin2hex(random_bytes(4)) . '/omens';
+        $directory = sys_get_temp_dir() . '/chim-event-types-' . bin2hex(random_bytes(4)) . '/omens';
         mkdir($directory . '/src', 0777, true);
         $manifest = json_decode((string) file_get_contents(self::FIXTURES . '/omens/plugin.json'), true);
         $manifest['settings']['include_omen_seen'] = ['type' => 'string', 'default' => 'yes'];

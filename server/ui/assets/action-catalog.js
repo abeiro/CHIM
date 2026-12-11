@@ -7,7 +7,7 @@
  * and, for a sale, max_price, for take_gold_from_player, max_amount, for rent_room, cost_gold, or for hire_carriage
  * and hire_ferry, cost_gold and the allowed_npc_names driver roster. Its fixed scopes are shown read-only. It writes only through
  * /edit/action-metadata/{owner}/{id} with expected_revision and
- * X-Chevo-Request: action-metadata, never applies an edit before the server answers, and keeps the draft on any refusal.
+ * X-Chim-Request: action-metadata, never applies an edit before the server answers, and keeps the draft on any refusal.
  *
  * A plugin declaration's Details carry no projection: the page never starts the plugin host. Opening one
  * reads GET /edit/action-metadata once per page (a failed read is not cached, so Try again reads it again) and
@@ -23,11 +23,11 @@
  * Every built-in's Details carry its offer policy (data-ac-policy, from ActionEligibility::project): allow and deny
  * lists of NPC names and faction tags, the server role check where the action has a role, and its cooldown where it
  * has a hold. It writes the whole policy through PUT /edit/action-policy/core/{id} with expected_revision and
- * X-Chevo-Request: action-policy; the row revision is shared with Edit metadata.
+ * X-Chim-Request: action-policy; the row revision is shared with Edit metadata.
  * Interact Recipes lists the stock Interact recipes from GET /edit/interact-compositions when Load recipes is pressed,
  * and edits one at a time: enabled, label, failure narration and a typed list of registered steps. It writes through
  * PUT /edit/interact-compositions/{id} and POST .../{id}/reset with expected_revision and
- * X-Chevo-Request: interact-compositions, and treats a stale revision, a refused merge and an unknown outcome as
+ * X-Chim-Request: interact-compositions, and treats a stale revision, a refused merge and an unknown outcome as
  * the metadata editor does. No custom recipe or free-text plan is offered.
  * Every server or user value is placed with textContent or a form value, never as markup.
  */
@@ -362,7 +362,7 @@
         try {
             reply = await fetch(url, {
                 method, cache: 'no-store', credentials: 'same-origin',
-                headers: { Accept: 'application/json', ...(write ? { 'Content-Type': 'application/json', 'X-Chevo-Request': marker } : {}) },
+                headers: { Accept: 'application/json', ...(write ? { 'Content-Type': 'application/json', 'X-Chim-Request': marker } : {}) },
                 ...(write ? { body: JSON.stringify(body) } : {}),
             });
         } catch {
@@ -1922,7 +1922,7 @@
      * effective (what the game list publishes, or null when the recipe is left out), with its row revision,
      * code revision, published revision and problems. One recipe is edited at a time below the list; every
      * draft is kept while the page is open. A field edit is PUT /{id} with {expected_revision, set, clear}; Reset
-     * to stock is POST /{id}/reset with {expected_revision}; both send X-Chevo-Request: interact-compositions.
+     * to stock is POST /{id}/reset with {expected_revision}; both send X-Chim-Request: interact-compositions.
      * Steps are typed: a registered effect, a number in its range, earlier steps it requires and two narration
      * lines. A recipe ID, target and owner are never written, and no custom recipe or free-text plan is offered.
      */

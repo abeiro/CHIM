@@ -50,7 +50,7 @@
         let response;
         try {
             response = await fetch(url, {method, cache:'no-store', headers:{Accept:'application/json',
-                ...(method !== 'GET' ? {'X-Chevo-Request':'api-keys'} : {}), ...(body ? {'Content-Type':'application/json'} : {})},
+                ...(method !== 'GET' ? {'X-Chim-Request':'api-keys'} : {}), ...(body ? {'Content-Type':'application/json'} : {})},
             ...(body ? {body:JSON.stringify(body)} : {})});
         } catch {
             throw Object.assign(new Error('The server could not be reached.'), {status:0});

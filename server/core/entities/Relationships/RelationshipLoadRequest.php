@@ -3,7 +3,7 @@
 /** Reads an optional relationship checkpoint without changing legacy save validation. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Relationships;
+namespace Chim\Core\Entities\Relationships;
 
 final readonly class RelationshipLoadRequest
 {

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
 use RuntimeException;
 

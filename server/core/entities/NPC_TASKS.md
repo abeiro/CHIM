@@ -143,7 +143,7 @@ marked it so on this timeline; nothing reports that an NPC did anything.
 
 `api/index.php` answers `/edit/npc-tasks` before any plugin hook and before
 the generic edit route, like the quest authoring leaf. Only local callers are
-served (`403 forbidden`); a write needs `X-Chevo-Request: npc-tasks` from the
+served (`403 forbidden`); a write needs `X-Chim-Request: npc-tasks` from the
 same origin (`403 invalid_origin`) and `Content-Type: application/json`
 (`415`). Answers are `Cache-Control: no-store`.
 
@@ -319,7 +319,7 @@ exact, because no completion existed before it.
 ## Locks
 
 - Assign: an advisory lock of the playthrough
-  (`hashtext('chevo.npc_task')`, `hashtext(playthrough_id)`), so two creations
+  (`hashtext('chim.npc_task')`, `hashtext(playthrough_id)`), so two creations
   cannot both pass the limits, then the playthrough `FOR KEY SHARE`, the owner
   `FOR KEY SHARE NOWAIT`, the task row if it exists (replay check), and an
   insert with `ON CONFLICT (task_id) DO NOTHING`.

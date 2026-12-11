@@ -8,15 +8,15 @@
  *
  * A write replaces the whole policy: an empty object clears it. expected_revision is the row
  * revision the page read, which ActionMetadataEditor also checks, so neither editor overwrites
- * the other's newer save. Writes are local and same-origin only, with X-Chevo-Request: action-policy.
+ * the other's newer save. Writes are local and same-origin only, with X-Chim-Request: action-policy.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 use JsonException;
 

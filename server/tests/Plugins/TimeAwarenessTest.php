@@ -2,20 +2,20 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\DeliveryOutcome;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chim\TimeAwareness\TimeText;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\DeliveryOutcome;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use TimeAwareness\TimeText;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -40,7 +40,7 @@ final class TimeAwarenessTest extends TestCase
     {
         // The host registers this autoloader too; the unit tests below run without a host.
         spl_autoload_register(static function (string $class): void {
-            $prefix = 'Chim\\TimeAwareness\\';
+            $prefix = 'TimeAwareness\\';
             $file = self::PLUGINS . '/time-awareness/src/' . substr($class, strlen($prefix)) . '.php';
             if (str_starts_with($class, $prefix) && is_file($file)) {
                 require_once $file;
@@ -124,9 +124,9 @@ final class TimeAwarenessTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
         $manifest = (new ManifestReader())->read(self::PLUGINS . '/time-awareness');
         PluginRegistry::build([$manifest], [], self::PLUGINS)->writeTo($this->registryFile);
         $failures = new class ($this) implements PluginFailures {

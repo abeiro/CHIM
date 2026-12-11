@@ -1,7 +1,7 @@
 /**
  * Shows an NPC's saved voice settings and plays a short preview line, in a panel the editor mounts on an NPC record.
  *
- * Use window.ChevoVoicePreview.mount(container, { apiRoot, characterId, voiceFilterControl, onInfo })
+ * Use window.ChimVoicePreview.mount(container, { apiRoot, characterId, voiceFilterControl, onInfo })
  * and unmount() when the record is left; reload() reads the saved settings again after a save. Nothing is sent to the TTS provider
  * until Preview is pressed. Only one panel is mounted at a time; a late answer
  * for an earlier line, NPC or panel is ignored, and its audio is never played.
@@ -302,7 +302,7 @@
         try {
             const response = await fetch(`${state.apiRoot}/tts/voice-preview`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'audio/wav, application/json', 'X-Chevo-Request': MARKER },
+                headers: { 'Content-Type': 'application/json', Accept: 'audio/wav, application/json', 'X-Chim-Request': MARKER },
                 body: JSON.stringify({ character_id: state.characterId, text, ...(preset === null ? {} : { voice_filter_preset: preset }) }),
                 cache: 'no-store',
                 credentials: 'same-origin',
@@ -469,5 +469,5 @@
     };
 
     window.addEventListener('pagehide', unmount);
-    window.ChevoVoicePreview = { mount, unmount, reload };
+    window.ChimVoicePreview = { mount, unmount, reload };
 })();

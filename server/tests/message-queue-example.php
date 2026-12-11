@@ -9,20 +9,20 @@
  *   php tests/message-queue-example.php
  *
  * Optional settings for a notify-server started on other ports:
- *   --ws=tcp://127.0.0.1:8090  --internal-api=http://127.0.0.1:8079  --api=http://localhost/chevo/api/v1
+ *   --ws=tcp://127.0.0.1:8090  --internal-api=http://127.0.0.1:8079  --api=http://localhost/chim/api/v1
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 
 require __DIR__ . '/../vendor/autoload.php';
 
 $options = getopt('', ['ws:', 'internal-api:', 'api:']);
 $config = require __DIR__ . '/../config/config.inc.php';
 $webSocketAddress = $options['ws'] ?? 'tcp://127.0.0.1:8090';
-$apiUrl = rtrim($options['api'] ?? 'http://localhost/chevo/api/v1', '/');
+$apiUrl = rtrim($options['api'] ?? 'http://localhost/chim/api/v1', '/');
 $config['internal_api'] = $options['internal-api'] ?? $config['internal_api'];
 
 Database::boot();

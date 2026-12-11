@@ -1,32 +1,32 @@
 <?php
 
 /**
- * Lists the background workers by their command-line name: chevo's own, then those of enabled plugins.
+ * Lists the background workers by their command-line name: chim's own, then those of enabled plugins.
  *
  * Plugin workers are named "<plugin id>:<worker name>" and are only
  * loaded when created.
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers;
+namespace Chim\Workers;
 
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Workers\BglEnroll\BglEnrollWorker;
-use Chevo\Workers\BglLetters\BglLettersWorker;
-use Chevo\Workers\BglLife\BglLifeWorker;
-use Chevo\Workers\BglTrack\BglTrackWorker;
-use Chevo\Workers\BiographyAutofill\BiographyAutofillWorker;
-use Chevo\Workers\DynamicBiography\DynamicBiographyWorker;
-use Chevo\Workers\PluginEvents\PluginEventsWorker;
-use Chevo\Workers\GameplayOghma\GameplayOghmaWorker;
-use Chevo\Workers\IndividualMemory\IndividualMemoryWorker;
-use Chevo\Workers\MemoryContext\MemoryContextWorker;
-use Chevo\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
-use Chevo\Workers\MemorySources\MemorySourcesWorker;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\QuestAssets\QuestAssetsWorker;
-use Chevo\Workers\Relationships\RelationshipWorker;
-use Chevo\Workers\WaitDiary\WaitDiaryWorker;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Workers\BglEnroll\BglEnrollWorker;
+use Chim\Workers\BglLetters\BglLettersWorker;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\BglTrack\BglTrackWorker;
+use Chim\Workers\BiographyAutofill\BiographyAutofillWorker;
+use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
+use Chim\Workers\PluginEvents\PluginEventsWorker;
+use Chim\Workers\GameplayOghma\GameplayOghmaWorker;
+use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
+use Chim\Workers\MemoryContext\MemoryContextWorker;
+use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Chim\Workers\MemorySources\MemorySourcesWorker;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\QuestAssets\QuestAssetsWorker;
+use Chim\Workers\Relationships\RelationshipWorker;
+use Chim\Workers\WaitDiary\WaitDiaryWorker;
 use InvalidArgumentException;
 
 final class WorkerRegistry

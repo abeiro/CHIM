@@ -56,7 +56,7 @@ On 2026-11-14:
 - Both JavaScript syntax checks and whitespace checks passed. No repository
   tests or dependencies were added.
 
-Controller artifacts are under `chevo-web-npc-directed-relationships`, outside
+Controller artifacts are under `chim-web-npc-directed-relationships`, outside
 Git: `dom-results.json`, `tabs-regression-results.json`, `owned-results.json`,
 `owned-dom-results.json` and `backend-hashes.json`. Initial probe failures came
 from incomplete mocks, a newline-sensitive source check, fixture boolean binding

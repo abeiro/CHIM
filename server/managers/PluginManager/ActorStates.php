@@ -16,14 +16,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\GameFile;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ContextManager\NearbyActorCustomState;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\GameFile;
+use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\NearbyActorCustomState;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

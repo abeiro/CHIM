@@ -15,7 +15,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Audio;
+namespace Chim\Drivers\Tts\Audio;
 
 use UnexpectedValueException;
 

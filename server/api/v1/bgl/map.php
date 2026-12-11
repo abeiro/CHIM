@@ -22,13 +22,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglMapRegistry;
-use Chevo\Managers\BglManager\BglMapTiles;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglMapRegistry;
+use Chim\Managers\BglManager\BglMapTiles;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

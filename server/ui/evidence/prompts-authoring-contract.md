@@ -60,7 +60,7 @@ and prove actual next-prompt consumption without equating it to game acceptance.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-prompts-authoring-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-prompts-authoring-contract` in CHIM.
 Six pure private-helper template reads verify substitution and unchanged file
 hashes; a missing-directory read refuses. These use reflection for inspection,
 without application autoload, database, rendered dialogue, provider or worker

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins\Support;
+namespace Chim\Tests\Plugins\Support;
 
 final class TextPayload
 {

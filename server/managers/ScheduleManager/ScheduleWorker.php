@@ -3,15 +3,15 @@
 /** Runs one explicit tick of one NPC's recurring schedule. No automatic runner calls it. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ScheduleManager;
+namespace Chim\Managers\ScheduleManager;
 
-use Chevo\Core\DbManager\Dao\NpcScheduleDAO;
-use Chevo\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\ScheduleBroker;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
 
 final class ScheduleWorker

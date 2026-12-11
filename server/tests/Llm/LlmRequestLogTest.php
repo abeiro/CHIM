@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractLlmRequestLog;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\LlmRequestReplayer;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Tests\Llm\Support\FakeTransport;
-use Chevo\Tests\Llm\Support\TestLlmConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractLlmRequestLog;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\LlmRequestReplayer;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Tests\Llm\Support\FakeTransport;
+use Chim\Tests\Llm\Support\TestLlmConnector;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -223,13 +223,13 @@ final class LlmRequestLogTest extends TestCase
         $connection->executeStatement('INSERT INTO core_reply_rating (log_id) VALUES (' . $ids[0] . ')');
         $total = count(LlmRequestLog::findRecent(1000));
 
-        $deleted = \Chevo\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01'), 1);
-        $deleted += \Chevo\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01'), 10);
+        $deleted = \Chim\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01'), 1);
+        $deleted += \Chim\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01'), 10);
 
         $this->assertSame(2, $deleted);
         $this->assertCount($total - 2, LlmRequestLog::findRecent(1000));
         $this->assertNotNull(LlmRequestLog::findById($ids[0]));
-        $this->assertSame(0, \Chevo\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01')));
+        $this->assertSame(0, \Chim\Core\DbManager\Dao\LlmRequestLogDAO::pruneBefore(new \DateTimeImmutable('2010-01-01')));
     }
 
     /**

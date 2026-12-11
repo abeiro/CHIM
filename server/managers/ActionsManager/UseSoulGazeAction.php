@@ -17,16 +17,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ComeCloserIssuedDAO;
-use Chevo\Core\DbManager\Dao\UseSoulGazeClaimDAO;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
+use Chim\Core\DbManager\Dao\UseSoulGazeClaimDAO;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 final class UseSoulGazeAction
 {

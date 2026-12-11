@@ -17,20 +17,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MessageHandler;
+namespace Chim\Managers\MessageHandler;
 
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Managers\MessageHandler\Message\MessageDelivery;
-use Chevo\Managers\MessageHandler\Message\MessageEnvelope;
-use Chevo\Managers\MessageHandler\Message\MessageException;
-use Chevo\Managers\MessageHandler\Message\MessageNotification;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
-use Chevo\Managers\MessageHandler\Notification\MessageNotifierInterface;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Managers\MessageHandler\Message\MessageDelivery;
+use Chim\Managers\MessageHandler\Message\MessageEnvelope;
+use Chim\Managers\MessageHandler\Message\MessageException;
+use Chim\Managers\MessageHandler\Message\MessageNotification;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Managers\MessageHandler\Notification\MessageNotifierInterface;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

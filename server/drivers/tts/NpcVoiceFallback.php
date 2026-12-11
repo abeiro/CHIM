@@ -13,10 +13,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts;
+namespace Chim\Drivers\Tts;
 
-use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
-use Chevo\Managers\TtsStudio\StudioFallbackOverrides;
+use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Managers\TtsStudio\StudioFallbackOverrides;
 use Doctrine\DBAL\Exception;
 use LogicException;
 

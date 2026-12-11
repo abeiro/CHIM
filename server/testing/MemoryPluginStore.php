@@ -1,17 +1,17 @@
 <?php
 
 /**
- * A PluginStore kept in memory for PluginTestCase, with the same key and value rules as chevo's stores.
+ * A PluginStore kept in memory for PluginTestCase, with the same key and value rules as chim's stores.
  *
  * Values go through JSON like the real stores, so a test sees what a handler would read back: objects come
  * back as arrays and a value too big or not JSON is refused.
  */
 declare(strict_types=1);
 
-namespace Chevo\Testing;
+namespace Chim\Testing;
 
-use Chevo\Managers\PluginManager\Api\PluginStore;
-use Chevo\Managers\PluginManager\HostStore;
+use Chim\Managers\PluginManager\Api\PluginStore;
+use Chim\Managers\PluginManager\HostStore;
 
 final class MemoryPluginStore implements PluginStore
 {
@@ -32,7 +32,7 @@ final class MemoryPluginStore implements PluginStore
     }
 
     /**
-     * Stores a value after the same checks as chevo: a valid key and at most 1 MiB of JSON.
+     * Stores a value after the same checks as chim: a valid key and at most 1 MiB of JSON.
      */
     public function set(string $key, mixed $value): void
     {

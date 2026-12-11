@@ -7,11 +7,11 @@
  * save or load; background workers compare it to drop results computed
  * before one. Migration Version20261106120000 archives the retired load
  * fence columns (load_generation, current_client_load_id, last_order_gamets,
- * guarded_mode, registration_protocol) in chevo_retired_20261106 and drops them.
+ * guarded_mode, registration_protocol) in chim_retired_20261106 and drops them.
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;

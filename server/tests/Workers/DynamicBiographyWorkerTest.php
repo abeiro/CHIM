@@ -5,30 +5,30 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chevo\Core\Entities\Relationships\RelationshipState;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Core\Entities\System\NpcDynamicBiography;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Managers\CharacterManager\CharacterManager;
-use Chevo\Managers\CharacterManager\DynamicProfileControl;
-use Chevo\Managers\CharacterManager\DynamicProfileRefused;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Lib\PlayerName;
-use Chevo\Tests\Workers\Support\LoggingCompletion;
-use Chevo\Tests\Workers\Support\ScriptedFieldCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\DynamicBiography\DynamicBiographyWorker;
-use Chevo\Workers\Supervisor\WorkerWake;
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Migrations\Version20261128160000;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Core\Entities\System\NpcDynamicBiography;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Managers\CharacterManager\CharacterManager;
+use Chim\Managers\CharacterManager\DynamicProfileControl;
+use Chim\Managers\CharacterManager\DynamicProfileRefused;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Lib\PlayerName;
+use Chim\Tests\Workers\Support\LoggingCompletion;
+use Chim\Tests\Workers\Support\ScriptedFieldCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
+use Chim\Workers\Supervisor\WorkerWake;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerLimits;
+use Chim\Migrations\Version20261128160000;
 use Doctrine\DBAL\Schema\Schema;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -53,7 +53,7 @@ final class DynamicBiographyWorkerTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new ConfigManager())->set(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED, true);
         // Most tests update from one or two lines; the fewest-events check has its own tests.
@@ -64,7 +64,7 @@ final class DynamicBiographyWorkerTest extends TestCase
             . ", extended_data = '{\"state\": {\"activity\": \"Idle\"}}' WHERE character_id = :id",
             ['id' => $this->lydia]
         );
-        $this->wakeDirectory = sys_get_temp_dir() . '/chevo-wake-' . bin2hex(random_bytes(4));
+        $this->wakeDirectory = sys_get_temp_dir() . '/chim-wake-' . bin2hex(random_bytes(4));
     }
 
     /**
@@ -814,7 +814,7 @@ Core identity", $completion->promptText(1));
         // ConfigManager sees the profile on, but the NPC's own 0 decides for it.
         Database::getEntityManager()->clear();
         $this->assertTrue((new ConfigManager())->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, $this->lydia));
-        $this->assertFalse(\Chevo\Core\Entities\System\Npc::findByCharacterId($this->lydia)?->hasDynamicProfile());
+        $this->assertFalse(\Chim\Core\Entities\System\Npc::findByCharacterId($this->lydia)?->hasDynamicProfile());
         // Status and refresh agree.
         $control = new DynamicProfileControl(new ConfigManager(), new WorkerWake($this->wakeDirectory));
         $status = $control->status($this->lydia);

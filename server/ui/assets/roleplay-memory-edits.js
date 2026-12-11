@@ -2,10 +2,10 @@
  * Memories page edits: edit, forget and restore memories, clear what one NPC remembers, forget all, History with Undo,
  * and edit or regenerate the latest middle-term digest.
  *
- * roleplay-memories.js only reads; it announces each rendered list, memory and digest list with chevo:memory-list,
- * chevo:memory-detail and chevo:memory-digests, and this script adds the controls. Memory writes go to
- * /edit/memory-edits/{playthrough} (X-Chevo-Request: memory-edit); digest writes use the existing guarded
- * /edit/playthrough/{playthrough}/memory-digests/{character} routes (X-Chevo-Request: npc-middle-term-edit).
+ * roleplay-memories.js only reads; it announces each rendered list, memory and digest list with chim:memory-list,
+ * chim:memory-detail and chim:memory-digests, and this script adds the controls. Memory writes go to
+ * /edit/memory-edits/{playthrough} (X-Chim-Request: memory-edit); digest writes use the existing guarded
+ * /edit/playthrough/{playthrough}/memory-digests/{character} routes (X-Chim-Request: npc-middle-term-edit).
  * Forgetting keeps the memory's row, so no worker writes it again; private memories are an NPC's own and are
  * edited in full like shared ones.
  */
@@ -30,7 +30,7 @@
         try {
             response = await fetch(root.dataset.apiBase + path, {
                 method, cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': marker},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': marker},
                 ...(body === null ? {} : {body: JSON.stringify(body)}),
             });
             data = await response.json().catch(() => null);
@@ -120,7 +120,7 @@
     };
 
     /** The inspector: Edit, Forget or Restore for the memory shown. */
-    document.addEventListener('chevo:memory-detail', ({detail}) => {
+    document.addEventListener('chim:memory-detail', ({detail}) => {
         const {scope, item, body, reopen} = detail;
         const bar = document.createElement('div');
         bar.className = 'event-actions memory-edit-actions';
@@ -182,7 +182,7 @@
     });
 
     /** The list: a toolbar with Forget/Restore selected, Clear NPC (with an NPC chosen), Forget all and History. */
-    document.addEventListener('chevo:memory-list', ({detail}) => {
+    document.addEventListener('chim:memory-list', ({detail}) => {
         current = detail;
         const {scope, knownBy, npcName, timeline} = detail;
         const bar = document.createElement('div');
@@ -331,7 +331,7 @@
     });
 
     /** The digests: edit the latest text, remove it so the middle-term worker writes it again (Regenerate), or remove them all (Rebuild). */
-    document.addEventListener('chevo:memory-digests', ({detail}) => {
+    document.addEventListener('chim:memory-digests', ({detail}) => {
         const {scope, characterId, digests, panel, reload} = detail;
         const latest = digests[0];
         const path = `/playthrough/${encodeURIComponent(scope)}/memory-digests/${encodeURIComponent(characterId)}`;

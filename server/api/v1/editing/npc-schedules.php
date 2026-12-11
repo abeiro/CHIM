@@ -18,17 +18,17 @@
  *
  * Checks run in this order, all before any database work: LocalAccess (403
  * forbidden, even for a malformed path), the path (404), the method (405 with
- * Allow), SameOriginRequest with X-Chevo-Request: npc-schedules for a change
+ * Allow), SameOriginRequest with X-Chim-Request: npc-schedules for a change
  * (403 invalid_origin), then the query and the bounded body (400). Only then
  * does the handler call Database::boot(). See managers/ScheduleManager/README.md.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ScheduleManager\ScheduleEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ScheduleManager\ScheduleEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

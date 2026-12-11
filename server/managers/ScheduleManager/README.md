@@ -96,7 +96,7 @@ and nothing written.
 | `revision_exhausted` | the revision reached the largest BIGINT |
 
 Writes of one NPC through `NpcSchedule` wait for each other (advisory lock
-`hashtext('chevo.npc_schedule'), character_id`), so two writes cannot both
+`hashtext('chim.npc_schedule'), character_id`), so two writes cannot both
 pass the overlap and count checks. Those checks read every row of the owner.
 They never use the capped `listForCharacter()`, which is for display only.
 Writes lock no playthrough, NPC or location row and never wait for a save or
@@ -304,7 +304,7 @@ cannot round them.
 
 Checks run before any database work, in this order: `LocalAccess` (403
 `forbidden`), the path (404), the method (405 with `Allow`), and for a write
-`SameOriginRequest` with `X-Chevo-Request: npc-schedules` (403
+`SameOriginRequest` with `X-Chim-Request: npc-schedules` (403
 `invalid_origin`). Then query options (none are accepted) and the body (a
 flat JSON object of at most 4096 bytes) are checked (400). A value the DAO
 refuses is 400. `not_found` is 404. Every other refusal is 409 with the

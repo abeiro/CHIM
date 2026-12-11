@@ -3,10 +3,10 @@
 /** Keeps connector deletion and non-FK references serialized on the connector row. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 

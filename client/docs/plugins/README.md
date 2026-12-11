@@ -5,8 +5,8 @@ Plugin API 2.0, game API 2 level 0. These docs are private for now.
 A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two halves:
 
 - **Server half (required):** a PHP folder in `Data/CHIM/Plugins/<id>/`. When Skyrim connects, CHIM
-  uploads it to the CHIM server (chevo), which installs it, runs its database migrations and turns it
-  on. It runs inside chevo, so it can change prompts, make NPCs speak, add actions and keep data.
+  uploads it to the CHIM server (chim), which installs it, runs its database migrations and turns it
+  on. It runs inside chim, so it can change prompts, make NPCs speak, add actions and keep data.
 - **Game half (optional):** an ESP, Papyrus scripts or an SKSE DLL that call `CHIM_API`, the game API
   in `chim.dll`.
 
@@ -43,7 +43,7 @@ Your own `version` in `plugin.json` is your release number. Raise it for every r
 
 ## Quick start
 
-All commands run in the DwemerDistro WSL distro, where chevo lives at `/opt/chevo`:
+All commands run in the DwemerDistro WSL distro, where chim lives at `/opt/chim`:
 
 ```text
 wsl -d DwemerAI4Skyrim3
@@ -52,7 +52,7 @@ wsl -d DwemerAI4Skyrim3
 1. **Write the skeleton.** Pick the parts you need (see [author-kit.md](author-kit.md#new)):
 
    ```text
-   php /opt/chevo/bin/plugins.php new my-mod --with section,page /mnt/c/Mods
+   php /opt/chim/bin/plugins.php new my-mod --with section,page /mnt/c/Mods
    ```
 
    This writes `/mnt/c/Mods/my-mod/CHIM/Plugins/my-mod/` with `plugin.json`, an entry class and a page.
@@ -75,10 +75,10 @@ wsl -d DwemerAI4Skyrim3
 4. **Run it without packing.** Dev mode runs the folder in place, so edits show on the next request:
 
    ```text
-   php /opt/chevo/bin/plugins.php link /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
+   php /opt/chim/bin/plugins.php link /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
    ```
 
-   Open **Settings > Server Plugins** in chevo. Your plugin is listed as **Dev (linked folder)**.
+   Open **Settings > Server Plugins** in chim. Your plugin is listed as **Dev (linked folder)**.
    **Open** shows your page.
 
 5. **Build the mod.** From Windows, `build.ps1` checks the folder with `pack` and copies it into an
@@ -88,16 +88,16 @@ wsl -d DwemerAI4Skyrim3
    .\build.ps1 -ModFolder "<MO2 folder>\mods\My Mod"
    ```
 
-   Run `php /opt/chevo/bin/plugins.php unlink my-mod`, enable the mod in MO2 and start Skyrim. CHIM
+   Run `php /opt/chim/bin/plugins.php unlink my-mod`, enable the mod in MO2 and start Skyrim. CHIM
    uploads and enables the plugin on connect.
 
 ## Rules that hold everywhere
 
 - **One way per job.** [server-api.md](server-api.md#one-way-per-job) lists it. Nothing else is
   supported.
-- **Plugins are trusted.** The server half runs inside chevo's PHP process with full access.
+- **Plugins are trusted.** The server half runs inside chim's PHP process with full access.
 - **The id never changes.** A new id is a new plugin with new data.
-- **Character ids, not names.** The server API names NPCs by chevo character id. Find one with
+- **Character ids, not names.** The server API names NPCs by chim character id. Find one with
   `core()->npcs()->byRid()` or `byName()`.
 - **Saves rewind.** `saveStore()` and `npcData()` follow saves by themselves. Your own tables do not:
   remove what a loaded save made untrue on `save.loaded`.

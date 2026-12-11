@@ -3,14 +3,14 @@
 /** One NPC line whose voice is being generated: started by NpcDialogueAudio::start() and collected with finish(). */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\TTSJob;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\TTSJob;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
 use Throwable;
 
 final class PendingNpcAudio

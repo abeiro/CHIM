@@ -13,10 +13,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
 use InvalidArgumentException;
 use JsonException;
 use stdClass;

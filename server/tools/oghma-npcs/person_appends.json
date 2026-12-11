@@ -1,5 +1,5 @@
 {
-  "_comment": "Person facts for the NPC articles, added at the end of existing bundled dynamic Oghma rules by apply_person_appends.py. Each rule keeps its earlier appends (and their indexes) unchanged; these only add the same news to the article of the person it is about. Written for chevo from the rules' own facts.",
+  "_comment": "Person facts for the NPC articles, added at the end of existing bundled dynamic Oghma rules by apply_person_appends.py. Each rule keeps its earlier appends (and their indexes) unchanged; these only add the same news to the article of the person it is about. Written for chim from the rules' own facts.",
   "appends": {
     "mq202.esbern-found": [
       {"topic": "esbern", "advanced_text": "Esbern was found alive, hiding in the Ratway Warrens beneath Riften, and has gone back to the Blades with Delphine."}

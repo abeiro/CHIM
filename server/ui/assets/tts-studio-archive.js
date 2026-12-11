@@ -2,7 +2,7 @@
  * Reads a bounded ZIP of voice samples in the browser. Only decoded audio files
  * are passed to the usual upload flow, which verifies their format and voice ID.
  */
-window.ChevoStudioArchive = async (file) => {
+window.ChimStudioArchive = async (file) => {
     const maxArchive = 32 * 1024 * 1024;
     const maxSample = 4 * 1024 * 1024;
     const maxEntries = 500;

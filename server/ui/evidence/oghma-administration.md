@@ -33,7 +33,7 @@ and checks a digest covering metadata, precise status, stored row checksums and
 the collision/count plan under the existing native Oghma state-row lock. It then
 invokes the existing native import. Matching sync is a true no-op.
 
-External probes/results: `D:/build/chevo-web-oghma-catalog-admin/`.
+External probes/results: `D:/build/chim-web-oghma-catalog-admin/`.
 Results were also preserved under the controller's CHIM artifacts directory
 when D: reached zero free space. Publication continued from a new C: worktree;
 the original D: checkout and runtime data were left in place.
@@ -93,7 +93,7 @@ response package identity, precise status, counts and authored-kind totals befor
 reporting success. No automatic sync/retry/polling is performed.
 
 Focused external evidence under the controller's CHIM artifacts directory,
-`chevo-web-oghma-catalog-ui/`:
+`chim-web-oghma-catalog-ui/`:
 
 - 14 DOM simulation scenarios: live precise status and selected navigation,
   explicit review, exact digest-only apply, pending duplicate/read/navigation
@@ -104,7 +104,7 @@ Focused external evidence under the controller's CHIM artifacts directory,
   an inconsistent matching claim, and legacy hash routing. Populated review and
   successful apply outcomes were mocked; these are not browser acceptance.
 - 16 HTTP page/asset/mount/adjacent-route checks, including exact served asset
-  bytes on root, `/chevo` and nested installations. Normal article/custom/new,
+  bytes on root, `/chim` and nested installations. Normal article/custom/new,
   biography and Descriptions pages retain their own templates/scripts.
 - 6 PostgreSQL marker consistency checks: wrong package row count is not called
   in sync; explicit sync repairs only the marker while preserving every supplied
@@ -139,7 +139,7 @@ removed. Timestamp instants and microseconds survive; exported timezone offsets
 may reflect the database session's native representation.
 
 Focused external probes in the controller's CHIM artifacts directory,
-`chevo-web-oghma-custom-transfers/`:
+`chim-web-oghma-custom-transfers/`:
 
 - 44 PostgreSQL checks: read-only preview, native normalization, 64-bit/nested
   provenance, frozen timestamps, exact native roundtrip, unchanged-row timestamp
@@ -193,7 +193,7 @@ read-only export and the warning. All-unchanged imports perform no redundant
 apply. Source forms and supplied catalog operations are not repurposed.
 
 Focused external evidence under the controller's CHIM artifacts directory,
-`chevo-web-oghma-authored-ui/`:
+`chim-web-oghma-authored-ui/`:
 
 - 18 DOM scenarios cover original-text export/download with exact 64-bit digits,
   53-row 50/3 paging, escaped fields, normalized/frozen import payloads, pending
@@ -206,7 +206,7 @@ Focused external evidence under the controller's CHIM artifacts directory,
 - 2 DOM regressions check exact authored list/editor removal links on a nested
   installation and preservation of dirty-editor navigation protection.
 - 25 HTTP page/asset/mount/adjacent-route checks include exact served source
-  bytes at root, `/chevo` and nested paths, plus script isolation for normal,
+  bytes at root, `/chim` and nested paths, plus script isolation for normal,
   custom, catalog, new-entry, biography and Descriptions pages.
 - 47 focused PostgreSQL transfer checks pass, including the existing 44 and
   three checks for full removal review fields and JSON-text provenance. The
@@ -238,7 +238,7 @@ the supported path requires named complete columns and reviewed native additive
 conversion. Rewritten articles, unknown topics and metadata edits remain human
 review items, consistent with the confirmed product boundary.
 
-External evidence: `chevo-web-oghma-legacy-review/` in the controller's CHIM
+External evidence: `chim-web-oghma-legacy-review/` in the controller's CHIM
 artifacts. Initial probes reproduced native metadata-only edits reported as
 unchanged and over-int64 numeric provenance converted to a floating value.
 The web boundary prevents both cases without changing CLI behavior.
@@ -278,7 +278,7 @@ screen is the existing normalized native review with a separate digest-bound
 apply confirmation. Conflict refusals remain reads; unknown later write outcomes
 disable legacy controls along with other writes until reload.
 
-Focused evidence under `chevo-web-oghma-legacy-ui/` in the controller's CHIM
+Focused evidence under `chim-web-oghma-legacy-ui/` in the controller's CHIM
 artifacts: 17 DOM scenarios cover explicit original-file/format handling, exact
 downloads and int64 display, mixed full-row 50/6 paging, subset/download gates,
 normalized native apply payloads, unchanged-only and oversized results, format/

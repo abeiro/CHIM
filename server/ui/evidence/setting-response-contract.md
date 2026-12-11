@@ -28,7 +28,7 @@ Validation used full current UI modules with simulated DOM/API responses:
   sends no write; refusals permit a deliberate retry.
 - JavaScript syntax and diff checks.
 
-External probes are in the task's `chevo-web-setting-response-contract` artifact
+External probes are in the task's `chim-web-setting-response-contract` artifact
 directory. No repository test harness was added. Browser acceptance, independent
 UI review and native writes remain open.
 No merge or deployment is included.

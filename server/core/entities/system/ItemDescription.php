@@ -11,11 +11,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ItemDescriptionCustomDAO;
-use Chevo\Core\DbManager\Dao\ItemDescriptionDAO;
-use Chevo\Core\Entities\Base\AbstractItemDescription;
+use Chim\Core\DbManager\Dao\ItemDescriptionCustomDAO;
+use Chim\Core\DbManager\Dao\ItemDescriptionDAO;
+use Chim\Core\Entities\Base\AbstractItemDescription;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

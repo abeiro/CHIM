@@ -3,19 +3,19 @@
 /** Describes a single game image for the selected listener without creating dialogue. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\UseSoulGazeAction;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\VisionManager\Gallery;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\UseSoulGazeAction;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\VisionManager\Gallery;
 
 try {
     $mime = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));

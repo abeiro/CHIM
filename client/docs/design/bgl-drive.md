@@ -1,7 +1,7 @@
 # Background Life drive mode: Travel, Stay, Sleep and Eat (phase 5)
 
 Status: built (records, game side); server side in progress. Background: `docs/design/background-life.md` (roster, package watcher,
-positions) and chevo `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
+positions) and chim `managers/BglManager/PLAN.md` (sections 4, 4a, 4b and the roadmap).
 
 An NPC whose `bgl.control` is `drive` can be sent by the server to a place (Travel) and kept there
 (Stay). Everything else stays vanilla. The NPC is moved only by packages of CHIM-owned quest aliases,
@@ -101,7 +101,7 @@ travel; the server then switches to stay or releases the slot (a return home).
   `bgl.drive.list` and releases every slot whose NPC it does not drive at that point of the
   timeline.
 
-## Server side (chevo)
+## Server side (chim)
 
 - `bgl.control = drive` (standard NPCs) adds two actions to the run: `travel` with a destination
   from a short list of known places (cities and towns of the location catalog, plus the places

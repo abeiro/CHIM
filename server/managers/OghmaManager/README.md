@@ -24,7 +24,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 | `OghmaUpdateRules.php` | Reads the pinned dynamic Oghma rule package: the watch set and the appends each quest milestone makes; see [Dynamic Oghma](#dynamic-oghma). |
 | `OghmaGameplayRules.php`, `OghmaGameplaySettings.php` | Gameplay Dynamic Oghma: hold tags and neighbours, fact templates, rumor steps, name matching and the `oghma.gameplay.*` settings; see [Gameplay Dynamic Oghma](#gameplay-dynamic-oghma). |
 | `bin/oghma-catalog.php` | Command line: status, verify, import, export and import of additions, legacy review, verify-updates. |
-| `resources/oghma/skyrim-official-20260814-v2.0/` | The pinned package: `articles.json`, the chevo `manifest.json`, and the donor's own `donor-manifest.json`. |
+| `resources/oghma/skyrim-official-20260814-v2.0/` | The pinned package: `articles.json`, the chim `manifest.json`, and the donor's own `donor-manifest.json`. |
 | `resources/oghma/npcs/skyrim-vanilla-v1/` | The bundled `npcs` supplement: an article for every named NPC, with `subjects.json`; see [NPC articles](#npc-articles). |
 | `tools/oghma-npcs/` | Offline tooling that builds the `npcs` supplement from a game data dump; never run by the server. |
 | `resources/oghma/updates/skyrim-vanilla-v1/` | The pinned dynamic Oghma rules: `rules.json` and its `manifest.json`. |
@@ -293,7 +293,7 @@ the one topic whose topic, alias or retrieval phrase is exactly that name
 by `Version20261210010000`. Before dropping them, that migration copies every
 row that held a value other than the column default (text set, `always_include`
 true or `version_priority` not 0) into
-`chevo_retired_20261209.core_oghma_custom_columns`, keyed by `topic`. The archive
+`chim_retired_20261209.core_oghma_custom_columns`, keyed by `topic`. The archive
 table exists only on installs that had such values. Nothing reads it; it is kept
 for a manual restore. Retrieval for an NPC and a narrator uses basic and
 advanced knowledge tags only. Creates and updates ignore the keys. An older additions file that still contains
@@ -474,7 +474,7 @@ three kinds of tag that already exist:
   - The reader tags ship in the package's `reader_tags.json` and are stored in `core_oghma_reader_tags` (migration `Version20261203100000`).
   - An NPC without a subject binding (from a mod, or generic) reads with its stored tags alone.
 - **Remote acquaintances.** A person's own name opens their basic level too, so someone who knows them but lives in another hold has the basic facts.
-- **Home hold.** Decided by the hold's crime faction, then a faction named after a settlement (`TownRiftenFaction`), then where the NPC is placed (via chevo's location catalog).
+- **Home hold.** Decided by the hold's crime faction, then a faction named after a settlement (`TownRiftenFaction`), then where the NPC is placed (via chim's location catalog).
 - **Travellers.** The Khajiit caravans, carriage drivers, people placed in several holds who have no home, and a short hand list such as M'aiq. They are known in every hold on their route.
 - **Hidden figures.** Someone with no hold (a Volkihar vampire, a ghost) is known only to the people who know them. The overrides can also take a hold off a basic level (Serana, sealed in Dimhollow).
 - **Editing.** Authored additions can append names or factions to either level to widen who knows someone, and dynamic appends can do the same as the story goes on.
@@ -487,7 +487,7 @@ The texts were written once, offline, from a read-only dump of the game data:
   relationships and the quests that name them, plus the short hints of
   `data/npc_biographies.sql`. The hints sometimes describe later events,
   which the model is told to leave out.
-- **Model:** a saved chevo connector; the manifest names it.
+- **Model:** a saved chim connector; the manifest names it.
 - **Checks:** shape checks, then a check that refuses any text repeating twelve
   words in a row from the stock biographies or the supplied catalog.
 
@@ -584,7 +584,7 @@ Frey's to `thieves_guild`).
 
 - **Their own articles.** 40 rules now also append to the articles of the 21
   people they concern, so the faction, home and place facts are kept and the
-  person's article gains the same news: 51 appends in all, written for chevo
+  person's article gains the same news: 51 appends in all, written for chim
   (`tools/oghma-npcs/person_appends.json`).
 - **Never reordered.** They are added at the end of their rule. An append is
   stored under its rule ID and position, so a playthrough that already holds
@@ -705,7 +705,7 @@ author can suppress an append or restore it; text and tags are never edited.
 The routes are `GET /api/v1/edit/oghma-updates`,
 `GET /api/v1/edit/oghma-updates/milestones` and
 `POST /api/v1/edit/oghma-updates/<id>/suppress|restore` (local or
-authenticated, writes with `X-Chevo-Request: oghma-updates`).
+authenticated, writes with `X-Chim-Request: oghma-updates`).
 
 Dynamic appends are playthrough runtime: they are not part of additions
 exports, profile exports or catalog imports, and a catalog import never

@@ -20,28 +20,28 @@
  *          features (marks, skin tone, eyes and gaze, lips) with the vision connector (the NPC's for an NPC picture,
  *          else the default rule's) and adds them to the prompt; "traits" in the answer is that text or null.
  *
- * Every route needs LocalAccess (403). Writes need X-Chevo-Request: soulgaze-gallery from this server's own page
+ * Every route needs LocalAccess (403). Writes need X-Chim-Request: soulgaze-gallery from this server's own page
  * (403 invalid_origin); a JSON write must be application/json. Provider calls run outside any transaction, one
  * tool at a time (429 busy).
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\SoulgazeImageDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Drivers\Itt\ImagePreparation;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\VisionManager\Gallery;
-use Chevo\Managers\VisionManager\GalleryTools;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Drivers\Itt\ImagePreparation;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\VisionManager\Gallery;
+use Chim\Managers\VisionManager\GalleryTools;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

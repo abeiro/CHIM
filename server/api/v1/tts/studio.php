@@ -9,7 +9,7 @@
  *      NPCs speak with by default (NpcVoice), or null when it cannot be read.
  * GET  /api/v1/tts/studio/sample?voice_id=... answers the stored WAV sample
  *      (audio/wav, at most TtsStudio::MAX_SAMPLE_BYTES) with its SHA-256 in
- *      X-Chevo-Sample-Sha256.
+ *      X-Chim-Sample-Sha256.
  * POST /api/v1/tts/studio/sample with {voice_id, audio (base64),
  *      expected_sha256 (null when the page shows no sample)} converts and
  *      stores the file and answers the new sample; 409 "sample_changed", with
@@ -23,23 +23,23 @@
  * providers, provider/status, speakers, libraries, voice, cache, fallbacks
  * and provider-test. The browser names a connector; it cannot send an address.
  *
- * Every request needs LocalAccess; a POST also the X-Chevo-Request
+ * Every request needs LocalAccess; a POST also the X-Chim-Request
  * "tts-studio" marker from a page of this server (TtsStudio::refusal()).
  * Failures answer {"error", "code"} with fixed text; details are logged.
  * Expects $route and $method from api/index.php. See TtsStudio and README.md.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Storage\VoiceSampleConflictException;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\CharacterManager\VoicePreview;
-use Chevo\Managers\TtsStudio\StudioAdmin;
-use Chevo\Managers\TtsStudio\StudioVoiceBindings;
-use Chevo\Managers\TtsStudio\TtsStudio;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\CharacterManager\VoicePreview;
+use Chim\Managers\TtsStudio\StudioAdmin;
+use Chim\Managers\TtsStudio\StudioVoiceBindings;
+use Chim\Managers\TtsStudio\TtsStudio;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -90,7 +90,7 @@ try {
 
     if ($method === 'GET') {
         $sample = $studio->sample(TtsStudio::voiceId($_GET['voice_id'] ?? null));
-        sendStudioAudio($sample['audio'], ['X-Chevo-Sample-Sha256: ' . $sample['sha256']]);
+        sendStudioAudio($sample['audio'], ['X-Chim-Sample-Sha256: ' . $sample['sha256']]);
         return;
     }
 
@@ -219,7 +219,7 @@ function sendStudioAdmin(string $route, string $method): void
     $input = StudioAdmin::readJson($body, TtsStudio::MAX_AUDITION_BODY_BYTES, ['connector_id', 'voice_id', 'language']);
     $tested = $admin->providerTest($connector, studioProviderVoice($connector, $input['voice_id']), StudioAdmin::language($input['language']));
     $prepared = in_array($tested['prepared'], ['none', 'uploaded', 'cloned', 'linked'], true) ? $tested['prepared'] : 'none';
-    sendStudioAudio($tested['audio'], ['X-Chevo-Studio-Prepared: ' . $prepared]);
+    sendStudioAudio($tested['audio'], ['X-Chim-Studio-Prepared: ' . $prepared]);
 }
 
 /**

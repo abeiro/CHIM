@@ -7,7 +7,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
 enum DialogueStatus: string
 {

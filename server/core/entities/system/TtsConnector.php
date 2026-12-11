@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\TtsConnectorDAO;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\DbManager\Dao\TtsConnectorDAO;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
 use LogicException;
 
 class TtsConnector extends AbstractTtsConnector

@@ -6,7 +6,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use Doctrine\DBAL\Exception\ConnectionException;
 use PDOException;

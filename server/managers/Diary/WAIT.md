@@ -28,7 +28,7 @@ The requested (manual) diary keeps its fixed instructions and limits and its own
 
 ## Consent
 
-Standing consent starts disabled for each character and playthrough. Its routes are strictly local and same-origin like the other diary routes (`X-Chevo-Request: requested-diary`):
+Standing consent starts disabled for each character and playthrough. Its routes are strictly local and same-origin like the other diary routes (`X-Chim-Request: requested-diary`):
 
 - `POST /api/v1/diary/wait-consent` `{playthrough_id, session_id, character_id}` returns the connector label and host, the `consent_fingerprint` and whether consent is `granted`.
 - `POST /api/v1/diary/wait-consent/grant` `{…, consent_fingerprint, consent: true}`

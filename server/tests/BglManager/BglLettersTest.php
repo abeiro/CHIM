@@ -5,24 +5,24 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglLetter;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Managers\BglManager\BglGameState;
-use Chevo\Managers\BglManager\BglLetters;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\BglLetters\BglLettersWorker;
-use Chevo\Workers\BglLife\BglLifeWorker;
-use Chevo\Workers\MemorySources\BglLetterSource;
-use Chevo\Workers\WorkerLimits;
+use Chim\Core\Entities\System\BglLetter;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Managers\BglManager\BglGameState;
+use Chim\Managers\BglManager\BglLetters;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\BglLetters\BglLettersWorker;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\MemorySources\BglLetterSource;
+use Chim\Workers\WorkerLimits;
 use DomainException;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;

@@ -3,10 +3,10 @@
 /** Replaces the current relationship grant and records exact, session-local output proofs. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Relationships\RelationshipLoadRequest;
-use Chevo\Core\Entities\System\RelationshipCheckpointHistory;
+use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
+use Chim\Core\Entities\System\RelationshipCheckpointHistory;
 use Doctrine\DBAL\Connection;
 
 final readonly class RelationshipSessionDAO

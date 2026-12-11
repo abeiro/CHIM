@@ -3,9 +3,9 @@
 /** Changes only an NPC's favorite flag when it still matches the value reviewed by the caller. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EditError;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;

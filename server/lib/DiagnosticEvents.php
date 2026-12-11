@@ -3,7 +3,7 @@
 /**
  * Appends a bounded, sanitized diagnostic journal outside the application tree.
  *
- * The installation provisions the fixed directory /var/log/chevo-diagnostics.
+ * The installation provisions the fixed directory /var/log/chim-diagnostics.
  * The operator provisions it (see install.txt). This class never creates that
  * directory, never accepts a path, and never throws: a missing or unwritable
  * directory skips the event and the caller continues.
@@ -19,14 +19,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use JsonException;
 use Throwable;
 
 final class DiagnosticEvents
 {
-    public const DIRECTORY = '/var/log/chevo-diagnostics';
+    public const DIRECTORY = '/var/log/chim-diagnostics';
     public const MAX_BYTES = 8388608;
     public const GENERATIONS = 3;
     public const REPEAT_SECONDS = 60;
@@ -458,8 +458,8 @@ final class DiagnosticEvents
         $now = time();
         if ($now - self::$lastSinkWarning >= self::REPEAT_SECONDS) {
             self::$lastSinkWarning = $now;
-            @error_log($busy ? '[chevo] The diagnostic journal is busy. An entry was skipped.'
-                : '[chevo] Diagnostic journal is unavailable. Check its directory and file permissions.');
+            @error_log($busy ? '[chim] The diagnostic journal is busy. An entry was skipped.'
+                : '[chim] Diagnostic journal is unavailable. Check its directory and file permissions.');
         }
     }
 

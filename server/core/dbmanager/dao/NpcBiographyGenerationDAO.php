@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\NpcBiographyTemplate;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;

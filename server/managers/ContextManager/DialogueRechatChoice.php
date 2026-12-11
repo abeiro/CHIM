@@ -12,11 +12,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
 
 final class DialogueRechatChoice
 {

@@ -3,7 +3,7 @@
 /** Holds one captured, qualified batch and the lease for its exact source version. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
 use InvalidArgumentException;
 

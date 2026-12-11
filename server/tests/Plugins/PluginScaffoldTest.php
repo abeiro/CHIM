@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\Api\PluginDatabase;
-use Chevo\Managers\PluginManager\Api\PluginWebRequest;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginScaffold;
-use Chevo\Managers\PluginManager\PluginWebFolder;
-use Chevo\Testing\PluginTestCase;
-use Chevo\Workers\WorkerReport;
+use Chim\Managers\PluginManager\Api\PluginDatabase;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginScaffold;
+use Chim\Managers\PluginManager\PluginWebFolder;
+use Chim\Testing\PluginTestCase;
+use Chim\Workers\WorkerReport;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
@@ -30,7 +30,7 @@ final class PluginScaffoldTest extends PluginTestCase
 
     public function testEverySkeletonPartLoadsAndRuns(): void
     {
-        $this->folder = sys_get_temp_dir() . '/chevo-scaffold-' . bin2hex(random_bytes(4));
+        $this->folder = sys_get_temp_dir() . '/chim-scaffold-' . bin2hex(random_bytes(4));
         mkdir($this->folder);
         $scaffold = new PluginScaffold('scaffold-probe', ['section', 'action', 'page', 'worker', 'papyrus']);
         $files = $scaffold->write($this->folder);
@@ -68,7 +68,7 @@ final class PluginScaffoldTest extends PluginTestCase
         self::assertSame('web/index.php', $manifest['page']['url']);
         self::assertArrayNotHasKey('permissions', $manifest);
         self::assertArrayNotHasKey('provides', $manifest);
-        self::assertArrayNotHasKey('include_noticed', $manifest['settings'], 'chevo derives the event switch.');
+        self::assertArrayNotHasKey('include_noticed', $manifest['settings'], 'chim derives the event switch.');
         self::assertSame(200, $this->route('GET', 'notes')?->status);
         self::assertSame(WorkerReport::DONE, $this->runWorker('scaffold-probe-tidy')->status());
         self::assertSame([], $this->failures());
@@ -104,7 +104,7 @@ final class PluginScaffoldTest extends PluginTestCase
      */
     public function testASectionOnlySkeletonHasNoStorage(): void
     {
-        $this->folder = sys_get_temp_dir() . '/chevo-scaffold-' . bin2hex(random_bytes(4));
+        $this->folder = sys_get_temp_dir() . '/chim-scaffold-' . bin2hex(random_bytes(4));
         mkdir($this->folder);
         $scaffold = new PluginScaffold('quiet-probe', ['section']);
         $files = $scaffold->write($this->folder);

@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglLedger;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Managers\BglManager\BglEconomy;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Managers\BglManager\BglEconomy;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use PHPUnit\Framework\TestCase;
 
 final class BglEconomyTest extends TestCase

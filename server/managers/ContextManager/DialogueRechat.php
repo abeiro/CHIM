@@ -3,15 +3,15 @@
 /** Validates playback receipts and selects the next responder of one open dialogue exchange. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

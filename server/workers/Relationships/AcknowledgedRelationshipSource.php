@@ -3,10 +3,10 @@
 /** Adapts persisted, acknowledged dialogue evidence to one worker evaluation. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\System\RelationshipWorkState;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\System\RelationshipWorkState;
 
 final class AcknowledgedRelationshipSource implements RelationshipWorkSource
 {

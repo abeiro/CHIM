@@ -17,12 +17,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaArticle;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\OghmaArticle;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\Profile;
+use Chim\Managers\ConfigManager\ConfigManager;
 use RuntimeException;
 
 final class OghmaNarratorKnowledge

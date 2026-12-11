@@ -4,16 +4,16 @@
  * Creates the application tables in a temporary PostgreSQL schema, for code that relies on PostgreSQL SQL.
  *
  * The schema gets a random name inside the dedicated test database named by
- * CHEVO_TEST_DATABASE_URL and is dropped afterwards. The database in
+ * CHIM_TEST_DATABASE_URL and is dropped afterwards. The database in
  * config/config.inc.php is never used: without a test database, the tests
  * that need PostgreSQL are skipped (see tests/README.md).
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState\Support;
+namespace Chim\Tests\SaveState\Support;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\OghmaCatalogState;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -29,15 +29,15 @@ use Throwable;
 final class PostgresTestSchema
 {
     // Names the dedicated test database, as postgresql://user:password@host:port/database.
-    public const URL_VARIABLE = 'CHEVO_TEST_DATABASE_URL';
+    public const URL_VARIABLE = 'CHIM_TEST_DATABASE_URL';
 
-    // Set to 1 to let the test database share a server with a live chevo database.
-    public const SHARE_LIVE_SERVER_VARIABLE = 'CHEVO_TEST_SHARE_LIVE_SERVER';
+    // Set to 1 to let the test database share a server with a live chim database.
+    public const SHARE_LIVE_SERVER_VARIABLE = 'CHIM_TEST_SHARE_LIVE_SERVER';
 
-    // chevo configs whose PostgreSQL server the tests stay off: this checkout's and the installed runtime's.
+    // chim configs whose PostgreSQL server the tests stay off: this checkout's and the installed runtime's.
     private const LIVE_CONFIGS = [
         __DIR__ . '/../../../config/config.inc.php',
-        '/opt/chevo/config/config.inc.php',
+        '/opt/chim/config/config.inc.php',
     ];
 
     // Tables whose checks, cascading and self-referencing keys and clock defaults no mapping can
@@ -213,7 +213,7 @@ final class PostgresTestSchema
         $configuration->enableNativeLazyObjects(true);
         try {
             $connection = DriverManager::getConnection($parameters, $configuration);
-            $schema = 'chevo_test_' . bin2hex(random_bytes(6));
+            $schema = 'chim_test_' . bin2hex(random_bytes(6));
             $connection->executeStatement("CREATE SCHEMA {$schema}");
             // public stays on the path for the pgvector types, which live there.
             $connection->executeStatement("SET search_path TO {$schema}, public");
@@ -252,11 +252,11 @@ final class PostgresTestSchema
     /**
      * Returns the DBAL connection parameters of the dedicated test database, or skips the running test.
      *
-     * The parameters come from CHEVO_TEST_DATABASE_URL only. The test is
+     * The parameters come from CHIM_TEST_DATABASE_URL only. The test is
      * skipped when it is unset or malformed, when it names the same
      * database as config/config.inc.php, which on a dev box is the live one,
-     * or when it points at the same PostgreSQL server as a chevo config,
-     * unless CHEVO_TEST_SHARE_LIVE_SERVER=1.
+     * or when it points at the same PostgreSQL server as a chim config,
+     * unless CHIM_TEST_SHARE_LIVE_SERVER=1.
      *
      * @return array{driver: 'pdo_pgsql', host: string, port: int, dbname: string, user: string, password: string, sslmode: string}
      */
@@ -315,7 +315,7 @@ final class PostgresTestSchema
     }
 
     /**
-     * Returns the path of the chevo config whose PostgreSQL server is at this host and port, or null.
+     * Returns the path of the chim config whose PostgreSQL server is at this host and port, or null.
      */
     private static function liveServerSharedWith(string $host, int $port): ?string
     {
@@ -362,7 +362,7 @@ final class PostgresTestSchema
     {
         foreach (array_keys(self::MIGRATED_TABLES) as $version) {
             require_once __DIR__ . "/../../../core/dbmanager/migrations/{$version}.php";
-            $class = "Chevo\\Migrations\\{$version}";
+            $class = "Chim\\Migrations\\{$version}";
             $migration = new $class($connection, new NullLogger());
             $run = static function () use ($connection, $migration): void {
                 $migration->up(new Schema());

@@ -25,9 +25,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\Diary\DiaryConsentScope;
+use Chim\Managers\Diary\DiaryConsentScope;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;

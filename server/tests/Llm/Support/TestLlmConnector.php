@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm\Support;
+namespace Chim\Tests\Llm\Support;
 
-use Chevo\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\LlmConnector;
 
 final class TestLlmConnector extends LlmConnector
 {

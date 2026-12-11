@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts\Support;
+namespace Chim\Tests\Tts\Support;
 
-use Chevo\Core\Entities\System\TtsConnector;
+use Chim\Core\Entities\System\TtsConnector;
 
 final class TestTtsConnector extends TtsConnector
 {

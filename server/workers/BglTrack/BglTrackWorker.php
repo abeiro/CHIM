@@ -22,23 +22,23 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\BglTrack;
+namespace Chim\Workers\BglTrack;
 
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Lib\Logger;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\BglManager\BglEconomy;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Lib\Logger;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\BglManager\BglEconomy;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Closure;
 use DomainException;
 

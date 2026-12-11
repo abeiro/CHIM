@@ -22,10 +22,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\NpcRecentHistory;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);

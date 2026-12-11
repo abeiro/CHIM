@@ -1,6 +1,6 @@
 -- npc_biographies.sql: the factory NPC biographies of HerikaServer and their shipped
 -- translations, as rows of two session-local tables, pg_temp.npc_biographies and
--- pg_temp.npc_biography_translations. Reference data only: nothing in chevo reads it,
+-- pg_temp.npc_biography_translations. Reference data only: nothing in chim reads it,
 -- and loading it creates no permanent object. See npc_biographies.md.
 --
 -- Donor: Dwemer-Dynamics/HerikaServer commit 5fe38b770ac5f0c989d24ae2e2e24ac758e35351

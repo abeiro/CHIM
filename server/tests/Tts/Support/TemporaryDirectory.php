@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts\Support;
+namespace Chim\Tests\Tts\Support;
 
 final class TemporaryDirectory
 {
@@ -14,7 +14,7 @@ final class TemporaryDirectory
      */
     public static function create(): string
     {
-        $path = sys_get_temp_dir() . '/chevo-tts-test-' . bin2hex(random_bytes(6));
+        $path = sys_get_temp_dir() . '/chim-tts-test-' . bin2hex(random_bytes(6));
         mkdir($path, 0775, true);
 
         return $path;

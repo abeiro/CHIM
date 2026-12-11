@@ -1,16 +1,16 @@
 <?php
 
 /**
- * The PluginDatabase of one plugin: SQL on chevo's connection for its own tables.
+ * The PluginDatabase of one plugin: SQL on chim's connection for its own tables.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Managers\PluginManager\Api\PluginApi;
-use Chevo\Managers\PluginManager\Api\PluginDatabase;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\Api\PluginDatabase;
 use InvalidArgumentException;
 
 final class HostDatabase implements PluginDatabase

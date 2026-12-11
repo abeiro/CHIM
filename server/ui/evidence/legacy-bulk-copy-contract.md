@@ -40,7 +40,7 @@ legacy handler or supply bulk connector/core-field copying.
 ## Evidence and limits
 
 Five pinned source hashes and extracted-helper fixtures are retained under the
-external `chevo-web-bulk-copy-contract` artifact directory. Four checks passed in
+external `chim-web-bulk-copy-contract` artifact directory. Four checks passed in
 an isolated PHP process with a fake filesystem: only discovered model marker
 files are targeted and failed writes leave the helper's null return unchanged;
 PHP boolean true is serialized as false by the loose string comparison; string

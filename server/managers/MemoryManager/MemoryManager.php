@@ -37,19 +37,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MemoryManager;
+namespace Chim\Managers\MemoryManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClient;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
+use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;

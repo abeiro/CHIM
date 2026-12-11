@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Starts, stops and checks the two long-running chevo processes:
+# Starts, stops and checks the two long-running chim processes:
 #   notify-server     (bin/notify-server.php: WebSocket :8090, internal HTTP 127.0.0.1:8079)
 #   worker-supervisor (bin/worker-supervisor.php: background workers)
 #
-# Usage: chevo-services.sh start|stop|restart|status
-# Output of each process goes to $CHEVO_DIR/log/<name>.out
+# Usage: chim-services.sh start|stop|restart|status
+# Output of each process goes to $CHIM_DIR/log/<name>.out
 
 set -u
-CHEVO_DIR="${CHEVO_DIR:-/var/www/html/chevo}"
+CHIM_DIR="${CHIM_DIR:-/var/www/html/chim}"
 PHP="${PHP:-php}"
-RUN_DIR="${RUN_DIR:-$HOME/.chevo-services}"
+RUN_DIR="${RUN_DIR:-$HOME/.chim-services}"
 SERVICES=(notify-server worker-supervisor)
 
 mkdir -p "$RUN_DIR"
@@ -38,15 +38,15 @@ start_one() {
         echo "$name is already running outside this script (pid $(pgrep -f "bin/$name.php" | tr '\n' ' '))"
         return 0
     fi
-    cd "$CHEVO_DIR" || { echo "cannot cd to $CHEVO_DIR"; return 1; }
+    cd "$CHIM_DIR" || { echo "cannot cd to $CHIM_DIR"; return 1; }
     nohup "$PHP" "bin/$name.php" >>"log/$name.out" 2>&1 &
     echo $! >"$RUN_DIR/$name.pid"
     sleep 1
     if pid="$(pid_of "$name")"; then
-        echo "$name started (pid $pid), output in $CHEVO_DIR/log/$name.out"
+        echo "$name started (pid $pid), output in $CHIM_DIR/log/$name.out"
     else
-        echo "$name failed to start; last lines of $CHEVO_DIR/log/$name.out:"
-        tail -n 20 "$CHEVO_DIR/log/$name.out"
+        echo "$name failed to start; last lines of $CHIM_DIR/log/$name.out:"
+        tail -n 20 "$CHIM_DIR/log/$name.out"
         return 1
     fi
 }

@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Drivers\Llm\Response\SseDecoder;
+use Chim\Drivers\Llm\Response\SseDecoder;
 use PHPUnit\Framework\TestCase;
 
 final class SseDecoderTest extends TestCase

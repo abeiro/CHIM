@@ -22,18 +22,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Diary;
+namespace Chim\Managers\Diary;
 
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Closure;
 use DomainException;
 use InvalidArgumentException;
@@ -56,7 +56,7 @@ final class WaitDiaries
     /**
      * Creates the manager.
      *
-     * @param Closure(LlmConnector, \Chevo\Drivers\Llm\Logging\LlmRequestRecorder): \Chevo\Drivers\Llm\LLMWrapper|null $wrapperFor
+     * @param Closure(LlmConnector, \Chim\Drivers\Llm\Logging\LlmRequestRecorder): \Chim\Drivers\Llm\LLMWrapper|null $wrapperFor
      *        As for RequestedDiaries; tests pass scripted ones.
      */
     public function __construct(?Closure $wrapperFor = null)

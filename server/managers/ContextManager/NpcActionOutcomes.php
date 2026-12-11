@@ -18,11 +18,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ActionOfferCapture;
-use Chevo\Core\Entities\System\ActionReceipt;
-use Chevo\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\ActionOfferCapture;
+use Chim\Core\Entities\System\ActionReceipt;
+use Chim\Core\Entities\System\Playthrough;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -66,7 +66,7 @@ final class NpcActionOutcomes
                     ]
                     : [[], []]);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('NpcActionOutcomes', 'Reading recent action outcomes', $exception);
+            \Chim\Lib\SoftFailure::log('NpcActionOutcomes', 'Reading recent action outcomes', $exception);
             return [];
         }
         [$receipts, $unfulfilled] = is_array($outcome['result'] ?? null) ? $outcome['result'] : [[], []];

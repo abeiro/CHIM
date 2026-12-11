@@ -8,18 +8,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\ActionsManager\AcceptGiftAction;
-use Chevo\Managers\ActionsManager\ActionGroups;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DirectorSceneCatalog;
-use Chevo\Managers\ActionsManager\DirectorSceneScript;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Managers\ActionsManager\OpenInventoryAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\AcceptGiftAction;
+use Chim\Managers\ActionsManager\ActionGroups;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneScript;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\OpenInventoryAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use PHPUnit\Framework\TestCase;
 
 final class DirectorScenePlannerTest extends TestCase

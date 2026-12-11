@@ -8,9 +8,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 
 final class ActionCall
 {

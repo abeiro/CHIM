@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager\Normalizer;
+namespace Chim\Managers\ContextManager\Normalizer;
 
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
 use InvalidArgumentException;
 
 final class TimeSkipEventNormalizer implements ContextEventNormalizer

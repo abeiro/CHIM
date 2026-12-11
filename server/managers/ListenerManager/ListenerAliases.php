@@ -12,10 +12,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ListenerManager;
+namespace Chim\Managers\ListenerManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Profile;
 
 final class ListenerAliases
 {

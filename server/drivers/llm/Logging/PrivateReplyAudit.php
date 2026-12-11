@@ -21,12 +21,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Logging;
+namespace Chim\Drivers\Llm\Logging;
 
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMResponse;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMResponse;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use JsonException;
 use Throwable;
 

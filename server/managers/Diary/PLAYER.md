@@ -195,7 +195,7 @@ Handled by `api/v1/diary/player.php`. `api/index.php` answers these routes
 before the plugin host is built. Every route is `POST` with a JSON object
 of at most 512 bytes. It needs a strictly local request (`LocalAccess`
 without `REMOTE_USER`/`AUTH_TYPE`) and `SameOriginRequest` with
-`X-Chevo-Request: player-diary`. Refusals answer `{"error", "code"}` with
+`X-Chim-Request: player-diary`. Refusals answer `{"error", "code"}` with
 fixed text.
 
 | Route | Body | Answer |
@@ -225,7 +225,7 @@ The shared server code that admits a game's `time.skip` event calls, once,
 after the event is stored and outside any transaction:
 
 ```php
-(new \Chevo\Managers\Diary\PlayerDiaries())->afterTimeSkip(
+(new \Chim\Managers\Diary\PlayerDiaries())->afterTimeSkip(
     int $contextEventId,   // the stored core_context_event ID of the time.skip
     string $playthroughId, // the playthrough the event was checked against
     string $sessionId,     // the validated load session of that playthrough

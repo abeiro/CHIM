@@ -12,12 +12,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\DbManager\Dao\SoulgazeImageDAO;
-use Chevo\Drivers\Itt\ImagePreparation;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
+use Chim\Drivers\Itt\ImagePreparation;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

@@ -31,7 +31,7 @@ Stop/load, request correlation, delivery acknowledgment and recovery. No browser
 game command, invented session identity, legacy queue write or microphone capture
 is added while that decision is pending.
 
-Evidence: external `chevo-web-browser-speech-contract/results.json`, including
+Evidence: external `chim-web-browser-speech-contract/results.json`, including
 pinned SHA-256 hashes of all three donor files. No source handler was executed;
 no browser, microphone, provider, game or production service was used. Native
 contracts were inspected in current source. Independent review remains open.

@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BookManager;
+namespace Chim\Tests\BookManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Book;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\BookManager\BookManager;
-use Chevo\Managers\BookManager\BookReadInput;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Book;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\BookManager\BookManager;
+use Chim\Managers\BookManager\BookReadInput;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -41,7 +41,7 @@ final class BookManagerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0], ['name' => 'MyBooks.esp', 'compile_index' => 7]],

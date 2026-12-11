@@ -9,20 +9,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState;
+namespace Chim\Tests\SaveState;
 
-use Chevo\Core\DbManager\Dao\RelationshipBatchDAO;
-use Chevo\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chevo\Core\Entities\Relationships\RelationshipLoadRequest;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\System\NarratorBranches;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Core\Entities\System\Server;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
+use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\Server;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use PHPUnit\Framework\TestCase;
 
@@ -39,7 +39,7 @@ final class CoreEntityMappingTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->schema->connection->executeStatement(
             'INSERT INTO core_playthrough (playthrough_id, active, created_at, updated_at) VALUES (?, TRUE, NOW(), NOW())',

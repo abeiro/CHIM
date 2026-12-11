@@ -16,19 +16,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\DbManager\Dao\NpcPerceptionDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Dao\NpcPerceptionDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;

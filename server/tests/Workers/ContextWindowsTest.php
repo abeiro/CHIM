@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Workers\MemoryContext\ContextWindows;
+use Chim\Workers\MemoryContext\ContextWindows;
 use PHPUnit\Framework\TestCase;
 
 final class ContextWindowsTest extends TestCase

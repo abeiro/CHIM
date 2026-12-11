@@ -5,22 +5,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ContextManager\EventMonitor;
-use Chevo\Managers\ContextManager\EventTypeDefinition;
-use Chevo\Managers\ContextManager\EventTypeRegistry;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ContextManager\EventMonitor;
+use Chim\Managers\ContextManager\EventTypeDefinition;
+use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -43,7 +43,7 @@ final class EventSchemaTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]],

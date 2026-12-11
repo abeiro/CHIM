@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DecisionManager;
+namespace Chim\Managers\DecisionManager;
 
-use Chevo\Drivers\Llm\Response\TypedChoiceParser;
+use Chim\Drivers\Llm\Response\TypedChoiceParser;
 use Closure;
 use InvalidArgumentException;
 use JsonException;

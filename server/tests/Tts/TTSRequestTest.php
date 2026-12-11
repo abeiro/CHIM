@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

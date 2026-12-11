@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PluginEventDAO;
-use Chevo\Core\Entities\Base\AbstractPluginEvent;
+use Chim\Core\DbManager\Dao\PluginEventDAO;
+use Chim\Core\Entities\Base\AbstractPluginEvent;
 use DateTimeImmutable;
 
 class PluginEvent extends AbstractPluginEvent

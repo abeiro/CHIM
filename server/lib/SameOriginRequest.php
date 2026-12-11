@@ -7,19 +7,19 @@
  * program that can reach the server can still send matching headers. It
  * compares the browser's Origin (or else Referer) with the scheme, host and
  * port the request arrived on. The path is ignored, so installations below
- * a folder such as /chevo/ and LAN addresses work. Forwarded headers from
+ * a folder such as /chim/ and LAN addresses work. Forwarded headers from
  * proxies are not trusted, so a proxy that rewrites the host or the scheme
  * is not supported. A DNS rebinding attack, where another name resolves to
  * this server, is not detected either.
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 final class SameOriginRequest
 {
     // Header a page of this server adds; browsers never let another site add it without asking the server first.
-    public const MARKER_HEADER = 'X-Chevo-Request';
+    public const MARKER_HEADER = 'X-Chim-Request';
 
     /**
      * Returns whether the request carries the marker, is JSON and comes from a page with the server's own origin.
@@ -29,11 +29,11 @@ final class SameOriginRequest
      * as is the "null" origin of sandboxed pages and local files.
      *
      * @param array<string, mixed> $server The request's $_SERVER values.
-     * @param string $marker The value the page sends in X-Chevo-Request, such as "voice-preview".
+     * @param string $marker The value the page sends in X-Chim-Request, such as "voice-preview".
      */
     public static function check(array $server, string $marker): bool
     {
-        if (($server['HTTP_X_CHEVO_REQUEST'] ?? null) !== $marker) {
+        if (($server['HTTP_X_CHIM_REQUEST'] ?? null) !== $marker) {
             return false;
         }
         $contentType = strtolower(trim(explode(';', (string) ($server['CONTENT_TYPE'] ?? ''))[0]));

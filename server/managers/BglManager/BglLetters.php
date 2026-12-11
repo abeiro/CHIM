@@ -16,17 +16,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglLetter;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\BglLetter;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
 use DomainException;
 use InvalidArgumentException;
 

@@ -55,7 +55,7 @@ preview versus immediate persistence, revision/conflict handling, partial failur
 and typed output validation. A dynamic flag or shared model selector does not
 supply those consumers. This trace does not authorize a legacy file writer.
 
-External evidence: `chevo-web-dynamic-profile-contract/source-results.json`,
+External evidence: `chim-web-dynamic-profile-contract/source-results.json`,
 `batch-results.json` and `relationship-results.json`. Native source was inspected;
 browser, real generation/write, independent review and game acceptance remain
 open. No merge or deployment is included.

@@ -3,13 +3,13 @@
 /** Admits exact first-settled delivery proof from existing queued and context rows. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 
 final class RelationshipReceiptAdmission
 {

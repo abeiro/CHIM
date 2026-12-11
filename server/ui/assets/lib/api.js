@@ -1,8 +1,8 @@
 /**
- * ChimUi.api: JSON requests with the headers and error shapes the chevo pages already use.
+ * ChimUi.api: JSON requests with the headers and error shapes the chim pages already use.
  *
  * Every request: cache 'no-store' and Accept: application/json. With a body: Content-Type: application/json and the
- * body as JSON. With a purpose: X-Chevo-Request: <purpose> (the server's same-page marker for writes).
+ * body as JSON. With a purpose: X-Chim-Request: <purpose> (the server's same-page marker for writes).
  * An aborted request rethrows the AbortError unchanged, so callers can keep ignoring it by name.
  */
 (() => {
@@ -23,7 +23,7 @@
         try {
             response = await fetch(url, {
                 cache: 'no-store', signal: options.signal, method: options.method || 'GET',
-                headers: {Accept: 'application/json', ...(write ? {'Content-Type': 'application/json'} : {}), ...(options.purpose ? {'X-Chevo-Request': options.purpose} : {}), ...(options.headers || {})},
+                headers: {Accept: 'application/json', ...(write ? {'Content-Type': 'application/json'} : {}), ...(options.purpose ? {'X-Chim-Request': options.purpose} : {}), ...(options.headers || {})},
                 ...(write ? {body: JSON.stringify(options.body)} : {}),
             });
         } catch (error) {

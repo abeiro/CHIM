@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The read-only tools of the distro assistant: DwemerDistro state, chevo settings, connectors and logs.
+ * The read-only tools of the distro assistant: DwemerDistro state, chim settings, connectors and logs.
  *
  * Every tool validates its own arguments against an allowlist and returns
  * {summary, text}: a short line for the transcript and redacted, clipped data for the model. Nothing
@@ -10,15 +10,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\SttConnector;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Lib\LogRedactor;
-use Chevo\Lib\ServerBuild;
-use Chevo\Lib\ServerLogTools;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Lib\LogRedactor;
+use Chim\Lib\ServerBuild;
+use Chim\Lib\ServerLogTools;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 
 final class AssistantTools
@@ -33,18 +33,18 @@ final class AssistantTools
     public static function definitions(): array
     {
         return [
-            'distro_status' => ['description' => 'DwemerDistro summary: installed servers, branches, services and their state.', 'args' => ['product' => 'optional: herika, stobe, dialectic, lorkhan or reign (CHIM 4 itself: chevo_server)']],
+            'distro_status' => ['description' => 'DwemerDistro summary: installed servers, branches, services and their state.', 'args' => ['product' => 'optional: herika, stobe, dialectic, lorkhan or reign (CHIM 4 itself: chim_server)']],
             'distro_health' => ['description' => 'Health checks of the distro or one server (ports, processes, database).', 'args' => ['product' => 'optional server id']],
             'distro_inventory' => ['description' => 'Installed components (TTS, STT, LLM helpers, MCP) with versions and ports.', 'args' => []],
             'service_list' => ['description' => 'Services the distro can report on, with their verbs.', 'args' => []],
             'service_status' => ['description' => 'Live state of one service (process, ports).', 'args' => ['service' => 'service id from service_list']],
             'distro_logs' => ['description' => 'Recent lines of a server, apache or postgres log, optionally filtered.', 'args' => ['source' => 'server id, apache or postgres', 'lines' => '1-200, default 60', 'query' => 'optional plain text filter']],
             'operation_targets' => ['description' => 'What the assistant could change in the distro (restart/start/stop/update targets) and what is unsupported.', 'args' => []],
-            'chevo_settings' => ['description' => 'CHIM 4 server settings that matter for support: models per task, NPC/player TTS, STT, open mic, assistant settings.', 'args' => []],
-            'chevo_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model and endpoint host (never keys).', 'args' => ['kind' => 'llm, tts or stt']],
-            'chevo_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
+            'chim_settings' => ['description' => 'CHIM 4 server settings that matter for support: models per task, NPC/player TTS, STT, open mic, assistant settings.', 'args' => []],
+            'chim_connectors' => ['description' => 'Saved connectors of one kind with id, label, driver, model and endpoint host (never keys).', 'args' => ['kind' => 'llm, tts or stt']],
+            'chim_server' => ['description' => 'CHIM 4 server version and protocol.', 'args' => []],
             'server_logs' => ['description' => 'CHIM 4 server log tools: overview, read_log {log, lines, query}, trace_id {id}, recent_llm_requests, llm_request {id}.', 'args' => ['tool' => 'one of overview, read_log, trace_id, recent_llm_requests, llm_request', 'args' => 'object of that tool\'s arguments']],
-            'chevo_pages' => ['description' => 'Where things are in the CHIM 4 web UI, to point the user at the right page.', 'args' => []],
+            'chim_pages' => ['description' => 'Where things are in the CHIM 4 web UI, to point the user at the right page.', 'args' => []],
         ];
     }
 
@@ -65,11 +65,11 @@ final class AssistantTools
             'service_status' => self::distro('service', ['status', self::serviceId($args['service'] ?? null)], 'service ' . self::serviceId($args['service'] ?? null)),
             'distro_logs' => self::logs($args),
             'operation_targets' => self::targets(),
-            'chevo_settings' => self::settings(),
-            'chevo_connectors' => self::connectors($args['kind'] ?? null),
-            'chevo_server' => ['summary' => 'CHIM 4 server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
+            'chim_settings' => self::settings(),
+            'chim_connectors' => self::connectors($args['kind'] ?? null),
+            'chim_server' => ['summary' => 'CHIM 4 server version', 'text' => json_encode(ServerBuild::healthFields()['server'] ?? [], JSON_UNESCAPED_SLASHES) ?: '{}'],
             'server_logs' => self::serverLogs($args),
-            'chevo_pages' => ['summary' => 'Page map', 'text' => self::pages()],
+            'chim_pages' => ['summary' => 'Page map', 'text' => self::pages()],
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
     }
@@ -146,7 +146,7 @@ final class AssistantTools
     }
 
     /**
-     * Summarizes the support-relevant chevo settings with connector labels, never keys.
+     * Summarizes the support-relevant chim settings with connector labels, never keys.
      *
      * @return array{summary: string, text: string}
      */
@@ -167,7 +167,7 @@ final class AssistantTools
         return ['summary' => 'CHIM 4 settings', 'text' => DistroCli::forModel([
             'settings' => $values,
             'assistant' => $assistant + ['effective_connector' => $assistantConnector],
-            'note' => 'Connector values are connector ids; use chevo_connectors to see their labels.',
+            'note' => 'Connector values are connector ids; use chim_connectors to see their labels.',
         ])];
     }
 
@@ -242,8 +242,8 @@ final class AssistantTools
         if ($product === null || $product === '') {
             return [];
         }
-        // chevo is not a Core status product (its logs are); it reports through chevo_server instead.
-        if (!is_string($product) || $product === 'chevo' || !in_array($product, DistroCli::PRODUCTS, true)) {
+        // chim is not a Core status product (its logs are); it reports through chim_server instead.
+        if (!is_string($product) || $product === 'chim' || !in_array($product, DistroCli::PRODUCTS, true)) {
             throw new InvalidArgumentException('product must be one of ' . implode(', ', DistroCli::PRODUCTS) . '.');
         }
 
@@ -272,7 +272,7 @@ Configuration: LLM Connectors, TTS Connectors, STT Connectors, ITT Connectors, A
 Roleplay: NPCs, Narration, Quests, Oghma, Background Life, Events, Memories.
 Control Panel: Server Logs, Request Logs, Response Queue, Cost Breakdown, Playthrough Management, Database.
 TTS Studio: voices and local TTS services.
-Server status and migrations: /chevo/?status
+Server status and migrations: /chim/?status
 DwemerDistro launcher (Windows): starts, stops and updates the distro and its services; LOGS > Generate Distro Debugging Logs for support.
 The assistant panel (bubble at the bottom right of every page) has its own settings: name, model, in-game voice.
 TEXT;

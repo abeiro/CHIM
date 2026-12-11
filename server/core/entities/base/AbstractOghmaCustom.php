@@ -21,13 +21,13 @@
  *
  * The retired race, faction, always-include and version columns were dropped
  * by Version20261210010000; any values they held are kept in
- * chevo_retired_20261209.core_oghma_custom_columns.
+ * chim_retired_20261209.core_oghma_custom_columns.
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
 use DateTimeImmutable;
 use Doctrine\DBAL\Schema\DefaultExpression\CurrentTimestamp;
 use Doctrine\ORM\Mapping as ORM;

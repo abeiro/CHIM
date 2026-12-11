@@ -11,9 +11,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
 
 final class SaveLabel
 {

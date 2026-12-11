@@ -7,17 +7,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\DbManager\Editor\GlobalConnectorTest;
-use Chevo\Core\Entities\Base\AbstractNpcCustom;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\Llm\Support\FakeTransport;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\DbManager\Editor\GlobalConnectorTest;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\Llm\Support\FakeTransport;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -49,7 +49,7 @@ final class GlobalConnectorTestDiagnosticTest extends TestCase
             EntityCatalog::names()
         );
         $classes[] = $entityManager->getClassMetadata(AbstractNpcCustom::class);
-        $classes[] = $entityManager->getClassMetadata(\Chevo\Core\Entities\Base\AbstractConfigSetting::class);
+        $classes[] = $entityManager->getClassMetadata(\Chim\Core\Entities\Base\AbstractConfigSetting::class);
         (new SchemaTool($entityManager))->createSchema($classes);
         Database::bootWith($entityManager);
         $this->editor = new EntityEditor($entityManager);

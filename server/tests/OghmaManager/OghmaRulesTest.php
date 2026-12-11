@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\OghmaManager;
+namespace Chim\Tests\OghmaManager;
 
-use Chevo\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\OghmaManager\OghmaRules;
 use PHPUnit\Framework\TestCase;
 
 final class OghmaRulesTest extends TestCase

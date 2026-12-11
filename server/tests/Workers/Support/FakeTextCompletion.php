@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers\Support;
+namespace Chim\Tests\Workers\Support;
 
-use Chevo\Workers\TextCompletion;
+use Chim\Workers\TextCompletion;
 use Closure;
 use RuntimeException;
 

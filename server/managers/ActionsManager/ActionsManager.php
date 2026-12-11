@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
 final class ActionsManager implements ActionsManagerInterface
 {

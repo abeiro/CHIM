@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\VersionConstraint;
+use Chim\Managers\PluginManager\VersionConstraint;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

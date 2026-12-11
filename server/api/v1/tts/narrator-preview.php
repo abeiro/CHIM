@@ -11,10 +11,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\Narrator\NarratorVoicePreview;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\Narrator\NarratorVoicePreview;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -61,7 +61,7 @@ function handleNarratorVoicePreview(string $method): void
     try {
         Database::boot();
         $settings = NarratorVoicePreview::savedSettings($request['playthrough_id'], $request['narrator_id']);
-        $preview = new NarratorVoicePreview(new \Chevo\Managers\CharacterManager\VoicePreview(timeouts: [4.0, 18.0, 24.0]));
+        $preview = new NarratorVoicePreview(new \Chim\Managers\CharacterManager\VoicePreview(timeouts: [4.0, 18.0, 24.0]));
         if ($method === 'GET') {
             sendJsonResponse(200, $preview->describe($settings['profile_id'], $settings['voice']));
             return;

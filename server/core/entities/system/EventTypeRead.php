@@ -3,9 +3,9 @@
 /** Validates the required timeline and bounded event-type page. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\EventTypeReadDAO;
+use Chim\Core\DbManager\Dao\EventTypeReadDAO;
 use InvalidArgumentException;
 
 final class EventTypeRead

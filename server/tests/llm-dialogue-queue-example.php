@@ -17,17 +17,17 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Llm\StreamResult;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Core\DbManager\Database;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\StreamResult;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 
 require __DIR__ . '/../vendor/autoload.php';
 

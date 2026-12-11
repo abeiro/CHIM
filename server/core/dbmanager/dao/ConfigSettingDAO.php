@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -112,7 +112,7 @@ final class ConfigSettingDAO
         }
         if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
             $connection->executeStatement(
-                "SELECT pg_advisory_xact_lock(hashtext('chevo.config'), hashtext(CAST(:key AS text)))",
+                "SELECT pg_advisory_xact_lock(hashtext('chim.config'), hashtext(CAST(:key AS text)))",
                 ['key' => $key]
             );
         }
@@ -179,7 +179,7 @@ final class ConfigSettingDAO
         sort($sorted);
         foreach ($postgres ? $sorted : [] as $key) {
             $connection->executeStatement(
-                "SELECT pg_advisory_xact_lock_shared(hashtext('chevo.config'), hashtext(CAST(:key AS text)))",
+                "SELECT pg_advisory_xact_lock_shared(hashtext('chim.config'), hashtext(CAST(:key AS text)))",
                 ['key' => $key]
             );
         }
@@ -195,7 +195,7 @@ final class ConfigSettingDAO
         $locked = $locked && $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
         if ($locked) {
             $connection->executeStatement(
-                "SELECT pg_advisory_xact_lock_shared(hashtext('chevo.config'), hashtext(CAST(:key AS text)))",
+                "SELECT pg_advisory_xact_lock_shared(hashtext('chim.config'), hashtext(CAST(:key AS text)))",
                 ['key' => $key]
             );
         }

@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Tests\Llm\Support\FakeTransport;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Tests\Llm\Support\FakeTransport;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use PHPUnit\Framework\TestCase;
 
 final class JevDecisionLogTest extends TestCase

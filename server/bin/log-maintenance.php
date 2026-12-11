@@ -11,13 +11,13 @@
  * MAX_BATCHES batches of BATCH_SIZE rows go per run, so a first run on a large
  * table catches up over several days instead of holding the database. Prints
  * the result as JSON. The rotation of the runtime text logs is logrotate's job
- * (examples/services/chevo-logrotate).
+ * (examples/services/chim-logrotate).
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\LlmRequestLogDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Dao\LlmRequestLogDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
 
 require __DIR__ . '/../vendor/autoload.php';
 

@@ -115,14 +115,14 @@
     color: rgb(242, 124, 17);
     box-shadow: 0 4px 8px rgba(242, 124, 17, 0.2);
 }
-/* chevo: the hidden radio keeps keyboard focus, so its chip shows it. */
+/* chim: the hidden radio keeps keyboard focus, so its chip shows it. */
 .action-catalog-page .filter-chip-row input[type="radio"]:focus-visible + label { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; }
 .action-catalog-page .filter-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-left: auto; }
 .action-catalog-page .action-button.secondary { background: linear-gradient(180deg, rgba(42, 42, 42, 0.86), rgba(34, 34, 34, 0.94)); border: 1px solid #3a3a3a; color: #f8f9fa; }
 .action-catalog-page .action-button.secondary:hover { background: linear-gradient(180deg, rgba(58, 58, 58, 0.9), rgba(48, 48, 48, 1)); border-color: rgba(242, 124, 17, 0.3); color: rgb(242, 124, 17); }
 .action-catalog-page .action-button:focus-visible, .action-catalog-page .action-modal-close:focus-visible { outline: 2px solid rgba(242, 124, 17, 0.7); outline-offset: 2px; }
 
-/* chevo: plugin inventory states the donor has no equivalent for (unavailable, none declared, unreadable). */
+/* chim: plugin inventory states the donor has no equivalent for (unavailable, none declared, unreadable). */
 .action-catalog-page .ac-notice { padding: 10px 14px; border: 1px solid rgba(216, 165, 76, 0.35); border-radius: 10px; background: rgba(98, 73, 27, 0.18); color: #e8dcc4; }
 .action-catalog-page .ac-notice p { margin: 0 0 4px; }
 .action-catalog-page .ac-notice p:last-child { margin-bottom: 0; }
@@ -260,7 +260,7 @@
 .action-catalog-page .advanced-details-body .advanced-status-list { margin-bottom: 14px; }
 .action-catalog-page .danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 18px; border-color: rgba(220, 110, 110, 0.42); background: rgba(96, 32, 32, 0.18); }
 .action-catalog-page .danger-zone h4 { color: #ffb3b3; margin-bottom: 5px; }
-/* chevo: read-only fact lists and bullet points inside the details sections. */
+/* chim: read-only fact lists and bullet points inside the details sections. */
 .action-catalog-page .ac-section-text { margin: 0; color: #d0d6df; line-height: 1.45; }
 .action-catalog-page .ac-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
 .action-catalog-page .ac-facts dt { color: #e4e9f2; font-weight: 650; }
@@ -270,10 +270,10 @@
 .action-catalog-page .advanced-section code { color: #d7dfed; overflow-wrap: anywhere; }
 .action-catalog-page .ac-footnote { margin: 8px 0 0; color: #9aa7bd; font-size: 0.85em; }
 
-/* chevo: author display rules (status pills, stacked rows) would otherwise beat the hidden attribute. */
+/* chim: author display rules (status pills, stacked rows) would otherwise beat the hidden attribute. */
 .action-catalog-page [hidden] { display: none !important; }
 
-/* chevo: the bounded metadata editor inside Details, from the donor's advanced-field inputs and Save bar. */
+/* chim: the bounded metadata editor inside Details, from the donor's advanced-field inputs and Save bar. */
 .action-catalog-page .ac-meta-form { display: grid; gap: 12px; margin-top: 12px; }
 .action-catalog-page .ac-meta-status { margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #3a3a3a; color: #d2b078; }
 .action-catalog-page .ac-meta-status.is-error { color: #ffd0d0; border-color: rgba(220, 110, 110, 0.45); background: rgba(96, 32, 32, 0.25); }
@@ -341,7 +341,7 @@
 .action-catalog-page .ac-close-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 24px; border-bottom: 1px solid rgba(220, 110, 110, 0.45); background: rgba(96, 32, 32, 0.3); color: #ffd0d0; }
 .action-catalog-page .ac-close-guard p { margin: 0; }
 
-/* chevo: Offer Preview, one NPC's metadata gates and a recorded turn's offer. Built from the donor cards, inputs and pills. */
+/* chim: Offer Preview, one NPC's metadata gates and a recorded turn's offer. Built from the donor cards, inputs and pills. */
 .action-catalog-page .ac-preview { margin-bottom: 12px; padding: 16px; }
 .action-catalog-page .ac-preview .ac-how { margin-bottom: 12px; }
 .action-catalog-page .ac-preview-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px 18px; align-items: start; }
@@ -407,7 +407,7 @@
 .action-catalog-page .ac-preview-table .ac-meta-note { margin: 4px 0 0; }
 .action-catalog-page .ac-preview-table .ac-preview-open { text-align: right; white-space: nowrap; }
 
-/* chevo: Interact Recipes, the stock recipe list and its editor. Built from the Offer Preview table and the metadata editor. */
+/* chim: Interact Recipes, the stock recipe list and its editor. Built from the Offer Preview table and the metadata editor. */
 .action-catalog-page .ac-recipes { margin-bottom: 12px; padding: 16px; }
 .action-catalog-page .ac-recipes .ac-how { margin-bottom: 12px; }
 .action-catalog-page .ac-recipes > .ac-meta-buttons { margin-bottom: 10px; }

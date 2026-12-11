@@ -9,14 +9,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Drivers;
+namespace Chim\Drivers\Tts\Drivers;
 
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Http\TTSHttpRequest;
-use Chevo\Drivers\Tts\TTSJob;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Http\TTSHttpRequest;
+use Chim\Drivers\Tts\TTSJob;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Lib\Logger;
 
 final class InworldDriver extends AbstractHttpTtsDriver
 {

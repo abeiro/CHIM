@@ -27,14 +27,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaArticle;
-use Chevo\Core\Entities\System\OghmaAudit;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\OghmaSubject;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\OghmaArticle;
+use Chim\Core\Entities\System\OghmaAudit;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use RuntimeException;
 

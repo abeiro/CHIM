@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

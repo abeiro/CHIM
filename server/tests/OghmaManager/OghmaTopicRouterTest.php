@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\OghmaManager;
+namespace Chim\Tests\OghmaManager;
 
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\OghmaManager\OghmaRules;
-use Chevo\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\OghmaManager\OghmaTopicRouter;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

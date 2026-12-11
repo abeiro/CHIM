@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Drivers\InworldDriver;
-use Chevo\Drivers\Tts\Drivers\PocketTtsDriver;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Http\CurlTtsTransport;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Drivers\Tts\Drivers\InworldDriver;
+use Chim\Drivers\Tts\Drivers\PocketTtsDriver;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Http\CurlTtsTransport;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

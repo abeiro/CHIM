@@ -10,11 +10,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\CombatBarkDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractCombatBark;
+use Chim\Core\DbManager\Dao\CombatBarkDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractCombatBark;
 use DateTimeImmutable;
 
 final class CombatBark extends AbstractCombatBark

@@ -16,12 +16,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\WorldManager;
+namespace Chim\Managers\WorldManager;
 
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 final class CrosshairDescription
 {

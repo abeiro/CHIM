@@ -14,11 +14,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReferenceResolver;
+namespace Chim\Managers\ReferenceResolver;
 
-use Chevo\Core\Entities\System\GameFile;
-use Chevo\Lib\Logger;
-use Chevo\Managers\LocationManager\LocationReferenceResolver;
+use Chim\Core\Entities\System\GameFile;
+use Chim\Lib\Logger;
+use Chim\Managers\LocationManager\LocationReferenceResolver;
 use InvalidArgumentException;
 
 final class RuntimeReferenceResolver

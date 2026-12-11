@@ -4,7 +4,7 @@ Doctrine Installation
 These steps install and validate Doctrine ORM for CHIM Evolution. Run all
 commands from the project root:
 
-    cd /var/www/html/chevo
+    cd /var/www/html/chim
 
 
 1. Requirements
@@ -76,7 +76,7 @@ current local installation.
 
 Entities use the Composer PSR-4 namespace prefix:
 
-    Chevo\Core\Entities
+    Chim\Core\Entities
 
 The namespace prefix maps to:
 
@@ -132,7 +132,7 @@ Entities can be loaded after including Composer's autoloader:
 
     require __DIR__ . '/vendor/autoload.php';
 
-    $server = new \Chevo\Core\Entities\Base\AbstractServer('1.0.0', 'Release Name');
+    $server = new \Chim\Core\Entities\Base\AbstractServer('1.0.0', 'Release Name');
 
 
 5. Validate the installation
@@ -149,12 +149,12 @@ Validate the entity syntax:
 
 Verify that Composer can load the entity:
 
-    php -r "require 'vendor/autoload.php'; new \Chevo\Core\Entities\Base\AbstractServer('1.0.0', 'Test'); echo 'Entity loaded';"
+    php -r "require 'vendor/autoload.php'; new \Chim\Core\Entities\Base\AbstractServer('1.0.0', 'Test'); echo 'Entity loaded';"
 
 The database health endpoint also verifies that the PostgreSQL connection
 configuration is usable:
 
-    curl http://localhost/chevo/api/v1/health/db
+    curl http://localhost/chim/api/v1/health/db
 
 
 6. Doctrine metadata
@@ -189,7 +189,7 @@ core_server. Run that migration with Apache, the workers and notify-server
 stopped, after a pg_dump. To go back to an older build, first stop the same
 processes and undo it (or restore the dump), then start the older build:
 
-    vendor/bin/doctrine-migrations execute 'Chevo\Migrations\Version20261115090000' --down \
+    vendor/bin/doctrine-migrations execute 'Chim\Migrations\Version20261115090000' --down \
         --configuration=core/dbmanager/migrations.php \
         --db-configuration=core/dbmanager/migrations-db.php
 

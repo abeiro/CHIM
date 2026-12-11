@@ -1,6 +1,6 @@
 # AssistantManager: the distro assistant
 
-One assistant brain for two front ends: the bubble and chat panel at the bottom right of every chevo page, and an
+One assistant brain for two front ends: the bubble and chat panel at the bottom right of every chim page, and an
 in-game target in CHIM 4 (typed in Prisma or spoken with push-to-talk, answered with TTS). It answers questions about
 the user's DwemerDistro install and CHIM 4 settings, and prepares changes the user approves on a card.
 
@@ -10,9 +10,9 @@ the user's DwemerDistro install and CHIM 4 settings, and prepares changes the us
 |---|---|
 | `AssistantService.php` | One turn: a bounded loop (6 rounds) where the model answers one JSON object: `{"tool"}` to read, `{"propose"}` to prepare one change, or `{"answer", "spoken"?}`. Tool data is passed as untrusted text inside `<<< >>>`. An answer that claims a change was made, or announces a proposal it did not make, is sent back once. |
 | `AssistantRunner.php` | Accepts a line (switches, rate limits 20 web / 10 game turns per 10 min, one open turn per conversation) and runs it under one installation-wide advisory lock with the assistant connector. |
-| `AssistantTools.php` | Read tools: `ddistro status/health/inventory/service/logs --json`, Core operation targets, chevo settings (ids, never keys), connectors (id, label, driver, model, host), server log tools, the page map. |
-| `AssistantProposals.php` | The only path to a change. Kinds: `distro_operation` (restart/start/stop/update through Core's typed operations; stop and update need the target typed to confirm; stopping apache, PostgreSQL or chevo is refused) and `chevo_setting` (an allowlist of 12 settings). Cards expire after 90 s; approve needs the id, the plan hash and the confirmation; compare-and-swap; every step audited; undo is a new card. |
-| `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chevo.token` (root:www-data 0640). Without it, distro changes are unavailable and the widget says Read-only. |
+| `AssistantTools.php` | Read tools: `ddistro status/health/inventory/service/logs --json`, Core operation targets, chim settings (ids, never keys), connectors (id, label, driver, model, host), server log tools, the page map. |
+| `AssistantProposals.php` | The only path to a change. Kinds: `distro_operation` (restart/start/stop/update through Core's typed operations; stop and update need the target typed to confirm; stopping apache, PostgreSQL or chim is refused) and `chim_setting` (an allowlist of 12 settings). Cards expire after 90 s; approve needs the id, the plan hash and the confirmation; compare-and-swap; every step audited; undo is a new card. |
+| `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, distro changes are unavailable and the widget says Read-only. |
 | `DistroCli.php` | Runs only the any-user `ddistro` reads, without a shell, with a timeout and an output cap, and redacts the result. |
 | `AssistantSettings.php` | `assistant.*` settings (enabled, in_game, name, connector_id, tts_connector_id, voice), not published to the generic settings pages. `cache/assistant-public.json` carries `{enabled, in_game, name}` for `/api/v1/health` without opening the database. |
 | `AssistantAudio.php` | In-game speech, private like narrator audio (0700 directory, random tokens, 600 s, 4 MB). |
@@ -25,7 +25,7 @@ diaries, events or narrator checkpoints.
 ## Routes
 
 Web (`api/v1/assistant/web.php`, before the plugin host): `LocalAccess` on every method, `SameOriginRequest` with
-`X-Chevo-Request: assistant` and a declared body of at most 16 KiB on every POST.
+`X-Chim-Request: assistant` and a declared body of at most 16 KiB on every POST.
 `GET status`, `POST settings`, `GET|POST conversations`, `GET conversations/{id}?after=N`,
 `POST conversations/{id}/messages|archive`, `POST turns/{id}/cancel`, `GET proposals/{id}`,
 `POST proposals/{id}/decide|undo`, `GET audit`. A turn and an approved change answer 202 and finish after the response.

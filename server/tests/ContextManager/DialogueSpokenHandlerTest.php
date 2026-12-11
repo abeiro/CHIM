@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ContextManager\DialogueSpokenHandler;
-use Chevo\Managers\ContextManager\SpeechConfirmation;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\DialogueSpokenHandler;
+use Chim\Managers\ContextManager\SpeechConfirmation;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -38,7 +38,7 @@ final class DialogueSpokenHandlerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]],

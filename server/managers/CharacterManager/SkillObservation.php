@@ -3,11 +3,11 @@
 // Validates private NPC skill readings and formats them for the answering NPC.
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceField;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 use stdClass;
 

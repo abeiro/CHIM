@@ -17,23 +17,23 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcDynamicBiography;
-use Chevo\Core\Entities\System\NpcProfileRevision;
-use Chevo\Core\Entities\System\NpcProfileValues;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Workers\LlmTextCompletion;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcDynamicBiography;
+use Chim\Core\Entities\System\NpcProfileRevision;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Workers\LlmTextCompletion;
+use Chim\Workers\TextCompletion;
 use Closure;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use DomainException;

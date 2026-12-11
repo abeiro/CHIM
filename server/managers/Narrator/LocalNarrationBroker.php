@@ -76,7 +76,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
 use Closure;
 use DomainException;
@@ -667,7 +667,7 @@ final class LocalNarrationBroker
      */
     private function signature(string $witness, string $expires): string
     {
-        $mac = hash_hmac('sha256', "chevo-narration-proof-v1\n{$witness}\n{$expires}", $this->daemonSecret, true);
+        $mac = hash_hmac('sha256', "chim-narration-proof-v1\n{$witness}\n{$expires}", $this->daemonSecret, true);
 
         return rtrim(strtr(base64_encode($mac), '+/', '-_'), '=');
     }

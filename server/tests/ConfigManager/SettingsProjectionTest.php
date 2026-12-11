@@ -2,26 +2,26 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\ConfigManager;
+namespace Chim\Tests\ConfigManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractIttConnector;
-use Chevo\Core\Entities\Base\AbstractLlmConnector;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\Base\AbstractNpcHistory;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRule;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractSttConnector;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ConfigManager\SettingsMigration;
-use Chevo\Managers\ConfigManager\SettingsProjection;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractIttConnector;
+use Chim\Core\Entities\Base\AbstractLlmConnector;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\Base\AbstractNpcHistory;
+use Chim\Core\Entities\Base\AbstractNpcProfileRule;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractSttConnector;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\SettingsMigration;
+use Chim\Managers\ConfigManager\SettingsProjection;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

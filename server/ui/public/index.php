@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Lib\DashboardGlobalKeys;
-use Chevo\Managers\PluginManager\Api\PluginWebRequest;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginWebFolder;
+use Chim\Lib\DashboardGlobalKeys;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginWebFolder;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Exception\HttpNotFoundException;
@@ -222,7 +222,7 @@ $editorPage = ['template' => 'app.twig', 'loader' => 'npcDiary'];
 // The data a page reads while it renders, by name. Each gets the request and the route facts the page was chosen
 // with, and returns the template variables it sets plus no_store when its result must not be cached. A loader that
 // does not apply to this URL (another tab of the same page) returns no variables.
-$localBrowser = static fn (): bool => \Chevo\Lib\LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]));
+$localBrowser = static fn (): bool => \Chim\Lib\LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]));
 $dataLoaders = [
     // CHIM Diaries: offered only to a browser on this machine (as the narration bridge) and only for the active
     // playthrough's current load; an earlier playthrough (any ?playthrough=) never opens the database here.
@@ -233,8 +233,8 @@ $dataLoaders = [
         $requestedDiary = ['local' => $localBrowser()];
         if ($requestedDiary['local']) {
             try {
-                \Chevo\Core\DbManager\Database::boot();
-                $activeSession = \Chevo\Core\Entities\System\Playthrough::findActiveSession();
+                \Chim\Core\DbManager\Database::boot();
+                $activeSession = \Chim\Core\Entities\System\Playthrough::findActiveSession();
                 $requestedDiary['playthrough_id'] = $activeSession['playthrough_id'] ?? null;
                 $requestedDiary['session_id'] = $activeSession['session_id'] ?? null;
             } catch (\Throwable) {
@@ -242,7 +242,7 @@ $dataLoaders = [
                 $requestedDiary['unavailable'] = true;
             }
             // Production capability: this build writes after_wait/after_sleep entries, so the panel lists them too.
-            $requestedDiary['include_automatic'] = \Chevo\Lib\ServerBuild::TIME_SKIP_NEARBY === true;
+            $requestedDiary['include_automatic'] = \Chim\Lib\ServerBuild::TIME_SKIP_NEARBY === true;
         }
         return ['vars' => ['requested_diary' => $requestedDiary]];
     },
@@ -253,10 +253,10 @@ $dataLoaders = [
         $playerDiary = ['state' => 'remote'];
         $playerName = '';
         if ($localBrowser()) {
-            $playerName = \Chevo\Lib\PlayerName::configured();
+            $playerName = \Chim\Lib\PlayerName::configured();
             try {
-                \Chevo\Core\DbManager\Database::boot();
-                $activeSession = \Chevo\Core\Entities\System\Playthrough::findActiveSession();
+                \Chim\Core\DbManager\Database::boot();
+                $activeSession = \Chim\Core\Entities\System\Playthrough::findActiveSession();
                 $playerDiary['playthrough_id'] = $activeSession['playthrough_id'] ?? null;
                 $playerDiary['session_id'] = $activeSession['session_id'] ?? null;
                 $playerDiary['state'] = $playerDiary['playthrough_id'] !== null && $playerDiary['session_id'] !== null ? 'local-active' : 'inactive';
@@ -274,8 +274,8 @@ $dataLoaders = [
         }
         $audioCache = ['state' => 'remote'];
         if ($localBrowser()) {
-            $audioCache = \Chevo\Drivers\Tts\Storage\AudioCacheInventory::scan(
-                \Chevo\Drivers\Tts\Storage\AudioCache::getDefaultDirectory()
+            $audioCache = \Chim\Drivers\Tts\Storage\AudioCacheInventory::scan(
+                \Chim\Drivers\Tts\Storage\AudioCache::getDefaultDirectory()
             );
         }
         return ['vars' => ['audio_cache' => $audioCache], 'no_store' => true];
@@ -288,8 +288,8 @@ $dataLoaders = [
         $npcDiary = ['state' => 'remote'];
         if ($localBrowser()) {
             try {
-                \Chevo\Core\DbManager\Database::boot();
-                $activeSession = \Chevo\Core\Entities\System\Playthrough::findActiveSession();
+                \Chim\Core\DbManager\Database::boot();
+                $activeSession = \Chim\Core\Entities\System\Playthrough::findActiveSession();
                 $npcDiary = ['state' => 'inactive'];
                 if (isset($activeSession['playthrough_id'], $activeSession['session_id'])) {
                     $npcDiary = [
@@ -303,7 +303,7 @@ $dataLoaders = [
             }
         }
         // Production capability: this build reads and writes the nearby_wait and nearby_sleep consent scopes.
-        $npcDiary['time_skip_nearby'] = \Chevo\Lib\ServerBuild::TIME_SKIP_NEARBY === true;
+        $npcDiary['time_skip_nearby'] = \Chim\Lib\ServerBuild::TIME_SKIP_NEARBY === true;
         return ['vars' => ['npc_diary' => $npcDiary], 'no_store' => true];
     },
     // Animations (World & Behavior): one bounded read of the global gesture catalog, only for this page. The page is
@@ -312,8 +312,8 @@ $dataLoaders = [
     'gestureCatalog' => static function (): array {
         $gestureCatalog = ['state' => 'unavailable', 'cues' => [], 'totals' => [], 'capped' => false];
         try {
-            \Chevo\Core\DbManager\Database::boot();
-            $variants = \Chevo\Core\Entities\System\GestureVariant::all();
+            \Chim\Core\DbManager\Database::boot();
+            $variants = \Chim\Core\Entities\System\GestureVariant::all();
             $cues = [];
             $totals = ['cues' => 0, 'variants' => count($variants), 'offered' => 0, 'editor_id' => 0, 'event_only' => 0,
                 'equivalent' => 0, 'absent' => 0, 'qualified' => 0, 'enabled' => 0, 'playable' => 0, 'chosen' => 0];
@@ -340,14 +340,14 @@ $dataLoaders = [
                 ];
                 $cues[$cue] ??= ['key' => $cue, 'category' => null, 'offered' => false, 'variants' => []];
                 if ($row['can_enable']) {
-                    $cues[$cue]['category'] = \Chevo\Managers\DialogueManager\ResolvedGesture::categoryLabel($cue);
+                    $cues[$cue]['category'] = \Chim\Managers\DialogueManager\ResolvedGesture::categoryLabel($cue);
                 }
                 $cues[$cue]['offered'] = $cues[$cue]['offered'] || $row['playable'];
                 $cues[$cue]['variants'][] = $row;
                 if (isset($totals[$match])) {
                     $totals[$match]++;
                 }
-                $totals['qualified'] += $status === \Chevo\Core\Entities\System\GestureVariant::STATUS_QUALIFIED ? 1 : 0;
+                $totals['qualified'] += $status === \Chim\Core\Entities\System\GestureVariant::STATUS_QUALIFIED ? 1 : 0;
                 $totals['enabled'] += $row['enabled'] ? 1 : 0;
                 $totals['playable'] += $row['playable'] ? 1 : 0;
                 $totals['chosen'] += $row['chosen'] ? 1 : 0;
@@ -360,7 +360,7 @@ $dataLoaders = [
                 'cues' => array_values($cues),
                 'totals' => $totals,
                 // all() stops at MAX_VARIANTS, so a full read may be missing rows; the page says so.
-                'capped' => count($variants) >= \Chevo\Core\Entities\System\GestureVariant::MAX_VARIANTS,
+                'capped' => count($variants) >= \Chim\Core\Entities\System\GestureVariant::MAX_VARIANTS,
             ];
         } catch (\Throwable) {
             // No database or no catalog table: the page says the catalog cannot be read now.
@@ -369,11 +369,11 @@ $dataLoaders = [
     },
     // Read-only; only this page reads the installed plugins.
     'actionCatalog' => static fn (): array => ['vars' => [
-        'action_catalog' => \Chevo\Managers\ActionsManager\ActionCatalog::forInstallation()->read(),
+        'action_catalog' => \Chim\Managers\ActionsManager\ActionCatalog::forInstallation()->read(),
     ]],
     // Read-only shipped templates; edit permission is asked of /api/v1/prompt-templates by the page.
     'promptCatalog' => static fn (): array => ['vars' => [
-        'prompt_catalog' => (new \Chevo\Managers\PromptManager\PromptTemplateCatalog())->catalog(),
+        'prompt_catalog' => (new \Chim\Managers\PromptManager\PromptTemplateCatalog())->catalog(),
     ]],
     // Narrators: 'pairing' only for ?view=pairing; anything else is the directory/entity page. The bridge is offered
     // only on the pairing page, to a browser on this machine; a web server login is never enough. Any other browser
@@ -639,7 +639,7 @@ $renderPluginWeb = static function (
     ];
 
     if (!PluginWebFolder::isPhp($found['file'])) {
-        // A framed file changes with chevo's top bar, so its ETag (the file's own hash) is not offered for revalidation.
+        // A framed file changes with chim's top bar, so its ETag (the file's own hash) is not offered for revalidation.
         $fileRequest = $frame === 'none' ? $request : $request->withoutHeader('If-None-Match');
         $answer = $folder->sendFile($found['file'], $fileRequest, $response);
     } else {
@@ -680,7 +680,7 @@ $renderPluginWeb = static function (
     if ($frame === 'none' || $answer->getStatusCode() !== 200 || !$isHtml) {
         return $answer;
     }
-    // Framed: chevo's document around the page's HTML, keeping the other headers the page set (cookies, for one).
+    // Framed: chim's document around the page's HTML, keeping the other headers the page set (cookies, for one).
     // A fresh body: the page's own answer was written into the stream $response shares.
     $framed = $twig->render(
         $response->withBody((new StreamFactory())->createStream())->withHeader('Cache-Control', 'no-store'),

@@ -29,17 +29,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaValues;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\OghmaValues;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 use RuntimeException;
 
 final class OghmaUpdateRules
 {
     public const BUNDLED_PACKAGE = __DIR__ . '/../../resources/oghma/updates/skyrim-vanilla-v1';
-    public const FORMAT = 'chevo-oghma-updates';
+    public const FORMAT = 'chim-oghma-updates';
     public const FORMAT_VERSION = 1;
     public const KIND_QUEST_STAGE = 'quest_stage';
     public const KIND_ACTOR_DEATH = 'actor_death';

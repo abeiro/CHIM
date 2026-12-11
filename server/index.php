@@ -21,7 +21,7 @@ if (preg_match('#/ui(?:/|$)#', $requestPath) === 1) {
     exit;
 }
 
-// The application may live below a path such as /chevo/, so the root is the folder of this script.
+// The application may live below a path such as /chim/, so the root is the folder of this script.
 $basePath = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
 $isRootRequest = in_array($requestPath, [$basePath, $basePath . '/', $basePath . '/index.php'], true);
 
@@ -44,7 +44,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_GET['run'] ?? '') ===
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     try {
-        $migrated = \Chevo\Managers\ServerStatus\ServerStatus::runPendingMigrations();
+        $migrated = \Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();
         echo json_encode(['migrated' => $migrated], JSON_THROW_ON_ERROR);
     } catch (Throwable $exception) {
         error_log('Running the migrations from the status page failed: ' . $exception->getMessage());
@@ -54,8 +54,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_GET['run'] ?? '') ===
     exit;
 }
 
-$checks = (new \Chevo\Managers\ServerStatus\ServerStatus())->run();
-$allPassed = \Chevo\Managers\ServerStatus\ServerStatus::allPassed($checks);
+$checks = (new \Chim\Managers\ServerStatus\ServerStatus())->run();
+$allPassed = \Chim\Managers\ServerStatus\ServerStatus::allPassed($checks);
 
 header('Cache-Control: no-store');
 if ($allPassed && !isset($_GET['status'])) {

@@ -14,11 +14,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestAuthoring;
+namespace Chim\Managers\QuestAuthoring;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Workers\LlmTextCompletion;
-use Chevo\Workers\TextCompletion;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Workers\LlmTextCompletion;
+use Chim\Workers\TextCompletion;
 
 final class QuestDraftGenerator
 {

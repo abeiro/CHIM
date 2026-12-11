@@ -36,7 +36,7 @@
  * an archive, on the request connection.
  *
  * Checks run in this order, all before any database work: LocalAccess and
- * SameOriginRequest with X-Chevo-Request: playthrough-copies (403 forbidden or
+ * SameOriginRequest with X-Chim-Request: playthrough-copies (403 forbidden or
  * invalid_origin). GET requires that JSON marker as well, so its Content-Type
  * is application/json. Then the path (404), the method (405 with Allow), and
  * the query and body (400, or 413 when the body is over 4096 bytes). There is
@@ -44,10 +44,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\PlaythroughCopies\PlaythroughCopyEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\PlaythroughCopies\PlaythroughCopyEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

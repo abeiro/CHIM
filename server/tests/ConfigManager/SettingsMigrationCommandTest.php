@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ConfigManager;
+namespace Chim\Tests\ConfigManager;
 
 use PHPUnit\Framework\TestCase;
 

@@ -19,9 +19,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Memory;
 use InvalidArgumentException;
 
 final class PlayerLineDelivery

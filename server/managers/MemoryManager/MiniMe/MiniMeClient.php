@@ -18,12 +18,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MemoryManager\MiniMe;
+namespace Chim\Managers\MemoryManager\MiniMe;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MemoryManager\DialogueIntent;
+use Chim\Core\Entities\System\Memory;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\DialogueIntent;
 use CurlHandle;
 
 final class MiniMeClient implements MiniMeClientInterface

@@ -7,9 +7,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
+use Chim\Core\DbManager\Database;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
 
 require __DIR__ . '/../vendor/autoload.php';
 

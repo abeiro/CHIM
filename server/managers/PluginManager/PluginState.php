@@ -7,7 +7,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
 enum PluginState: string
 {
@@ -15,7 +15,7 @@ enum PluginState: string
     case Enabled = 'enabled';
     // Installed but switched off; new plugins start here.
     case Disabled = 'disabled';
-    // Switched off by chevo after failing too often; enabling it again resets the count.
+    // Switched off by chim after failing too often; enabling it again resets the count.
     case AutoDisabled = 'auto_disabled';
     // Its folder holds a newer version that must be upgraded before it can run.
     case NeedsUpgrade = 'needs_upgrade';

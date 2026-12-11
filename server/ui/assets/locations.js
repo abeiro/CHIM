@@ -51,7 +51,7 @@ ChimUi.page('locations', ctx => {
     let record = null, detailSequence = 0, detailController = null, disposed = false;
 
     const focusRests = control => [control, document.body, null].includes(document.activeElement);
-    // Only writes carry the X-Chevo-Request marker. data-api-base on this page already ends in /locations.
+    // Only writes carry the X-Chim-Request marker. data-api-base on this page already ends in /locations.
     const api = (path, options = {}) => ctx.api.json(ctx.url.edit(path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
     const describe = error => ({
         stale_revision: 'This location was changed elsewhere since you opened it.',

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Runs the project's automated tests without touching real AI providers. -->
-<!-- PostgreSQL tests need CHEVO_TEST_DATABASE_URL and never use config/config.inc.php; see tests/README.md. -->
+<!-- PostgreSQL tests need CHIM_TEST_DATABASE_URL and never use config/config.inc.php; see tests/README.md. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests/bootstrap.php"

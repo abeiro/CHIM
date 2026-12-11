@@ -3,12 +3,12 @@
 /** Reads calendar counts or bounded stored narrative previews without changing event producers. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\DialogueStatus;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\DialogueStatus;
+use Chim\Managers\WorldManager\WorldManager;
 use DateMalformedStringException;
 use DateTimeImmutable;
 use DateTimeZone;

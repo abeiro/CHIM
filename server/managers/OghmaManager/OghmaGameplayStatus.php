@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\DbManager\Dao\OghmaGameplayDAO;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Workers\GameplayOghma\GameplayOghmaWorker;
-use Chevo\Workers\Supervisor\WorkerSupervisor;
+use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Workers\GameplayOghma\GameplayOghmaWorker;
+use Chim\Workers\Supervisor\WorkerSupervisor;
 
 final class OghmaGameplayStatus
 {

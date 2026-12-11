@@ -21,10 +21,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Lib\Logger;
 use Throwable;
 
 class HireCarriageAction

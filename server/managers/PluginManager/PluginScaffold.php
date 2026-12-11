@@ -10,15 +10,15 @@
  * manifest entries and one working handler, so the result loads as it is, and nothing more: a section-only plugin
  * is a manifest and an entry class. The notes table (migrations/) and its save.loaded cleanup come only with the
  * parts that keep notes (event, page, worker). The page part is the plugin's one page, served from web/ inside
- * chevo's page shell, with the settings form. Nothing is written into chevo's own plugins/ folder or the
+ * chim's page shell, with the settings form. Nothing is written into chim's own plugins/ folder or the
  * plugin store.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Managers\PluginManager\Api\PluginApi;
-use Chevo\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\Api\Hooks;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -28,7 +28,7 @@ final class PluginScaffold
     public const PARTS = ['section', 'action', 'page', 'event', 'worker', 'papyrus'];
 
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
-    private const SCHEMA_URL = 'https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/plugins/plugin.schema.json';
+    private const SCHEMA_URL = 'https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
     // Where the server half sits inside a Skyrim mod, as the game syncs it.
     private const PLUGINS_PATH = 'CHIM/Plugins';
 
@@ -180,12 +180,12 @@ final class PluginScaffold
             $extra['actions'] = [$this->actionName() => $action];
         }
         if ($this->has('page')) {
-            // The one page Server Plugins opens: web/index.php inside chevo's page shell.
+            // The one page Server Plugins opens: web/index.php inside chim's page shell.
             $extra['page'] = ['title' => $this->name, 'url' => 'web/index.php', 'icon' => '🧩'];
         }
         if ($this->has('event')) {
             $hooks[] = Hooks::GAME_EVENT_RECORDED;
-            // chevo adds the include_noticed switch for prompts by itself.
+            // chim adds the include_noticed switch for prompts by itself.
             $extra['event_types'] = ['noticed' => [
                 'description' => "Something {$this->name} noticed in the game.",
                 'fields' => ['what' => ['type' => 'string', 'description' => 'What was noticed, in a few words.']],
@@ -227,27 +227,27 @@ final class PluginScaffold
     private function entryClass(): string
     {
         $uses = [
-            'Chevo\\Managers\\PluginManager\\Api\\PluginInterface',
-            'Chevo\\Managers\\PluginManager\\Api\\PluginRegistrar',
+            'Chim\\Managers\\PluginManager\\Api\\PluginInterface',
+            'Chim\\Managers\\PluginManager\\Api\\PluginRegistrar',
         ];
         $registrations = [];
         $methods = [];
         $constants = '';
 
         if ($this->keepsNotes()) {
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Hooks';
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Payload\\SaveEvent';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Hooks';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\SaveEvent';
             $registrations[] = '        $registrar->on(Hooks::SAVE_LOADED, fn (SaveEvent $save) => $this->forgetFuture($context, $save));';
             $methods[] = self::FORGET_METHOD;
         }
         if ($this->has('section')) {
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Payload\\ContextSectionsPayload';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\ContextSectionsPayload';
             $registrations[] = "        \$registrar->promptSection('{{SNAKE}}', fn (ContextSectionsPayload \$turn) => \$this->sectionLines(\$context, \$turn), after: 'world');";
             $methods[] = $this->keepsNotes() ? self::SECTION_METHOD : self::SECTION_METHOD_PLAIN;
         }
         if ($this->has('event')) {
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Hooks';
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Payload\\GameEventRecordedEvent';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Hooks';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\GameEventRecordedEvent';
             $registrations[] = '        $registrar->on(Hooks::GAME_EVENT_RECORDED, fn (GameEventRecordedEvent $event) => $this->recordNote($context, $event));';
             $methods[] = self::EVENT_METHOD;
             $constants = "    // The context event the game half sends; plugin.json declares it as \"noticed\".\n"
@@ -257,15 +257,15 @@ final class PluginScaffold
             $registrations[] = '        $registrar->action(new {{PASCAL}}Action($context));';
         }
         if ($this->has('action') && $this->has('papyrus')) {
-            $uses[] = 'Chevo\\Lib\\Logger';
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Hooks';
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Payload\\ActionCompletedPayload';
+            $uses[] = 'Chim\\Lib\\Logger';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Hooks';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\ActionCompletedPayload';
             $registrations[] = '        $registrar->filter(Hooks::PLUGIN_ACTION_COMPLETED, fn (ActionCompletedPayload $done) => $this->afterAction($context, $done));';
             $methods[] = self::ACTION_COMPLETED_METHOD;
         }
         if ($this->has('page')) {
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\PluginRoute';
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\Payload\\ApiResponse';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\PluginRoute';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\Payload\\ApiResponse';
             $registrations[] = "        \$registrar->route('GET', 'notes', fn (PluginRoute \$route) => new ApiResponse(200, ['notes' => \$this->recentNotes(\$context, 20)]));";
             $methods[] = self::RECENT_METHOD;
         }
@@ -273,7 +273,7 @@ final class PluginScaffold
             $registrations[] = '        $registrar->worker(new {{PASCAL}}Worker($context));';
         }
         if ($methods !== []) {
-            $uses[] = 'Chevo\\Managers\\PluginManager\\Api\\PluginContext';
+            $uses[] = 'Chim\\Managers\\PluginManager\\Api\\PluginContext';
         }
         $uses = array_values(array_unique($uses));
         sort($uses, SORT_STRING);
@@ -318,7 +318,7 @@ final class PluginScaffold
             'section' => '- Adds a `{{SNAKE}}` section to every NPC prompt with `promptSection()`: the `prompt_line` setting'
                 . ($this->keepsNotes() ? ' and the newest notes.' : '.'),
             'action' => '- Offers NPCs the `{{ACTION}}` action' . ($this->has('papyrus') ? ', which runs in the game (`{{PASCAL}}Chim.OnChimAction`).' : '.'),
-            'page' => '- Shows its page from `web/index.php` inside chevo\'s page shell (Server Plugins → Open), with a Settings form, and answers `GET /api/v1/plugin/{{ID}}/notes`.',
+            'page' => '- Shows its page from `web/index.php` inside chim\'s page shell (Server Plugins → Open), with a Settings form, and answers `GET /api/v1/plugin/{{ID}}/notes`.',
             'event' => '- Records the `plugin.{{ID}}.noticed` context event as a note.',
             'worker' => '- Runs the `{{ID}}-tidy` worker every hour to delete notes older than `keep_days`.',
             'papyrus' => '- Game half: `Scripts/Source/{{PASCAL}}Chim.psc` sends `plugin.{{ID}}.noticed`.',
@@ -328,7 +328,7 @@ final class PluginScaffold
         }
 
         return $this->fill("# {{NAME}}\n\nTODO: what {{NAME}} does for players.\n\n" . implode("\n", $lines) . "\n\n"
-            . 'Needs CHIM 4 with chevo plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
+            . 'Needs CHIM 4 with chim plugin API ' . substr(self::apiRange(), 1) . " or newer.\n\n"
             . "Build: `.\\build.ps1 -ModFolder <MO2 mods folder>\\{{NAME}} [-Compile -CompilerPath <Skyrim>\\Papyrus Compiler\\PapyrusCompiler.exe] [-Zip {{ID}}.zip]`.\n"
             . "Before you publish, set `homepage` in `plugin.json` to your GitHub repository and replace `assets/cover.png`.\n");
     }
@@ -448,12 +448,12 @@ declare(strict_types=1);
 
 namespace {{PASCAL}};
 
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 
 final class {{ACTION}} implements ActionProvider {
     /**
@@ -565,10 +565,10 @@ declare(strict_types=1);
 
 namespace {{PASCAL}};
 
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 
 final class {{PASCAL}}Worker implements WorkerInterface {
     /**
@@ -642,15 +642,15 @@ SQL;
 /**
  * {{NAME}}'s page at /ui/plugin/{{ID}}/web/, written by "php bin/plugins.php new" (plugin API 2).
  *
- * chevo runs this file with $web (PluginWebRequest) and $context (the plugin's context, as its routes get),
+ * chim runs this file with $web (PluginWebRequest) and $context (the plugin's context, as its routes get),
  * and puts what it prints inside its page shell, under the page head, because the manifest "page" has the frame
  * "shell". It keeps a message in globalStore() from a form POST, lists the newest notes, answers ?format=json with
  * JSON, and shows the settings form. TODO: replace it with your page.
  */
 declare(strict_types=1);
 
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginWebRequest;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
 
 /** @var PluginWebRequest $web */
 /** @var PluginContext $context */
@@ -693,7 +693,7 @@ $h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UT
         <?php endif; ?>
         </tbody>
     </table>
-    <!-- The settings form for plugin.json's "settings"; chevo's script builds it and saves through the settings route. -->
+    <!-- The settings form for plugin.json's "settings"; chim's script builds it and saves through the settings route. -->
     <section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>
 </section>
 <script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>
@@ -701,7 +701,7 @@ $h = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UT
 PHP;
 
     private const WEB_STYLE = <<<'CSS'
-/* {{NAME}}'s page styles. The page sits inside chevo's page shell, so it styles only its own section. */
+/* {{NAME}}'s page styles. The page sits inside chim's page shell, so it styles only its own section. */
 .{{ID}}-page .version { color: var(--chim-text-muted, #a7adb8); }
 .{{ID}}-page .message-form { display: flex; gap: 8px; align-items: center; }
 .{{ID}}-page input { flex: 1; min-width: 0; }
@@ -755,8 +755,8 @@ PSC;
     private const COVER_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAUAAAACgCAIAAADywSLLAAABeElEQVR42u3TQQkAMAwAsXop7FcJMzYNEz0T+7QEouDgIlcBTYUEYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwCqAgQEDAwYGAwMGBgwMGBgMDBgYMDAYGDAwYGDAwGBgwMCAgQEDw4iB9z1AUwYGAwMGBgwMBgYMDBgYMDAYGDAwYGAwMGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYG/gycq4CmDAwGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgwMBgYMDBgYDAwYGDAwYGAwMGBgwMCAgcHAgIEBA4OBAQMDBgYMDAYGDAwYGAysAhgYMDBgYDAwYGDAwICBwcCAgQEDg4EBAwMGBgwMBgYMDBgYMDCM8ADxX0G9pg8AVwAAAABJRU5ErkJggg==';
 
     private const BUILD_SCRIPT = <<<'PS1'
-# Builds the {{NAME}} mod: checks the server half with chevo's "pack" in WSL, then copies the mod into an MO2 mod folder.
-# Usage: .\build.ps1 -ModFolder "<MO2 folder>\mods\{{NAME}}" [-Distro DwemerAI4Skyrim3] [-Chevo /opt/chevo]
+# Builds the {{NAME}} mod: checks the server half with chim's "pack" in WSL, then copies the mod into an MO2 mod folder.
+# Usage: .\build.ps1 -ModFolder "<MO2 folder>\mods\{{NAME}}" [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 #          [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe" -ImportDirs "<CHIM_API.psc folder>;<Skyrim>\Data\Source\Scripts"]
 #          [-Zip "{{ID}}.zip"]
 # -Compile compiles Scripts\Source\*.psc into Scripts\ with the Creation Kit's PapyrusCompiler. -ImportDirs lists the
@@ -766,7 +766,7 @@ PSC;
 param(
     [Parameter(Mandatory = $true)][string]$ModFolder,
     [string]$Distro = 'DwemerAI4Skyrim3',
-    [string]$Chevo = '/opt/chevo',
+    [string]$Chim = '/opt/chim',
     [switch]$Compile,
     [string]$CompilerPath = '',
     [string]$ImportDirs = '',
@@ -778,7 +778,7 @@ $server = Join-Path $root '{{PLUGIN_PATH}}'
 
 # pack reads the folder the way the game will, checks every PHP file with php -l and prints its folder hash; a problem stops the build.
 $wslPath = (& wsl.exe -d $Distro -- wslpath -a ($server -replace '\\', '/')).Trim()
-& wsl.exe -d $Distro -- php "$Chevo/bin/plugins.php" pack $wslPath
+& wsl.exe -d $Distro -- php "$Chim/bin/plugins.php" pack $wslPath
 if ($LASTEXITCODE -ne 0) { throw "pack refused {{PLUGIN_PATH}}" }
 
 if ($Compile) {

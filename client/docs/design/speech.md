@@ -154,7 +154,7 @@ attenuation) and `_bfa_dialogue`.
    follow each other without a download pause. Only one line is fetched ahead. A line dropped meanwhile
    (stop, combat, microphone hold, new load) never plays: every check in `speak()` still runs, and the
    download is simply discarded. Without the thread, each line downloads its own audio as before. The
-   server voices the next line while the current one is generated (chevo `api/v1/dialogue/PLAN.md`,
+   server voices the next line while the current one is generated (chim `api/v1/dialogue/PLAN.md`,
    "Next line voiced ahead"), so the file is usually ready before it is fetched.
 
 ## Former open questions

@@ -82,7 +82,7 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | GET | `/edit/event-edits/{playthrough_id}/recent` | The playthrough's deletes from the web and the game, newest first, with whether each can still be undone. |
 | POST | `/edit/event-edits/{playthrough_id}/undo/{branch_id}` | Puts a delete back (`{}`); 409 `restored`, `rewound` or `conflict`. |
 | GET | `/edit/event-edits/{playthrough_id}/audit` | Pages `core_edit_audit` (`limit`, `offset`, `entity`). |
-| GET | `/edit/save-delete` | The inactive saves, newest first, with their event, memory, diary and save point counts. Local and same-origin (`X-Chevo-Request: save-delete`). |
+| GET | `/edit/save-delete` | The inactive saves, newest first, with their event, memory, diary and save point counts. Local and same-origin (`X-Chim-Request: save-delete`). |
 | POST | `/edit/save-delete` | Deletes one inactive save: `{playthrough_id, confirm}`, where `confirm` is its label or short ID. Makes a verified manual backup first (Database Manager), then deletes every `playthrough_id` row and the `core_playthrough` row in one transaction (`PlaythroughDeleteDAO`), and files a `core_edit_audit` row (entity `save`) under the active save. 409 `active`, 422 `confirm_mismatch`, 503 `not_ready`. |
 | PATCH | `/edit/memory-edits/{playthrough_id}/memories/{memory_id}` | Edits text, tags, emotion, importance or type at `expected_revision` (`MemoryEditor`); new text is embedded again. Local, same-origin (`memory-edit`). |
 | POST | `/edit/memory-edits/{playthrough_id}/forget`, `/restore` | Forgets or restores `memory_ids`. A forgotten memory is never recalled but keeps its row so no worker writes it again. |
@@ -92,7 +92,7 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | GET | `/edit/memory-edits/{playthrough_id}/history` | Pages the memory changes (`limit`, `offset`). |
 | GET, POST | `/edit/memory-edits/{playthrough_id}/sync` | GET: each memory worker's pending count and the supervisor state. POST `{}`: wakes the memory workers now (`MemorySync`). Active playthrough only (409 `not_active`). |
 | POST | `/edit/memory-edits/{playthrough_id}/digests/{character_id}/rebuild` | Removes every digest of that NPC at `expected_gamets` (the latest key) and wakes the middle-term worker. |
-| GET, PUT, POST | `/edit/interact-compositions[/{composition_id}[/reset]\|/batch]` | Stock chim Interact recipes, local and same-origin only (`X-Chevo-Request: interact-compositions`). `{composition_id}` is one segment, such as `chim:mend`. |
+| GET, PUT, POST | `/edit/interact-compositions[/{composition_id}[/reset]\|/batch]` | Stock chim Interact recipes, local and same-origin only (`X-Chim-Request: interact-compositions`). `{composition_id}` is one segment, such as `chim:mend`. |
 
 NPC history reads advertise `capabilities: {inject: true, remove: true}`.
 The editor adds `recipient_count` only to notes created through the editor.
@@ -294,7 +294,7 @@ served by `reply-review.php` (see `managers/ReplyReview/README.md`). Each
 checks, like the detail route, that the log row is a reply of that
 playthrough: a row outside it is 404. Answers are never cached. `PUT`,
 `DELETE` and `POST` must come from a page of this server (`SameOriginRequest`,
-`X-Chevo-Request: reply-review`), else 403 `{"error":"invalid_origin"}`.
+`X-Chim-Request: reply-review`), else 403 `{"error":"invalid_origin"}`.
 Only `rating-summary` accepts a query option; others refuse any with 400.
 
 | Route | Body | Answer |
@@ -376,7 +376,7 @@ exception class, because notes are private text.
 
 `POST /api/v1/edit/npc/import/preview` and `POST /api/v1/edit/npc/import`
 accept `{"name":"New NPC","document":{...}}` with a version 1.0 NPC export.
-Both require same-origin JSON and `X-Chevo-Request: npc-catalog-import`.
+Both require same-origin JSON and `X-Chim-Request: npc-catalog-import`.
 The request limit is 513 KiB, including the envelope around the 512 KiB file.
 Preview returns the chosen name, the fields to be stored, warnings and
 `unbound: true` without creating a record. Create returns 201 with the new
@@ -395,7 +395,7 @@ relationships, metadata, memories and game state stay outside this operation.
 
 `POST /api/v1/edit/npc/bulk/preview` and `POST /api/v1/edit/npc/bulk` are the
 CHIM NPCs list's Bulk tools: the donor's Bulk switch profile, Bulk unlock and
-Bulk delete unlocked. Both need same-origin JSON with `X-Chevo-Request: npc-bulk`
+Bulk delete unlocked. Both need same-origin JSON with `X-Chim-Request: npc-bulk`
 (else `403 invalid_origin`) and take no query parameters. The body names one
 `operation`:
 
@@ -488,7 +488,7 @@ The body is exactly:
 the previous profile. `expected_revision` must be the `revision` from the list
 (or from the last restore). `expected_profile_hash` must be that list's
 `profile_hash`. The request must be JSON from a page of this server:
-`Content-Type: application/json`, `X-Chevo-Request: npc-profile-restore`,
+`Content-Type: application/json`, `X-Chim-Request: npc-profile-restore`,
 and `Origin` or `Referer` matching this server. Otherwise the answer is
 `403 {"error":"invalid_origin"}` and nothing is written.
 
@@ -517,7 +517,7 @@ ID as the list: digits, no sign and no leading zero, from 1 to 2147483647.
 The body is exactly `{}`. There is no query string. The request must come
 from this machine, or from a user the web server logged in
 (`LocalAccess`), and from a page of this server: `Content-Type:
-application/json`, `X-Chevo-Request: npc-profile-evolution`, and `Origin` or
+application/json`, `X-Chim-Request: npc-profile-evolution`, and `Origin` or
 `Referer` matching this server. Otherwise the answer is `403
 {"error":"forbidden"}` or `403 {"error":"invalid_origin"}`. The answer is
 `no-store`.
@@ -766,7 +766,7 @@ relationships in that playthrough.
   and the playthrough or the source is missing. Query parameters are `400`.
 - `PUT .../relationships/{source}/automatic-lock` sends exactly
   `{"locked": true|false, "expected_revision": <integer>}`. It must be
-  same-origin JSON with `X-Chevo-Request: relationship-automatic-lock`; that
+  same-origin JSON with `X-Chim-Request: relationship-automatic-lock`; that
   check runs before the body is read, and a failure is `403` `invalid_origin`.
   The same flag at the current revision answers `changed: false` and does not
   move the revision. A different flag stores the next revision, including an
@@ -806,7 +806,7 @@ relationships in that playthrough.
   and no row was written. A second clear of a scope that is already clear
   answers `removed_count` 0.
 - `POST /edit/playthrough/{playthrough_id}/relationships/{source}/build-preview`
-  requires same-origin JSON with `X-Chevo-Request: npc-relationship-build` and
+  requires same-origin JSON with `X-Chim-Request: npc-relationship-build` and
   takes optional `event_limit` (integer 25–400, default 200) and `direction`
   (plain text, up to 400 characters). It accepts no query parameters.
   The configured relationship connector proposes changes from visible recent
@@ -848,14 +848,14 @@ relationships in that playthrough.
   `{last, best, worst, best_delta, worst_delta}`: UTF-8 strings of at most 240
   characters and integer deltas from -100 to 100 or `null`. The five empty
   values clear it. Omitting `signals` keeps the stored object, so an existing
-  six-field caller stays valid. `PUT` does not require `X-Chevo-Request`. It
+  six-field caller stays valid. `PUT` does not require `X-Chim-Request`. It
   answers `{"item": {...}, "exists": {...}, "changed": true}` with the next
   revision, or `"changed": false` when the values were already saved at that
   revision. That item is the stored row: it does not add `automatic_signals`
   or `effective_signals`. A signals-only change moves `revision` and leaves both baseline
   markers alone.
 - `DELETE` takes `{"expected_revision": <integer>}`. It must come from a page
-  of this server: `Content-Type: application/json`, `X-Chevo-Request: npc-relationships`,
+  of this server: `Content-Type: application/json`, `X-Chim-Request: npc-relationships`,
   and `Origin` (or `Referer`) equal to this server. `Sec-Fetch-Site`, when
   sent, must be `same-origin`. Otherwise the answer is `403 {"error":"invalid_origin"}`
   and nothing is written. It answers the same `{"item", "exists", "changed"}`
@@ -945,7 +945,7 @@ generic column writes; they go through `OghmaCustom` (see
 The Settings > Narrators page's own leaf (`api/v1/editing/narrators.php`,
 `NarratorAuthoring`), routed ahead of the generic edit route. It is not an
 entity of the catalog. Access is LocalAccess; a POST also needs
-`X-Chevo-Request: narrators` from the page's own origin.
+`X-Chim-Request: narrators` from the page's own origin.
 
 - `GET` without a query lists playthroughs and a read-only
   `default_narrator` preview. `GET ?playthrough_id=<uuid>` adds `items`: each
@@ -996,13 +996,13 @@ curl -X PUT http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3
      -d '{"relation_detail": "Distrusts him since he cheated her at cards.", "custom_info": "", "private_notes": "",
           "automatic_updates_locked": false, "baseline_affinity": -30, "baseline_type": "suspicious", "expected_revision": 0}'
 curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
-     -H 'Content-Type: application/json' -H 'X-Chevo-Request: npc-relationships' -H 'Origin: http://localhost' \
+     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"expected_revision": 1}'
 curl -X DELETE http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12 \
-     -H 'Content-Type: application/json' -H 'X-Chevo-Request: npc-relationships' -H 'Origin: http://localhost' \
+     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"confirm": true}'
 curl -X PATCH http://localhost/api/v1/edit/playthrough/0f8e6b9a-2c41-4d1e-9b7a-5c3d2e1f0a9b/relationships/12/47 \
-     -H 'Content-Type: application/json' -H 'X-Chevo-Request: npc-relationships' -H 'Origin: http://localhost' \
+     -H 'Content-Type: application/json' -H 'X-Chim-Request: npc-relationships' -H 'Origin: http://localhost' \
      -d '{"target_character_id": 80, "expected_revision": 1}'
 ```
 
@@ -1016,16 +1016,16 @@ selection that uses the badge is unchanged. A linked badge keeps its local
 value, but never uses it: a linked key that cannot be used refuses the call.
 There is no automatic linking, rebinding, fallback or resolution under
 another provider. Code: `ApiKeyAdmin`, `ApiKeyPolicy`, `ApiBadge` in
-`core/entities/system`, `Chevo\Lib\CoreSharedKeyStore` (Core's
+`core/entities/system`, `Chim\Lib\CoreSharedKeyStore` (Core's
 `/usr/local/lib/dwemerdistro/shared_keys.php`, loaded only when root-owned,
-not writable by others and advertising `chevo_badge_binding`).
+not writable by others and advertising `chim_badge_binding`).
 
 ### Routes
 
 All routes answer `Cache-Control: no-store`, take no query options (400) and
 only answer this machine or a user the web server logged in (`LocalAccess`;
 otherwise 403 `forbidden: ...`). Every `POST`/`PATCH` must also carry
-`X-Chevo-Request: api-keys`, `Content-Type: application/json` and this
+`X-Chim-Request: api-keys`, `Content-Type: application/json` and this
 server's Origin/Referer (`SameOriginRequest`; otherwise 403
 `{"error":"invalid_origin"}`). Bodies are JSON objects of at most 16 KiB;
 unknown or missing keys are 400. No answer ever holds a saved secret or
@@ -1044,7 +1044,7 @@ Overview: `{"badges": [badge...], "global": {"state", "keys": [{"key_id",
 "provider", "label", "origin", "badges": [ids]}]}, "policy": {kind: {driver:
 [providers]}}, "manager": null, "limits": {"label_max": 128, "secret_max":
 4096, "body_max": 16384}}`. `global.state` is `available`, `absent` (Core
-not installed), `unsupported` (untrusted bridge or no `chevo_badge_binding`)
+not installed), `unsupported` (untrusted bridge or no `chim_badge_binding`)
 or `unavailable` (the catalog could not be read); `keys` lists only active
 global keys and is empty unless `available`. `manager` is always null: the API
 does not report a route to DwemerDistro's key manager. The Keys page instead
@@ -1085,14 +1085,14 @@ the profiles and global settings that select the connector.
   endpoint). A badge no connector uses needs `"use": {"kind", "driver"}`
   naming the connector kind and driver it is for; it is then bound at the
   key's own origin, and every later connector assignment is checked. The
-  reference is written only by Core's `bindChevoBadge` on CHEVO's own
+  reference is written only by Core's `bindChimBadge` on CHIM's own
   connection, for the provider from that policy, the kind and the exact
   endpoint of the chosen connector (an LLM or TTS one when present), in one
   statement that also checks `expected_revision`. Answers: 200 `changed:
   true`, or `changed: false` when already linked to that key; 409
   `stale_revision`, `revision_exhausted`, `linked_key_incompatible: <codes or
   Core outcome>`, `key_unavailable: the global key is missing|revoked`; 503
-  `global_not_prepared` (database not enrolled with `prepare-chevo`) or
+  `global_not_prepared` (database not enrolled with `prepare-chim`) or
   `global_unavailable`; 500 `unknown_outcome: ...` when Core may have written
   the link: reload, never retry blindly.
 - **Switch to local** clears the link in one revision-checked statement and
@@ -1114,7 +1114,7 @@ the exception class is logged.
   `Version20261123100000`), so a delete racing a connector assignment is a
   clean 409, never a silently emptied `api_badge_id`.
 - Rolling that migration back on an enrolled database is a DBA step to
-  coordinate with DwemerDistro: once `chevo_key_references` is gone, Core's
+  coordinate with DwemerDistro: once `chim_key_references` is gone, Core's
   reference guard fails closed instead of treating the badges as unreferenced.
 - Creating a connector, or changing its `api_badge_id`, `driver`, `url` or
   (LLM) `model`, locks the old and new badges, raises their revisions and, when
@@ -1129,7 +1129,7 @@ the exception class is logged.
 
 LLM, TTS (dialogue, narrator, voice preview, TTS Studio), STT (OpenAI,
 Inworld, Deepgram), ITT (key-press and background vision) and the existing
-health and replay paths resolve a linked badge with Core's `resolveChevo` for
+health and replay paths resolve a linked badge with Core's `resolveChim` for
 the provider the badge was bound for, the connector kind and the URL the driver
 calls, right before the call. Any refusal (Core absent, key missing, disabled,
 revoked, provider or origin mismatch, a driver outside the policy) refuses
@@ -1284,7 +1284,7 @@ NPC edits leave the biography lock as set unless they explicitly change
 it) or `changed_meanwhile`; an unknown NPC is
 404 and a failed model call 502, with nothing stored. The request must come
 from a page of this server (`SameOriginRequest` with
-`X-Chevo-Request: biography-generate`); otherwise it is `403 invalid_origin`
+`X-Chim-Request: biography-generate`); otherwise it is `403 invalid_origin`
 before any check or model call. See `managers/CharacterManager/README.md`.
 
 ### Dynamic profile
@@ -1321,7 +1321,7 @@ routes, all `no-store`, with a canonical NPC ID and no query parameters:
   fields of the newest copy in `core_npc_dynamic_profile_history`, keeping the
   cursor, and deletes that copy. Authored columns are never written.
 
-Both POST routes need `X-Chevo-Request: biography-refresh` from a page of this
+Both POST routes need `X-Chim-Request: biography-refresh` from a page of this
 server, else `403 invalid_origin`. Refusals are `409 {error, reason}` with
 reason `disabled`, `not_dynamic`, `profile_locked`, `no_playthrough`,
 `inactive`, `no_actor`, `no_connector`, `no_fields`, `too_few_events` (refresh), or
@@ -1344,7 +1344,7 @@ Catalog reads require the existing UTF-8 database/catalog loader; they create
 only session-local temporary tables and never import or update live NPCs.
 
 `GET /biography-template/export` returns the complete saved, undeleted authored
-set as `{format:"chevo-npc-biography-templates-1",items:[document,...]}`. It uses
+set as `{format:"chim-npc-biography-templates-1",items:[document,...]}`. It uses
 one read snapshot and refuses filters or a partial export. Local record IDs and
 revisions are not portability fields; text, null/empty values, stable target
 bindings, enabled state and structured goals remain in each document.
@@ -1432,7 +1432,7 @@ most 60 characters, and unique without regard to case; at most 500 are stored.
   connectors are kept. The answer reports `changed`, `settings_updated` and the
   `kept` profile keys that are newer than the preset.
 - GET `/profile-settings-preset/{id}/export` returns `{filename, document}` in format
-  `chevo-profile-settings-preset` version 1.
+  `chim4-profile-settings-preset` version 1.
 - POST `/profile-settings-preset/import` with `{document}` (file under 256 KB; request body at most 257 KiB) stores it as "Name (Imported)",
   "(Imported 2)" … and applies nothing.
 
@@ -1495,7 +1495,7 @@ be the latest numeric text key, and `expected_text` must equal that summary,
 character for character. `text` replaces it and must be UTF-8 without NUL.
 The full JSON request body and the combined stored digest text each have a
 1 MiB cap. Same-origin JSON
-and `X-Chevo-Request: npc-middle-term-edit` are required; anything else is
+and `X-Chim-Request: npc-middle-term-edit` are required; anything else is
 403 `invalid_origin` and the body is not read. The write holds the timeline
 control row shared, then the active playthrough row shared, then the NPC row:
 the order a save, load or switch already uses before it changes NPC rows.
@@ -1621,7 +1621,7 @@ Existing prompt fallback remains unchanged: nonblank custom description wins;
 blank/null/missing custom description falls back to supplied text.
 
 `GET /item-descriptions/export` exports the complete authored set as
-`{format:"chevo-item-descriptions-1",rows:[{plugin,baseid,name,description}]}`.
+`{format:"chim-item-descriptions-1",rows:[{plugin,baseid,name,description}]}`.
 `POST /import/preview` below `/item-descriptions` accepts that format and 1–2,000
 rows; duplicate canonical keys, unknown fields and unsupported text are refused.
 The review returns normalized rows, inserted/updated/unchanged/kept counts, a
@@ -1655,7 +1655,7 @@ native contract; JSON is used for null-preserving backups. See
 
 `PATCH /gesture-variants/enabled` accepts `{key,enabled}` with a boolean
 `enabled` and returns the stored pair. The endpoint requires local admin access,
-same-origin JSON and `X-Chevo-Request: gesture-variants`. A shipped variant needs
+same-origin JSON and `X-Chim-Request: gesture-variants`. A shipped variant needs
 a valid idle mapping and cannot be enabled after rejection.
 
 ## Bundled Oghma catalog administration
@@ -1711,7 +1711,7 @@ translated into additions. The native transfer contract follows below; see
 ## Native authored Oghma transfer and recovery
 
 GET `/oghma-custom-transfer/export` returns `{document,rows}`. `document` is a
-complete `chevo-oghma-custom` version 1 JSON string. Download it as text; do not
+complete `chim-oghma-custom` version 1 JSON string. Download it as text; do not
 parse and reserialize it in browser code, which could round 64-bit provenance
 numbers. Export includes native kinds, sources, provenance, text/tags, timestamp
 instants with microseconds and current factory checksums. It never includes
@@ -1775,7 +1775,7 @@ Reads are local or web-server authenticated.
 |---|---|
 | `GET /api/v1/edit/oghma-updates?limit=1..100&offset&filter[status]=active\|suppressed\|pending&filter[topic]` | `{playthrough_id, items, has_more}`; each item: `update_id`, `topic`, the four text and tag values, `source`, `rule_id`, `status`, `gamets` and its `milestone` (`kind`, `plugin`, `form_id`, `editor_id`, `stage`, `log_entry`, `detected_by`) or null for a manual append. |
 | `GET /api/v1/edit/oghma-updates/milestones?limit&offset` | `{playthrough_id, items, has_more}`; each item: `milestone_id`, `kind`, form, `editor_id`, `stage`, `log_entry`, `gamets`, `detected_by` and `appends` (how many it caused). |
-| `POST /api/v1/edit/oghma-updates/<id>/suppress` and `/restore` | `{update_id, status}`; needs `X-Chevo-Request: oghma-updates`, a same-origin JSON body (`{}`), and an append of the active playthrough (404 otherwise). |
+| `POST /api/v1/edit/oghma-updates/<id>/suppress` and `/restore` | `{update_id, status}`; needs `X-Chim-Request: oghma-updates`, a same-origin JSON body (`{}`), and an append of the active playthrough (404 otherwise). |
 
 | `POST /api/v1/edit/oghma-updates/manual` `{topic, basic_text?, basic_tags?, advanced_text?, advanced_tags?}` | 201 `{update_id}`: one fact appended by hand for the active playthrough; 404 with no active playthrough. |
 | `GET /api/v1/edit/oghma-updates/rules?q&filter[source]=bundled\|override\|authored&filter[state]=applies\|off\|reached\|waiting&limit&offset` | `{items, total, has_more, version}`; each item: `id`, `source`, `status` (`active`, `disabled`, `invalid`, `conflict`), `reached`, `appended`, `rule`. |
@@ -1783,10 +1783,10 @@ Reads are local or web-server authenticated.
 | `POST /api/v1/edit/oghma-updates/rules/<rule id>/disable` and `/enable` | `{id, status, reapplied}`. |
 | `DELETE /api/v1/edit/oghma-updates/rules/<rule id>` | `{id, reverted_to, reapplied}`: deletes an authored rule or override. |
 | `GET /api/v1/edit/oghma-updates/rules/choices` | What the rule form offers to pick from: `{topics: [string], quests: [{plugin, form_id, editor_id, stages}], actors: [{plugin, form_id, editor_id}], holds: [{plugin, form_id, editor_id, initial}]}`. Read only, no options. |
-| `GET /api/v1/edit/oghma-updates/rules/export` | `{format: "chevo-oghma-update-rules", format_version, package, rules: [{rule, status}]}`. |
+| `GET /api/v1/edit/oghma-updates/rules/export` | `{format: "chim-oghma-update-rules", format_version, package, rules: [{rule, status}]}`. |
 | `POST /api/v1/edit/oghma-updates/rules/import` `{document, preview}` | Checks an exported file, a `rules.json` or a list of rules; `preview: true` only reports `{added, replaced, overrides, disabled}`, otherwise stores all or none and adds `reapplied`. |
 
-Writes need `X-Chevo-Request: oghma-updates` and a same-origin JSON body
+Writes need `X-Chim-Request: oghma-updates` and a same-origin JSON body
 (`{}` for `DELETE`). No route edits an append's text or tags, and none
 deletes one; loading an earlier save removes later game-made appends and keeps facts added by hand. The bundled rule
 package is never changed by these routes. With no active playthrough the lists are
@@ -2108,7 +2108,7 @@ The local, current-playthrough authoring API uses `/edit/quest-authoring`. GET
 returns the current playthrough ID, registered NPC choices, saved latest
 revisions and generation availability. A playthrough must be active before
 writing. All POST operations require JSON and the same-origin
-`X-Chevo-Request: quest-authoring` marker.
+`X-Chim-Request: quest-authoring` marker.
 
 - `/generate` takes `playthrough_id`, `prompt` and `character_ids`. It runs
   one request on the dedicated Quest Creation connector and returns a
@@ -2213,7 +2213,7 @@ A playthrough can hold up to 64 quests and 32 active revisions, with up to
 ### Server diagnostics
 
 `GET /api/v1/edit/server-logs?discover=1` lists the fixed views. The journal is
-written once at `/var/log/chevo-diagnostics/events.jsonl`. Each event belongs to
+written once at `/var/log/chim-diagnostics/events.jsonl`. Each event belongs to
 one named view. Startup, notifier and workers appear in `service.log`. Delivery
 and recorded game receipts appear in `output_to_plugin.log`. Model, speech
 recognition and vision events appear in `output_from_llm.log`, `stt.log`, and
@@ -2252,7 +2252,7 @@ Use `?source=server&id=<id>` to trace an entire correlation ID in one journal
 scan. Existing severity, component, search and Older cursor behavior applies.
 `GET /api/v1/edit/server-logs/assist` answers `{"available", "connector"}`.
 `POST` with JSON `{"question", "history"?, "pinned"?, "source"?}` runs the Diagnose
-assistant (`Chevo\Lib\ServerLogAssistant`). The question is up to 2,000 characters,
+assistant (`Chim\Lib\ServerLogAssistant`). The question is up to 2,000 characters,
 with up to 8 earlier turns of 3,000 and up to 8 pinned lines of 1,500. The body is
 at most 64 KiB, and the request must be `application/json` (otherwise 415).
 It uses the large background model, else the default background model
@@ -2265,7 +2265,7 @@ log text is marked as untrusted data in the prompt. One question runs at a time
 `assistant_unavailable` means the model failed. Each round is an ordinary LLM
 request with purpose `server_logs.assist`, so it appears in Request Logs.
 
-Use `?export=1` or `php bin/chevo-diagnostics.php export` to generate the same
+Use `?export=1` or `php bin/chim-diagnostics.php export` to generate the same
 bounded JSON snapshot. Optional `id` or `--id=<id>` limits it to matching journal
 entries. Runtime views stay summary-only in the export: their message text is
 not included. The manifest reports schema version, server build, range in UTC,

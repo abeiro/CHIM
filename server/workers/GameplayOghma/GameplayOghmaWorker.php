@@ -11,15 +11,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\GameplayOghma;
+namespace Chim\Workers\GameplayOghma;
 
-use Chevo\Core\DbManager\Dao\OghmaGameplayDAO;
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Lib\Logger;
-use Chevo\Managers\OghmaManager\OghmaGameplaySettings;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\OghmaManager\OghmaGameplaySettings;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Throwable;
 
 final class GameplayOghmaWorker implements WorkerInterface

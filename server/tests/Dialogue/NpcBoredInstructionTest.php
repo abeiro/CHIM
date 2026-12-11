@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Managers\CharacterManager\NpcBoredInstruction;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Managers\CharacterManager\NpcBoredInstruction;
 use PHPUnit\Framework\TestCase;
 
 final class NpcBoredInstructionTest extends TestCase

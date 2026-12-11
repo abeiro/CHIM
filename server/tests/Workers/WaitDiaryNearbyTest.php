@@ -7,27 +7,27 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\GameFile;
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Drivers\Llm\Http\HttpConnectionInterface;
-use Chevo\Drivers\Llm\Http\HttpRequest;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Managers\Diary\DiaryConsentScope;
-use Chevo\Managers\Diary\RequestedDiaries;
-use Chevo\Managers\Diary\WaitDiaries;
-use Chevo\Managers\Diary\WaitIngress;
-use Chevo\Migrations\Version20261125190000;
-use Chevo\Migrations\Version20261126101500;
-use Chevo\Migrations\Version20261128221500;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\GameFile;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Drivers\Llm\Http\HttpConnectionInterface;
+use Chim\Drivers\Llm\Http\HttpRequest;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Managers\Diary\DiaryConsentScope;
+use Chim\Managers\Diary\RequestedDiaries;
+use Chim\Managers\Diary\WaitDiaries;
+use Chim\Managers\Diary\WaitIngress;
+use Chim\Migrations\Version20261125190000;
+use Chim\Migrations\Version20261126101500;
+use Chim\Migrations\Version20261128221500;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -65,7 +65,7 @@ final class WaitDiaryNearbyTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->apply(Version20261125190000::class);
         $this->apply(Version20261126101500::class);

@@ -35,9 +35,9 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\ConfigManager;
+namespace Chim\Managers\ConfigManager;
 
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use LogicException;
@@ -45,9 +45,9 @@ use LogicException;
 final class SettingsProjection
 {
     // The digest version while the NPC defaults profile is empty or absent: such snapshots, and so their digests, are exactly v4's.
-    public const VERSION = 'chevo.settings-projection.v4';
+    public const VERSION = 'chim.settings-projection.v4';
     // The digest version once the NPC defaults profile holds anything; the snapshot then has an npc_defaults entry.
-    public const VERSION_NPC_DEFAULTS = 'chevo.settings-projection.v5';
+    public const VERSION_NPC_DEFAULTS = 'chim.settings-projection.v5';
 
     // Profile columns of each dialogue mode, as NpcDialogueModel::SLOTS.
     private const DIALOGUE_COLUMNS = NpcDialogueModel::SLOTS;

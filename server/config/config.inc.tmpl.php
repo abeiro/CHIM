@@ -19,21 +19,21 @@ return [
     'message_retention_days' => 7,
     // How many of the newest game saves keep the NPC history needed to restore them on load.
     'npc_history_saves' => 50,
-    // Application log level: error, warn, info (default) or debug. The CHEVO_LOG_LEVEL environment variable wins.
+    // Application log level: error, warn, info (default) or debug. The CHIM_LOG_LEVEL environment variable wins.
     'log_level' => 'info',
     // Days the LLM request log is kept (bin/log-maintenance.php). 0 keeps every entry; rated replies are always kept.
     'llm_request_log_retention_days' => 0,
     // Database backups (Control Panel > Database, bin/db-backup.php). The folder must exist and be writable by the
     // web server account; keep it outside the release tree so updates never replace it.
-    'database_backup_directory' => '/var/lib/chevo/db-backups',
+    'database_backup_directory' => '/var/lib/chim/db-backups',
     // How many scheduled backups bin/db-backup.php --scheduled keeps. Manual backups are never deleted automatically.
     'database_backup_keep_scheduled' => 7,
-    // Largest .chevo-backup file Control Panel > Database accepts as an upload, in bytes (default 2 GiB).
+    // Largest .chim-backup file Control Panel > Database accepts as an upload, in bytes (default 2 GiB).
     'database_backup_upload_max_bytes' => 2147483648,
     // How many safety backups (made before each restore) are kept.
     'database_backup_keep_safety' => 5,
-    // The root helper that restores backups (bin/chevo-dbadmin installed with examples/services/chevo-dbadmin.sudoers).
-    'database_admin_helper' => '/usr/local/libexec/chevo-dbadmin',
+    // The root helper that restores backups (bin/chim-dbadmin installed with examples/services/chim-dbadmin.sudoers).
+    'database_admin_helper' => '/usr/local/libexec/chim-dbadmin',
     // Profile whose LLM and TTS connectors answer dialogue requests.
     'default_profile_id' => 1,
     // The name of the player's character. The server stores it in place of "Player".

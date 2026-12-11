@@ -19,11 +19,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Managers\ReplyReview\ResponseExplanation;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Managers\ReplyReview\ResponseExplanation;
 
 require __DIR__ . '/../vendor/autoload.php';
 

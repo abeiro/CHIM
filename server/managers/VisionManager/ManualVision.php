@@ -12,10 +12,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\VisionDescription;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\VisionDescription;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

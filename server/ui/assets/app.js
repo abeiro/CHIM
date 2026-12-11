@@ -625,7 +625,7 @@
             try {
                 const response = await fetch(`${apiBase}/save-name`, {
                     method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'save-name' },
+                    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'save-name' },
                     body: JSON.stringify({ playthrough_id: playthroughId, save_name: name }),
                 });
                 const data = await response.json().catch(() => null);
@@ -647,7 +647,7 @@
     // Import NPC from JSON: one whole-NPC JSON file becomes a new, unbound NPC catalog record. The server previews the
     // exact name and file first; Create sends that same body once. The record is not linked to any in-game actor.
     const NPC_IMPORT_FILE_MAX = 512 * 1024;
-    const npcImportHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'npc-catalog-import' };
+    const npcImportHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'npc-catalog-import' };
     // Readable names for common NPC catalog fields; any other allowlisted key reads as its words.
     const npcImportFieldLabels = { npc_static_bio: 'Backstory', voiceid: 'Voice ID',
         oghma_knowledge_tags: 'Oghma knowledge tags', lock_profile: 'Lock This NPC',
@@ -1458,7 +1458,7 @@
     const leaveBackground = () => {
         const unsaved = [backgroundDirty() && 'the player background', relationshipDirty() && 'the relationship', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
             npcMemoryDirty() && (npcMemoryHeld() ? 'an unsettled middle-term memory save' : 'the middle-term memory edit'),
-            window.ChevoPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
+            window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
         background = null;
         backgroundToken += 1;
@@ -1471,12 +1471,12 @@
         npcMemoryDirty = () => false;
         npcMemoryHeld = () => false;
         // A voice preview of the record left stops, and its late answer is ignored.
-        window.ChevoVoicePreview?.unmount();
+        window.ChimVoicePreview?.unmount();
         // The Player diary panel of the playthrough left stops reading, and its late answers are ignored.
-        window.ChevoPlayerDiary?.unmount();
+        window.ChimPlayerDiary?.unmount();
         // So do the Active quests and Books read panels of the Player page.
-        window.ChevoActiveQuests?.unmount();
-        window.ChevoPlayerBooks?.unmount();
+        window.ChimActiveQuests?.unmount();
+        window.ChimPlayerBooks?.unmount();
         // The NPC schedules and tasks of the editor left stop too; a late answer changes nothing on screen.
         window.ChimNpcPlans?.unmount();
         return true;
@@ -1484,7 +1484,7 @@
 
     window.addEventListener('beforeunload', (event) => {
         if (backgroundDirty() || relationshipDirty() || settingsDirty() || profileRecordDirty() || npcRecordDirty() || npcRelationshipsPending() || npcMemoryDirty()
-            || window.ChevoPlayerDiary?.dirty() || window.ChimNpcPlans?.dirty()) event.preventDefault();
+            || window.ChimPlayerDiary?.dirty() || window.ChimNpcPlans?.dirty()) event.preventDefault();
     });
 
     const backgroundPath = (entity, playthroughId) => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(entity.background.path)}`;
@@ -2446,17 +2446,17 @@
             && limits.removal.body.length === 1 && limits.removal.body[0] === 'expected_revision';
         // Pair DELETE and PATCH carry this same-origin marker; an older server without a marker ignores the header.
         const marker = typeof limits.removal?.marker === 'string' && limits.removal.marker !== '' ? limits.removal.marker : 'npc-relationships';
-        const markedHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': marker };
+        const markedHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': marker };
         // The target moves only when the schema announces the pair PATCH with exactly these two fields and the marker.
         const canRetarget = limits.retarget?.method === 'PATCH' && Array.isArray(limits.retarget.body) && limits.retarget.body.length === 2
             && limits.retarget.body.includes('target_character_id') && limits.retarget.body.includes('expected_revision')
             && typeof limits.retarget.marker === 'string' && limits.retarget.marker !== '';
-        const retargetHeaders = canRetarget ? { ...markedHeaders, 'X-Chevo-Request': limits.retarget.marker } : null;
+        const retargetHeaders = canRetarget ? { ...markedHeaders, 'X-Chim-Request': limits.retarget.marker } : null;
         // Clear All removes every relationship this NPC has in the playthrough shown (all pages) in one confirmed
         // DELETE of the outgoing collection, only when the schema announces it with its marker. Unlike the donor it
         // takes effect at once, like the other inline relationship saves, and never waits for the NPC form's Save.
         const canClear = limits.bulk_removal?.method === 'DELETE' && typeof limits.bulk_removal.marker === 'string' && limits.bulk_removal.marker !== '';
-        const clearHeaders = canClear ? { ...markedHeaders, 'X-Chevo-Request': limits.bulk_removal.marker } : null;
+        const clearHeaders = canClear ? { ...markedHeaders, 'X-Chim-Request': limits.bulk_removal.marker } : null;
         // 🤖 Build with AI asks POST .../relationships/{source}/build-preview for proposals, only when the schema announces
         // that preview (its path, POST, its own marker, and that it writes nothing). The preview stores nothing; a chosen
         // proposal is stored only by the existing revision-checked pair PUT.
@@ -3427,7 +3427,7 @@
             && Array.isArray(lockCap.methods) && lockCap.methods.includes('GET') && lockCap.methods.includes('PUT')
             && Array.isArray(lockCap.body) && lockCap.body.length === 2 && lockCap.body.includes('locked') && lockCap.body.includes('expected_revision')
             && typeof lockCap.marker === 'string' && lockCap.marker !== '';
-        const lockHeaders = lockUsable ? { ...markedHeaders, 'X-Chevo-Request': lockCap.marker } : null;
+        const lockHeaders = lockUsable ? { ...markedHeaders, 'X-Chim-Request': lockCap.marker } : null;
         const lockPath = playthroughId => `/${encodeURIComponent(entity.name)}/${encodeURIComponent(playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/${lockCap.path}`;
         const lockItem = (answer, playthroughId) => {
             const item = answer?.item && typeof answer.item === 'object' ? answer.item : answer;
@@ -3978,7 +3978,7 @@
                 const path = `/${encodeURIComponent(entity.name)}/${encodeURIComponent(build.playthroughId)}/${encodeURIComponent(limits.path)}/${sourceId}/${encodeURIComponent(buildCap.path)}`;
                 try {
                     const answer = await request(path, { method: 'POST', cache: 'no-store', signal: abort.signal,
-                        headers: { ...markedHeaders, 'X-Chevo-Request': buildCap.marker }, body: JSON.stringify(body) });
+                        headers: { ...markedHeaders, 'X-Chim-Request': buildCap.marker }, body: JSON.stringify(body) });
                     if (build.sequence !== sequence || !current()) return;
                     if (!answer || answer.playthrough_id !== build.playthroughId || answer.source_character_id !== sourceId || !Array.isArray(answer.proposals)
                         || !Number.isSafeInteger(answer.event_count) || answer.event_count < 0) throw new Error('The API answered with another NPC, another playthrough or no proposal list.');
@@ -5312,11 +5312,11 @@ ${escapeHtml(value)}</textarea>`;
         if (playerView) renderPlayerVoice(page.querySelector('#player-voice'),token);
         if (playerView) renderPlayerGame(page, item, token);
         // active-quests.js reads the loaded save's journal; another playthrough gets a note instead (the old Active Quests page).
-        if (playerView) window.ChevoActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
+        if (playerView) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
         // player-books.js lists this playthrough's book reads (the old Roleplay > Books tab).
-        if (playerView) window.ChevoPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
+        if (playerView) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
         // player-diary.js shows the full panel only for the active playthrough's current load on this machine.
-        if (playerView && withBackground) window.ChevoPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
+        if (playerView && withBackground) window.ChimPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
         // In the dialog, a successful Generate biography or profile restore reads this NPC again in place instead of reloading the page.
         // The schema's voice filter catalogue gives Voice Filter the donor's preset select.
@@ -5338,7 +5338,7 @@ ${escapeHtml(value)}</textarea>`;
         // (voice-preview.js) mounts on first open, so nothing is read or sent to the TTS provider until it is used.
         // Its Apply writes an auditioned filter into the form's voicefilter field; only Save stores it.
         let npcVoicePreviewMounted = false;
-        const npcVoiceCell = npcInfoReads && npcEditor && window.ChevoVoicePreview
+        const npcVoiceCell = npcInfoReads && npcEditor && window.ChimVoicePreview
             ? page.querySelector('[data-npc-field="voicefilter"]') || page.querySelector('[data-npc-field="voiceid"]') : null;
         if (npcVoiceCell) {
             const details = document.createElement('details');
@@ -5351,7 +5351,7 @@ ${escapeHtml(value)}</textarea>`;
                 npcVoicePreviewMounted = true;
                 const voiceFilterControl = writableFields.some((field) => field.name === 'voicefilter')
                     ? page.querySelector('#record-form')?.elements.namedItem('voicefilter') ?? null : null;
-                window.ChevoVoicePreview.mount(details.querySelector('[data-npc-voice-preview-host]'), {
+                window.ChimVoicePreview.mount(details.querySelector('[data-npc-voice-preview-host]'), {
                     apiRoot, characterId: item.character_id, voiceFilterControl,
                     onInfo: (info) => { if (token === pageToken) npcSummary?.setVoiceInfo(info); },
                 });
@@ -5711,7 +5711,7 @@ ${escapeHtml(value)}</textarea>`;
             } else npcSummary?.setSaved(fresh);
             if (!settingsRead) problems.push('Effective settings and connectors could not be read again; they may show values from before this save.');
             // An open voice preview reads the saved voice again; one still generating a line is left to finish.
-            if (npcVoicePreviewMounted && window.ChevoVoicePreview.reload?.() !== true) {
+            if (npcVoicePreviewMounted && window.ChimVoicePreview.reload?.() !== true) {
                 problems.push('Voice preview details were not read again while a line was being generated; reopen the editor to refresh them.');
             }
             npcSummary?.setSavedNote(problems.join(' '));
@@ -5772,7 +5772,7 @@ ${escapeHtml(value)}</textarea>`;
                         syncNpc();
                     }
                     // Only this existing-NPC Save is marked; the server decides whether it may lock the profile.
-                    const manualNpcSave = isNpc && editing ? { headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'npc-manual-save' } } : {};
+                    const manualNpcSave = isNpc && editing ? { headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'npc-manual-save' } } : {};
                     const saved = await request(path, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(values), ...manualNpcSave });
                     if (token !== pageToken) return;
                     // A success must be this NPC's (or, for a create, a new NPC's) full stored record; anything else is of unknown outcome.

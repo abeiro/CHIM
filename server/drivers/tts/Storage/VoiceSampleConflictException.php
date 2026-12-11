@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Storage;
+namespace Chim\Drivers\Tts\Storage;
 
 use RuntimeException;
 

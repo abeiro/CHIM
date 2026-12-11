@@ -13,25 +13,25 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\CombatBark;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\PluginManager\UnpromptedSpeech;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\TriggerManager\DirectorMoments;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\CombatBark;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\PluginManager\UnpromptedSpeech;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\TriggerManager\DirectorMoments;
 
 const DIRECTOR_MOMENT_TYPE = 'dialogue.director.moment';
 

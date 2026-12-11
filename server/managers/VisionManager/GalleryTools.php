@@ -13,11 +13,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Lib\Logger;
+use Chim\Lib\SharedKeyUnavailableException;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;

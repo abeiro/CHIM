@@ -84,7 +84,7 @@ All related native keys were checked against the current 52-key catalog; no
 saved values were read. The 51-row mapping matched the exact retained remainder
 and original 156-row manifest, with evidence links checked.
 
-Local evidence: `chevo-web-remaining-setting-contracts/results.json` and
+Local evidence: `chim-web-remaining-setting-contracts/results.json` and
 `identity-results.json`, with probe/generator code outside Git. Whitespace passed.
 No application/database boot, worker run, provider, RPC, browser or game test.
 No runtime aliases, feature activation, product code, repository tests,

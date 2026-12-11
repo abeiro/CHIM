@@ -5,35 +5,35 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Managers\ActionsManager\AcceptGiftAction;
-use Chevo\Managers\ActionsManager\ActionGroups;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\ActionsManager;
-use Chevo\Managers\ActionsManager\AddBountyAction;
-use Chevo\Managers\ActionsManager\ArrestPlayerAction;
-use Chevo\Managers\ActionsManager\CheckInventoryAction;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\EquipGearAction;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
-use Chevo\Managers\ActionsManager\GiveGoldToAction;
-use Chevo\Managers\ActionsManager\GiveItemToAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Managers\ActionsManager\OpenInventoryAction;
-use Chevo\Managers\ActionsManager\PayBountyAction;
-use Chevo\Managers\ActionsManager\ReturnBackHomeAction;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Managers\ActionsManager\AcceptGiftAction;
+use Chim\Managers\ActionsManager\ActionGroups;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\ArrestPlayerAction;
+use Chim\Managers\ActionsManager\CheckInventoryAction;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ActionsManager\ForgiveCrimeAction;
+use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GiveItemToAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\OpenInventoryAction;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\ActionsManager\ReturnBackHomeAction;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Closure;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -260,7 +260,7 @@ final class JevActionResolverTest extends TestCase
     {
         $chatAsked = 0;
         $chat = new TypedChoice(
-            complete: static function (\Chevo\Drivers\Llm\LLMRequest $request) use (&$chatAsked): array {
+            complete: static function (\Chim\Drivers\Llm\LLMRequest $request) use (&$chatAsked): array {
                 $chatAsked++;
                 preg_match_all('/^- (o\d+|none): (.*)$/m', (string) $request->messages[0]['content'], $rows, PREG_SET_ORDER);
                 $weights = [];
@@ -335,7 +335,7 @@ final class JevActionResolverTest extends TestCase
     public function testChatConnectorGetsTheChatPromptNotTheJevQuestion(): void
     {
         $requests = [];
-        $chat = static function (\Chevo\Drivers\Llm\LLMRequest $request) use (&$requests): array {
+        $chat = static function (\Chim\Drivers\Llm\LLMRequest $request) use (&$requests): array {
             $requests[] = $request;
 
             return ['action' => 'follow_player', 'target' => '', 'item' => '', 'amount' => 0];

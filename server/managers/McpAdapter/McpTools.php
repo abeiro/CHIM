@@ -11,10 +11,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\McpAdapter;
+namespace Chim\Managers\McpAdapter;
 
-use Chevo\Lib\ServerLogFailure;
-use Chevo\Lib\ServerLogTools;
+use Chim\Lib\ServerLogFailure;
+use Chim\Lib\ServerLogTools;
 use Closure;
 use InvalidArgumentException;
 

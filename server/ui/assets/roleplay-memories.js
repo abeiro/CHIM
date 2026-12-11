@@ -4,7 +4,7 @@
  * the administrator view of every record remains. Administrative scope filters stay under a Filters disclosure and keep
  * their URL parameters. The inspector shows stored text, origin and captured recall evidence; Digests lists stored
  * middle-term digest versions for the chosen NPC when that scoped read exists. This script only reads; editing,
- * forgetting, Undo and digest changes are added by roleplay-memory-edits.js through the chevo:memory-* events below.
+ * forgetting, Undo and digest changes are added by roleplay-memory-edits.js through the chim:memory-* events below.
  */
 (() => {
     'use strict';
@@ -262,7 +262,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
     : '<p class="memory-empty">No digest is stored for this NPC in this playthrough.</p>'}`;
                 selectView(view);
                 tabs.hidden = false;
-                document.dispatchEvent(new CustomEvent('chevo:memory-digests',{detail:{scope,characterId:knownBy,npcName,digests,panel:digestPanel,reload:loadDigests}}));
+                document.dispatchEvent(new CustomEvent('chim:memory-digests',{detail:{scope,characterId:knownBy,npcName,digests,panel:digestPanel,reload:loadDigests}}));
             } catch (error) {
                 if (aborted(error) || disposed) return;
                 if (error.status === 404) {
@@ -382,7 +382,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 }
             }
             inspectorStatus.textContent = 'Stored memory loaded. Names are current catalog labels.';
-            document.dispatchEvent(new CustomEvent('chevo:memory-detail',{detail:{scope,item,body,reopen:()=>openDetail(id,opener)}}));
+            document.dispatchEvent(new CustomEvent('chim:memory-detail',{detail:{scope,item,body,reopen:()=>openDetail(id,opener)}}));
         };
 
         // ---- Timeline list: one page, grouped under real day headings; each row is a focusable button. ----
@@ -425,7 +425,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 if (retry) timeline.focus();
                 if (!items.length) timeline.insertAdjacentHTML('beforeend',pages);
                 rowButtons = [...timeline.querySelectorAll('.memory-row')];
-                document.dispatchEvent(new CustomEvent('chevo:memory-list',{detail:{scope,knownBy,npcName,timeline,items,total:list.total,reload:()=>loadList(true)}}));
+                document.dispatchEvent(new CustomEvent('chim:memory-list',{detail:{scope,knownBy,npcName,timeline,items,total:list.total,reload:()=>loadList(true)}}));
                 for (const button of rowButtons) button.addEventListener('click',()=>openDetail(button.dataset.memoryId,button,{moveFocus:narrow.matches}));
                 timeline.querySelector('.memory-timeline-list')?.addEventListener('keydown',event=>{
                     const index = rowButtons.indexOf(document.activeElement);

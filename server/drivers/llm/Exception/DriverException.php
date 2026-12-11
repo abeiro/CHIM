@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Exception;
+namespace Chim\Drivers\Llm\Exception;
 
 use RuntimeException;
 

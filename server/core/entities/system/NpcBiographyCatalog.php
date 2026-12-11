@@ -3,11 +3,11 @@
 /** Exposes immutable bundled biographies with their reviewed stable identity bindings. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcBiographyImportDAO;
-use Chevo\Core\DbManager\Dao\NpcBiographyTemplateDAO;
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Dao\NpcBiographyImportDAO;
+use Chim\Core\DbManager\Dao\NpcBiographyTemplateDAO;
+use Chim\Core\DbManager\Editor\EditError;
 use InvalidArgumentException;
 use RuntimeException;
 

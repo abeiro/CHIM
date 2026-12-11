@@ -17,22 +17,22 @@ configured player name so the tests see "Player".
 
 Most suites use an in-memory SQLite database. The tests that need PostgreSQL
 (through `SaveState/Support/PostgresTestSchema.php`) use a dedicated test
-database named by the `CHEVO_TEST_DATABASE_URL` environment variable, never
-the database in `config/config.inc.php`. Each test creates a `chevo_test_*`
+database named by the `CHIM_TEST_DATABASE_URL` environment variable, never
+the database in `config/config.inc.php`. Each test creates a `chim_test_*`
 schema there and drops it afterwards. An interrupted run can leave schemas
 behind, and the repeated create and drop grows the system catalogs, so keep
 this database apart from real data and recreate it when it gets large.
 
 Those tests are skipped, with a message saying so, when:
 
-- `CHEVO_TEST_DATABASE_URL` is unset or malformed;
+- `CHIM_TEST_DATABASE_URL` is unset or malformed;
 - it names the same database as `config/config.inc.php`;
 - it points at the same PostgreSQL server (host and port) as `config/config.inc.php`
-  or the installed `/opt/chevo/config/config.inc.php`.
+  or the installed `/opt/chim/config/config.inc.php`.
 
 The last rule keeps test churn off the live server: every test database
 created, migrated and dropped there goes through the live server's
-write-ahead log and checkpoints. Set `CHEVO_TEST_SHARE_LIVE_SERVER=1` to
+write-ahead log and checkpoints. Set `CHIM_TEST_SHARE_LIVE_SERVER=1` to
 run on the live server anyway.
 
 To set one up, give the tests their own PostgreSQL cluster (here on port
@@ -42,21 +42,21 @@ themselves without it):
 
 ```
 sudo pg_createcluster 17 test --port 5433 --start
-sudo -u postgres createuser -p 5433 --pwprompt chevo_test
-sudo -u postgres createdb -p 5433 --owner=chevo_test chevo_test
-sudo -u postgres psql -p 5433 -d chevo_test -c 'CREATE EXTENSION IF NOT EXISTS vector'
+sudo -u postgres createuser -p 5433 --pwprompt chim_test
+sudo -u postgres createdb -p 5433 --owner=chim_test chim_test
+sudo -u postgres psql -p 5433 -d chim_test -c 'CREATE EXTENSION IF NOT EXISTS vector'
 ```
 
 Then run PHPUnit with the variable set:
 
 ```
-CHEVO_TEST_DATABASE_URL='postgresql://chevo_test:secret@127.0.0.1:5433/chevo_test' vendor/bin/phpunit
+CHIM_TEST_DATABASE_URL='postgresql://chim_test:secret@127.0.0.1:5433/chim_test' vendor/bin/phpunit
 ```
 
 Percent-encode special characters in the user name and password. Add
 `?sslmode=require` to use SSL; the default is `disable`. To start clean,
 drop and recreate the database:
-`sudo -u postgres dropdb -p 5433 chevo_test && sudo -u postgres createdb -p 5433 --owner=chevo_test chevo_test`.
+`sudo -u postgres dropdb -p 5433 chim_test && sudo -u postgres createdb -p 5433 --owner=chim_test chim_test`.
 
 ## What each script needs
 
@@ -106,10 +106,10 @@ Bannered Mare) to the dialogue API, with a new `session_id` each run, as the
 DLL does after each load. Needs Apache running.
 
 ```
-php tests/dialogue-request-example.php [--api=http://localhost/chevo/api/v1] [--playthrough=<uuid>]
+php tests/dialogue-request-example.php [--api=http://localhost/chim/api/v1] [--playthrough=<uuid>]
 ```
 
-- `--api`: base URL of the API (default `http://localhost/chevo/api/v1`).
+- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
 - `--playthrough`: playthrough UUID. It must be the active one, or the API
   answers 409 `inactive_playthrough`.
 
@@ -211,12 +211,12 @@ fetches it twice with `GET /api/v1/messages/{id}`. Needs notify-server and
 Apache running.
 
 ```
-php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8090] [--internal-api=http://127.0.0.1:8079] [--api=http://localhost/chevo/api/v1]
+php tests/message-queue-example.php [--ws=tcp://127.0.0.1:8090] [--internal-api=http://127.0.0.1:8079] [--api=http://localhost/chim/api/v1]
 ```
 
 - `--ws`: notify-server WebSocket address (default `tcp://127.0.0.1:8090`).
 - `--internal-api`: notify-server internal address (default: from config).
-- `--api`: base URL of the API (default `http://localhost/chevo/api/v1`).
+- `--api`: base URL of the API (default `http://localhost/chim/api/v1`).
 
 ## NPCs and memory
 

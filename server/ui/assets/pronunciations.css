@@ -1,7 +1,7 @@
 /* Pronunciations tab of Voice Management (pronunciations.twig, pronunciations.js).
    Part 1 is HerikaServer 47eaae92 ui/css/tts-pronunciations.css, verbatim (MIT, see herika/LICENSE-HerikaServer),
    without the rules for the per-entry audio play buttons, the unavailable-preview notice and hidden delete forms, which
-   this port does not offer. Part 2 is chevo layout for the preview strip's text preview, the setting choice, the Save
+   this port does not offer. Part 2 is chim layout for the preview strip's text preview, the setting choice, the Save
    bars, stale-draft review and the Speakers disclosures that hold the NPC name, race and Oghma tag inputs. The page header, tab strip and sections come from
    tts-studio.css (loaded after this file, as the donor page's inline <style> follows this stylesheet). */
 
@@ -381,7 +381,7 @@
     }
 }
 
-/* ===== Part 2: chevo ===== */
+/* ===== Part 2: chim ===== */
 
 /* Rows are drawn into a wrapper, which takes no room while it is empty. */
 #pronunciations .pron-rows:empty { display: none; }

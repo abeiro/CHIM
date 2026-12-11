@@ -16,7 +16,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
 final class VanillaQuestRules
 {

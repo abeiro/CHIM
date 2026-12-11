@@ -20,11 +20,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\ServerLogExport;
-use Chevo\Lib\ServerLogFailure;
-use Chevo\Lib\ServerLogReader;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\ServerLogExport;
+use Chim\Lib\ServerLogFailure;
+use Chim\Lib\ServerLogReader;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

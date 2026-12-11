@@ -8,22 +8,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\GameRpc;
+namespace Chim\Tests\GameRpc;
 
-use Chevo\Core\DbManager\Dao\NpcScheduleDAO;
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\NpcTaskManager\DestinationTask;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\ScheduleManager\ScheduleClock;
-use Chevo\Managers\ScheduleManager\ScheduleWorker;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\GameRpc\ScheduleBroker;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\NpcTaskManager\DestinationTask;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\ScheduleManager\ScheduleWorker;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\GameRpc\ScheduleBroker;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;

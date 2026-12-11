@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm\Support;
+namespace Chim\Tests\Llm\Support;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\StreamHandle;
 use Closure;
 use Throwable;
 

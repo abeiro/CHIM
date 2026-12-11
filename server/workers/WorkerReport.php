@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers;
+namespace Chim\Workers;
 
 final class WorkerReport
 {

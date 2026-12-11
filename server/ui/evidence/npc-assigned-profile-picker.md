@@ -46,7 +46,7 @@ API change is made by this slice.
 
 ## Verification and gates
 
-Controller artifacts: `artifacts/chevo-web-npc-assigned-profile-picker` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-assigned-profile-picker` in CHIM.
 
 - 61 full-client simulated DOM scenarios pass: previous 49 plus twelve picker
   groups. They cover lazy/unnamed controls, all 701 profiles across fifteen pages,

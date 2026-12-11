@@ -16,10 +16,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Lib\Logger;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Lib\Logger;
+use Chim\Managers\MessageHandler\MessageHandler;
 
 require __DIR__ . '/../vendor/autoload.php';
 

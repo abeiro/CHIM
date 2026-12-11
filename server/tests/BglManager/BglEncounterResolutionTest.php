@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Managers\BglManager\BglEncounterResolution;
+use Chim\Managers\BglManager\BglEncounterResolution;
 use PHPUnit\Framework\TestCase;
 
 final class BglEncounterResolutionTest extends TestCase

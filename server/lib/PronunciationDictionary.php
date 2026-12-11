@@ -32,7 +32,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use InvalidArgumentException;
 

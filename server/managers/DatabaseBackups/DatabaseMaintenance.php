@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Reports on and maintains the chevo database as its owning role; nothing here needs superuser rights.
+ * Reports on and maintains the chim database as its owning role; nothing here needs superuser rights.
  *
  * Nothing runs when the page opens. A check reads PostgreSQL's own statistics (sizes, dead rows, last vacuum) and
  * lists leftover test schemas; it reads no table data. The actions never delete user data:
@@ -9,21 +9,21 @@
  * - compacting the system catalogs (VACUUM FULL, one catalog table at a time with a short lock timeout) gives the disk
  *   space of dead catalog rows back; it locks one catalog table for a moment, so a busy table is skipped, not waited on;
  * - dropping leftover test schemas, which the test suite (tests/SaveState/Support/PostgresTestSchema.php) creates in
- *   the configured database and leaves behind when a run is interrupted. They are not chevo data and are never in a
+ *   the configured database and leaves behind when a run is interrupted. They are not chim data and are never in a
  *   backup. Retired schemas left by earlier migrations are only listed.
  * One maintenance action runs at a time (a PostgreSQL advisory lock).
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 use Doctrine\DBAL\Connection;
 
 final class DatabaseMaintenance
 {
-    public const TEST_SCHEMA = '/\Achevo_test_[0-9a-f]{12}\z/';
+    public const TEST_SCHEMA = '/\Achim_test_[0-9a-f]{12}\z/';
 
-    private const RETIRED_SCHEMA = '/\Achevo_retired_[0-9a-z_]+\z/';
+    private const RETIRED_SCHEMA = '/\Achim_retired_[0-9a-z_]+\z/';
 
     /** Arbitrary constant key for pg_try_advisory_lock, so two maintenance actions never overlap. */
     private const LOCK_KEY = 7_302_118_441;
@@ -189,7 +189,7 @@ final class DatabaseMaintenance
             SELECT n.nspname AS name, CASE WHEN pg_has_role(n.nspowner, 'USAGE') THEN 1 ELSE 0 END AS owned,
                    COALESCE((SELECT sum(pg_total_relation_size(c.oid)) FROM pg_class c WHERE c.relnamespace = n.oid AND c.relkind IN ('r', 'm')), 0) AS bytes
             FROM pg_namespace n
-            WHERE n.nspname LIKE 'chevo\_test\_%' OR n.nspname LIKE 'chevo\_retired\_%'
+            WHERE n.nspname LIKE 'chim\_test\_%' OR n.nspname LIKE 'chim\_retired\_%'
             ORDER BY n.nspname
             SQL);
         $schemas = [];

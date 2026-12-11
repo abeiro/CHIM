@@ -10,14 +10,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ScheduleManager;
+namespace Chim\Tests\ScheduleManager;
 
-use Chevo\Core\DbManager\Dao\NpcScheduleDAO;
-use Chevo\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Managers\ScheduleManager\ScheduleClock;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -49,7 +49,7 @@ final class NpcScheduleOccurrenceTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $connection = $this->schema->connection;
         foreach ([self::PLAYTHROUGH => true, self::OTHER_PLAYTHROUGH => false] as $playthrough => $active) {
@@ -107,7 +107,7 @@ final class NpcScheduleOccurrenceTest extends TestCase
     public function testEncountersAndScheduledTravelCannotHoldTheSameNpc(): void
     {
         $schedule = $this->createSchedule(600, 60, 120);
-        $encounters = new \Chevo\Core\DbManager\Dao\BglEncounterDAO($this->schema->connection);
+        $encounters = new \Chim\Core\DbManager\Dao\BglEncounterDAO($this->schema->connection);
         $reserve = fn (int $gamets): array => $encounters->reserveOutcome(
             self::PLAYTHROUGH, self::SESSION, $gamets, self::NPC, self::OTHER_NPC, 'draw', 'none', [
                 ['character_id' => self::NPC, 'side' => 'aggressor', 'intended_outcome' => 'unhurt'],

@@ -42,7 +42,7 @@ examples) was agreed with the project owner on 2026-11-03. Decisions:
    speaker id, and `DialogueReplyCompletedEvent` the dialogue's gamets.
 6. **Distribution**: delivered by the game mod. Build step 1 is done: the
    server half ships as a loose folder in `Data/CHIM/Plugins/`,
-   `chim.dll` syncs it, and chevo installs it into the plugin store, runs
+   `chim.dll` syncs it, and chim installs it into the plugin store, runs
    its migrations and enables it (`PluginSync`, full sync, sticky off,
    bundled-versus-mod rule, downgrades through `.down.sql`, worker reload,
    health `plugins` map, `bin/plugins.php pack`). The spec and the later

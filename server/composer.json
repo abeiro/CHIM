@@ -10,24 +10,24 @@
     },
     "autoload": {
         "psr-4": {
-            "Chevo\\Core\\Entities\\": "core/entities/",
-            "Chevo\\Core\\Entities\\Base\\": "core/entities/base/",
-            "Chevo\\Core\\Entities\\System\\": "core/entities/system/",
-            "Chevo\\Core\\DbManager\\": "core/dbmanager/",
-            "Chevo\\Core\\DbManager\\Dao\\": "core/dbmanager/dao/",
-            "Chevo\\Lib\\": "lib/",
-            "Chevo\\Managers\\": "managers/",
-            "Chevo\\Drivers\\Llm\\": "drivers/llm/",
-            "Chevo\\Drivers\\Tts\\": "drivers/tts/",
-            "Chevo\\Drivers\\Stt\\": "drivers/stt/",
-            "Chevo\\Drivers\\Itt\\": "drivers/itt/",
-            "Chevo\\Workers\\": "workers/"
+            "Chim\\Core\\Entities\\": "core/entities/",
+            "Chim\\Core\\Entities\\Base\\": "core/entities/base/",
+            "Chim\\Core\\Entities\\System\\": "core/entities/system/",
+            "Chim\\Core\\DbManager\\": "core/dbmanager/",
+            "Chim\\Core\\DbManager\\Dao\\": "core/dbmanager/dao/",
+            "Chim\\Lib\\": "lib/",
+            "Chim\\Managers\\": "managers/",
+            "Chim\\Drivers\\Llm\\": "drivers/llm/",
+            "Chim\\Drivers\\Tts\\": "drivers/tts/",
+            "Chim\\Drivers\\Stt\\": "drivers/stt/",
+            "Chim\\Drivers\\Itt\\": "drivers/itt/",
+            "Chim\\Workers\\": "workers/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Chevo\\Testing\\": "testing/",
-            "Chevo\\Tests\\": "tests/"
+            "Chim\\Testing\\": "testing/",
+            "Chim\\Tests\\": "tests/"
         }
     },
     "require-dev": {

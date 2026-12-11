@@ -3,9 +3,9 @@
 /** Tests the local ComfyUI gallery workflow without contacting a server. */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Vision;
+namespace Chim\Tests\Vision;
 
-use Chevo\Managers\VisionManager\ComfyGalleryTool;
+use Chim\Managers\VisionManager\ComfyGalleryTool;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

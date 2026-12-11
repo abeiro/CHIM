@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Finds and starts the privileged helper (bin/chevo-dbadmin) that restores backups and deletes kept databases.
+ * Finds and starts the privileged helper (bin/chim-dbadmin) that restores backups and deletes kept databases.
  *
  * The web server cannot rename or create databases, so those jobs are written to the backup folder's .jobs directory
  * and the helper, run as root through one sudoers rule with no arguments of ours, picks them up. Readiness only checks
@@ -9,13 +9,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 final class RestoreHelper
 {
-    public const DEFAULT_PATH = '/usr/local/libexec/chevo-dbadmin';
+    public const DEFAULT_PATH = '/usr/local/libexec/chim-dbadmin';
 
-    public const CONFIG_FILE = '/etc/chevo/dbadmin.json';
+    public const CONFIG_FILE = '/etc/chim/dbadmin.json';
 
     private const SUDO = '/usr/bin/sudo';
 
@@ -33,7 +33,7 @@ final class RestoreHelper
 
     /**
      * Whether the helper looks installed: the program, its root configuration ("database_admin_config", default
-     * /etc/chevo/dbadmin.json, which is also where the helper reads it), sudo and setsid exist.
+     * /etc/chim/dbadmin.json, which is also where the helper reads it), sudo and setsid exist.
      *
      * @param array<string, mixed> $config
      */

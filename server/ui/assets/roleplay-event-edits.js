@@ -1,8 +1,8 @@
 /**
  * Event Log deletes: select rows or the latest N, preview what depends on them, delete, Undo, and Recently deleted.
  *
- * Runs on the paged Event Log after roleplay-events.js shows a page (event chevo:eventlog-page). Every write goes to
- * /edit/event-edits/{playthrough} with X-Chevo-Request: event-edit. A delete is always previewed first: the dialog
+ * Runs on the paged Event Log after roleplay-events.js shows a page (event chim:eventlog-page). Every write goes to
+ * /edit/event-edits/{playthrough} with X-Chim-Request: event-edit. A delete is always previewed first: the dialog
  * names the events the server would keep (and why), the memories made from them (they stay), and the diary entries
  * written from them, which go only when ticked. Deletes are kept by the server for 30 days, so Undo works from the
  * toast and from Recently deleted, including lines deleted in game.
@@ -31,7 +31,7 @@
             response = await fetch(`${root.dataset.apiBase}/event-edits/${scope}/${path}`, {
                 method: body === null ? 'GET' : 'POST', cache: 'no-store', credentials: 'same-origin',
                 // SameOriginRequest wants the JSON type on every method, reads included.
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 ...(body === null ? {} : {body: JSON.stringify(body)}),
             });
             data = await response.json().catch(() => null);
@@ -208,7 +208,7 @@
         }
     };
 
-    document.addEventListener('chevo:eventlog-page', ({detail}) => {
+    document.addEventListener('chim:eventlog-page', ({detail}) => {
         const {scope, content, list} = detail;
         const pager = content.querySelector('.activity-pager');
         if (!pager || !scope) return;

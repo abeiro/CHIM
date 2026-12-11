@@ -5,26 +5,26 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\DbManager\Dao\MemoryDAO;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MemoryManager\DialogueIntent;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\MemoryManager\MemoryRecallQuery;
-use Chevo\Tests\Workers\Support\FakeMiniMe;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\IndividualMemory\IndividualMemoryWorker;
-use Chevo\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Tests\Workers\Support\FakeMiniMe;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
+use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
@@ -41,7 +41,7 @@ final class IndividualMemoryBankTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $profile = $this->database->addProfile(7, true);
         $this->lydia = $this->database->addNpc('Lydia', $profile);

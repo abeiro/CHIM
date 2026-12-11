@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReferenceResolver;
+namespace Chim\Managers\ReferenceResolver;
 
-use Chevo\Core\Entities\System\GameFile;
+use Chim\Core\Entities\System\GameFile;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

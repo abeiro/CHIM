@@ -10,21 +10,21 @@
  * - POST   /edit/{entity}            creates a record from a JSON object of column => value.
  * - GET    /edit/{entity}/{key...}   reads one record; a composite key uses one segment per key column.
  * - PATCH  /edit/{entity}/{key...}   changes the columns given in a JSON object.
- *          An NPC save sent with X-Chevo-Request: npc-manual-save must come from a page of this
+ *          An NPC save sent with X-Chim-Request: npc-manual-save must come from a page of this
  *          server (403 otherwise).
  * - GET    /edit/npc/{character_id}/profile-revisions   lists retained previous profiles, the current
  *          revision witness and profile_hash. No query parameters.
  * - POST   /edit/npc/{character_id}/profile-revisions   restores one previous profile. Body:
  *          {"revision_id", "expected_revision", "expected_profile_hash"}. Same-origin JSON with
- *          X-Chevo-Request: npc-profile-restore, otherwise 403 invalid_origin.
+ *          X-Chim-Request: npc-profile-restore, otherwise 403 invalid_origin.
  * - POST   /edit/npc/{character_id}/profile-revisions/evolution-report
  *          writes a plain-text biography and personality evolution report. Body {}.
- *          Local access and same-origin JSON with X-Chevo-Request: npc-profile-evolution.
+ *          Local access and same-origin JSON with X-Chim-Request: npc-profile-evolution.
  *          No query parameters. Nothing is stored.
  * - DELETE /edit/{entity}/{key...}   deletes the record.
  * - POST   /edit/npc/{character_id}/biography/generate    writes a first biography for an NPC that has none (body {}).
  * - GET    /edit/npc/{character_id}/biography/dynamic     reads the dynamic profile status, last update and revision.
- * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chevo-Request: biography-refresh).
+ * - POST   /edit/npc/{character_id}/biography/dynamic/refresh  queues "Update profile now" (body {}, or {"force": true} for "Force update"; X-Chim-Request: biography-refresh).
  * - POST   /edit/npc/{character_id}/biography/dynamic/revert   puts back the profile before the last update ({"expected_revision"}).
  * - GET    /edit/npc/{character_id}/biography/dynamic/prompts  reads the prompt and answer of each call of the last update.
  * - GET    /edit/playthrough/{playthrough_id}/background   reads the player background and its revision.
@@ -48,10 +48,10 @@
  * - POST   /edit/playthrough/{playthrough_id}/memory-digests/{character_id} stores an initial summary at
  *          key 0 from {"text"} when no numeric text summary is editable, including over an empty
  *          array. The text must still fit in a clear body. Same-origin JSON with
- *          X-Chevo-Request: npc-middle-term-edit, otherwise 403 invalid_origin.
+ *          X-Chim-Request: npc-middle-term-edit, otherwise 403 invalid_origin.
  * - PATCH  /edit/playthrough/{playthrough_id}/memory-digests/{character_id} replaces the latest stored
  *          summary from {"expected_gamets", "expected_text", "text"}. Same-origin JSON with
- *          X-Chevo-Request: npc-middle-term-edit, otherwise 403 invalid_origin.
+ *          X-Chim-Request: npc-middle-term-edit, otherwise 403 invalid_origin.
  * - DELETE /edit/playthrough/{playthrough_id}/memory-digests/{character_id} removes only that latest key
  *          from {"expected_gamets", "expected_text"}. Same-origin JSON with the same marker.
  * - GET    /edit/playthrough/{playthrough_id}/memory-evidence/{memory_id}  reads stored origin and exact memory.recall rows.
@@ -110,57 +110,57 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\DbManager\Editor\NpcCatalogImport;
-use Chevo\Core\Entities\System\DialogueResponses;
-use Chevo\Core\Entities\System\LlmRequestLogBrowser;
-use Chevo\Core\Entities\System\NpcBiographyTemplate;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcBiographyCatalog;
-use Chevo\Core\Entities\System\OghmaArticle;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Core\Entities\System\ProfileSettingsPreset;
-use Chevo\Core\Entities\System\MemoryRecords;
-use Chevo\Core\Entities\System\GestureVariantAdmin;
-use Chevo\Core\Entities\System\ItemDescriptionAdmin;
-use Chevo\Core\Entities\System\OghmaCatalogAdmin;
-use Chevo\Core\Entities\System\OghmaCustomTransfer;
-use Chevo\Core\Entities\System\OghmaLegacyReview;
-use Chevo\Core\Entities\System\LoadOrderRead;
-use Chevo\Core\Entities\System\LocationCatalogRead;
-use Chevo\Core\Entities\System\EventTypeRead;
-use Chevo\Core\Entities\System\HomeSummaryRead;
-use Chevo\Core\Entities\System\EventCalendarRead;
-use Chevo\Core\DbManager\Dao\RequestOutcomeReadDAO;
-use Chevo\Core\Entities\System\DialogueWordsRead;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Core\Entities\System\NpcFavorite;
-use Chevo\Core\Entities\System\PronunciationPreview;
-use Chevo\Core\Entities\System\ApiKeyAdmin;
-use Chevo\Core\Entities\System\ApiKeyOutcomeUnknown;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\CharacterManager\BiographyGenerationRefused;
-use Chevo\Managers\CharacterManager\BiographyGenerator;
-use Chevo\Managers\CharacterManager\DynamicProfileControl;
-use Chevo\Managers\CharacterManager\DynamicProfileRefused;
-use Chevo\Managers\CharacterManager\NpcProfileEvolutionRefused;
-use Chevo\Managers\CharacterManager\NpcProfileEvolutionReport;
-use Chevo\Managers\Relationships\RelationshipBuildPreview;
-use Chevo\Managers\Relationships\RelationshipBuildRefused;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\EventTypeRegistry;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\DbManager\Editor\NpcCatalogImport;
+use Chim\Core\Entities\System\DialogueResponses;
+use Chim\Core\Entities\System\LlmRequestLogBrowser;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcBiographyCatalog;
+use Chim\Core\Entities\System\OghmaArticle;
+use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\ProfileSettingsPreset;
+use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Core\Entities\System\GestureVariantAdmin;
+use Chim\Core\Entities\System\ItemDescriptionAdmin;
+use Chim\Core\Entities\System\OghmaCatalogAdmin;
+use Chim\Core\Entities\System\OghmaCustomTransfer;
+use Chim\Core\Entities\System\OghmaLegacyReview;
+use Chim\Core\Entities\System\LoadOrderRead;
+use Chim\Core\Entities\System\LocationCatalogRead;
+use Chim\Core\Entities\System\EventTypeRead;
+use Chim\Core\Entities\System\HomeSummaryRead;
+use Chim\Core\Entities\System\EventCalendarRead;
+use Chim\Core\DbManager\Dao\RequestOutcomeReadDAO;
+use Chim\Core\Entities\System\DialogueWordsRead;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\NpcFavorite;
+use Chim\Core\Entities\System\PronunciationPreview;
+use Chim\Core\Entities\System\ApiKeyAdmin;
+use Chim\Core\Entities\System\ApiKeyOutcomeUnknown;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\CharacterManager\BiographyGenerationRefused;
+use Chim\Managers\CharacterManager\BiographyGenerator;
+use Chim\Managers\CharacterManager\DynamicProfileControl;
+use Chim\Managers\CharacterManager\DynamicProfileRefused;
+use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
+use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
+use Chim\Managers\Relationships\RelationshipBuildPreview;
+use Chim\Managers\Relationships\RelationshipBuildRefused;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\EventTypeRegistry;
+use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
 const EDIT_CONFIG_ENTITY = 'config';
 const EDIT_MAX_BODY_BYTES = 1048576;
-// X-Chevo-Request value of the NPC editor's own Save, the only write that may lock a profile automatically.
+// X-Chim-Request value of the NPC editor's own Save, the only write that may lock a profile automatically.
 const EDIT_NPC_MANUAL_SAVE = 'npc-manual-save';
 
 /** @var list<string> $editPath */
@@ -1054,7 +1054,7 @@ try {
         sendJsonResponse(200, ['item' => $editor->read($editEntity, $editKey)]);
     } elseif ($editMethod === 'PATCH') {
         // Only a marked NPC save from this server's own page reads the lock setting; other PATCH callers, MCP included, never do.
-        $manualNpcSave = $editEntity === 'npc' && ($_SERVER['HTTP_X_CHEVO_REQUEST'] ?? null) === EDIT_NPC_MANUAL_SAVE;
+        $manualNpcSave = $editEntity === 'npc' && ($_SERVER['HTTP_X_CHIM_REQUEST'] ?? null) === EDIT_NPC_MANUAL_SAVE;
         if ($manualNpcSave && !SameOriginRequest::check($_SERVER, EDIT_NPC_MANUAL_SAVE)) {
             sendJsonResponse(403, ['error' => 'invalid_origin']);
             return;
@@ -1063,7 +1063,7 @@ try {
         $item = $editor->update($editEntity, $editKey, $values);
         $result = ['item' => $item];
         if ($editEntity === 'npc' && array_key_exists('expected_profile_hash', $values)) {
-            $result['profile_hash'] = \Chevo\Core\Entities\System\NpcProfileRevision::hash($item);
+            $result['profile_hash'] = \Chim\Core\Entities\System\NpcProfileRevision::hash($item);
         }
         sendJsonResponse(200, $result);
     } else {
@@ -1264,7 +1264,7 @@ function handleRelationshipPlayerAttitude(EntityEditor $editor, string $entity, 
 /**
  * Reads or sets one source NPC's outgoing automatic-update lock.
  *
- * GET needs no marker. PUT must be same-origin JSON with X-Chevo-Request
+ * GET needs no marker. PUT must be same-origin JSON with X-Chim-Request
  * relationship-automatic-lock, checked before the body is read. The path is
  * not a pair: automatic-lock is not a character ID. Answers are never cached.
  * A database failure is logged by exception class only.
@@ -1304,7 +1304,7 @@ function handleRelationshipAutomaticLock(EntityEditor $editor, string $entity, s
 /**
  * Previews relationship proposals for one source NPC. It writes nothing.
  *
- * POST must be same-origin JSON with X-Chevo-Request npc-relationship-build, checked
+ * POST must be same-origin JSON with X-Chim-Request npc-relationship-build, checked
  * before the body is read. The path is not a pair: build-preview is not a character ID.
  * A malformed request is 400. Any other failure is logged by exception class only and
  * answered with a fixed message. Nothing is stored.
@@ -1361,7 +1361,7 @@ function handleRelationshipBuildPreview(string $method, array $key): void
  *
  * Only this machine or a user the web server logged in may use it
  * (LocalAccess); every write must also come from a page of this server
- * (SameOriginRequest, X-Chevo-Request: api-keys). Answers are never cached and
+ * (SameOriginRequest, X-Chim-Request: api-keys). Answers are never cached and
  * never hold a secret or masked secret. Other failures are logged by
  * exception class only.
  *

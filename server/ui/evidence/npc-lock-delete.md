@@ -51,7 +51,7 @@ nor a display name is an authorized substitute for a native reserved identity.
 
 ## Evidence
 
-External controller artifacts: `artifacts/chevo-web-npc-lock-contract` in CHIM.
+External controller artifacts: `artifacts/chim-web-npc-lock-contract` in CHIM.
 Seven checks execute current generic editor and save/load DAO paths in a uniquely
 owned PostgreSQL test schema:
 

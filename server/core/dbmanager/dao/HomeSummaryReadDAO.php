@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Lib\PlayerName;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Lib\PlayerName;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;

@@ -1,7 +1,7 @@
 # Background Life real economy: merchants and transfers
 
 Status: built (game side, server side), 2026-11-27. Not yet tested in game. Background:
-`docs/design/background-life.md`, `docs/design/bgl-drive.md`, and chevo `managers/BglManager/README.md`
+`docs/design/background-life.md`, `docs/design/bgl-drive.md`, and chim `managers/BglManager/README.md`
 (sections "Economy (simulated)" and "Economy (real) and buying from merchants").
 
 The server decides every deal and its price; the game only reads merchants and moves what the server

@@ -1,5 +1,0 @@
-# Lets the web server start the database helper with no arguments of its own (install as /etc/sudoers.d/chevo-dbadmin,
-# mode 0440, root:root; check with visudo -cf). The helper reads its settings from /etc/chevo/dbadmin.json and only
-# acts on the request files Control Panel > Database writes into the backup folder's .jobs directory.
-#   install -o root -g root -m 755 bin/chevo-dbadmin /usr/local/libexec/chevo-dbadmin
-www-data ALL=(root) NOPASSWD: /usr/local/libexec/chevo-dbadmin run

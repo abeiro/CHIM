@@ -8,12 +8,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Core\Entities\System\GestureVariant;
-use Chevo\Managers\DialogueManager\ResolvedGesture;
-use Chevo\Migrations\Version20261122203000;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\GestureVariant;
+use Chim\Managers\DialogueManager\ResolvedGesture;
+use Chim\Migrations\Version20261122203000;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\Exception\AbortMigration;
@@ -34,7 +34,7 @@ final class GestureCatalogTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         // The schema tool made the table from the mapping; the migration's own table carries the checks.
         $this->schema->connection->executeStatement('DROP TABLE core_gesture_variant');

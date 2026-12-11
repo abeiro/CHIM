@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\EndConversationAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\EndConversationAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use PHPUnit\Framework\TestCase;
 
 final class SheatheWeaponActionTest extends TestCase

@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcBiographyGenerationDAO;
+use Chim\Core\DbManager\Dao\NpcBiographyGenerationDAO;
 
 final class NpcBiographyGeneration
 {

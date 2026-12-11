@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\ForgiveCrimeAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use PHPUnit\Framework\TestCase;
 
 final class ForgiveCrimeActionTest extends TestCase

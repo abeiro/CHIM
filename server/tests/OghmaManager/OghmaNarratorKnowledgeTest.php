@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\OghmaManager;
+namespace Chim\Tests\OghmaManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\OghmaCustom;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\OghmaManager\OghmaManager;
-use Chevo\Managers\OghmaManager\OghmaNarratorKnowledge;
-use Chevo\Managers\OghmaManager\OghmaTopicRouter;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\OghmaManager\OghmaManager;
+use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
+use Chim\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use DateTimeZone;
 use LogicException;
@@ -42,7 +42,7 @@ final class OghmaNarratorKnowledgeTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize([['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable('2026-10-28 10:00:00'));
         $this->schema->importOghmaCatalog(self::ARTICLES);

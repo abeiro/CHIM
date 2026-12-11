@@ -2,7 +2,7 @@
   Distro assistant bubble and panel (components/distro-assistant.twig, distro-assistant.js).
 
   Fixed to the bottom-right corner, outside the page frame: it changes no gutter, header or page spacing. Flat
-  chevo look from tokens.css: surface-1 panel, border, 10px radius, accent-outlined primary buttons, 30px controls,
+  chim look from tokens.css: surface-1 panel, border, 10px radius, accent-outlined primary buttons, 30px controls,
   the title font for the name. Phones (<= 760px) get a bottom sheet. Pages with a bottom bar may set --da-offset.
 */
 .chim-assistant {

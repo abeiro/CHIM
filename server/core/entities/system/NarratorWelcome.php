@@ -9,11 +9,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NarratorWelcomeDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNarratorWelcome;
+use Chim\Core\DbManager\Dao\NarratorWelcomeDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNarratorWelcome;
 
 final class NarratorWelcome extends AbstractNarratorWelcome
 {

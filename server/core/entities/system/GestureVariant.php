@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\GestureVariantDAO;
-use Chevo\Core\Entities\Base\AbstractGestureVariant;
+use Chim\Core\DbManager\Dao\GestureVariantDAO;
+use Chim\Core\Entities\Base\AbstractGestureVariant;
 use LogicException;
 use Random\Randomizer;
 

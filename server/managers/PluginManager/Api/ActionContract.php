@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use InvalidArgumentException;
 
 final class ActionContract
@@ -19,7 +19,7 @@ final class ActionContract
     /** The declaration shape this server knows how to run. */
     public const VERSION = 1;
 
-    /** The handler runs inside chevo. No other execution is offered. */
+    /** The handler runs inside chim. No other execution is offered. */
     public const EXECUTION_SERVER = 'server';
 
     /** Asked-for behaviour this server does not perform for an action. */

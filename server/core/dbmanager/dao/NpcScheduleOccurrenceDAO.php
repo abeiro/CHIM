@@ -37,10 +37,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\ScheduleManager\ScheduleClock;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;

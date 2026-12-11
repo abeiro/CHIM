@@ -3,10 +3,10 @@
 /** Covers the original inventory boundary for Equip Gear. */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\EquipGearAction;
-use Chevo\Managers\CharacterManager\InventoryObservation;
+use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\CharacterManager\InventoryObservation;
 use PHPUnit\Framework\TestCase;
 
 final class EquipGearActionTest extends TestCase

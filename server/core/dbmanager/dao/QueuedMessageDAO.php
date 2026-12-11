@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\LockMode;

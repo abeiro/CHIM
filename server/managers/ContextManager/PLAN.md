@@ -143,7 +143,7 @@ game time. Queries must not order by `gametm` alone.
 Historical context must use stable identifiers instead of runtime IDs.
 
 `characters_present` and `party` store `character_id` values resolved through
-the [ReferenceResolver](/var/www/html/chevo/managers/ReferenceResolver/).
+the [ReferenceResolver](/var/www/html/chim/managers/ReferenceResolver/).
 
 Example:
 
@@ -332,7 +332,7 @@ The ContextManager must not call the LLM directly.
 8. Add manager interfaces and compose their results.
 9. Introduce `PromptManager` as the consumer of `DialogueContext`.
 10. Integrate the current dialogue flow in
-    [request.php](/var/www/html/chevo/api/v1/dialogue/request.php).
+    [request.php](/var/www/html/chim/api/v1/dialogue/request.php).
 
 ## Tests
 
@@ -498,7 +498,7 @@ the old `projection()`.
 
 Migration `Version20261106120000` retires the old schema without deleting
 data. It moves these tables, rows included, to schema
-`chevo_retired_20261106`, and archives there every non-default value of the
+`chim_retired_20261106`, and archives there every non-default value of the
 dropped columns before dropping them; nothing reads them back: `core_context_reference_slot`,
 `core_context_ingest_receipt`, `core_physical_observation`,
 `core_inventory_observation_state`, `core_inventory_refresh`, the six

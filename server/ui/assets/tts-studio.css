@@ -1,8 +1,8 @@
 /* Voice Management (TTS Studio and Pronunciations pages).
    Part 1 is HerikaServer 47eaae92 ui/xtts_clone.php inline <style>, verbatim for the elements these pages draw
-   (MIT, see herika/LICENSE-HerikaServer). Lines marked "chevo" are changed; provider-only rules (fallback voice
+   (MIT, see herika/LICENSE-HerikaServer). Lines marked "chim" are changed; provider-only rules (fallback voice
    cards, sync/unsync/delete-provider buttons, speaker and voice-list items, copy buttons, info link, loading
-   overlay) are left out because those controls are not offered. Part 2 is chevo layout for what the donor page
+   overlay) are left out because those controls are not offered. Part 2 is chim layout for what the donor page
    has no equivalent for. Controls, inputs and surfaces come from the pilot shell's donor main.css/chim-theme.css. */
 
 /* ===== Part 1: donor ui/xtts_clone.php ===== */
@@ -10,7 +10,7 @@
     /* Font Face Declaration */
     @font-face {
         font-family: 'MagicCards';
-        src: url('MagicCardsNormal.ttf') format('truetype'); /* chevo: bundled font */
+        src: url('MagicCardsNormal.ttf') format('truetype'); /* chim: bundled font */
         font-weight: normal;
         font-style: normal;
     }
@@ -316,7 +316,7 @@
 .voice-management [data-role="audition-block"] label { display: block; margin-bottom: 8px; }
 .voice-management input[type="file"] { width: 100%; max-width: 500px; padding: 8px; }
 
-/* ===== Part 2: chevo ===== */
+/* ===== Part 2: chim ===== */
 
 /* The pilot shell's own .tab-content (config-hub.css) is the hub frame; the donor tab inside it stays a plain block. */
 .voice-management .tab-content { border: 0; border-radius: 0; background: none; box-shadow: none; }

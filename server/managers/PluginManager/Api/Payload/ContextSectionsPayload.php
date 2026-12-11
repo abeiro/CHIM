@@ -30,10 +30,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Managers\ContextManager\NearbyActorCustomState;
-use Chevo\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\ContextManager\NearbyActorCustomState;
+use Chim\Managers\PluginManager\Api\TurnKind;
 use InvalidArgumentException;
 
 final class ContextSectionsPayload

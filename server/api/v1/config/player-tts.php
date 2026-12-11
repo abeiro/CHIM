@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

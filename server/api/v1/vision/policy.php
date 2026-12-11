@@ -8,14 +8,14 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\VisionManager\BackgroundVision;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\VisionManager\BackgroundVision;
 
 try {
     Database::boot();
     // perception_image tells the game whether, and how, it may take a picture of what an NPC sees (off, shared or blink).
-    sendJsonResponse(200, (new BackgroundVision())->policy() + ['perception_image' => \Chevo\Managers\VisionManager\NpcPerception::imageMode()]);
+    sendJsonResponse(200, (new BackgroundVision())->policy() + ['perception_image' => \Chim\Managers\VisionManager\NpcPerception::imageMode()]);
 } catch (Throwable $error) {
     Logger::log(Logger::ERROR, 'VisionPolicyApi', 'Vision policy failure (' . $error::class . ').');
     sendJsonResponse(503, ['error' => 'Vision service unavailable.']);

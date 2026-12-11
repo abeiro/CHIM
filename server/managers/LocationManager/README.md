@@ -212,7 +212,7 @@ for any method but `GET`, `LocalAccess` (`403 forbidden`, even for a
 malformed path; reads answer any browser, like the generic edit routes, so the
 list also loads over a LAN address, a hostname or a proxy), the path (`404`
 for more than one segment), the method (`405` with `Allow`), then for a change
-`SameOriginRequest` with `X-Chevo-Request: locations-edit` and
+`SameOriginRequest` with `X-Chim-Request: locations-edit` and
 `Content-Type: application/json` (`403 invalid_origin`), then the query, ID
 and the body read with a bound of 8 KB (`400`). Answers are
 `Cache-Control: no-store`.

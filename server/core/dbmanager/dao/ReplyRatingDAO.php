@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\Base\AbstractReplyRating;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\Base\AbstractReplyRating;
 use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;

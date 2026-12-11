@@ -1,4 +1,4 @@
-// Dialogue requests. See DialogueRequests.h. Field names follow CHEVO's dialogue.request
+// Dialogue requests. See DialogueRequests.h. Field names follow CHIM's dialogue.request
 // (api/v1/dialogue/request.php, tests/dialogue-request-example.php) as summarised in the project
 // notes; optional fields whose allowed values are not known yet are left out.
 

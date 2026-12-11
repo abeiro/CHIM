@@ -57,7 +57,7 @@ address and a loopback `Host` (`localhost`, `127.x.x.x`, `[::1]`). A
 loopback request with any forwarding header (`Forwarded`, `X-Forwarded-*`,
 `X-Real-IP`, `Via`, ...) is refused: behind a proxy, add a web server login.
 Otherwise the answer is `403 {"code":"forbidden"}` (`LocalAccess`). Every
-POST also needs the header `X-Chevo-Request: tts-studio`, JSON, and the page's
+POST also needs the header `X-Chim-Request: tts-studio`, JSON, and the page's
 own origin (`SameOriginRequest`), or it gets `403 {"code":"invalid_origin"}`.
 These checks run in `api/index.php` before any plugin sees the request, and
 again in the route. A POST without `Content-Length`, or with a larger one
@@ -66,7 +66,7 @@ than the route takes, is refused (411, 413) before its body is read.
 | Route | Answer |
 |---|---|
 | `GET tts/studio` | `{"samples":[{"voice_id","sha256","bytes","source_path"?}],"connectors":[{"id","label","driver"}],"active_connector_id"}`. Hash and size come from each sample file; `source_path` is the game file the export named. Connectors carry no URL, key or setting. `active_connector_id` is the connector NPCs speak with by default (`NpcVoice`), or `null`; the page tests voices on it unless another is chosen. No provider is contacted. |
-| `GET tts/studio/sample?voice_id=...` | The stored sample, `audio/wav` (at most 8 MiB), with its SHA-256 in `X-Chevo-Sample-Sha256`; `404 unknown_sample` without one. |
+| `GET tts/studio/sample?voice_id=...` | The stored sample, `audio/wav` (at most 8 MiB), with its SHA-256 in `X-Chim-Sample-Sha256`; `404 unknown_sample` without one. |
 | `POST tts/studio/sample` | Body `{"voice_id","audio","expected_sha256"}`: a `.fuz`, `.xwm` or WAV file (told by its bytes), base64, up to 4 MiB, converted like the export's. `expected_sha256` is required: the hash of the sample the page shows, or `null` when it shows none. Answers the new sample `{"voice_id","sha256","bytes"}`, or `409 {"code":"sample_changed","sample":{...}\|null}` with the sample kept when the current one is another. |
 | `POST tts/studio/audition` | Body `{"connector_id","voice_id","text"}` (1 to 300 characters). Answers one line spoken with that connector, `audio/wav`. Only for a voice the connector really speaks: from its sample, or through an explicit entry of its voice map; otherwise `422 voice_not_spoken`, never the provider's default voice. On Inworld or Cartesia a voice without an account copy is first linked to an account voice of the same name or cloned from its local sample (`StudioAdmin` sync, billed), as the original Studio's voice test did; the game then uses that voice too. The line is spoken as the voice preview speaks (`VoicePreview`: pronunciation rules, the `tts.text` hook, one preview at a time, files deleted at once); nothing is saved or assigned. Each audition is a provider call, possibly paid. |
 | `POST tts/studio/pronunciation-test` | Same body and audio response as `audition`. The selected spoken spelling bypasses the saved pronunciation dictionary. |
@@ -184,7 +184,7 @@ it again.
   of under 8 MiB. When it fails the answer is 500 `filter_failed`, and the dry
   audio is not returned in its place.
 - Besides that access, the request must come from the UI page: an
-  `X-Chevo-Request: voice-preview` header, JSON, and an `Origin` (or
+  `X-Chim-Request: voice-preview` header, JSON, and an `Origin` (or
   `Referer`) with the server's own scheme, host and port; `Sec-Fetch-Site`,
   when sent, must be `same-origin`. This stops other web sites. Proxies that
   rewrite the host or scheme are not supported. A POST without
@@ -223,7 +223,7 @@ connector does not really speak (`voice_not_spoken`) and never substitutes the
 provider default. This route asks for the voice the user typed.
 
 There is no GET. The POST is answered only where voice preview is
-(`LocalAccess`), and only from the UI page: `X-Chevo-Request: voice-preview`,
+(`LocalAccess`), and only from the UI page: `X-Chim-Request: voice-preview`,
 JSON, and the server's own origin (`VoicePreview::refusal()`). These checks
 run before plugin request and response filters. A POST without `Content-Length`, or with one larger than 4096 bytes, is
 refused (411, 413) before the body is read.

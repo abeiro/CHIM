@@ -5,24 +5,24 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Lib\SharedKeyUnavailableException;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\Drivers\OpenAiJsonDriver;
-use Chevo\Drivers\Llm\Drivers\OpenRouterJsonDriver;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Http\CurlTransport;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\OpenAiJsonDriver;
+use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Http\CurlTransport;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
 use Throwable;
 use WeakMap;
 

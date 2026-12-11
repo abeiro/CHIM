@@ -72,7 +72,7 @@ Preserve these rules and runtime ownership when the exact-NPC reader is built.
 
 ## Verification and reproducibility
 
-Controller artifacts: `artifacts/chevo-web-donor-file-coverage/` outside Git.
+Controller artifacts: `artifacts/chim-web-donor-file-coverage/` outside Git.
 The generator reads the pinned UI tree via Git objects, checks every original
 candidate against its exact stripped source line, sums all 76 file counts to
 1159, writes the two indexes, verifies native evidence targets and records the

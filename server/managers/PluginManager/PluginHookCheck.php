@@ -5,14 +5,14 @@
  *
  * "pack" and "link" print the result as warnings and never fail on it. A declared hook acts even when no handler
  * is registered: core reads the manifest to decide whether to prepare a hook's value and which plugins to load
- * for it. A registered hook the manifest leaves out stops the plugin when chevo loads it. The entry class is
+ * for it. A registered hook the manifest leaves out stops the plugin when chim loads it. The entry class is
  * loaded in this process, with every hook allowed, and only registers; no handler runs and no database is used.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Hooks;
 
 final class PluginHookCheck
 {
@@ -38,7 +38,7 @@ final class PluginHookCheck
         }
         foreach (array_diff($registered, $manifest->hooks) as $hook) {
             $warnings[] = "The entry class registers hook \"{$hook}\", which plugin.json does not declare. "
-                . 'chevo stops the plugin when it loads it; add the hook to "hooks".';
+                . 'chim stops the plugin when it loads it; add the hook to "hooks".';
         }
 
         return array_values($warnings);
@@ -53,9 +53,9 @@ final class PluginHookCheck
      */
     private static function registeredHooks(PluginManifest $manifest): array|string|null
     {
-        // The registry is compiled to a temporary file, as chevo compiles its own, then loaded with every hook declared,
+        // The registry is compiled to a temporary file, as chim compiles its own, then loaded with every hook declared,
         // so registering an undeclared hook is recorded here instead of stopping the plugin.
-        $file = (string) tempnam(sys_get_temp_dir(), 'chevo-hook-check-');
+        $file = (string) tempnam(sys_get_temp_dir(), 'chim-hook-check-');
         try {
             PluginRegistry::build([$manifest], [], dirname($manifest->directory))->writeTo($file);
             $compiled = include $file;

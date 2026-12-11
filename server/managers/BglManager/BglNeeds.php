@@ -15,10 +15,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Managers\WorldManager\WorldManager;
 
 final class BglNeeds
 {

@@ -63,7 +63,7 @@
     const TRACE_FIELDS = ['request_id', 'chain_id', 'session_id'];
     // Runtime reasons that only repeat the level, so the row does not show them twice.
     const PLAIN_REASONS = ['error', 'warn', 'warning', 'info', 'debug', 'notice', 'runtime'];
-    const PREFS = {timezone:'chevo.serverLogs.timezone', wrap:'chevo.serverLogs.wrap', collapse:'chevo.serverLogs.collapse', source:'chevo.serverLogs.source', mix:'chevo.serverLogs.mix'};
+    const PREFS = {timezone:'chim.serverLogs.timezone', wrap:'chim.serverLogs.wrap', collapse:'chim.serverLogs.collapse', source:'chim.serverLogs.source', mix:'chim.serverLogs.mix'};
     const FAILURES = {
         400: 'Check the server log filters and try again.',
         403: 'You are not allowed to read the server logs from this browser.',

@@ -7,20 +7,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\PromptManager;
+namespace Chim\Tests\PromptManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\CharacterManager\InventoryObservation;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ContextManager\NarrativeText;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Lib\PlayerName;
+use Chim\Managers\CharacterManager\InventoryObservation;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ContextManager\NarrativeText;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;

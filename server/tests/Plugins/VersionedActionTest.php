@@ -5,31 +5,31 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionMetadataEditor;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\PluginManager\Api\ActionArgument;
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionMetadataOptIn;
-use Chevo\Managers\PluginManager\Api\ActionMetadataValue;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\HostContext;
-use Chevo\Managers\PluginManager\HostRegistrar;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Migrations\Version20261128043000;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionMetadataEditor;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\PluginManager\Api\ActionArgument;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionMetadataOptIn;
+use Chim\Managers\PluginManager\Api\ActionMetadataValue;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\HostContext;
+use Chim\Managers\PluginManager\HostRegistrar;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Migrations\Version20261128043000;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -58,7 +58,7 @@ final class VersionedActionTest extends TestCase
     {
         FixtureLog::reset();
         $this->failures = [];
-        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
     }
 
     protected function tearDown(): void
@@ -394,7 +394,7 @@ final class VersionedActionTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $connection = $this->schema->connection;
         $rejected = false;
@@ -570,7 +570,7 @@ final class VersionedActionTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->runOwnerMetadataMigration();
         $host = $this->host(['alpha']);

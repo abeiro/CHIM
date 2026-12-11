@@ -3,9 +3,9 @@
 /** Provides bounded read-only browsing for global LLM request log entries. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\LlmRequestLogDAO;
+use Chim\Core\DbManager\Dao\LlmRequestLogDAO;
 use InvalidArgumentException;
 
 final class LlmRequestLogBrowser

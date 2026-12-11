@@ -88,7 +88,7 @@
         } catch (error) { if (!disposed && read === sequence) current.querySelector('[role="status"]').textContent = error.message; }
     };
 
-    // Request Logs' button row and filter line; the donor embed has no controls, so these are chevo's bounded reads.
+    // Request Logs' button row and filter line; the donor embed has no controls, so these are chim's bounded reads.
     const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Queue pages">${offset > 0 ? `<a class="btn-base btn-primary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter the response queue">
             <label>State<select name="status"><option value="">All</option>${Object.keys(meanings).map(state => `<option value="${state}"${state === filters.status ? ' selected' : ''}>${state}</option>`).join('')}</select></label>

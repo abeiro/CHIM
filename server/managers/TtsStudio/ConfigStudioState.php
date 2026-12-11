@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\DbManager\Database;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;

@@ -1,0 +1,7 @@
+# Opt-in example for chim's existing WSL service layout.
+# Install as root only after the relationships worker is registered and the matched pair is qualified.
+# Provision /opt/chim-runtime/run/relationships.lock as a private file writable by www-data.
+# Start the OS cron service using the existing service lifecycle and verify this job before enabling gameplay.
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+* * * * * www-data cd /opt/chim && /usr/bin/flock -n /opt/chim-runtime/run/relationships.lock /usr/bin/timeout -k 5s 50s /opt/chim-runtime/php-8.4.27/bin/php bin/worker.php relationships --max-units=1 --max-seconds=40

@@ -6,12 +6,12 @@
  * One line per entry: `[time] [LEVEL] [Classifier] [file:line] message`, followed
  * by ` [request_id=<id>]` while a request context is set. Every message passes
  * LogRedactor (credentials) and is cut to MAX_MESSAGE_BYTES, so no caller can
- * write a key or an unbounded payload. The level comes from the CHEVO_LOG_LEVEL
+ * write a key or an unbounded payload. The level comes from the CHIM_LOG_LEVEL
  * environment variable, else 'log_level' in config/config.inc.php, else info.
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 final class Logger
 {
@@ -128,11 +128,11 @@ final class Logger
     }
 
     /**
-     * Reads the level once: CHEVO_LOG_LEVEL, else 'log_level' in the config file, else info.
+     * Reads the level once: CHIM_LOG_LEVEL, else 'log_level' in the config file, else info.
      */
     private static function configuredLevel(): int
     {
-        $fromEnvironment = self::parseLevel(getenv('CHEVO_LOG_LEVEL'));
+        $fromEnvironment = self::parseLevel(getenv('CHIM_LOG_LEVEL'));
         if ($fromEnvironment !== null) {
             return $fromEnvironment;
         }

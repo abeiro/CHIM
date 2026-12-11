@@ -11,55 +11,55 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Core\DbManager\Dao\MemoryDAO;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Managers\BglManager\BglLetters;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\PhysicalObservation;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Lib\PlayerName;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\ActionsManager\ActionsManager;
-use Chevo\Managers\ActionsManager\ActionsManagerInterface;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\CharacterManager\CharacterManager;
-use Chevo\Managers\CharacterManager\CharacterManagerInterface;
-use Chevo\Managers\CharacterManager\ConditionObservation;
-use Chevo\Managers\CharacterManager\ReanimationState;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\MemoryManager\MemoryManagerInterface;
-use Chevo\Managers\MemoryManager\MemoryRecallQuery;
-use Chevo\Managers\OghmaManager\OghmaManager;
-use Chevo\Managers\OghmaManager\OghmaManagerInterface;
-use Chevo\Managers\RumorManager\RumorManager;
-use Chevo\Managers\RumorManager\RumorManagerInterface;
-use Chevo\Managers\WorldManager\CrosshairDescription;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Managers\WorldManager\WorldManagerInterface;
-use Chevo\Managers\ContextManager\Normalizer\ContextEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\LocationEventNormalizer;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\LocationManager\LocationReferenceResolver;
-use Chevo\Managers\ContextManager\Normalizer\RequiredFieldsNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Managers\BglManager\BglLetters;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\PhysicalObservation;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Lib\PlayerName;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\ActionsManagerInterface;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\CharacterManager\CharacterManager;
+use Chim\Managers\CharacterManager\CharacterManagerInterface;
+use Chim\Managers\CharacterManager\ConditionObservation;
+use Chim\Managers\CharacterManager\ReanimationState;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryManagerInterface;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Managers\OghmaManager\OghmaManager;
+use Chim\Managers\OghmaManager\OghmaManagerInterface;
+use Chim\Managers\RumorManager\RumorManager;
+use Chim\Managers\RumorManager\RumorManagerInterface;
+use Chim\Managers\WorldManager\CrosshairDescription;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Managers\WorldManager\WorldManagerInterface;
+use Chim\Managers\ContextManager\Normalizer\ContextEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\LocationEventNormalizer;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\LocationManager\LocationReferenceResolver;
+use Chim\Managers\ContextManager\Normalizer\RequiredFieldsNormalizer;
+use Chim\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -303,7 +303,7 @@ final class ContextManager
         if (!$host->isUsed(Hooks::GAME_EVENT_RECORDED)) {
             return $event;
         }
-        // API 1.14: a location change also tells plugins the parent, town and hold chevo's catalog knows.
+        // API 1.14: a location change also tells plugins the parent, town and hold chim's catalog knows.
         $place = $event->getEventType() === ContextEventType::Location->value && $event->getLocationId() !== null
             ? Location::placeOf($event->getLocationId())
             : null;
@@ -830,7 +830,7 @@ final class ContextManager
         try {
             return ReanimationState::raised($request->playthroughId, $request->gamets);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ContextManager', 'Reading reanimated NPCs', $exception);
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading reanimated NPCs', $exception);
             return [];
         }
     }
@@ -1019,9 +1019,9 @@ final class ContextManager
     private static function inSight(int $npcId, DialogueContextRequest $request): ?string
     {
         try {
-            return \Chevo\Managers\VisionManager\NpcPerception::forPrompt($npcId, $request->playthroughId, $request->gamets);
+            return \Chim\Managers\VisionManager\NpcPerception::forPrompt($npcId, $request->playthroughId, $request->gamets);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ContextManager', 'Reading the NPC perception scan', $exception);
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading the NPC perception scan', $exception);
             return null;
         }
     }
@@ -1036,7 +1036,7 @@ final class ContextManager
         try {
             return VisionDescription::forPrompt($kind, $subjectId, $request->playthroughId, $request->gamets);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ContextManager', 'Reading the vision description', $exception);
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading the vision description', $exception);
             return null;
         }
     }
@@ -1545,7 +1545,7 @@ final class ContextManager
         try {
             $override = Location::findOverride($request->locationId);
         } catch (\Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ContextManager', 'Reading the location override', $exception);
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading the location override', $exception);
             return null;
         }
         if ($override === null) {
@@ -1630,7 +1630,7 @@ final class ContextManager
                 $request->locationId
             );
         } catch (\Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ContextManager', 'Finding the vicinity', $exception);
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Finding the vicinity', $exception);
             return $observation;
         }
         if ($vicinity !== null) {

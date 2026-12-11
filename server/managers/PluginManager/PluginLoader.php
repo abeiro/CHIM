@@ -8,9 +8,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginInterface;
 use RuntimeException;
 
 final class PluginLoader

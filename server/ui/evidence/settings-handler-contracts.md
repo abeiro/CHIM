@@ -30,7 +30,7 @@ Four pure normalizer groups and three extracted fake-setter loop groups passed,
 covering types/blank handling, omitted writes, the forced compatibility value
 and continued writes after an initial refusal. Synthetic catalogs were used;
 no actual settings, globals reload, memory worker or bootstrap ran. External
-`chevo-web-global-form-normalization` retains the pinned hash, exact normalizer,
+`chim-web-global-form-normalization` retains the pinned hash, exact normalizer,
 `results.json` and `save-results.json`. Browser/consumer/recovery acceptance and
 independent review remain open. Documentation only; no merge or deployment.
 
@@ -98,7 +98,7 @@ and recovery blocker, rather than silently disappearing from a scalar manifest.
 
 ## Exact-function evidence
 
-Controller artifacts: `artifacts/chevo-web-settings-handler-contracts/` outside Git.
+Controller artifacts: `artifacts/chim-web-settings-handler-contracts/` outside Git.
 Seven sources are pinned/fingerprinted. Seven functions are extracted using PHP
 tokens, retaining exact source bytes and per-function fingerprints. The shared
 static catalog is replayed directly under PHP without its database extension.

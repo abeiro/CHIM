@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Http;
+namespace Chim\Drivers\Llm\Http;
 
 interface HttpConnectionInterface
 {

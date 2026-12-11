@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\BglManager\BglPositionResolver;
 use PHPUnit\Framework\TestCase;
 
 final class BglPositionResolverTest extends TestCase

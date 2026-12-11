@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\NpcRegistration;
+namespace Chim\Managers\NpcRegistration;
 
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class NpcRegistrationRequest

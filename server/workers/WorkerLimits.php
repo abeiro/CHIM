@@ -6,7 +6,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers;
+namespace Chim\Workers;
 
 use Closure;
 use InvalidArgumentException;

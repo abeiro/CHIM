@@ -9,11 +9,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Drivers\Tts\Audio\VoiceSampleConverter;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
+use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

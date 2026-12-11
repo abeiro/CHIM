@@ -1,6 +1,6 @@
-# Request to the server: tell CHEVO when an AI line was spoken
+# Request to the server: tell CHIM when an AI line was spoken
 
-Status: DLL side implemented 2026-10-29 (features/dialogue/DialogueResults::reportSpoken); server side requested. Based on a read of CHEVO's dialogue flow
+Status: DLL side implemented 2026-10-29 (features/dialogue/DialogueResults::reportSpoken); server side requested. Based on a read of CHIM's dialogue flow
 (`api/v1/dialogue/request.php`, `managers/ContextManager/`); nothing here exists yet.
 
 ## Why
@@ -54,7 +54,7 @@ Server behaviour:
 ## Timing omitted (2026-11-26)
 
 The plugin no longer measures or sends `timing` (`fetch_ms`, `download_ms`, `queue_wait_ms`,
-`audio_ms`). Those durations existed only for CHEVO's retired Latency tab. Spoken, interrupted and
+`audio_ms`). Those durations existed only for CHIM's retired Latency tab. Spoken, interrupted and
 skipped receipts are otherwise unchanged, including `gamets` and `gametm`, relationship evidence,
 Rechat hearers and presentation-part proofs. Playback length, lip sync and subtitle time stay in
 the game and are not reported.

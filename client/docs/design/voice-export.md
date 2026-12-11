@@ -1,7 +1,7 @@
 # Voice export (Utilities window)
 
 Status: implemented 2026-11-05 (`features/voices/VoiceExport`, `ui/UtilitiesView`). Not yet tested in game.
-Server side: `POST /api/v1/tts/voice-sample` in chevo (`api/v1/tts/README.md`).
+Server side: `POST /api/v1/tts/voice-sample` in chim (`api/v1/tts/README.md`).
 
 ## Why
 

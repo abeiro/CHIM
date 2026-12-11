@@ -103,7 +103,7 @@
         } catch (error) { if (!disposed && sequence === readSequence) current.querySelector('[role="status"]').textContent = error.message; }
     };
 
-    // Donor button row (Previous, Next, Limit 100, Limit 200) with chevo's Refresh, then the GET filter form on the same line.
+    // Donor button row (Previous, Next, Limit 100, Limit 200) with chim's Refresh, then the GET filter form on the same line.
     // Empty filter fields are left out of the address and a new filter starts at the first page.
     const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-primary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">

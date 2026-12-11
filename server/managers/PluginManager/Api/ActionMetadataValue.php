@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 final class ActionMetadataValue
 {

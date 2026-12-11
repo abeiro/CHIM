@@ -19,14 +19,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglMerchant;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Lib\Logger;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
+use Chim\Core\Entities\System\BglMerchant;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Lib\Logger;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
 
 final class BglMerchants

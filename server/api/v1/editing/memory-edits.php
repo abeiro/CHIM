@@ -19,20 +19,20 @@
  *         NPC and wakes the middle-term worker; 409 not_active or a moved latest digest
  *
  * Ids are decimal strings or JSON integers, 1 to 200 different ones. Checks run before any database work:
- * LocalAccess and SameOriginRequest with X-Chevo-Request: memory-edit (403), the path (404), the method
+ * LocalAccess and SameOriginRequest with X-Chim-Request: memory-edit (403), the path (404), the method
  * (405), then the query and body (400). Answers are never cached.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\MemoryManager\MemoryEditor;
-use Chevo\Managers\MemoryManager\MemorySync;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\MemoryManager\MemoryEditor;
+use Chim\Managers\MemoryManager\MemorySync;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

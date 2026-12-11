@@ -13,12 +13,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ContextManager\Normalizer\ContextEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\WorldManager\LocationObservation;
+use Chim\Managers\ContextManager\Normalizer\ContextEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\WorldManager\LocationObservation;
 use LogicException;
 
 final class EventTypeRegistry

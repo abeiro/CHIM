@@ -10,18 +10,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Drivers;
+namespace Chim\Drivers\Llm\Drivers;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\Http\HttpRequest;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Http\HttpRequest;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Lib\Logger;
 use Closure;
 use JsonException;
 

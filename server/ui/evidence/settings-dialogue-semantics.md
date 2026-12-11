@@ -104,7 +104,7 @@ They cover the four disjoint mode choices, accepted/rejected language codes,
 automatic/zero guidance, approximate 200-word instruction, rejected 201-word
 target and NPC/player/disabled translation gates. Only pure gates were invoked;
 translation, transport, conversion and shell-command methods were not called.
-Source hashes are retained in `chevo-web-dialogue-setting-semantics/results.json`;
+Source hashes are retained in `chim-web-dialogue-setting-semantics/results.json`;
 `identity-results.json` records all 26 exact manifest joins. Both are local
 controller artifacts outside Git. Whitespace checks passed.
 The disjoint coverage reconciliation retains all 156 editor identities: 105

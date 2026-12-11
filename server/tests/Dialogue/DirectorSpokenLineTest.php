@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\CharacterManager\DirectorSpokenLine;
+use Chim\Managers\CharacterManager\DirectorSpokenLine;
 use PHPUnit\Framework\TestCase;
 
 final class DirectorSpokenLineTest extends TestCase

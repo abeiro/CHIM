@@ -47,7 +47,7 @@ formatting; bold/bullet rendering works; failed metadata queries return null;
 negative size fixtures clamp to zero. These do not test model generation,
 historical query completeness, live estimates or native storage.
 
-External `chevo-web-report-stats-contract` retains two pinned hashes and
+External `chim-web-report-stats-contract` retains two pinned hashes and
 `pure-results.json`. No real history, database-size metadata, provider or report
 generation was read/run. Independent review and native/browser/game acceptance
 remain open. Documentation only; no merge or deployment.

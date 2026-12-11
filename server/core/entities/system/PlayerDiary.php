@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PlayerDiaryDAO;
-use Chevo\Core\Entities\Base\AbstractPlayerDiary;
+use Chim\Core\DbManager\Dao\PlayerDiaryDAO;
+use Chim\Core\Entities\Base\AbstractPlayerDiary;
 
 class PlayerDiary extends AbstractPlayerDiary
 {

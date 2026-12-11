@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
 use DomainException;
 use InvalidArgumentException;
 

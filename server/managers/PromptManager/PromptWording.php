@@ -3,9 +3,9 @@
 /** Resolves operator-authored wording at the point where the owning feature builds its request. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PromptManager;
+namespace Chim\Managers\PromptManager;
 
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Database;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Throwable;
 

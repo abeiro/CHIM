@@ -14,18 +14,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\RumorManager;
+namespace Chim\Managers\RumorManager;
 
-use Chevo\Core\DbManager\Dao\OghmaGameplayDAO;
-use Chevo\Core\Entities\System\OghmaSubject;
-use Chevo\Lib\PlayerName;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\NarrativeText;
-use Chevo\Managers\OghmaManager\OghmaGameplayRules;
-use Chevo\Managers\OghmaManager\OghmaGameplaySettings;
-use Chevo\Managers\OghmaManager\OghmaRules;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Lib\PlayerName;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\NarrativeText;
+use Chim\Managers\OghmaManager\OghmaGameplayRules;
+use Chim\Managers\OghmaManager\OghmaGameplaySettings;
+use Chim\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\WorldManager\WorldManager;
 use Throwable;
 
 final class RumorManager implements RumorManagerInterface

@@ -13,15 +13,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\ConfigManager\ConfigManager;
 use RuntimeException;
 use Throwable;
 

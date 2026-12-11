@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\DirectorSceneNoteDAO;
-use Chevo\Core\Entities\Base\AbstractDirectorSceneNote;
+use Chim\Core\DbManager\Dao\DirectorSceneNoteDAO;
+use Chim\Core\Entities\Base\AbstractDirectorSceneNote;
 
 class DirectorSceneNote extends AbstractDirectorSceneNote
 {

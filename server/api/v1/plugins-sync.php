@@ -16,18 +16,18 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginSync;
-use Chevo\Managers\PluginManager\PluginSyncException;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginSync;
+use Chim\Managers\PluginManager\PluginSyncException;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 // One key for every sync and install on this database.
-const PLUGIN_SYNC_LOCK_KEY = 'chevo.plugin_sync';
+const PLUGIN_SYNC_LOCK_KEY = 'chim.plugin_sync';
 
 /** @var string $route */
 /** @var string $method */

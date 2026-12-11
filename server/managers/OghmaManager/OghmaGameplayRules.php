@@ -12,10 +12,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaSubject;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Managers\WorldManager\WorldManager;
 
 final class OghmaGameplayRules
 {

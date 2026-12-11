@@ -3,9 +3,9 @@
 /** Exposes authored quest definitions to the progression engine, and lets the game stop activated quests. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\QuestAuthoringDAO;
+use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
 
 final class QuestAuthoring
 {

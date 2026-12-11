@@ -3,12 +3,12 @@
 /** Tests local preparation of gallery pictures without contacting a vision provider. */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Vision;
+namespace Chim\Tests\Vision;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Drivers\Itt\ImagePreparation;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Managers\VisionManager\GalleryTools;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Drivers\Itt\ImagePreparation;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Managers\VisionManager\GalleryTools;
 use GdImage;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -209,7 +209,7 @@ final class ImagePreparationTest extends TestCase
     /** The gallery falls back to the whole frame when a portrait cannot be cropped. */
     public function testGalleryPortraitFrameFallsBackToTheOriginal(): void
     {
-        self::assertSame('not a picture', \Chevo\Managers\VisionManager\Gallery::portraitFrame('not a picture'));
+        self::assertSame('not a picture', \Chim\Managers\VisionManager\Gallery::portraitFrame('not a picture'));
     }
 
     /** Traits answers become one bounded line, and "nothing found" answers add nothing to the prompt. */

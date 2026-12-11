@@ -32,17 +32,17 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MemoryManager\DialogueIntent;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\MemoryManager\MemoryRecallQuery;
-use Chevo\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 require __DIR__ . '/../vendor/autoload.php';
 

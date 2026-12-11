@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ActionsManager\AcceptGiftAction;
-use Chevo\Managers\ActionsManager\ActionEligibility;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\DirectorSceneCatalog;
-use Chevo\Managers\ActionsManager\DirectorSceneLine;
-use Chevo\Managers\ActionsManager\OpenInventoryAction;
-use Chevo\Managers\ActionsManager\ToastAction;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ActionsManager\AcceptGiftAction;
+use Chim\Managers\ActionsManager\ActionEligibility;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
+use Chim\Managers\ActionsManager\OpenInventoryAction;
+use Chim\Managers\ActionsManager\ToastAction;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 
@@ -40,7 +40,7 @@ final class OpenInventoryIssuedTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $this->npc = $this->createNpc('Lydia');

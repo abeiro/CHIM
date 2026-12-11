@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\GameRpc;
+namespace Chim\Managers\GameRpc;
 
 use RuntimeException;
 

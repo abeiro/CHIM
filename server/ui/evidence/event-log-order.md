@@ -32,7 +32,7 @@ query behavior, not production capacity or a benchmark.
 
 ## Verification
 
-Controller artifacts: `artifacts/chevo-web-event-log-order/` outside Git.
+Controller artifacts: `artifacts/chim-web-event-log-order/` outside Git.
 
 - 53 database assertions across an owned PostgreSQL schema and in-memory SQLite:
   each sort key, microsecond recorded-time differences, negative game clocks,

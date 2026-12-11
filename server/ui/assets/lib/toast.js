@@ -1,5 +1,5 @@
 /**
- * ChimUi.status and ChimUi.toast: the two ways chevo pages report progress.
+ * ChimUi.status and ChimUi.toast: the two ways chim pages report progress.
  * - status(node, text, kind): writes a status line in place. kind 'error' makes it role="alert", anything else role="status".
  * - toast(text, {scope, duration}): the donor showToast() used by the library pages. It fills #toast .message inside scope
  *   (default: the document), adds 'show', and removes it after duration milliseconds (default 5000). A newer toast restarts

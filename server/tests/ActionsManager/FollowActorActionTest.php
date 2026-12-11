@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use PHPUnit\Framework\TestCase;
 
 final class FollowActorActionTest extends TestCase

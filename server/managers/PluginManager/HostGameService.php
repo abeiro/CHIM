@@ -11,15 +11,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglLetter;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\GameNotConnectedException;
-use Chevo\Managers\PluginManager\Api\GameService;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglLetter;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\GameNotConnectedException;
+use Chim\Managers\PluginManager\Api\GameService;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

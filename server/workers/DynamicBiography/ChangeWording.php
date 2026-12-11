@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\DynamicBiography;
+namespace Chim\Workers\DynamicBiography;
 
 final class ChangeWording
 {

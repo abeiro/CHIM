@@ -2,8 +2,8 @@
 
 Tells each NPC how long ago it last talked to the player, so a guard you
 have not seen for months does not greet you as if you left this morning.
-It is the chevo port of the old server's `ext/time_awareness` (2.0), and the
-reference example of a chevo plugin.
+It is the chim port of the old server's `ext/time_awareness` (2.0), and the
+reference example of a chim plugin.
 
 ```text
 php bin/plugins.php scan

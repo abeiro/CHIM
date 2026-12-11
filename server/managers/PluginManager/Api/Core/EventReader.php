@@ -6,11 +6,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Dao\PluginDataDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
+use Chim\Core\DbManager\Dao\PluginDataDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
 use InvalidArgumentException;
 
 final class EventReader

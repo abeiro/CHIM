@@ -17,11 +17,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\RequestedDiaryDAO;
-use Chevo\Core\Entities\Base\AbstractNpcDiary;
-use Chevo\Managers\Diary\DiaryConsentScope;
+use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
+use Chim\Core\Entities\Base\AbstractNpcDiary;
+use Chim\Managers\Diary\DiaryConsentScope;
 
 class RequestedDiary extends AbstractNpcDiary
 {

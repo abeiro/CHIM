@@ -2,15 +2,15 @@
   Control Panel › Database: the database backups kept on this server, read by database-backups.js through
   GET /edit/database-backups (manifests only; no dump is opened). The script also makes a backup
   (POST /edit/database-backups), protects, deletes and downloads one (POST .../{id}/protect, .../{id}/delete,
-  .../{id}/download-token, then GET .../download/{token}), uploads a .chevo-backup file in chunks
+  .../{id}/download-token, then GET .../download/{token}), uploads a .chim-backup file in chunks
   (POST .../uploads, .../uploads/{upload_id}, .../uploads/{upload_id}/finish), and restores one through a preview and a
   typed confirmation in the dialog below (POST .../{id}/restore-preview, POST .../restore, then GET .../jobs/{job_id}),
-  all with X-Chevo-Request: database-backups. Maintenance checks and tidies the database on request
+  all with X-Chim-Request: database-backups. Maintenance checks and tidies the database on request
   (POST .../maintenance/check, .../maintenance/{vacuum_analyze|compact_catalog|drop_test_schemas}). The Danger zone
   previews and runs a factory reset of the game data (POST .../reset/preview, then POST .../reset with RESET).
   Opening the page never starts a backup. The page shell is static; the script fills the forms and the list after each read.
 #}
-<p class="control-meta db-backup-intro">A backup is a compressed copy of the whole chevo database: playthroughs, NPCs, memories, events, profiles and settings. API keys, voice samples, the audio cache and the configuration file are kept elsewhere and are not included. The game can keep running while a backup is made.</p>
+<p class="control-meta db-backup-intro">A backup is a compressed copy of the whole chim database: playthroughs, NPCs, memories, events, profiles and settings. API keys, voice samples, the audio cache and the configuration file are kept elsewhere and are not included. The game can keep running while a backup is made.</p>
 <form class="btn-row db-backup-form" data-db-form novalidate>
 <label>Label <input type="text" name="label" maxlength="80" autocomplete="off" placeholder="Optional, for example Before new mods"></label>
 <label class="db-backup-check"><input type="checkbox" name="include_request_logs" checked> Include LLM request logs</label>
@@ -18,7 +18,7 @@
 <button type="button" class="btn-base" data-db-refresh>Refresh</button>
 </form>
 <form class="btn-row db-backup-upload" data-db-upload novalidate>
-<label>Upload a backup <input type="file" name="file" accept=".chevo-backup,application/x-tar"></label>
+<label>Upload a backup <input type="file" name="file" accept=".chim-backup,application/x-tar"></label>
 <button type="submit" class="btn-base" data-db-upload-button disabled>Upload</button>
 </form>
 <p class="db-backup-status" data-db-status role="status" tabindex="-1"></p>
@@ -39,4 +39,4 @@
 </div>
 </section>
 <dialog class="db-restore-dialog" data-db-restore-dialog aria-labelledby="db-restore-title"></dialog>
-<p class="control-meta db-backup-next">Restoring replaces the whole chevo database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Scheduled backups run from cron with <code>bin/db-backup.php --scheduled</code> (see <code>examples/services/chevo-db-backup.cron</code>); protect a backup to keep it out of their retention.</p>
+<p class="control-meta db-backup-next">Restoring replaces the whole chim database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Scheduled backups run from cron with <code>bin/db-backup.php --scheduled</code> (see <code>examples/services/chim-db-backup.cron</code>); protect a backup to keep it out of their retention.</p>

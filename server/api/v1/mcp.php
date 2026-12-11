@@ -20,15 +20,15 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\McpAdapter\EditRoutes;
-use Chevo\Managers\McpAdapter\McpAccess;
-use Chevo\Managers\McpAdapter\McpPolicy;
-use Chevo\Managers\McpAdapter\McpServer;
-use Chevo\Managers\McpAdapter\McpTools;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\McpAdapter\EditRoutes;
+use Chim\Managers\McpAdapter\McpAccess;
+use Chim\Managers\McpAdapter\McpPolicy;
+use Chim\Managers\McpAdapter\McpServer;
+use Chim\Managers\McpAdapter\McpTools;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 

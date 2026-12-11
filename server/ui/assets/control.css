@@ -1,4 +1,4 @@
-/* Control Panel: HerikaServer 47eaae92 ui/request_logs.php page styles, adapted to chevo's shell. The hub strip uses the same label face as the Configuration and Roleplay hubs. */
+/* Control Panel: HerikaServer 47eaae92 ui/request_logs.php page styles, adapted to chim's shell. The hub strip uses the same label face as the Configuration and Roleplay hubs. */
 .control-page { min-width:0; }
 
 /* Donor .tab-content card; the page title is the shared header bar above it (page-shell.css). */
@@ -17,7 +17,7 @@
 .control-page :is(.meta-line, .control-meta) { margin:10px 0 0; color:#aaa; font-size:.95em; }
 .control-page .empty-state { padding:12px 4px; color:#aaa; }
 
-/* chevo filters sit on the button row's line, after the donor buttons, without a panel of their own. */
+/* chim filters sit on the button row's line, after the donor buttons, without a panel of their own. */
 .control-page .control-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 20px; margin-top:16px; }
 .control-page .control-toolbar .btn-row { margin:0; }
 .control-page .control-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px 10px; min-width:0; margin:0; }
@@ -45,7 +45,7 @@
     /* 1440x900: 100dvh - 456px keeps the card's bottom edge and footer inside the shared frame, as in the donor; the panel alone scrolls. */
     .control-page:is([data-control-tab="requests"], [data-control-tab="responses"]) .table-container { max-height:max(320px, calc(100dvh - 456px)); }
 }
-/* Apply is chevo-only and keeps the theme green; on desktop it matches the 30px .btn-base controls beside it (the shared button rule is !important). */
+/* Apply is chim-only and keeps the theme green; on desktop it matches the 30px .btn-base controls beside it (the shared button rule is !important). */
 @media (min-width: 601px) {
     .control-page .control-filters button[type="submit"] { min-height:var(--chim-control-sm) !important; padding:7px 12px !important; margin:0 !important; font-size:12px !important; line-height:1.2; }
 }

@@ -4,7 +4,7 @@
  * Decides which global API key providers a connector may use, from its saved kind, driver and URL only.
  *
  * Each connector driver allows a fixed family of DwemerDistro Core provider
- * IDs, limited to the IDs Core's CHEVO contract names. A linked badge is
+ * IDs, limited to the IDs Core's CHIM contract names. A linked badge is
  * usable by a connector only when the provider it was bound for is in that
  * family and the key's origin is exactly the origin of the URL the driver
  * calls. An openaijson LLM connector may use a Ploofy global key; speech,
@@ -18,11 +18,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Tts\TTSWrapper;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Tts\TTSWrapper;
 
 final class ApiKeyPolicy
 {

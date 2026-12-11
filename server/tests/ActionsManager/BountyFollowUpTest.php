@@ -8,28 +8,28 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractActionReceipt;
-use Chevo\Core\Entities\Base\AbstractDialogueRequest;
-use Chevo\Core\Entities\Base\AbstractPlaythrough;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Core\Entities\Base\AbstractTimelineControl;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\AddBountyAction;
-use Chevo\Managers\ActionsManager\ArrestPlayerAction;
-use Chevo\Managers\ActionsManager\BountyFollowUp;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Managers\ActionsManager\PayBountyAction;
-use Chevo\Managers\CharacterManager\GuardBountyObservation;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractActionReceipt;
+use Chim\Core\Entities\Base\AbstractDialogueRequest;
+use Chim\Core\Entities\Base\AbstractPlaythrough;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\Entities\Base\AbstractTimelineControl;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\ArrestPlayerAction;
+use Chim\Managers\ActionsManager\BountyFollowUp;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\ForgiveCrimeAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\CharacterManager\GuardBountyObservation;
 use InvalidArgumentException;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use DateTimeImmutable;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;

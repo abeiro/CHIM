@@ -3,13 +3,13 @@
 /** Describes one bounded Skyrim image through an explicitly configured chat-completions endpoint. */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Itt;
+namespace Chim\Drivers\Itt;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Lib\Logger;
+use Chim\Lib\SharedKeyUnavailableException;
 use InvalidArgumentException;
 use RuntimeException;
 

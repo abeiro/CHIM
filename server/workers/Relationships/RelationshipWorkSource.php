@@ -3,9 +3,9 @@
 /** Defines the qualified source and guarded publication boundary for the worker. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
 
 interface RelationshipWorkSource
 {

@@ -3,9 +3,9 @@
 /** Validates the active-timeline query for the Home summary read. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\HomeSummaryReadDAO;
+use Chim\Core\DbManager\Dao\HomeSummaryReadDAO;
 use InvalidArgumentException;
 
 final class HomeSummaryRead

@@ -22,10 +22,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcDynamicBiographyDAO;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\NpcDynamicBiographyDAO;
+use Chim\Managers\ConfigManager\ConfigManager;
 
 final class NpcDynamicBiography
 {

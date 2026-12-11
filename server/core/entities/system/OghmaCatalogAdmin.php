@@ -3,12 +3,12 @@
 /** Reviews and explicitly syncs only the bundled Oghma packages (the primary catalog and its supplements) through the native import contract. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\OghmaArticleDAO;
-use Chevo\Core\DbManager\Dao\OghmaCatalogStateDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\OghmaManager\OghmaImporter;
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\OghmaCatalogStateDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\OghmaManager\OghmaImporter;
 use DateTimeImmutable;
 use DateTimeZone;
 use ErrorException;

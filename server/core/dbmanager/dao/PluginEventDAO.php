@@ -8,9 +8,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractPluginEvent;
+use Chim\Core\Entities\Base\AbstractPluginEvent;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;

@@ -6,19 +6,19 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\ResponseParser;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\ServerBuild;
-use Chevo\Managers\PluginManager\Api\PluginApi;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginRegistry;
+use Chim\Core\DbManager\Database;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\ResponseParser;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\ServerBuild;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginRegistry;
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $requestPath = is_string($requestPath) ? $requestPath : '/';
@@ -102,7 +102,7 @@ if ($isInternalHealthCheck) {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['status' => 'ok', 'internal' => 'ok'], JSON_THROW_ON_ERROR);
     } catch (InvalidArgumentException|RuntimeException $exception) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HealthApi', 'Internal API health check failed: ' . $exception->getMessage());
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'Internal API health check failed: ' . $exception->getMessage());
         http_response_code(503);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(
@@ -125,10 +125,10 @@ if ($isLlmHealthCheck) {
             public function getFieldDefinitions(): array
             {
                 return [
-                    'answer' => \Chevo\Drivers\Llm\Response\FieldDefinition::requiredString(
+                    'answer' => \Chim\Drivers\Llm\Response\FieldDefinition::requiredString(
                         'Answer to the health-check question.'
                     ),
-                    'confidance' => new \Chevo\Drivers\Llm\Response\FieldDefinition(
+                    'confidance' => new \Chim\Drivers\Llm\Response\FieldDefinition(
                         'number',
                         true,
                         'Confidence in the answer, from 0 to 1.'
@@ -184,7 +184,7 @@ if ($isLlmHealthCheck) {
             JSON_THROW_ON_ERROR
         );
     } catch (PDOException|InvalidArgumentException|LogicException|RuntimeException $exception) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HealthApi', 'LLM health check failed: ' . $exception->getMessage());
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'LLM health check failed: ' . $exception->getMessage());
         // A driver failure was already journaled by LLMWrapper with its connector; only failures before it are recorded here.
         if (!$exception instanceof DriverException) {
             DiagnosticEvents::failure(match (true) {
@@ -219,7 +219,7 @@ if ($isNpcsHealthCheck) {
             JSON_THROW_ON_ERROR
         );
     } catch (PDOException|InvalidArgumentException|LogicException|RuntimeException $exception) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HealthApi', 'NPC health check failed: ' . $exception->getMessage());
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'NPC health check failed: ' . $exception->getMessage());
         http_response_code(503);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(
@@ -236,7 +236,7 @@ if ($isApiKeysHealthCheck) {
         require_once __DIR__ . '/../../vendor/autoload.php';
 
         Database::boot();
-        $count = \Chevo\Core\Entities\System\ApiBadge::countApiKeys();
+        $count = \Chim\Core\Entities\System\ApiBadge::countApiKeys();
 
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
@@ -245,7 +245,7 @@ if ($isApiKeysHealthCheck) {
             JSON_THROW_ON_ERROR
         );
     } catch (PDOException|InvalidArgumentException|LogicException|RuntimeException $exception) {
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HealthApi', 'API key health check failed: ' . $exception->getMessage());
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'API key health check failed: ' . $exception->getMessage());
         http_response_code(503);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(
@@ -269,7 +269,7 @@ try {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['status' => 'ok', 'database' => 'ok'], JSON_THROW_ON_ERROR);
 } catch (PDOException|InvalidArgumentException|RuntimeException $exception) {
-    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HealthApi', 'Database health check failed: ' . $exception->getMessage());
+    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HealthApi', 'Database health check failed: ' . $exception->getMessage());
     DiagnosticEvents::failure(DiagnosticEvents::DB_UNAVAILABLE);
     http_response_code(503);
     header('Content-Type: application/json; charset=utf-8');

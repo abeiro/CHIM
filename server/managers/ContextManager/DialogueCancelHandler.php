@@ -18,12 +18,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

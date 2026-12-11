@@ -8,12 +8,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\SpeechTarget;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\SpeechTarget;
+use Chim\Managers\DecisionManager\TypedChoice;
 
 header('Cache-Control: no-store');
 $id = null;
@@ -51,7 +51,7 @@ try {
         }
     }
 } catch (Throwable $exception) {
-    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::WARN, 'SpeechTargetApi', 'Listener routing failed; the game routes the line itself (' . $exception::class . ')');
+    \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'SpeechTargetApi', 'Listener routing failed; the game routes the line itself (' . $exception::class . ')');
     // The game can still route the line locally. Never log the transcript, candidate list or provider body.
     $id = null;
 }

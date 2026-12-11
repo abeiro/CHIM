@@ -32,7 +32,7 @@ ongoing query is added, and no capacity benchmark is claimed.
 
 ## Verification
 
-Controller artifacts: `artifacts/chevo-web-profile-rule-delete-guard/` outside Git.
+Controller artifacts: `artifacts/chim-web-profile-rule-delete-guard/` outside Git.
 
 - 61 database assertions across an owned PostgreSQL schema and SQLite memory:
   each field mismatch, null versus blank, disabled rules, signed priority,

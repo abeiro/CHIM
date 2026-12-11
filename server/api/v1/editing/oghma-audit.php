@@ -3,9 +3,9 @@
 /** Serves the bounded read-only Oghma Audit for the local Control Panel. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\OghmaAudit;
-use Chevo\Lib\LocalAccess;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\OghmaAudit;
+use Chim\Lib\LocalAccess;
 
 header('Cache-Control: no-store');
 if (!LocalAccess::allows($_SERVER)) {
@@ -36,6 +36,6 @@ try {
     Database::boot();
     sendJsonResponse(200, OghmaAudit::page($limit, $offset, $routing, $requestId));
 } catch (Throwable $exception) {
-    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'OghmaAuditApi', 'Reading the Oghma audit failed (' . $exception::class . ')');
+    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaAuditApi', 'Reading the Oghma audit failed (' . $exception::class . ')');
     sendJsonResponse(503, ['error' => 'The Oghma audit is temporarily unavailable.']);
 }

@@ -35,7 +35,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -963,7 +963,7 @@ final class PlaythroughDAO
      * The span runs from $gamets to the newest context event or memory after
      * it. Nothing after the point, or a span under the threshold, means a
      * plain cut. Otherwise a pending branch is created and the transaction's
-     * chevo.timeline_branch setting names it, so the archive trigger copies
+     * chim.timeline_branch setting names it, so the archive trigger copies
      * every row deleted from a timeline table until closeBranch().
      */
     private function openBranch(string $playthroughId, int $gamets, string $cause, ?string $session, int $archiveGap): ?string
@@ -986,7 +986,7 @@ final class PlaythroughDAO
             . 'VALUES (gen_random_uuid(), :playthrough, :gamets, :newest, :cause, :session) RETURNING branch_id',
             $scope + ['newest' => (int) $newest, 'cause' => $cause, 'session' => $session]
         );
-        $connection->fetchOne("SELECT set_config('chevo.timeline_branch', :branch, true)", ['branch' => $branch]);
+        $connection->fetchOne("SELECT set_config('chim.timeline_branch', :branch, true)", ['branch' => $branch]);
 
         return $branch;
     }
@@ -1005,7 +1005,7 @@ final class PlaythroughDAO
             return null;
         }
         $connection = $this->connection();
-        $connection->fetchOne("SELECT set_config('chevo.timeline_branch', '', true)");
+        $connection->fetchOne("SELECT set_config('chim.timeline_branch', '', true)");
         $counts = array_map('intval', $connection->fetchAllKeyValue(
             'SELECT table_name, COUNT(*) FROM core_timeline_branch_row WHERE branch_id = :branch GROUP BY table_name ORDER BY table_name',
             ['branch' => $branch]
@@ -1378,16 +1378,16 @@ final class PlaythroughDAO
     private function withoutArchive(callable $work): void
     {
         $connection = $this->connection();
-        $branch = (string) $connection->fetchOne("SELECT current_setting('chevo.timeline_branch', true)");
+        $branch = (string) $connection->fetchOne("SELECT current_setting('chim.timeline_branch', true)");
         if ($branch === '') {
             $work();
 
             return;
         }
-        $connection->fetchOne("SELECT set_config('chevo.timeline_branch', '', true)");
+        $connection->fetchOne("SELECT set_config('chim.timeline_branch', '', true)");
         $work();
         // A failure above rolls the transaction back, setting included, so the setting is only restored after success.
-        $connection->fetchOne("SELECT set_config('chevo.timeline_branch', :branch, true)", ['branch' => $branch]);
+        $connection->fetchOne("SELECT set_config('chim.timeline_branch', :branch, true)", ['branch' => $branch]);
     }
 
     /**

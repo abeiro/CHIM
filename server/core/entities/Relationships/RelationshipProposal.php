@@ -3,7 +3,7 @@
 /** Validates the small set of changes a relationship evaluator can suggest. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Relationships;
+namespace Chim\Core\Entities\Relationships;
 
 use InvalidArgumentException;
 use JsonException;

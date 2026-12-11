@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
 use InvalidArgumentException;
 
 final class GameEventRecordedEvent implements DeferredEvent
@@ -17,7 +17,7 @@ final class GameEventRecordedEvent implements DeferredEvent
      * @param string $eventType The event type, such as "dialogue" or "death".
      * @param list<array<string, mixed>> $charactersPresent Who took part, as stored: character_id or player, role, rid.
      * @param array<string, mixed> $payload The event's own fields, as stored.
-     * @param array<string, mixed>|null $place API 1.14, location events only: where the location sits in chevo's
+     * @param array<string, mixed>|null $place API 1.14, location events only: where the location sits in chim's
      *     catalog, {parent, town, hold}, each {locationId, name} or null (Location::placeOf()); null for other events
      *     and for a location the catalog does not know.
      */

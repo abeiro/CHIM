@@ -6,10 +6,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\BglDAO;
-use Chevo\Core\Entities\Base\AbstractNpcDiary;
+use Chim\Core\DbManager\Dao\BglDAO;
+use Chim\Core\Entities\Base\AbstractNpcDiary;
 
 class BglDiary extends AbstractNpcDiary
 {

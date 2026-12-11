@@ -11,16 +11,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Throwable;
 
 final class NpcVoice

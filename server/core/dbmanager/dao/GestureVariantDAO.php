@@ -14,10 +14,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractGestureVariant;
-use Chevo\Core\Entities\Base\AbstractGestureVariantChoice;
+use Chim\Core\Entities\Base\AbstractGestureVariant;
+use Chim\Core\Entities\Base\AbstractGestureVariantChoice;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use LogicException;

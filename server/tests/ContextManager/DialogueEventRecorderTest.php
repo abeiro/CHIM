@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ContextManager\NearbyCreatures;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\NearbyCreatures;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

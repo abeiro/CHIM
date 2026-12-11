@@ -29,17 +29,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QuestAuthoring;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QuestAuthoring;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\PromptManager\PromptWording;
 use Closure;
 use Throwable;
 
@@ -165,7 +165,7 @@ final class QuestProgression
         try {
             return self::settingsAllow(($this->settings)(), $fromPlayer);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgression', 'Reading quest progression settings', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgression', 'Reading quest progression settings', $exception);
             return false;
         }
     }
@@ -180,7 +180,7 @@ final class QuestProgression
         try {
             $captured = ($this->capture)($evidence);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgression', 'Capturing quest evidence', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgression', 'Capturing quest evidence', $exception);
             return null;
         }
 
@@ -210,7 +210,7 @@ final class QuestProgression
         try {
             $entries = ($this->definitions)($evidence->playthroughId, $evidence->characterId);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgression', 'Reading quest definitions', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgression', 'Reading quest definitions', $exception);
             return self::DEFINITIONS_UNAVAILABLE;
         }
         if (!is_array($entries)) {
@@ -351,7 +351,7 @@ final class QuestProgression
                 maxOptions: self::MAX_OPTIONS,
             ), $connectorId);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgression', 'Asking which quest step was reached', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgression', 'Asking which quest step was reached', $exception);
             return null;
         }
         if (!$result instanceof ChoiceResult || $result->source !== ChoiceResult::SOURCE_MODEL
@@ -376,7 +376,7 @@ final class QuestProgression
         try {
             $settings = ($this->recheck)($captured['timeline'], $evidence);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgression', 'Rechecking quest settings', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgression', 'Rechecking quest settings', $exception);
             return self::STALE_LOAD;
         }
         if (!is_array($settings)) {

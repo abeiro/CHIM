@@ -2,7 +2,7 @@
 
 Donor: HerikaServer `47eaae92` (equal to `origin/unstable`),
 `ui/core/llm_connectors.php` with `ui/js/dwemerdistro_connector.js` and
-`ui/js/ploofy_connector.js`. Chevo base `b54f859` already had the desktop
+`ui/js/ploofy_connector.js`. Chim base `b54f859` already had the desktop
 connector port (`4caa774`). This slice changes only the LLM editor.
 
 ## Added
@@ -35,7 +35,7 @@ connector port (`4caa774`). This slice changes only the LLM editor.
   edit: it would silently change OpenRouter provider routing.
 - Choosing an API key by label when a service is picked: keys are always
   chosen by ID (see README).
-- `New` creating a record at once with OpenRouter defaults and key #1: chevo
+- `New` creating a record at once with OpenRouter defaults and key #1: chim
   keeps an unsaved draft until Create.
 
 ## Backend work needed (not done here)
@@ -54,14 +54,14 @@ connector port (`4caa774`). This slice changes only the LLM editor.
 ## Evidence
 
 Headless Edge over CDP against the live loopback page, read-only:
-`D:/build/chevo-llm-donor/probe.mjs`. Worktree `connectors.js`,
+`D:/build/chim-llm-donor/probe.mjs`. Worktree `connectors.js`,
 `connectors.css` and `llm-model-catalog.js` were served in; the live LLM
 schema and page shell were used; every connector, key, readiness and
 assignment read was a 27-record fixture; writes were answered by stubs and
 recorded; OpenRouter answers were fixtures behind a dead proxy. 38 checks
 passed at 1440 and 390 px, including keyboard selection, a PATCH holding only
 the changed model and provider, refused out-of-range saves and no stray
-browser errors. Screenshots: `D:/build/chevo-llm-donor/browser/`.
+browser errors. Screenshots: `D:/build/chim-llm-donor/browser/`.
 A second Edge pass rendered the candidate with the actual PHP route and a
 disposable PostgreSQL database. The matching 1440px donor and candidate list,
 edit, model-picker, provider-picker and Test dialog screenshots are in the

@@ -3,10 +3,10 @@
 /** Adapts the donor's English word frequencies to structured native dialogue text. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\DialogueWordsReadDAO;
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Dao\DialogueWordsReadDAO;
+use Chim\Core\DbManager\Editor\EditError;
 use InvalidArgumentException;
 
 final class DialogueWordsRead

@@ -1650,7 +1650,7 @@ namespace chim {
     }
 
     void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
-        // Read only: chevo accepts schedule writes from its own web pages only (SameOriginRequest,
+        // Read only: chim accepts schedule writes from its own web pages only (SameOriginRequest,
         // npc-schedules), so the plugin never adds, changes or switches off a schedule.
         if (!isUuid(session.playthroughId)) {
             sendRelation(SideRead::SCHEDULES, argRequest, "error");

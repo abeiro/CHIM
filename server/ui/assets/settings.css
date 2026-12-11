@@ -276,7 +276,7 @@
     }
 }
 
-/* Restored desktop hierarchy (chevo graphite and gold): title left, page actions right; a finder above the rows;
+/* Restored desktop hierarchy (chim graphite and gold): title left, page actions right; a finder above the rows;
    NPC Defaults links each value to its source; Profiles keeps search and actions above the list. */
 :where(body:not(.herika-pilot)) .chim-settings .settings-toolbar-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-right: auto; min-width: 0; }
 :where(body:not(.herika-pilot)) .chim-settings .settings-toolbar-title a { color: var(--settings-gold); font-size: 13px; }
@@ -333,7 +333,7 @@
      O  ui/core/tmpl/override_editor.php inline <style>, profile mode (override rows)
    Each donor rule keeps its donor selector and weight: the page scope sits inside :where(), which adds no
    specificity, so chim-theme.css still wins over these rules exactly where it won over the donor's inline CSS.
-   Rules marked "chevo" style controls that have no donor counterpart (finder, Global/Override tags, NPC Defaults
+   Rules marked "chim" style controls that have no donor counterpart (finder, Global/Override tags, NPC Defaults
    tables, status lines, the native <dialog> shells).
    ========================================================================== */
 
@@ -352,7 +352,7 @@
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .content-section > summary > .settings-group-title { margin-bottom: 12px; padding-bottom: 8px; font-family: 'MagicCards', serif; word-spacing: 7px; font-size: 1.18em; color: rgb(242,124,17); text-shadow: 1px 1px 2px rgba(0,0,0,0.5); border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-subsection-title { grid-column: 1 / -1; margin: 8px 0 2px; padding: 4px 2px 8px; font-family: 'MagicCards', serif; color: rgb(242,124,17); text-shadow: 1px 1px 2px rgba(0,0,0,0.5); border-bottom: 1px solid rgba(242, 124, 17, 0.2); font-size: 1.05em; }
-/* chevo: MagicCards draws a narrow space; these titles take the donor group titles' word spacing so "Characters & World" stays readable. */
+/* chim: MagicCards draws a narrow space; these titles take the donor group titles' word spacing so "Characters & World" stays readable. */
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .provider-subsection-title { word-spacing: 5px; }
 /* Prompt & Rechat > Inline narration: the NPC replies and Player speech rows under their own subheadings, then the
    stage-direction prompt links (settings.js). The card carries #narration-inline for old Narration and Player links. */
@@ -372,7 +372,7 @@
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-title { flex-wrap: wrap; row-gap: 6px; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-body { width: 100%; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .connector-section .provider-help { margin-top: 0; }
-/* chevo: the Decisions card's collapsed per-feature JEV overrides span the card; the summary keeps the subsection look. */
+/* chim: the Decisions card's collapsed per-feature JEV overrides span the card; the summary keeps the subsection look. */
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides { grid-column: 1 / -1; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides > summary { display: list-item; cursor: pointer; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .settings-overrides[open] > summary { margin-bottom: 10px; }
@@ -417,7 +417,7 @@
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .preset-status.is-error { color: #ff9ca4; }
 :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .preset-status.is-success { color: #8fe0b0; }
 
-/* chevo: the row's Global/Override tag, Reset / Override / Clear override / Copy actions and the save status sit
+/* chim: the row's Global/Override tag, Reset / Override / Clear override / Copy actions and the save status sit
    in the control column beside the value; a row with an unsaved draft is marked on its left edge. */
 :where(.herika-pilot [data-settings-page]) .setting-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 :where(.herika-pilot [data-settings-page]) .setting-value { display: flex; flex: 1 1 12rem; align-items: center; min-width: 0; }
@@ -454,7 +454,7 @@
     :where(.herika-pilot :is([data-settings-page="globals"], [data-settings-page="npc"])) .preset-status { width: 100%; text-align: left; }
 }
 
-/* chevo: Find a setting, above the rows of the current page. */
+/* chim: Find a setting, above the rows of the current page. */
 :where(.herika-pilot [data-settings-page]) .settings-find { display: grid; grid-template-columns: auto minmax(0, 26rem) minmax(0, 1fr); align-items: center; gap: 4px 10px; margin: 0 0 10px; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(30, 30, 30, 0.92); }
 :where(.herika-pilot [data-settings-page]) .settings-find-label { margin: 0; color: #cfd9ea; font-size: 13px; font-weight: 700; white-space: nowrap; }
 :where(.herika-pilot [data-settings-page]) .settings-find-field { position: relative; min-width: 0; }
@@ -469,7 +469,7 @@
 @keyframes herika-settings-found { 0%, 35% { outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; } 100% { outline: 2px solid transparent; outline-offset: 1px; } }
 @media (prefers-reduced-motion: reduce) { :where(.herika-pilot [data-settings-page]) .is-found { animation: none; outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; } }
 
-/* chevo: buttons and fields the donor page never emitted unclassed (pagers, dialog actions, row actions) take the
+/* chim: buttons and fields the donor page never emitted unclassed (pagers, dialog actions, row actions) take the
    donor .btn-secondary look from main.css; search and unspecified text fields take its text-field look. */
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) button:not([class]),
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) button.setting-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border: 1px solid rgba(138, 155, 182, 0.35); border-radius: 8px; background: #3a3a3a; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.2; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
@@ -479,13 +479,13 @@
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) button:focus-visible,
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) a:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
 :where(.herika-pilot) .chim-settings button.setting-action { min-height: 28px; padding: 3px 9px; font-size: 12px; }
-/* chevo: chim-theme.css sizes every button with !important; the per-row actions stay compact beside the value. */
+/* chim: chim-theme.css sizes every button with !important; the per-row actions stay compact beside the value. */
 body .chim-settings button.setting-action:where(.herika-pilot *) { min-height: 26px !important; margin: 0 !important; padding: 3px 9px !important; font-size: 12px !important; }
 :where(.herika-pilot) .chim-settings button.setting-action.is-secondary { background: transparent; color: #cfd9ea; }
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) :is(input:not([type]), input[type=search], input[type=password]) { width: 100%; padding: 8px; border: 1px solid #555555; border-radius: 4px; background-color: #4a4a4a; color: #f8f9fa; }
 :where(.herika-pilot) :is(.chim-settings, dialog.chim-settings) p { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 
-/* chevo: NPC Defaults (no donor page). Donor pieces: Global Settings .content-section headings, the Profiles
+/* chim: NPC Defaults (no donor page). Donor pieces: Global Settings .content-section headings, the Profiles
    .profile-default-card and .pf-flag for whose values an unassigned NPC gets, and .connector-card/.connector-title
    for the route table; source links are worded like override_editor.php .prof-ovr-inherited-value. */
 :where(.herika-pilot [data-settings-page="npc"]) .npc-default-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
@@ -509,11 +509,11 @@ body .chim-settings button.setting-action:where(.herika-pilot *) { min-height: 2
 :where(.herika-pilot [data-settings-page="npc"]) .npc-source.is-global { color: #f3b37a; }
 :where(.herika-pilot [data-settings-page="npc"]) .npc-source.is-profile { color: #8fe0b0; }
 :where(.herika-pilot [data-settings-page="npc"]) a.npc-source:hover { text-decoration: underline; }
-/* chevo: chim-theme.css colours every link gold; the source keeps its level tint (built-in, Global, profile). */
+/* chim: chim-theme.css colours every link gold; the source keeps its level tint (built-in, Global, profile). */
 body a.npc-source:where(.herika-pilot *) { color: #9fb1c9 !important; }
 body a.npc-source.is-global:where(.herika-pilot *) { color: #f3b37a !important; }
 body a.npc-source.is-profile:where(.herika-pilot *) { color: #8fe0b0 !important; }
-/* chevo: the editable NPC Defaults reuse the Profiles override card (O rules below). On this page .provider-card is
+/* chim: the editable NPC Defaults reuse the Profiles override card (O rules below). On this page .provider-card is
    the three-column Global row, so the card keeps the Profiles block layout; the legacy note is a bordered callout. */
 :where(.herika-pilot [data-settings-page="npc"]) .profile-global-overrides { display: block; margin-top: 14px; padding: 12px; background: #2a2a2a; border-color: #4a4a4a; box-shadow: none; }
 :where(.herika-pilot [data-settings-page="npc"]) .profile-global-overrides > .provider-head { margin-bottom: 8px; }
@@ -549,7 +549,7 @@ body a.npc-source.is-profile:where(.herika-pilot *) { color: #8fe0b0 !important;
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tab:hover { background: rgba(58, 58, 58, 0.9); transform: translateY(-1px); }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tab.is-active { background: linear-gradient(180deg, rgba(52, 42, 32, 0.95), rgba(42, 34, 24, 0.98)); border-color: rgb(242,124,17); border-bottom: 2px solid rgb(242,124,17); margin-bottom: -2px; color: rgb(242,124,17); }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .pf-tab:focus-visible { outline: 2px solid rgb(242,124,17); outline-offset: 2px; }
-/* chevo: chim-theme.css paints every button with !important; the selected category keeps the donor .pf-tab.active look. */
+/* chim: chim-theme.css paints every button with !important; the selected category keeps the donor .pf-tab.active look. */
 body .pf-tabs .pf-tab:where(.herika-pilot *) { margin: 0 !important; border-bottom: none !important; border-radius: 8px 8px 0 0 !important; }
 body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,124,17) !important; border-bottom: 2px solid rgb(242,124,17) !important; margin-bottom: -2px !important; background: linear-gradient(180deg, rgba(52, 42, 32, 0.95), rgba(42, 34, 24, 0.98)) !important; color: rgb(242,124,17) !important; }
 :where(.herika-pilot [data-settings-page="profiles"]) .pf-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
@@ -588,7 +588,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-core-grid { display: grid; grid-template-columns: minmax(0, 2fr) 120px 190px; gap: 10px; align-items: start; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-core-grid .profile-core-compact-field { margin: 0; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-default-card { min-height: 68px; display: flex !important; flex-direction: column; justify-content: center; padding: 9px 10px; border: 1px solid #414141; border-radius: 7px; background: #242424; cursor: pointer; }
-/* chevo: the Default NPC card is read-only here (no promotion write), so it is not a click target. */
+/* chim: the Default NPC card is read-only here (no promotion write), so it is not a click target. */
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-default-card.is-readonly { cursor: default; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-prompt-field { margin-top: 10px; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-prompt-field textarea { min-height: 82px; }
@@ -640,7 +640,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
     :where(.herika-pilot [data-settings-page="profiles"]) .profile-preset-btn { width: 100%; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     :where(.herika-pilot [data-settings-page="profiles"]) .profile-preset-status { flex: 0 0 auto; white-space: normal; overflow: visible; }
 }
-/* O: override rows, profile mode. The donor shows its categories in two columns (one below 1180px); chevo rows also
+/* O: override rows, profile mode. The donor shows its categories in two columns (one below 1180px); chim rows also
    carry the inherited source, the Override tag and Override / Clear override / Copy actions, so the categories stay
    in the one-column layout the donor uses for narrower frames. */
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .prof-ovr-list { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -659,12 +659,12 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .prof-ovr-inline-item input[type=checkbox] { accent-color: #2f8f4e; }
 :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .prof-ovr-inline-item:not(.is-override) :is(.provider-title, .setting-help) { opacity: 0.7; }
 @media (max-width: 720px) { :where(.herika-pilot :is([data-settings-page="profiles"], [data-settings-page="npc"])) .prof-ovr-inline-item { grid-template-columns: 1fr; grid-template-areas: "title" "help" "control"; } }
-/* chevo: Profiles sidebar parts that the donor did not have (search, pager, page status) and the selected-profile
+/* chim: Profiles sidebar parts that the donor did not have (search, pager, page status) and the selected-profile
    actions in the donor .sidebar-action-grid; the summary only matters for the collapsed narrow layout. */
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-picker-content { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-picker > summary { color: #e9efff; font-weight: 700; cursor: pointer; }
 @media (min-width: 761px) { :where(.herika-pilot [data-settings-page="profiles"]) .profile-picker > summary { display: none; } }
-/* chevo: <details> wraps its content in a block slot, so the donor flex chain cannot bound .conn-list; the sidebar
+/* chim: <details> wraps its content in a block slot, so the donor flex chain cannot bound .conn-list; the sidebar
    keeps the donor 800px frame and scrolls itself so every card and the pager stay reachable. */
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-picker:not([open]) { height: auto; }
 @media (max-width: 760px) {
@@ -703,7 +703,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-connectors-card .setting-row.is-readonly > .setting-help { display: none; }
 :where(.herika-pilot [data-settings-page="profiles"]) .profile-connectors-card .settings-note { margin: 0 0 4px; }
 
-/* chevo: native <dialog> shells take the donor modal shell (core_profiles.php .profile-preset-modal-shell,
+/* chim: native <dialog> shells take the donor modal shell (core_profiles.php .profile-preset-modal-shell,
    global_settings.php .preset-dialog actions). */
 :where(.herika-pilot) dialog.chim-settings { width: min(560px, 95vw); max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid #4a4a4a; border-radius: 12px; background: #1e1e1e; color: #e9efff; box-shadow: 0 12px 32px rgba(0,0,0,0.45); font-size: 14px; }
 :where(.herika-pilot) dialog.chim-settings::backdrop { background: rgba(0,0,0,0.7); }
@@ -740,7 +740,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 :where(.herika-pilot) dialog.chim-settings.profile-rules-dialog .rules-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 :where(.herika-pilot) dialog.chim-settings.profile-rules-dialog a { color: #8fb8ff; }
 
-/* chevo: Context & Knowledge > Context selections, the donor's grouped prompt-context cards (HerikaServer
+/* chim: Context & Knowledge > Context selections, the donor's grouped prompt-context cards (HerikaServer
    ui/global_settings.php .prompt-context-*). The cards take the row's full width under its title and help, on
    Global, profile and NPC Defaults rows alike; the tag and actions stay on one line above the cards. */
 .chim-settings .setting-row.is-section-list { grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); grid-template-areas: "title help" "control control"; align-items: start; }
@@ -748,7 +748,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .setting-row.is-section-list > .setting-help { grid-area: help; }
 .chim-settings .setting-row.is-section-list > .setting-control { grid-area: control; max-width: none; }
 .chim-settings .setting-row.is-section-list .setting-value { flex: 1 1 100%; order: 1; }
-/* chevo: Rechat Limit and Rechat Chance pair the theme's native range slider with a compact right-aligned number field
+/* chim: Rechat Limit and Rechat Chance pair the theme's native range slider with a compact right-aligned number field
    (HerikaServer .range-pair). The field and its unit column have fixed widths so both rows line up; the note (unset,
    kept older value, refused entry) takes its own line. The slider grows from a zero basis so the pair stays on one
    line in narrow rows. The theme input border is !important, so the refused-entry border is too. The herika range rule
@@ -783,7 +783,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .prompt-context-label { color: #e8edf7; font-weight: 700; overflow-wrap: anywhere; }
 .chim-settings .prompt-context-card input:not(:checked) + span .prompt-context-label { color: #9fb1c9; text-decoration: line-through; text-decoration-color: rgba(159, 177, 201, 0.6); }
 .chim-settings .prompt-context-desc { color: #b7c2d2; font-size: 12px; line-height: 1.45; }
-/* chevo: the Global Context Selections card's jump past the checkbox grid and the Context options heading it lands on. */
+/* chim: the Global Context Selections card's jump past the checkbox grid and the Context options heading it lands on. */
 .chim-settings .settings-skip-link { justify-self: start; color: #8fb8ff; font-size: 12px; text-decoration: underline; }
 .chim-settings .settings-skip-link:focus-visible,
 .chim-settings .settings-subgroup-title:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
@@ -793,7 +793,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
     .chim-settings .setting-row.is-section-list { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "help" "control"; }
 }
 
-/* chevo Global-first: a kept NPC exception sits directly under the Global row it overrides (or in a Kept NPC
+/* chim Global-first: a kept NPC exception sits directly under the Global row it overrides (or in a Kept NPC
    exceptions card), a profile override equal to the value it hides is marked "Same as Global", and the legacy
    fallback and unread notices head the Global page. */
 .chim-settings .setting-kept { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 8px; padding: 7px 10px; border: 1px dashed rgba(242, 124, 17, 0.55); border-radius: 7px; background: rgba(61, 44, 21, 0.35); color: #f3d2ae; font-size: 12px; line-height: 1.45; }
@@ -810,7 +810,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .profile-override-filter [data-show-inherited][aria-pressed=true] { border-color: rgba(242, 124, 17, 0.7); }
 .chim-settings .profile-override-filter .hint { color: #9fb1c9; font-size: 12px; }
 
-/* chevo: Settings → Connectors (settings-connectors.js), laid out like API Keys: short sections and one compact row
+/* chim: Settings → Connectors (settings-connectors.js), laid out like API Keys: short sections and one compact row
    per route (icon · label · current connector · Choose…). Every rule is scoped to .cx-root or the picker, so the
    other Settings categories and API Keys keep their layout. The default profile's chat slot rows (before the settings
    migration) keep their native select inside the Chat disclosure. */

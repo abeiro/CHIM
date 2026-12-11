@@ -25,7 +25,7 @@ opening the NPC editor. This is a partial adapter, not full Home acceptance.
   the isolated runtime. No deployment, provider requests or worker changes.
 - At 1280 and 390px the route rendered its own Home content. At 390px all seven
   sections were present, the grid stacked to one column and document width
-  remained 390px. Screenshots: `D:/build/chevo-web-home/browser/`.
+  remained 390px. Screenshots: `D:/build/chim-web-home/browser/`.
 - Seven disposable active dialogue rows across the three types and a newer
   inactive dialogue row tested merge ordering and scope. The UI showed active
   rows 7 through 3, never the inactive line. Markup in text displayed literally;
@@ -34,7 +34,7 @@ opening the NPC editor. This is a partial adapter, not full Home acceptance.
   remained zero. The Event Log link carried the exact active UUID.
 - No-active state displayed no timeline data. The active flag was restored.
 - `/ui/#entity/npc/1` redirected to the existing NPC editor and opened its detail.
-- Root, `/chevo` and `/review/nested` Home GETs plus both assets returned 200.
+- Root, `/chim` and `/review/nested` Home GETs plus both assets returned 200.
   Browser error logs were empty. PHP lint, JavaScript syntax and diff checks passed.
 
 The page makes nine bounded reads with an active timeline: one active-playthrough
@@ -56,7 +56,7 @@ descending. No extra reads, backend changes or layout changes. Browser error
 logs were empty; syntax and diff checks passed. An exact-comparator probe also
 passed equal timestamps with IDs beyond the safe Number range. A fresh API
 sample retained the required UTC/six-digit format. Screenshots:
-`D:/build/chevo-web-home-precision/browser/before.jpg` and `after.jpg`.
+`D:/build/chim-web-home-precision/browser/before.jpg` and `after.jpg`.
 
 ## Detected Mods follow-up
 
@@ -83,7 +83,7 @@ Errors keep previous results. Close/Escape aborts and retires late reads, restor
 the opener, and allows reopening; page disposal retires the viewer. Count failures
 can recover through opening the viewer. Names/prefixes render literally.
 
-External evidence: `chevo-web-home-detected-mods/` in controller CHIM artifacts.
+External evidence: `chim-web-home-detected-mods/` in controller CHIM artifacts.
 
 - 37 PostgreSQL/SQLite checks cover empty stores, native manifest synchronization,
   502 loaded plus two retained plugins, all 11 pages compared to exact SQL order,
@@ -136,7 +136,7 @@ count mismatches reject the whole new page. Close/Escape, errors, late responses
 and disposal preserve read-only behavior. Dialog styles are shared with Detected
 Mods; that viewer retains its separate lifecycle and server-wide semantics.
 
-External evidence: `chevo-web-home-location-catalog/` in controller CHIM artifacts.
+External evidence: `chim-web-home-location-catalog/` in controller CHIM artifacts.
 
 - 43 named PostgreSQL/SQLite checks plus row-by-row ownership checks for 505
   visible records cover 503 shared and two owned locations across 11 pages,

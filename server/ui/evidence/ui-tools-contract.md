@@ -31,7 +31,7 @@ The writer fixture examined generated text only. The URL fixture replaced input
 and header retrieval with fake functions. No real URL request, file save/delete,
 configuration/session change or checker execution ran. Six pinned source hashes
 and `writer-results.json`/`url-results.json` are retained externally under
-`chevo-web-ui-tools-contract`.
+`chim-web-ui-tools-contract`.
 
 Native profile deletion already has its atomic reference/default guard, and
 native ordinary edits use structured APIs. Their evidence must remain separate

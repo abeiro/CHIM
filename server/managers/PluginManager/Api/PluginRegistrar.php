@@ -12,9 +12,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Workers\WorkerInterface;
+use Chim\Workers\WorkerInterface;
 
 interface PluginRegistrar
 {
@@ -67,7 +67,7 @@ interface PluginRegistrar
     /**
      * Adds a background worker, run with "php bin/worker.php <id>:<name>".
      *
-     * The worker implements Chevo\Workers\WorkerInterface, and its name() must
+     * The worker implements Chim\Workers\WorkerInterface, and its name() must
      * have an entry in the manifest "workers" object. Its exceptions count as
      * failures of the plugin.
      */

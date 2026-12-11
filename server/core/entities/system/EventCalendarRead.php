@@ -3,11 +3,11 @@
 /** Defines bounded calendar windows of existing happened observations without changing their producers. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\EventCalendarReadDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\EventCalendarReadDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

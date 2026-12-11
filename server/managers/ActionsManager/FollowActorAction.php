@@ -19,11 +19,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ComeCloserIssuedDAO;
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
 
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 final class FollowActorAction
 {

@@ -31,7 +31,7 @@ Offset paging is not a snapshot guarantee when events change between requests.
 
 ## Verification
 
-Controller artifacts: `artifacts/chevo-web-event-log-pages/` outside Git.
+Controller artifacts: `artifacts/chim-web-event-log-pages/` outside Git.
 
 - 31 exact-script simulated DOM groups cover empty/single/ten/eleven/33-page
   results, first/interior/final windows, direct jumps, root/two nested mounts,

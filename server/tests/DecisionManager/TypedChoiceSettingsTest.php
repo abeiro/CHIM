@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\DecisionManager;
+namespace Chim\Tests\DecisionManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;

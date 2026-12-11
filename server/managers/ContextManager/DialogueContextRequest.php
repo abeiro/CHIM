@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Managers\MemoryManager\DialogueIntent;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Managers\MemoryManager\DialogueIntent;
 use InvalidArgumentException;
 
 final class DialogueContextRequest

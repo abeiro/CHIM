@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Core\DbManager\Dao\InteractCompositionDAO;
-use Chevo\Managers\InteractManager\InteractCompositionEditor;
-use Chevo\Managers\InteractManager\InteractCompositions;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\InteractCompositionDAO;
+use Chim\Managers\InteractManager\InteractCompositionEditor;
+use Chim\Managers\InteractManager\InteractCompositions;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ final class InteractCompositionPersistenceTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
     }
@@ -418,7 +418,7 @@ final class InteractCompositionPersistenceTest extends TestCase
     private function runMigration(string $direction): void
     {
         require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261128061000.php';
-        $migration = new \Chevo\Migrations\Version20261128061000($this->connection, new NullLogger());
+        $migration = new \Chim\Migrations\Version20261128061000($this->connection, new NullLogger());
         $direction === 'down' ? $migration->down(new Schema()) : $migration->up(new Schema());
         foreach ($migration->getSql() as $query) {
             $this->connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());

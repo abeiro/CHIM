@@ -16,7 +16,7 @@
  * page never makes one up: a list without it, from an older server, simply has none.
  * Saves with POST {api}/narrators {playthrough_id, narrator_id, expected_revision, settings[, request_id]}; a create
  * sends null id and revision plus a request_id UUID that an exact retry repeats. A 409 keeps the draft; an unknown
- * outcome locks Save until the user checks again. A saved edit is "Saved in chevo": only a narrator the game reported
+ * outcome locks Save until the user checks again. A saved edit is "Saved in chim": only a narrator the game reported
  * (observed: true) at exactly its current revision, or one whose row mirrors the last reported checkpoint (branch_synced),
  * is shown as "Confirmed by Skyrim". Nothing here selects a narrator, and talking objects are read-only: no transcript and
  * no game record IDs are read or shown. selected_id (optional) names the narrator the last reported checkpoint had
@@ -32,7 +32,7 @@
  * Branch targets (only when the scoped list carries a target_id key; older servers omit it and nothing here changes):
  * target_id is an opaque id for the last checkpoint Skyrim reported for the playthrough, or null when none was
  * reported. It is never shown. "Send to the last checkpoint Skyrim reported" is ticked when the editor opens, so a save
- * reaches Skyrim by default; unticking it keeps the save a chevo draft. With no checkpoint reported yet, a save applies the
+ * reaches Skyrim by default; unticking it keeps the save a chim draft. With no checkpoint reported yet, a save applies the
  * next time a save of this playthrough loads (draft_status next_load). items[].draft_status (untargeted, next_load,
  * pending, awaiting_ack, applied, other_branch) is shown as a chip and one sentence. other_branch offers Reapply, which re-sends the current settings
  * with target_id and reapply: true after a confirm. 409 stale_target, different_target, awaiting_ack and no_draft keep
@@ -103,14 +103,14 @@
     const DRAFT_STATES = ['untargeted', 'next_load', 'pending', 'awaiting_ack', 'applied', 'other_branch'];
     // applied has no chip of its own: "Confirmed by Skyrim" already says it.
     const DRAFT_CHIPS = {
-        untargeted: ['is-draft', 'Draft, not sent', 'Saved in chevo only. Skyrim gets it after you send it to a checkpoint.'],
+        untargeted: ['is-draft', 'Draft, not sent', 'Saved in chim only. Skyrim gets it after you send it to a checkpoint.'],
         next_load: ['is-pending', 'Next load', 'Skyrim gets it the next time a save of this playthrough loads.'],
         pending: ['is-pending', 'Waiting for checkpoint', 'Skyrim gets it when it continues from the checkpoint it was sent to.'],
         awaiting_ack: ['is-pending', 'Awaiting Skyrim', 'Sent to Skyrim, which has not confirmed it yet.'],
         other_branch: ['is-warn', 'Other branch', 'Applied on another branch of this playthrough, not the one Skyrim last reported.'],
     };
     const DRAFT_TEXT = {
-        untargeted: 'Draft in chevo. Skyrim does not get it until you send it to a checkpoint.',
+        untargeted: 'Draft in chim. Skyrim does not get it until you send it to a checkpoint.',
         next_load: 'Saved. Skyrim applies it the next time a save of this playthrough loads.',
         pending: 'Sent to a checkpoint. Skyrim gets it when it continues from there.',
         awaiting_ack: 'Skyrim was sent this change and has not confirmed it yet. New edits can be saved after it confirms.',
@@ -161,7 +161,7 @@
         try {
             reply = await fetch(API + path, {
                 cache: 'no-store', signal: options.signal, method: write ? 'POST' : 'GET', credentials: 'same-origin',
-                headers: {Accept: 'application/json', ...(write ? {'Content-Type': 'application/json', 'X-Chevo-Request': MARKER} : {})},
+                headers: {Accept: 'application/json', ...(write ? {'Content-Type': 'application/json', 'X-Chim-Request': MARKER} : {})},
                 ...(write ? {body: JSON.stringify(options.body)} : {}),
             });
         } catch (error) {
@@ -190,7 +190,7 @@
         if (error.status === 404) return 'This narrator or playthrough no longer exists.';
         // forbidden: neither a web server login nor this machine. invalid_origin: the request did not come from this page's address.
         if (error.status === 403 && error.code === 'invalid_origin') return 'The server refused this request because it did not come from this page’s own address. Reload the page from the address bar, then try again.';
-        if (error.status === 403) return 'This browser is not signed in. Sign in through the web server, or open Chevo at localhost on the computer that runs the server.';
+        if (error.status === 403) return 'This browser is not signed in. Sign in through the web server, or open Chim at localhost on the computer that runs the server.';
         if (error.status === 400 && error.code && !/^[a-z_]+$/.test(error.code)) return error.code;
         if (error.status) return 'The server refused the request (HTTP ' + error.status + ').';
         return error.message || 'Something went wrong.';
@@ -254,7 +254,7 @@
             return chip('is-active', 'Confirmed by Skyrim', 'The last checkpoint Skyrim reported holds exactly these settings.');
         }
         if (item.pendingSeed || (item.origin === 'discovered' && item.revision === 1)) return null;
-        return chip('is-muted', 'Saved in chevo', item.draftStatus ? 'Stored on this server.' : 'Stored on this server and ready for the next sync.');
+        return chip('is-muted', 'Saved in chim', item.draftStatus ? 'Stored on this server.' : 'Stored on this server and ready for the next sync.');
     };
     const draftChip = (item) => {
         const spec = DRAFT_CHIPS[item.draftStatus];
@@ -634,7 +634,7 @@
         invalid_input: 'The sample line could not be used. Use 1 to 300 characters on one line.',
         too_large: 'The sample line is too long.',
         invalid_origin: 'The server refused this preview because it did not come from this page’s own address. Reload the page from the address bar, then try again.',
-        forbidden: 'This browser is not signed in. Sign in through the web server, or open Chevo at localhost on the computer that runs the server, to preview this voice.',
+        forbidden: 'This browser is not signed in. Sign in through the web server, or open Chim at localhost on the computer that runs the server, to preview this voice.',
     };
     const VOICE_STATUS = {
         400: VOICE_CODES.invalid_input, 403: VOICE_CODES.forbidden, 404: 'This narrator or playthrough is no longer on the server.',
@@ -846,7 +846,7 @@
             try {
                 const reply = await fetch(API_ROOT + '/tts/narrator-preview', {
                     method: 'POST', cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
-                    headers: {'Content-Type': 'application/json', Accept: 'audio/wav, application/json', 'X-Chevo-Request': VOICE_MARKER},
+                    headers: {'Content-Type': 'application/json', Accept: 'audio/wav, application/json', 'X-Chim-Request': VOICE_MARKER},
                     body: JSON.stringify({playthrough_id: playthroughId, narrator_id: narratorId, text, ...(preset === null ? {} : {voice_filter_preset: preset})}),
                 });
                 if (gen !== v.gen) return;
@@ -1170,7 +1170,7 @@
             target.choice.hidden = none;
             target.hint.textContent = none
                 ? 'Skyrim has not reported a checkpoint for this playthrough yet. Saving applies the change the next time a save of this playthrough loads.'
-                : 'Checked: the edit applies when Skyrim resumes from the last checkpoint it reported. Uncheck to keep it as a draft in chevo.';
+                : 'Checked: the edit applies when Skyrim resumes from the last checkpoint it reported. Uncheck to keep it as a draft in chim.';
             target.box.disabled = state.saving || ed.checking || ed.uncertain || ed.conflict || ed.exact !== null;
             const canReapply = item !== null && ['untargeted', 'other_branch'].includes(ed.status) && !none;
             target.reapply.textContent = ed.status === 'untargeted' ? 'Send draft to last checkpoint…' : 'Reapply to last checkpoint…';
@@ -1267,7 +1267,7 @@
                     else if (sent && Object.keys(sent).every((k) => Object.is(values(now.settings)[k], typeof sent[k] === 'string' ? sent[k].replace(/^[ \x09-\x0B\x0D]+|[ \x09-\x0B\x0D]+$/g, '') : sent[k]))) {
                         // The save went through: show the stored narrator at its new revision.
                         editor(now, false);
-                        page.flash('ok', 'Saved in chevo.');
+                        page.flash('ok', 'Saved in chim.');
                         return;
                     } else {
                         ed.conflict = true;
@@ -1368,14 +1368,14 @@
                     if (at >= 0) state.data.items[at] = saved; else state.data.items.push(saved);
                 }
                 // The page was left while saving: the result is kept for the list but not shown on another page.
-                if (gen !== state.gen) { announce('Saved ' + (values(saved.settings).name || 'narrator') + ' in chevo.'); return; }
+                if (gen !== state.gen) { announce('Saved ' + (values(saved.settings).name || 'narrator') + ' in chim.'); return; }
                 const url = href({playthrough: playthroughId, entity: saved.id});
                 if (item === null) history.replaceState(null, '', url);
                 editor(saved, false);
                 const verb = reapply ? 'Reapplied' : item ? 'Saved' : 'Created';
-                let message = verb + ' in chevo as a draft. Skyrim does not get it until you send it to a checkpoint.';
+                let message = verb + ' in chim as a draft. Skyrim does not get it until you send it to a checkpoint.';
                 if (!ed.targetSupported || saved.draftStatus === 'next_load') message = verb + '. Skyrim applies it the next time a save of this playthrough loads.';
-                else if (targeted) message = verb + ' in chevo and sent to the last checkpoint Skyrim reported. Skyrim gets it when it continues from there.';
+                else if (targeted) message = verb + ' in chim and sent to the last checkpoint Skyrim reported. Skyrim gets it when it continues from there.';
                 page.flash?.('ok', message);
             } catch (error) {
                 state.saving = false;

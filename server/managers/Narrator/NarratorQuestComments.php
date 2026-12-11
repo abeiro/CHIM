@@ -43,14 +43,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\NarratorQuestComment;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\QuestEngine\QuestCommentSpeaker;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\NarratorQuestComment;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\QuestEngine\QuestCommentSpeaker;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

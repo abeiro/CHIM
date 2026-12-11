@@ -16,21 +16,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MemoryManager;
+namespace Chim\Managers\MemoryManager;
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Dao\MemoryRecordDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Workers\IndividualMemory\IndividualMemoryWorker;
-use Chevo\Workers\MemoryContext\MemoryContextWorker;
-use Chevo\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
-use Chevo\Workers\MemorySources\MemorySourcesWorker;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\Supervisor\WorkerSupervisor;
-use Chevo\Workers\Supervisor\WorkerWake;
-use Chevo\Workers\WorkerRegistry;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Dao\MemoryRecordDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
+use Chim\Workers\MemoryContext\MemoryContextWorker;
+use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Chim\Workers\MemorySources\MemorySourcesWorker;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\Supervisor\WorkerSupervisor;
+use Chim\Workers\Supervisor\WorkerWake;
+use Chim\Workers\WorkerRegistry;
 use Throwable;
 
 final class MemorySync

@@ -10,15 +10,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemorySources;
+namespace Chim\Workers\MemorySources;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\Memory;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use RuntimeException;
 use Throwable;
 

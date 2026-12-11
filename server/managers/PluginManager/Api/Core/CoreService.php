@@ -1,31 +1,31 @@
 <?php
 
 /**
- * core(): the stable way for a plugin to read and write chevo's own data.
+ * core(): the stable way for a plugin to read and write chim's own data.
  *
  * Every read is for the active playthrough and returns null or [] when there is
- * none. Core's tables may change in any chevo release; these helpers do not.
+ * none. Core's tables may change in any chim release; these helpers do not.
  * The data services connect to the database on first use, so call them in
  * handlers, never in register(). Writes go through the same managers and
  * checks as core's own code.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Dao\PluginDataDAO;
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\Diary\WaitDiaries;
-use Chevo\Managers\PrivateThoughts\PrivateThoughts;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\TriggerManager\TriggerEngine;
+use Chim\Core\DbManager\Dao\PluginDataDAO;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\Diary\WaitDiaries;
+use Chim\Managers\PrivateThoughts\PrivateThoughts;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\TriggerManager\TriggerEngine;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -34,7 +34,7 @@ use Throwable;
 
 final class CoreService
 {
-    // Stands for the player where a helper takes a character: the player has no chevo character id.
+    // Stands for the player where a helper takes a character: the player has no chim character id.
     public const PLAYER = 'player';
     // Most tags one plugin keeps on one event, and the longest tag.
     public const MAX_EVENT_TAGS = 32;
@@ -86,7 +86,7 @@ final class CoreService
     /**
      * Returns the player's party as the game last reported it with an event, without the player.
      *
-     * chevo does not track companion orders as a state, so order is null.
+     * chim does not track companion orders as a state, so order is null.
      *
      * @return list<array{characterId: int, name: string|null, rid: string, order: null}>
      */

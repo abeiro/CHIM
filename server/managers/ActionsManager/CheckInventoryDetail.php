@@ -13,10 +13,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\PromptManager\PromptManager;
 use InvalidArgumentException;
 use JsonException;
 

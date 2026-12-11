@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Managers\BglManager\BglNeeds;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Managers\BglManager\BglNeeds;
+use Chim\Managers\WorldManager\WorldManager;
 use PHPUnit\Framework\TestCase;
 
 final class BglNeedsTest extends TestCase

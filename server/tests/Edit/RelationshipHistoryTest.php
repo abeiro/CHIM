@@ -10,27 +10,27 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Dao\RelationshipBatchDAO;
-use Chevo\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chevo\Core\Entities\Relationships\RelationshipLoadRequest;
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\Relationships\RelationshipState;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Core\Entities\System\RelationshipWorkState;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
+use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\RelationshipWorkState;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Chevo\Migrations\Version20261128030500;
+use Chim\Migrations\Version20261128030500;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Schema\Schema;
 use Psr\Log\NullLogger;
@@ -51,7 +51,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $db = $schema->connection;
@@ -99,7 +99,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -284,7 +284,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -455,7 +455,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -561,7 +561,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -679,7 +679,7 @@ final class RelationshipHistoryTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());

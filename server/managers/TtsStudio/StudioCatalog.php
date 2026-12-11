@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
 final class StudioCatalog
 {

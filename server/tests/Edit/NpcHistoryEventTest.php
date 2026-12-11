@@ -6,22 +6,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Dao\PlayerDiaryDAO;
-use Chevo\Core\DbManager\Dao\RequestedDiaryDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ContextManager\NpcHistoryEvent;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\PlayerDiaryDAO;
+use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ContextManager\NpcHistoryEvent;
+use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\ArrayParameterType;
@@ -98,7 +98,7 @@ final class NpcHistoryEventTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $db = $schema->connection;

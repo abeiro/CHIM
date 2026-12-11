@@ -3,7 +3,7 @@
 /** Validates the versioned full-audio receipt before checking the existing delivery record. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
 final readonly class RelationshipOutputReceipt
 {

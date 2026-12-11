@@ -3,7 +3,7 @@
 /** Reads recorded provider responses joined to their originating dialogue timeline. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use DateTimeImmutable;
 use DateTimeZone;

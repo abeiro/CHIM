@@ -17,9 +17,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Managers\WorldManager\ItemDescriptionImporter;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Managers\WorldManager\ItemDescriptionImporter;
 
 require __DIR__ . '/../vendor/autoload.php';
 

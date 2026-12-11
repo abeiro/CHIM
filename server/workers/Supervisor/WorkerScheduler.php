@@ -20,9 +20,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Supervisor;
+namespace Chim\Workers\Supervisor;
 
-use Chevo\Workers\WorkerReport;
+use Chim\Workers\WorkerReport;
 use InvalidArgumentException;
 
 final class WorkerScheduler

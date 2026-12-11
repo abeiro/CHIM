@@ -103,7 +103,7 @@ responses passed: active/inactive scopes; private owner/participant/text/source
 filters; missing/ambiguous/unknown scopes without fallback; invalid URLs;
 filter-preserving pagination; exact bigint detail; literal text; owner mismatch
 refusals; empty results; cancellation/disposal. Twelve HTTP template/asset checks
-passed across root, /chevo and nested prefixes and retained Events/Responses/Books
+passed across root, /chim and nested prefixes and retained Events/Responses/Books
 script selection and scoped navigation. The 29 backend read/refusal checks,
 JavaScript syntax, PHP lint and diff checks passed. No new product test dependency.
 

@@ -7,10 +7,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemorySources;
+namespace Chim\Workers\MemorySources;
 
-use Chevo\Core\Entities\System\BglDiary;
-use Chevo\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\BglDiary;
+use Chim\Core\Entities\System\Npc;
 
 final class BglDiarySource implements MemorySourceInterface
 {

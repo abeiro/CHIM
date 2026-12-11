@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ListenerManager;
+namespace Chim\Tests\ListenerManager;
 
-use Chevo\Managers\ListenerManager\ListenerAliases;
+use Chim\Managers\ListenerManager\ListenerAliases;
 use PHPUnit\Framework\TestCase;
 
 final class ListenerAliasesTest extends TestCase

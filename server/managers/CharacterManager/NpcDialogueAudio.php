@@ -3,19 +3,19 @@
 /** Synthesizes NPC dialogue with the selected connector, voice, language and filter. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PronunciationScope;
-use Chevo\Managers\TtsStudio\StudioVoiceBindings;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Lib\PronunciationScope;
+use Chim\Managers\TtsStudio\StudioVoiceBindings;
 use DomainException;
 
 final class NpcDialogueAudio
@@ -113,7 +113,7 @@ final class NpcDialogueAudio
         if (trim($voiceId) === '') {
             return false;
         }
-        $marker = sys_get_temp_dir() . '/chevo-account-voice-' . hash('sha256', $connectorId . '|' . strtolower(trim($voiceId)));
+        $marker = sys_get_temp_dir() . '/chim-account-voice-' . hash('sha256', $connectorId . '|' . strtolower(trim($voiceId)));
         if (is_file($marker) && time() - (int) filemtime($marker) < self::ACCOUNT_VOICE_RETRY_SECONDS) {
             return false;
         }

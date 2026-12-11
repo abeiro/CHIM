@@ -3,21 +3,21 @@
 /** Serves the local AI Quest Manager without exposing drafts to plugin hooks. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Dao\QuestAuthoringDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\QuestAuthoring\QuestDefinition;
-use Chevo\Managers\QuestAuthoring\QuestDefinitionInvalid;
-use Chevo\Managers\QuestAuthoring\QuestDraftGenerator;
-use Chevo\Managers\QuestAuthoring\QuestDraftRefused;
-use Chevo\Managers\QuestEngine\QuestProgressRpc;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\QuestAuthoring\QuestDefinition;
+use Chim\Managers\QuestAuthoring\QuestDefinitionInvalid;
+use Chim\Managers\QuestAuthoring\QuestDraftGenerator;
+use Chim\Managers\QuestAuthoring\QuestDraftRefused;
+use Chim\Managers\QuestEngine\QuestProgressRpc;
 
 /** Answers a local authoring operation, with explicit same-origin approval for writes. */
 function handleQuestAuthoring(string $method, string $operation): void

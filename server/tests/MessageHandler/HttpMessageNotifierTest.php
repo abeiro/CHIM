@@ -6,11 +6,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\MessageHandler;
+namespace Chim\Tests\MessageHandler;
 
-use Chevo\Managers\MessageHandler\Message\MessageException;
-use Chevo\Managers\MessageHandler\Message\MessageNotification;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Managers\MessageHandler\Message\MessageException;
+use Chim\Managers\MessageHandler\Message\MessageNotification;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

@@ -20,13 +20,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 use JsonException;
 

@@ -3,7 +3,7 @@
 /** Stores authored reusable biographies outside save-dependent NPC state. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
 use Doctrine\ORM\Mapping as ORM;
 

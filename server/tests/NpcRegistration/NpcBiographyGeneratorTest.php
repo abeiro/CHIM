@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\NpcRegistration;
+namespace Chim\Tests\NpcRegistration;
 
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\NpcBiographyTemplate;
-use Chevo\Managers\CharacterManager\BiographyGenerationRefused;
-use Chevo\Managers\CharacterManager\BiographyGenerator;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
+use Chim\Managers\CharacterManager\BiographyGenerationRefused;
+use Chim\Managers\CharacterManager\BiographyGenerator;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use Doctrine\DBAL\DriverManager;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -39,7 +39,7 @@ final class NpcBiographyGeneratorTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->gerdur = $this->database->addNpc('Gerdur');
         $this->database->connection->executeStatement(

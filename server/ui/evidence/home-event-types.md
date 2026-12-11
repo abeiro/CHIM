@@ -16,11 +16,11 @@ one Event Log page or infer donor gameplay categories.
   was dropped afterwards.
 - In-memory SQLite: scoped totals and both one-row pages passed; the read
   transaction closed normally.
-- HTTP: 14 checks across root, `/chevo` and nested mounts, matching native event
+- HTTP: 14 checks across root, `/chim` and nested mounts, matching native event
   totals, no-store responses, invalid options, unknown paths/scopes and refused
   POST/PATCH/DELETE. PHP lint passed for all four changed PHP files.
 
-External evidence: `artifacts/chevo-web-home-event-types` in the controller's
+External evidence: `artifacts/chim-web-home-event-types` in the controller's
 CHIM workspace. The 505-group fixture completed paging and validation in about
 11 ms locally; this is not a production-scale benchmark. The existing scoped
 type index serves this read; no migration, event writer or runtime owner changes.
@@ -44,7 +44,7 @@ including a live nested read against the isolated native API. Nine UI HTTP
 checks verified root/nested mounts, exact served scripts and dependency order.
 The prior 14 location and 15 detected-mod DOM scenarios also passed. PHP lint,
 JavaScript syntax and diff checks passed. External UI evidence is in
-`artifacts/chevo-web-home-event-type-ui` in the controller's CHIM workspace.
+`artifacts/chim-web-home-event-type-ui` in the controller's CHIM workspace.
 DOM dialog/focus behavior is simulated and does not prove browser acceptance.
 
 ## Remaining gates

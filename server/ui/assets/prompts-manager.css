@@ -3,7 +3,7 @@
  * Donor (HerikaServer 2bdde717 ui/prompts_manager.php) rules kept: page gutter, info/warning boxes, status badges,
  * the .btn family (Edit, Clear, Save, Cancel), .form-control, .readonly-content and the edit modal's labelled
  * Default Prompt / Custom Prompt fields.
- * chevo layout: a persistent list/detail page. The list pane (search, count, feature groups) stays in view beside
+ * chim layout: a persistent list/detail page. The list pane (search, count, feature groups) stays in view beside
  * the detail pane (title and status, Default Prompt, Custom Prompt, optional Preview and Previous disclosures and a
  * sticky Clear / Save bar; or, for a prompt worded in settings or built from live inputs, a callout saying so).
  * At 900px and below it is one pane; data-pane on .pm-layout picks which one shows.

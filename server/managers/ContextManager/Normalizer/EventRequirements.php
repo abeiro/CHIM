@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager\Normalizer;
+namespace Chim\Managers\ContextManager\Normalizer;
 
-use Chevo\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventInput;
 use InvalidArgumentException;
 
 final class EventRequirements

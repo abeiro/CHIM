@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\LlmConnectorDAO;
-use Chevo\Core\Entities\Base\AbstractLlmConnector;
+use Chim\Core\DbManager\Dao\LlmConnectorDAO;
+use Chim\Core\Entities\Base\AbstractLlmConnector;
 
 class LlmConnector extends AbstractLlmConnector
 {

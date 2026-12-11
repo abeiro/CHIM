@@ -23,7 +23,7 @@ successful zero-deletion outcomes.
 ## Evidence
 
 All five source files have pinned SHA-256 hashes in external
-`chevo-web-maintenance-command-contract/source-results.json`. The active reset
+`chim-web-maintenance-command-contract/source-results.json`. The active reset
 statements were distinguished from commented DDL. Extracted event helpers ran in
 an isolated PHP process with a stub visibility clause and fake database:
 

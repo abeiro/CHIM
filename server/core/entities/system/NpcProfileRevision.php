@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
 use InvalidArgumentException;
 use JsonException;
@@ -22,7 +22,7 @@ final class NpcProfileRevision
     // Previous profiles kept for one NPC. Older revision ids are removed first.
     public const RETENTION = 30;
 
-    // X-Chevo-Request value required to restore a version from a page of this server.
+    // X-Chim-Request value required to restore a version from a page of this server.
     public const RESTORE_MARKER = 'npc-profile-restore';
 
     /**

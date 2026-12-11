@@ -20,10 +20,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\InteractManager;
+namespace Chim\Managers\InteractManager;
 
-use Chevo\Core\DbManager\Dao\InteractRunDAO;
-use Chevo\Core\Entities\System\Playthrough;
+use Chim\Core\DbManager\Dao\InteractRunDAO;
+use Chim\Core\Entities\System\Playthrough;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

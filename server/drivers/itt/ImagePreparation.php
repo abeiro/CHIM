@@ -3,7 +3,7 @@
 /** Prepares gallery pictures: the bounded JPEG for vision requests, and the centred 3:4 crop of NPC portrait captures. */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Itt;
+namespace Chim\Drivers\Itt;
 
 use InvalidArgumentException;
 use RuntimeException;

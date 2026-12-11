@@ -21,7 +21,7 @@ all editor fields, and neither manifest establishes native field parity.
 - PHP lint passed for the changed UI front controller.
 - JavaScript syntax checks passed for both settings scripts.
 - Both Twig pages and settings assets returned HTTP 200 at the root,
-  `/chevo`, and `/review/nested` installation paths. Responses used the matching
+  `/chim`, and `/review/nested` installation paths. Responses used the matching
   installation prefix and did not load the generic editor script simultaneously.
 - Existing profile editor responses still loaded their generic client.
 - An isolated PostgreSQL database applied all 52 existing migrations.

@@ -3,7 +3,7 @@
  * GET /edit/timelines lists {threshold_days, branches:[{branch_id, playthrough_id, active, cause, status, from_gamets,
  * to_gamets, days, events, memories, rows, created_at, decided_at}]}. POST /edit/timelines/{branch_id}/keep or /delete
  * with {} answers one; delete purges the archived rows and asks for confirmation first. Only the archive changes:
- * the live timeline is always the loaded save's. Every request sends X-Chevo-Request: timelines with a JSON
+ * the live timeline is always the loaded save's. Every request sends X-Chim-Request: timelines with a JSON
  * Content-Type, as the route's same-origin check requires. Every write is followed by a fresh read.
  */
 (() => {
@@ -47,7 +47,7 @@
         try {
             reply = await fetch(url, {
                 method: write ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 ...(write ? {body: JSON.stringify(body)} : {}),
             });
         } catch {

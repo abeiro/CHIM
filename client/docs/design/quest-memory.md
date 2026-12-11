@@ -1,7 +1,7 @@
 # Quest memory
 
 What the player's followers learn of the quest journal (`src/features/quests/QuestMemory`). Server side:
-chevo `managers/ContextManager/WIRE-CONTRACT.md`, "Quest events". The server must be updated first; an
+chim `managers/ContextManager/WIRE-CONTRACT.md`, "Quest events". The server must be updated first; an
 older one refuses these events with a 400.
 
 ## Who learns it

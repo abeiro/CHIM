@@ -23,8 +23,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\NpcBiographyImport;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\NpcBiographyImport;
 
 require __DIR__ . '/../vendor/autoload.php';
 

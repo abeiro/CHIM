@@ -22,12 +22,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PromptManager;
+namespace Chim\Managers\PromptManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
 use Closure;
 use JsonException;
 use Throwable;

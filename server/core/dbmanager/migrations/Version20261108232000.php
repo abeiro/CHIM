@@ -3,7 +3,7 @@
 /** Stores acknowledged work and the current applied and offered relationship tokens. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

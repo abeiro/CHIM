@@ -33,7 +33,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
@@ -248,7 +248,7 @@ final class NpcTaskDAO
             $connection = self::connection();
             // Creations of one playthrough take turns, so two of them cannot both pass the limits below.
             $connection->executeStatement(
-                "SELECT pg_advisory_xact_lock(hashtext('chevo.npc_task'), hashtext(:playthrough))",
+                "SELECT pg_advisory_xact_lock(hashtext('chim.npc_task'), hashtext(:playthrough))",
                 ['playthrough' => $playthroughId]
             );
             $playthroughExists = $connection->fetchOne(

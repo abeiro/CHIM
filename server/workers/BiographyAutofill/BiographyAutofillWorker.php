@@ -28,20 +28,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\BiographyAutofill;
+namespace Chim\Workers\BiographyAutofill;
 
-use Chevo\Core\Entities\System\NpcBiographyGeneration;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\BiographyGenerationRefused;
-use Chevo\Managers\CharacterManager\BiographyGenerator;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\NpcBiographyGeneration;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\BiographyGenerationRefused;
+use Chim\Managers\CharacterManager\BiographyGenerator;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Closure;
 use Throwable;
 

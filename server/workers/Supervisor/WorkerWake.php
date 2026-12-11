@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Supervisor;
+namespace Chim\Workers\Supervisor;
 
 final class WorkerWake
 {

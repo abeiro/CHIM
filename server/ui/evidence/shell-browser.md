@@ -41,7 +41,7 @@ clipped tabs or page-wide horizontal overflow. The reference also has a tall
   and profile fields matched its real edit-API record (nulls rendered empty).
 - Detail reload retained identity. Cancel, browser Back, empty search, clearing
   search and retaining a non-empty search through detail/Cancel passed.
-- NPC card/detail navigation passed at root, `/chevo` and `/review/nested`.
+- NPC card/detail navigation passed at root, `/chim` and `/review/nested`.
 - Keyboard menu open/Escape and skip-link activation passed; focus reached
   main-content. Card/detail access also worked at a 568x320 viewport.
 - At 390px, Profiles and Global Settings rendered in scrollable child panes
@@ -51,7 +51,7 @@ clipped tabs or page-wide horizontal overflow. The reference also has a tall
   preview was clicked. Captured browser error logs were empty.
 
 Local screenshots, metrics and proof JSON are under
-`D:/build/chevo-web-shell-layout/browser`. Source/served CSS was byte-compared;
+`D:/build/chim-web-shell-layout/browser`. Source/served CSS was byte-compared;
 SHA-256 `b7d78abb22a40bc9efb5f4cd9798aba8e1781fca35412515a343b93987a1bbbb`.
 The staged LF-normalized CSS is `065512f67d6cdace440f9c7b08e38c43cb0a1590cd5ee4dd60bcf4e6a5ebf4f6`;
 the byte difference was verified to be CRLF versus LF only.

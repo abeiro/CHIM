@@ -14,7 +14,7 @@
  */
 declare(strict_types=1);
 
-use Chevo\Managers\BglManager\BglMapTiles;
+use Chim\Managers\BglManager\BglMapTiles;
 
 require_once __DIR__ . '/../vendor/autoload.php';
 

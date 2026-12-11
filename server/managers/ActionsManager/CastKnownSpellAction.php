@@ -17,11 +17,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Throwable;
 
 final class CastKnownSpellAction

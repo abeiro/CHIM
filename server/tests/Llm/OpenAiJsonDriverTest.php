@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Drivers\OpenAiJsonDriver;
-use Chevo\Drivers\Llm\Drivers\OpenRouterJsonDriver;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Llm\StreamHandle;
-use Chevo\Drivers\Llm\StreamResult;
-use Chevo\Drivers\Llm\StreamState;
-use Chevo\Tests\Llm\Support\FakeTransport;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Drivers\OpenAiJsonDriver;
+use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\StreamResult;
+use Chim\Drivers\Llm\StreamState;
+use Chim\Tests\Llm\Support\FakeTransport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

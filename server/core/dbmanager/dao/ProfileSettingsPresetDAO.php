@@ -3,13 +3,13 @@
 /** Persists named profile settings presets and applies them to one profile in a single guarded transaction. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\System\ProfileSettingsPreset;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\System\ProfileSettingsPreset;
+use Chim\Managers\ConfigManager\ConfigManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -227,7 +227,7 @@ final class ProfileSettingsPresetDAO
         if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
             // Inserts of different names would otherwise each count 499 and both commit. This lock is taken
             // last in every preset write and held to commit, so concurrent inserts count one after another.
-            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chevo.profile_settings_preset'))");
+            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chim.profile_settings_preset'))");
         }
         $count = (int) $connection->fetchOne('SELECT count(*) FROM (SELECT 1 FROM ' . self::TABLE . ' LIMIT '
             . ProfileSettingsPreset::MAX_PRESETS . ') AS bounded');

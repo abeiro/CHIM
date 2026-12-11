@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -68,23 +68,23 @@ final class McpFrontControllerTest extends TestCase
         $child = <<<'PHP'
             [$root, $server, $body, $mode] = json_decode(stream_get_contents(STDIN), true);
             require $root . '/vendor/autoload.php';
-            \Chevo\Core\DbManager\Database::registerTypes();
+            \Chim\Core\DbManager\Database::registerTypes();
             $configuration = \Doctrine\ORM\ORMSetup::createAttributeMetadataConfiguration([$root . '/core/entities/base'], true);
             $configuration->enableNativeLazyObjects(true);
             $connection = \Doctrine\DBAL\DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
             $entityManager = new \Doctrine\ORM\EntityManager($connection, $configuration);
             (new \Doctrine\ORM\Tools\SchemaTool($entityManager))->createSchema($entityManager->getMetadataFactory()->getAllMetadata());
-            \Chevo\Core\DbManager\Database::bootWith($entityManager);
+            \Chim\Core\DbManager\Database::bootWith($entityManager);
             if ($mode !== null) {
                 $connection->executeStatement('CREATE TABLE mcp_access_policy (policy_id SMALLINT PRIMARY KEY, access_mode TEXT NOT NULL)');
-                \Chevo\Managers\McpAdapter\McpPolicy::from($mode)->save();
+                \Chim\Managers\McpAdapter\McpPolicy::from($mode)->save();
             }
             $_SERVER = $server;
-            \Chevo\Lib\RequestBody::replace($body);
+            \Chim\Lib\RequestBody::replace($body);
             ob_start();
             require $root . '/api/index.php';
             $output = (string) ob_get_clean();
-            $host = new \ReflectionProperty(\Chevo\Managers\PluginManager\PluginHost::class, 'shared');
+            $host = new \ReflectionProperty(\Chim\Managers\PluginManager\PluginHost::class, 'shared');
             echo json_encode(['status' => http_response_code(), 'output' => $output, 'host_built' => $host->getValue() !== null]);
             PHP;
 

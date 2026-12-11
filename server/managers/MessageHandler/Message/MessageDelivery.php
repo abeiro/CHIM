@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MessageHandler\Message;
+namespace Chim\Managers\MessageHandler\Message;
 
-use Chevo\Core\Entities\System\QueuedMessage;
+use Chim\Core\Entities\System\QueuedMessage;
 use DateTimeImmutable;
 use DateTimeZone;
 

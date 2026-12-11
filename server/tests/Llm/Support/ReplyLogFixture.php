@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm\Support;
+namespace Chim\Tests\Llm\Support;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractDialogueRequest;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractDialogueRequest;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -78,7 +78,7 @@ final class ReplyLogFixture
         $entityManager->persist($badge);
         $entityManager->flush();
         $this->badgeId = (int) $badge->getId();
-        $this->lockDirectory = sys_get_temp_dir() . '/chevo-reply-review-' . bin2hex(random_bytes(6));
+        $this->lockDirectory = sys_get_temp_dir() . '/chim-reply-review-' . bin2hex(random_bytes(6));
         mkdir($this->lockDirectory);
     }
 

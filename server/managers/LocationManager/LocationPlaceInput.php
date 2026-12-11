@@ -13,10 +13,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\LocationManager;
+namespace Chim\Managers\LocationManager;
 
-use Chevo\Core\Entities\System\Location;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\Location;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class LocationPlaceInput

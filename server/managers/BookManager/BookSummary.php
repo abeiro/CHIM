@@ -10,11 +10,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BookManager;
+namespace Chim\Managers\BookManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\Book;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\Book;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use InvalidArgumentException;
 
 final class BookSummary

@@ -11,8 +11,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ContextManager\NpcGreetingDialogue;
 
 if (($route ?? 'dialogue/request') !== 'dialogue/request' || ($privateCompanionComment ?? true) !== true
     || strlen($body) > NpcGreetingDialogue::MAX_BODY_BYTES) {

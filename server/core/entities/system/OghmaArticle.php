@@ -7,14 +7,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\OghmaArticleDAO;
-use Chevo\Core\DbManager\Dao\OghmaUpdateDAO;
-use Chevo\Core\Entities\Base\AbstractOghmaArticle;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ContextManager\NarrativeText;
-use Chevo\Managers\OghmaManager\OghmaRules;
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
+use Chim\Core\Entities\Base\AbstractOghmaArticle;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ContextManager\NarrativeText;
+use Chim\Managers\OghmaManager\OghmaRules;
 use InvalidArgumentException;
 
 class OghmaArticle extends AbstractOghmaArticle

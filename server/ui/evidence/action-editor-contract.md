@@ -69,7 +69,7 @@ unrestricted extension registration through a web form.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-action-editor-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-action-editor-contract` in CHIM.
 The eight handler names are extracted from the pinned source. Pure native
 definition reads confirm the three book and three companion names and their
 name/description shape without application autoload, database, provider or

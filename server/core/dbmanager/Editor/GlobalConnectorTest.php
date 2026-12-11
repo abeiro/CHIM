@@ -18,27 +18,27 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\ConnectorHealth;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMResponse;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\PrivateReplyAudit;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\ConnectorHealth;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMResponse;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;

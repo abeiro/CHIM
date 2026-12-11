@@ -12,16 +12,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\FactionManager;
+namespace Chim\Managers\FactionManager;
 
-use Chevo\Core\Entities\System\Faction;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\NearbyActorFactions;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Faction;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\NearbyActorFactions;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Throwable;
 
 final class NpcFactions

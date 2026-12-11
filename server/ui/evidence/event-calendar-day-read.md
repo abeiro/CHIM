@@ -42,7 +42,7 @@ Validation on the isolated branch, 2026-11-14:
   no-store, required scope, invalid options, missing scope, paths and methods.
 - Changed PHP files linted; existing EntityEditor suite run separately.
 
-Scratch evidence: `artifacts/chevo-web-event-calendar-day-read/` outside Git.
+Scratch evidence: `artifacts/chim-web-event-calendar-day-read/` outside Git.
 No browser, independent review, gameplay or production deployment proof.
 Base is the preceding calendar draft, not latest unstable; target integration
 remains unverified. Current fetched target is still

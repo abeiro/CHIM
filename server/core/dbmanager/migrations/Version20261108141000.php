@@ -3,7 +3,7 @@
 /** Adds new-NPC profile rules without updating any existing NPC. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

@@ -145,7 +145,7 @@
     // Global value (or, with none, where the trip started) applies again. The server matches the name to the location catalog
     // when it is used; a name that matches nothing is stored and ignored. Offered only when the settings read defines the key.
     const BGL_HOME_KEY = 'bgl.home', BGL_HOME_MAX = 100;
-    // Background Life Rules > Auto Actions: this NPC's own bgl.auto_actions (NPC scope only, default On, so chevo keeps
+    // Background Life Rules > Auto Actions: this NPC's own bgl.auto_actions (NPC scope only, default On, so chim keeps
     // its earlier behaviour), written the same way. Off stops new scheduled Background Life action proposals (travel or
     // trade, as the other rules allow); thoughts and letters stay possible and nothing already under way is cancelled. On
     // changes no Control, Economy or Schedule choice and runs nothing in game itself. Offered only when the settings read
@@ -1924,7 +1924,7 @@
                 busy = true; render();
                 let response = null, result = null;
                 try {
-                    response = await fetch(route+suffix,{method,cache:'no-store',headers:{Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json','X-Chevo-Request':'biography-refresh'})},...(body === undefined ? {} : {body:JSON.stringify(body)})});
+                    response = await fetch(route+suffix,{method,cache:'no-store',headers:{Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json','X-Chim-Request':'biography-refresh'})},...(body === undefined ? {} : {body:JSON.stringify(body)})});
                     result = await response.json();
                 } catch { result = null; }
                 busy = false;
@@ -1986,7 +1986,7 @@
                 running = true; generate.disabled = true; status.textContent = 'Writing the biography… This can take a minute.';
                 let response = null, result = null;
                 try {
-                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chevo-Request':'biography-generate'},body:'{}'});
+                    response = await fetch(shell.dataset.apiBase+'/npc/'+encodeURIComponent(saved.character_id)+'/biography/generate',{method:'POST',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'biography-generate'},body:'{}'});
                     result = await response.json();
                 } catch {
                     // A lost connection or an error page that is not JSON: the server may still have stored a biography.
@@ -2102,7 +2102,7 @@
                 let response;
                 try {
                     response = await fetch(apiRoot+'/diary/'+route,{method:'POST',cache:'no-store',credentials:'same-origin',
-                        headers:{'Content-Type':'application/json',Accept:'application/json','X-Chevo-Request':WAIT_DIARY_MARKER},
+                        headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':WAIT_DIARY_MARKER},
                         body:JSON.stringify(body),signal:AbortSignal.timeout(WAIT_DIARY_WAIT_MS)});
                 } catch { return {code:'network'}; }
                 const data = await response.json().catch(() => null);
@@ -2424,7 +2424,7 @@
             const BIO_KEPT = {npc_name:'NPC Name',voiceid:'Voice ID',gender:'Gender',race:'Race',base:'Base description',tags:'Tags',
                 npc_favorite:'Favorite',lock_profile:'Lock This NPC',prompt_head:'Prompt Head',oghma_knowledge_tags:'Oghma Tags',
                 emote_moods:'Emote Moods',dynamic_profile:'Dynamic Profile',metadata:'Metadata',extended_data:'Extended data',relationships:'Relationships'};
-            const BIO_ENVELOPE = new Set(['export_version','export_date','skills','goals','chevo_goals']);
+            const BIO_ENVELOPE = new Set(['export_version','export_date','skills','goals','chim_goals']);
             const exportButton = make('button',{type:'button',class:'secondary','data-npc-bio-export':'',title:'Export NPC biography to JSON file',text:'Export Bio'});
             const importButton = make('button',{type:'button',class:'secondary','data-npc-bio-import':'',title:'Import biography from another NPC\'s export file',text:'Import Bio'});
             const transferStatus = make('p',{class:'npc-biography-status npc-bio-transfer-status',role:'status','data-npc-bio-transfer-status':''});
@@ -2439,7 +2439,7 @@
             const fieldsHere = () => BIO_FIELDS.filter(key => controls.has(key));
             const usable = key => { const control = controls.get(key)?.control; return Boolean(control) && !control.disabled && !control.readOnly; };
             const nameOf = key => labels[key] || key;
-            // One line of a goal for donor text; the full goal keeps its own text in chevo_goals.
+            // One line of a goal for donor text; the full goal keeps its own text in chim_goals.
             const oneLine = text => text.replace(/\s*[\r\n]+\s*/g,' ').trim();
             exportButton.addEventListener('click',() => {
                 if (!page.isConnected) return;
@@ -2454,10 +2454,10 @@
                     if (typeof goals === 'string') data.goals = goals;
                     else if (Array.isArray(goals)) {
                         const valid = goals.filter(goal => goal && typeof goal.text === 'string' && GOAL_STATUSES.includes(goal.status));
-                        // Donor readers get the active goals as bullet text; chevo keeps text and status, without goal IDs.
+                        // Donor readers get the active goals as bullet text; chim keeps text and status, without goal IDs.
                         data.goals = valid.filter(goal => goal.status === 'active').map(goal => oneLine(goal.text)).filter(Boolean).map(text => '* '+text).join('\n');
-                        data.chevo_goals = valid.map(goal => ({text:goal.text,status:goal.status}));
-                    } else { data.goals = ''; data.chevo_goals = []; }
+                        data.chim_goals = valid.map(goal => ({text:goal.text,status:goal.status}));
+                    } else { data.goals = ''; data.chim_goals = []; }
                 }
                 const file = (data.npc_name.toLowerCase().replace(/[^a-z0-9_-]+/g,'_') || 'npc')+'_export.json';
                 const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -2466,10 +2466,10 @@
                 setTimeout(() => URL.revokeObjectURL(url),0);
                 say('Exported the saved biography as '+file+'.'+(last.changed.length ? ' Unsaved edits are not included.' : ''));
             });
-            // Reads goals from an export: chevo_goals (text and status), a goals list, donor bullet text or one plain line.
+            // Reads goals from an export: chim_goals (text and status), a goals list, donor bullet text or one plain line.
             // Several lines of free text cannot become structured goals, so they are reported and left out.
             const readGoals = data => {
-                const list = Array.isArray(data.chevo_goals) ? data.chevo_goals : Array.isArray(data.goals) ? data.goals : null;
+                const list = Array.isArray(data.chim_goals) ? data.chim_goals : Array.isArray(data.goals) ? data.goals : null;
                 if (list) {
                     if (list.length > GOAL_MAX) throw new Error('Goals hold at most '+GOAL_MAX+' entries.');
                     return {goals:list.map((goal,index) => {
@@ -2533,7 +2533,7 @@
                         notes.push('Skills is added to Backstory under "Expertise:".');
                     } else left.push('Skills');
                 }
-                if (Object.prototype.hasOwnProperty.call(data,'goals') || Object.prototype.hasOwnProperty.call(data,'chevo_goals')) {
+                if (Object.prototype.hasOwnProperty.call(data,'goals') || Object.prototype.hasOwnProperty.call(data,'chim_goals')) {
                     const control = controls.get('goals')?.control;
                     if (!control) left.push('Goals');
                     else if (!usable('goals')) left.push('Goals (read-only here)');
@@ -2911,7 +2911,7 @@
                     const data = {};
                     for (const field of LIBRARY_TEXT) if (filledText(fields[field])) data[field] = fields[field];
                     if (filledText(fields.skills)) data.skills = fields.skills;
-                    if (Array.isArray(fields.goals) && fields.goals.length) data.chevo_goals = fields.goals.map(goal => ({text:goal?.text,status:goal?.status}));
+                    if (Array.isArray(fields.goals) && fields.goals.length) data.chim_goals = fields.goals.map(goal => ({text:goal?.text,status:goal?.status}));
                     else if (filledText(fields.goals)) data.goals = fields.goals;
                     let result;
                     try { result = plan(data); }
@@ -2956,7 +2956,7 @@
             // list sent (current_profile) or with the next older version. Restore is an immediate server write, never a
             // draft change: it needs an explicit "Restore this version" step, no unsaved edits, no pending or unknown save,
             // an unlocked NPC and the list's witnesses (revision, profile_hash and current_profile). POST sends exactly
-            // {revision_id, expected_revision, expected_profile_hash} with X-Chevo-Request npc-profile-restore.
+            // {revision_id, expected_revision, expected_profile_hash} with X-Chim-Request npc-profile-restore.
             // Only the route's known refusals (403 invalid_origin, 404, 409 and its own exact 400 checks) wrote nothing.
             // Any other answer, every 5xx included, is an unknown outcome. The restore state lives as long as this editor
             // (closing the window keeps it) and holds the host Save until a reload or a same-state check settles it.
@@ -2973,7 +2973,7 @@
                     'revision_id and expected_revision must be revision numbers.','The request body must be a JSON object of at most 4 KiB.',
                     'The request body must be a JSON object.']);
                 // Donor "Evolution report (AI request)" in the window's header: one explicit POST of {} to
-                // /npc/{id}/profile-revisions/evolution-report with X-Chevo-Request npc-profile-evolution, answered with
+                // /npc/{id}/profile-revisions/evolution-report with X-Chim-Request npc-profile-evolution, answered with
                 // {character_id, version_count, report}. Nothing is requested on open. The report is plain text in this window;
                 // it writes nothing and leaves the list, the selected version and the restore flow as they are. Only the newest
                 // request counts: Cancel, Escape, closing the window or a new request makes an older answer be ignored.
@@ -3250,7 +3250,7 @@
                         let response = null, result = null;
                         try {
                             response = await fetch(apiBase+'/npc/'+characterId+'/profile-revisions/evolution-report',{method:'POST',cache:'no-store',
-                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chevo-Request':'npc-profile-evolution'},body:'{}',signal:report.controller.signal});
+                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-profile-evolution'},body:'{}',signal:report.controller.signal});
                             result = await response.json();
                         } catch { result = null; }
                         clearTimeout(timer);
@@ -3494,7 +3494,7 @@
                         let response = null, result = null, failure = 'the connection failed';
                         try {
                             response = await fetch(apiBase+'/npc/'+characterId+'/profile-revisions',{method:'POST',cache:'no-store',
-                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chevo-Request':'npc-profile-restore'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-profile-restore'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
                             result = await response.json();
                         } catch (error) {
                             result = null;
@@ -4235,7 +4235,7 @@
                 const abort = waitMs > 0 ? new AbortController() : null;
                 const timer = abort ? setTimeout(() => abort.abort(),waitMs) : null;
                 try {
-                    const response = await fetch(root+path,{method,cache:'no-store',headers:{'Content-Type':'application/json',Accept:'application/json',...(marker ? {'X-Chevo-Request':marker} : {})},body:JSON.stringify(body),signal:abort?.signal});
+                    const response = await fetch(root+path,{method,cache:'no-store',headers:{'Content-Type':'application/json',Accept:'application/json',...(marker ? {'X-Chim-Request':marker} : {})},body:JSON.stringify(body),signal:abort?.signal});
                     const data = await response.json().catch(() => null);
                     return data && typeof data === 'object' ? {status:response.status,data} : {unknown:true};
                 } catch { return abort?.signal.aborted ? {unknown:true,timedOut:true} : {unknown:true}; }
@@ -4846,7 +4846,7 @@
         // Inject sends one POST .../events
         // {text, recipient_ids}: the other NPCs only, as the owner comes from the path, so at most 11 (12 in all).
         // Remove sends one DELETE .../events/{event_id}, offered only on editor.event rows (which carry recipient_count);
-        // it takes this NPC off the note and the server deletes the row when nobody is left. Both carry X-Chevo-Request
+        // it takes this NPC off the note and the server deletes the row when nobody is left. Both carry X-Chim-Request
         // npc-history-event. A write is never repeated on its own: an unclear outcome is said, and the list is read again.
         let recentHistory = null;
         {
@@ -4948,7 +4948,7 @@
                 };
                 // One write; answers {status, data} or {unclear: true} when no answer came back in time.
                 const send = async (method,path,body) => {
-                    const init = {method,cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chevo-Request':'npc-history-event'},signal:AbortSignal.timeout(30000)};
+                    const init = {method,cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-Chim-Request':'npc-history-event'},signal:AbortSignal.timeout(30000)};
                     if (body !== undefined) init.body = JSON.stringify(body);
                     try {
                         const response = await fetch(apiBase+path,init);
@@ -5334,7 +5334,7 @@
 
             // Recent Middle Term Memory sits in Relationships, under the relationship table, like the donor's middle_term_latest
             // (npc_master.php fieldSections.relationships). In edit mode the latest digest gets the donor's textarea with
-            // its own Save memory, apart from the NPC Save: one PATCH to the same URL with X-Chevo-Request npc-middle-term-edit
+            // its own Save memory, apart from the NPC Save: one PATCH to the same URL with X-Chim-Request npc-middle-term-edit
             // and {expected_gamets, expected_text, text}, expected_* being that digest exactly as read. A 200 answers the scope
             // and digests like GET and confirms the edit only when the digest under the sent key holds exactly the sent text.
             // 409 is stale: the stored memory is read again and the draft kept until the user chooses. 404 means the playthrough
@@ -5722,7 +5722,7 @@
                     let response = null, data = null, failure = null;
                     try {
                         response = await fetch(apiBase+digestPath(current.playthroughId),{method,cache:'no-store',
-                            headers:{'Content-Type':'application/json',Accept:'application/json','X-Chevo-Request':'npc-middle-term-edit'},
+                            headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-middle-term-edit'},
                             body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
                         data = await response.json().catch(() => null);
                     } catch (error) { failure = error; }
@@ -5936,7 +5936,7 @@
             // Skills, Character Stats and Spells also show one reading of this NPC from the running game, under what is stored.
             // Only for a saved NPC on a page given the local active load (the page-local playthrough and load session that
             // Auto Diary Wait reads, WAIT_DIARY_CONTEXT): opening any of the three folds asks once, POST /npc-info with
-            // X-Chevo-Request npc-info and exactly {playthrough_id, session_id, character_id}. All three share that one answer;
+            // X-Chim-Request npc-info and exactly {playthrough_id, session_id, character_id}. All three share that one answer;
             // Read again in any of them asks once more for all. Only a 200 echoing the same playthrough, session and NPC with
             // stats {level?, scale?, health?, magicka?, stamina?} (conditions {current, maximum}) and skills [{name, base?,
             // current?}] counts. spells is optional: {complete, items [{name, plugin, base_id, casting, delivery}]}, and null
@@ -6087,7 +6087,7 @@
                         let status = 0, data = null;
                         try {
                             const response = await fetch(apiRoot+'/npc-info',{method:'POST',cache:'no-store',credentials:'same-origin',
-                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chevo-Request':'npc-info'},
+                                headers:{'Content-Type':'application/json',Accept:'application/json','X-Chim-Request':'npc-info'},
                                 body:JSON.stringify({playthrough_id:GAME.playthroughId,session_id:GAME.sessionId,character_id:characterId}),
                                 signal:AbortSignal.timeout(LIVE_WAIT_MS)});
                             status = response.status;

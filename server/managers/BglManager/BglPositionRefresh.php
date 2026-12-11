@@ -11,23 +11,23 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Workers\BglTrack\BglTrackWorker;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
+use Chim\Workers\BglTrack\BglTrackWorker;
 use Closure;
 use InvalidArgumentException;
 use JsonException;
@@ -35,7 +35,7 @@ use RuntimeException;
 
 final class BglPositionRefresh
 {
-    // What the NPC editor sends in X-Chevo-Request.
+    // What the NPC editor sends in X-Chim-Request.
     public const MARKER = 'npc-bgl-position-refresh';
     public const MAX_BODY_BYTES = 256;
     public const TYPE = 'bgl.position.refreshed';

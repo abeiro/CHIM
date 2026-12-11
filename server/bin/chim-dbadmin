@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Run privileged chevo database jobs that the Control Panel queued: restore a backup, discard a kept database.
+"""Run privileged chim database jobs that the Control Panel queued: restore a backup, discard a kept database.
 
-Installed as root at /usr/local/libexec/chevo-dbadmin with one sudoers rule:
+Installed as root at /usr/local/libexec/chim-dbadmin with one sudoers rule:
 
-    www-data ALL=(root) NOPASSWD: /usr/local/libexec/chevo-dbadmin run
+    www-data ALL=(root) NOPASSWD: /usr/local/libexec/chim-dbadmin run
 
 so the web server can start it but cannot pass it anything. "run" processes the pending request files in the backup
 folder's .jobs directory, one at a time, and writes a status file beside each. Every decision that matters comes from
-the root-owned /etc/chevo/dbadmin.json (database, roles, folders, units); a request only names a backup id or a kept
+the root-owned /etc/chim/dbadmin.json (database, roles, folders, units); a request only names a backup id or a kept
 database, and both are checked against strict patterns and the configured folder.
 
 A restore never drops or overwrites the live database:
@@ -37,26 +37,26 @@ from http.client import HTTPConnection, HTTPException
 from urllib.parse import urlsplit
 import fcntl
 
-CONFIG = Path(os.environ.get("CHEVO_DBADMIN_CONFIG", "/etc/chevo/dbadmin.json"))
-LOCK = Path("/run/chevo-dbadmin.lock")
-DATABASE = re.compile(r"chevo(?:_[a-z0-9]+){0,5}")
-UNIT = re.compile(r"chevo(?:-[a-z0-9-]+)?")
+CONFIG = Path(os.environ.get("CHIM_DBADMIN_CONFIG", "/etc/chim/dbadmin.json"))
+LOCK = Path("/run/chim-dbadmin.lock")
+DATABASE = re.compile(r"chim(?:_[a-z0-9]+){0,5}")
+UNIT = re.compile(r"chim(?:-[a-z0-9-]+)?")
 JOB = re.compile(r"[0-9a-f]{32}")
 BACKUP = re.compile(r"\d{8}T\d{6}Z-(?:manual|scheduled|uploaded|pre-restore|pre-reset|pre-update)-[0-9a-f]{8}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ALLOWED_EXTENSIONS = ("plpgsql", "vector")
-# Pre-update dumps (bin/chevo-lifecycle) are whole-database dumps: they also hold the CREATE DATABASE entry and any
-# leftover test or retired schemas. Those entries are left out of the restore list; everything chevo uses is public.
-LEFT_OUT = re.compile(r"\d+; \d+ \d+ (?:(?:DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) |.*\bchevo_(?:test|retired)_[a-z0-9_]+\b)")
-LEFT_OUT_SCHEMA = re.compile(r"chevo_(?:test|retired)_[a-z0-9_]+")
+# Pre-update dumps (bin/chim-lifecycle) are whole-database dumps: they also hold the CREATE DATABASE entry and any
+# leftover test or retired schemas. Those entries are left out of the restore list; everything chim uses is public.
+LEFT_OUT = re.compile(r"\d+; \d+ \d+ (?:(?:DATABASE|DATABASE PROPERTIES|COMMENT - DATABASE) |.*\bchim_(?:test|retired)_[a-z0-9_]+\b)")
+LEFT_OUT_SCHEMA = re.compile(r"chim_(?:test|retired)_[a-z0-9_]+")
 REQUEST_MAX_BYTES = 4096
 MANIFEST_MAX_BYTES = 65536
 MIGRATE = (
     r'require $argv[1]; try {'
-    r' $applied = Chevo\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
-    r' printf("Applied %d chevo migrations.\n", count($applied));'
+    r' $applied = Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
+    r' printf("Applied %d chim migrations.\n", count($applied));'
     r' } catch (Throwable $error) {'
-    r' fwrite(STDERR, "Chevo migrations failed (" . $error::class . ").\n"); exit(1); }'
+    r' fwrite(STDERR, "Chim migrations failed (" . $error::class . ").\n"); exit(1); }'
 )
 READ_CONFIG = r'$c = require $argv[1]; echo json_encode(["host" => $c["host"], "port" => (int) $c["port"], ' \
               r'"database" => $c["database"], "username" => $c["username"], "password" => $c["password"], ' \
@@ -144,13 +144,13 @@ class Admin:
                 or not DATABASE.fullmatch(self.app_role) or self.app_role == "postgres"
                 or account.pw_uid == 0 or self.runtime_user == "postgres"
                 or not Path(self.socket).is_absolute() or type(self.port) is not int or not 1 <= self.port <= 65535):
-            raise ValueError("Configure a dedicated chevo database, application role and nonprivileged web user")
+            raise ValueError("Configure a dedicated chim database, application role and nonprivileged web user")
         if not self.app.is_absolute() or not (self.app / "bin/db-backup.php").is_file() or not Path(self.php).is_file():
-            raise ValueError("app_dir and php must name an installed chevo and its PHP binary")
+            raise ValueError("app_dir and php must name an installed chim and its PHP binary")
         if not self.backups.is_absolute() or self.backups.is_symlink() or not self.backups.is_dir():
             raise ValueError("backup_directory must be an existing real folder")
         if self.manager not in ("none", "sysv", "systemd") or any(not UNIT.fullmatch(unit) for unit in self.units):
-            raise ValueError("Set service_manager to none, sysv or systemd and stop_units to chevo-* units")
+            raise ValueError("Set service_manager to none, sysv or systemd and stop_units to chim-* units")
         if (self.health.scheme != "http" or self.health.hostname not in ("127.0.0.1", "::1")
                 or self.health.username or self.health.query or self.health.fragment):
             raise ValueError("Configure an HTTP health URL on the loopback app listener")
@@ -309,7 +309,7 @@ class Admin:
                     message = f"The job failed: {error.strerror or error.__class__.__name__} ({error.filename or ''})."
                 else:
                     message = f"The job failed ({error.__class__.__name__})."
-                print(f"chevo-dbadmin job {job_id}: {error}", file=sys.stderr)
+                print(f"chim-dbadmin job {job_id}: {error}", file=sys.stderr)
                 self.status(job_id, state="failed", finished_at=now(), message=message)
 
     def discard(self, name):
@@ -357,18 +357,18 @@ class Admin:
                 (extensions if match.group(1) == "EXTENSION" else schemas).add(match.group(2))
         schemas = {schema for schema in schemas if not LEFT_OUT_SCHEMA.fullmatch(schema)}
         if not extensions <= set(ALLOWED_EXTENSIONS) or not schemas <= {"public"}:
-            raise JobError("The backup holds schemas or extensions chevo does not use.")
+            raise JobError("The backup holds schemas or extensions chim does not use.")
         version = re.sub(r"\A.*Version", "", manifest["schema_version"])
         newest = self.newest_migration()
         if newest and version > newest:
-            raise JobError(f"The backup's schema ({version}) is newer than this chevo ({newest}). Update chevo first.")
+            raise JobError(f"The backup's schema ({version}) is newer than this chim ({newest}). Update chim first.")
         return manifest, dump, contents, sorted(extensions)
 
     def restore(self, job_id, backup_id):
         config = self.app_config()
         manifest, dump, contents, extensions = self.check_backup(backup_id)
         if not self.exists(self.database):
-            raise JobError("The live chevo database is missing.")
+            raise JobError("The live chim database is missing.")
 
         self.status(job_id, phase="safety_backup", message="Making a safety backup of the current database.")
         report = json.loads(self.as_runtime(self.php, str(self.app / "bin/db-backup.php"), "--pre-restore",
@@ -395,7 +395,7 @@ class Admin:
             keep = [line for line in contents.splitlines()
                     if not re.match(r"\d+; \d+ \d+ (EXTENSION|COMMENT - EXTENSION) ", line) and not LEFT_OUT.match(line)]
             # The list goes into a fresh root-owned folder the web user can read but not change.
-            private = tempfile.mkdtemp(prefix="chevo-dbadmin-")
+            private = tempfile.mkdtemp(prefix="chim-dbadmin-")
             try:
                 os.chmod(private, 0o755)
                 listing = os.path.join(private, "restore.list")
@@ -458,11 +458,11 @@ class Admin:
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] != "run" or os.geteuid() != 0:
-        sys.exit("Usage: chevo-dbadmin run (as root, through its sudoers rule)")
+        sys.exit("Usage: chim-dbadmin run (as root, through its sudoers rule)")
     with CONFIG.open(encoding="utf-8") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-            sys.exit("chevo-dbadmin: the configuration must be a root-owned file no one else can write")
+            sys.exit("chim-dbadmin: the configuration must be a root-owned file no one else can write")
         settings = json.load(stream)
     admin = Admin(settings)
     LOCK.touch(mode=0o600, exist_ok=True)
@@ -479,4 +479,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
-        sys.exit(f"chevo-dbadmin failed: {error}")
+        sys.exit(f"chim-dbadmin failed: {error}")

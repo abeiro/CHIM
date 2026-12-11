@@ -11,13 +11,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ContextManager\ActionNarration;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ContextManager\ActionNarration;
+use Chim\Managers\WorldManager\WorldManager;
 
 final class ReanimationState
 {

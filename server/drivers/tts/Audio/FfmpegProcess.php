@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Audio;
+namespace Chim\Drivers\Tts\Audio;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
 
 final class FfmpegProcess
 {

@@ -18,10 +18,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\ArrayParameterType;

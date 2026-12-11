@@ -3,10 +3,10 @@
 /** Stores and retrieves an immutable relationship checkpoint by its exact playthrough and token. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
+use Chim\Core\Entities\Relationships\RelationshipPair;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;

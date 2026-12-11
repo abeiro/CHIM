@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\InvalidManifestException;
-use Chevo\Managers\PluginManager\ManifestReader;
+use Chim\Managers\PluginManager\InvalidManifestException;
+use Chim\Managers\PluginManager\ManifestReader;
 use PHPUnit\Framework\TestCase;
 
 final class ManifestReaderTest extends TestCase
@@ -39,7 +39,7 @@ final class ManifestReaderTest extends TestCase
             self::assertStringContainsString('"name" is required', $problems);
             self::assertStringContainsString('"version" must be a SemVer version', $problems);
             self::assertStringContainsString('"entry" must be a fully qualified class name', $problems);
-            self::assertStringContainsString('reserved for chevo', $problems);
+            self::assertStringContainsString('reserved for chim', $problems);
             self::assertStringContainsString('"dialogue.made.up", which is not a hook', $problems);
             self::assertStringContainsString('Setting "limit" has a default that is not a integer', $problems);
             // Plugin API 2 has no "provides", "permissions", "pages" or per-NPC settings.
@@ -55,7 +55,7 @@ final class ManifestReaderTest extends TestCase
 
     public function testIdMustMatchTheFolder(): void
     {
-        $directory = sys_get_temp_dir() . '/chevo-manifest-' . bin2hex(random_bytes(4)) . '/other-name';
+        $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/other-name';
         mkdir($directory . '/src', 0777, true);
         copy(self::FIXTURES . '/alpha/plugin.json', $directory . '/plugin.json');
 
@@ -74,9 +74,9 @@ final class ManifestReaderTest extends TestCase
 
     public function testOfferedNamesComeFromTheirObjectsAndEventSwitchesAreDerived(): void
     {
-        // Plugin API 2: the actions, workers and event types are named by their objects, and chevo adds a
+        // Plugin API 2: the actions, workers and event types are named by their objects, and chim adds a
         // missing include_<event> switch itself.
-        $directory = sys_get_temp_dir() . '/chevo-manifest-' . bin2hex(random_bytes(4)) . '/omens';
+        $directory = sys_get_temp_dir() . '/chim-manifest-' . bin2hex(random_bytes(4)) . '/omens';
         mkdir($directory . '/src', 0777, true);
         $data = json_decode((string) file_get_contents(self::FIXTURES . '/omens/plugin.json'), true);
         unset($data['settings']['include_omen_noted']);

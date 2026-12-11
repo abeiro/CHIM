@@ -21,22 +21,22 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\ConfigManager;
+namespace Chim\Managers\ConfigManager;
 
-use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcDynamicBiography;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PronunciationDictionary;
-use Chevo\Managers\BglManager\BglJobs;
-use Chevo\Managers\ContextManager\EventCommentCatalog;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcDynamicBiography;
+use Chim\Core\Entities\System\Profile;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Lib\Logger;
+use Chim\Lib\PronunciationDictionary;
+use Chim\Managers\BglManager\BglJobs;
+use Chim\Managers\ContextManager\EventCommentCatalog;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 use Throwable;
 

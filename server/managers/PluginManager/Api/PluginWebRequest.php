@@ -3,13 +3,13 @@
 /**
  * What a PHP file in a plugin's web folder gets about itself and the request.
  *
- * chevo runs the file at /ui/plugin/<id>/web/<path> with this object as $web and its PluginContext as $context, the
+ * chim runs the file at /ui/plugin/<id>/web/<path> with this object as $web and its PluginContext as $context, the
  * same context the plugin's routes use. The file may echo HTML, call header() and http_response_code(), read
  * $_GET and $_POST, or return a PSR-7 response.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 use Closure;
 use Psr\Http\Message\ServerRequestInterface;
@@ -17,7 +17,7 @@ use Psr\Http\Message\ServerRequestInterface;
 final class PluginWebRequest
 {
     /**
-     * Keeps the request and the plugin's URLs; $navBar draws chevo's top bar when the page asks for it.
+     * Keeps the request and the plugin's URLs; $navBar draws chim's top bar when the page asks for it.
      *
      * @param string $path The path below the web folder, such as "index.php" or "admin/save.php".
      * @param array{title: string, url: string, frame: string, icon: string}|null $page The manifest page when this URL is it.
@@ -56,7 +56,7 @@ final class PluginWebRequest
     }
 
     /**
-     * Returns chevo's top bar as HTML, with the stylesheet and script it needs, for a page with the frame "none".
+     * Returns chim's top bar as HTML, with the stylesheet and script it needs, for a page with the frame "none".
      *
      * Echo it first inside <body>. It only styles its own elements, so the rest of the page keeps its own look.
      */

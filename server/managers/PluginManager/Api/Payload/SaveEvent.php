@@ -1,14 +1,14 @@
 <?php
 
 /**
- * Sent with save.created and save.loaded: chevo's NPC data now matches a save the player made or loaded.
+ * Sent with save.created and save.loaded: chim's NPC data now matches a save the player made or loaded.
  *
  * Handlers run while the game waits for the answer, after the database
  * work is committed, so they only do quick work such as clearing a cache.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
 final class SaveEvent
 {

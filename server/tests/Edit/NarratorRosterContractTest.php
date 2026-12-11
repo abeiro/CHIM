@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Dao\NarratorAuthoredDAO;
-use Chevo\Managers\Narrator\NarratorAuthoring;
+use Chim\Core\DbManager\Dao\NarratorAuthoredDAO;
+use Chim\Managers\Narrator\NarratorAuthoring;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

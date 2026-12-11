@@ -9,12 +9,12 @@ declare(strict_types=1);
 
 namespace ShrineBlessings;
 
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\PluginContext;
 
 final class GrantBlessingAction implements ActionProvider {
     /**

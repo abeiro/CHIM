@@ -16,13 +16,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\LocationManager;
+namespace Chim\Managers\LocationManager;
 
-use Chevo\Core\Entities\System\Location;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Location;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use LogicException;

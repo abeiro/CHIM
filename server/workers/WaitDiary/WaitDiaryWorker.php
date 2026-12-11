@@ -14,14 +14,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\WaitDiary;
+namespace Chim\Workers\WaitDiary;
 
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\Diary\WaitDiaries;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\Diary\WaitDiaries;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Throwable;
 
 final class WaitDiaryWorker implements WorkerInterface

@@ -3,9 +3,9 @@
 /** Validates read-only load-order status and page options. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\LoadOrderReadDAO;
+use Chim\Core\DbManager\Dao\LoadOrderReadDAO;
 use InvalidArgumentException;
 
 final class LoadOrderRead

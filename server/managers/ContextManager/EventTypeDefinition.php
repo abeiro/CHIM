@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
 use InvalidArgumentException;
 
 final class EventTypeDefinition

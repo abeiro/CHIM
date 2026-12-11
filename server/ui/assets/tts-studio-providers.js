@@ -34,7 +34,7 @@
     const STORAGE_KEY = (() => {
         let path = apiRoot;
         try { path = new URL(apiRoot || '.', window.location.href).pathname; } catch { /* used as written */ }
-        return `chevo.tts-studio.providers:${path}`;
+        return `chim.tts-studio.providers:${path}`;
     })();
 
     // ----- Catalog (mirrors managers/TtsStudio/StudioCatalog.php; the server's inventory replaces it) -------------
@@ -81,7 +81,7 @@
     // Routes are named as api/index.php sees them (tts/studio/...); data-api-root already ends in /api/v1/tts.
     const request = (method, route, body, { signal, accept = 'application/json' } = {}) => fetch(`${apiRoot}/${route.replace(/^tts\//, '')}`, {
         method,
-        headers: { Accept: accept, ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER }) },
+        headers: { Accept: accept, ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Chim-Request': MARKER }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store',
         credentials: 'same-origin',
@@ -123,7 +123,7 @@
             if (!['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave'].includes(type)) throw new Error('The server did not send WAV audio.');
             const blob = await response.blob();
             if (blob.size === 0) throw new Error('The server sent empty audio.');
-            return { blob, prepared: response.headers.get('X-Chevo-Studio-Prepared') || 'none' };
+            return { blob, prepared: response.headers.get('X-Chim-Studio-Prepared') || 'none' };
         },
         fallbacks: () => json(request('GET', 'tts/studio/fallbacks')),
         saveFallbacks: (matrix) => json(request('POST', 'tts/studio/fallbacks', { fallbacks: matrix })),

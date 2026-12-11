@@ -1,4 +1,4 @@
-/* chevo additions for the HerikaServer pilot shell (herika-shell.twig); everything else in this folder is donor CSS. */
+/* chim additions for the HerikaServer pilot shell (herika-shell.twig); everything else in this folder is donor CSS. */
 
 /* Donor hub geometry: the page is exactly one viewport tall and only the embedded document scrolls, as the donor iframe
    did (the frame ends just above the viewport bottom and the navbar and tab rows stay put). hub-navigation.css lets

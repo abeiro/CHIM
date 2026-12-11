@@ -360,7 +360,7 @@ function ShowStatus()
 
 	SetCursorPosition(1)
 	AddHeaderOption("Server Address")
-	AddAddress("API", "Connection.ApiUrl", "Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chevo.")
+	AddAddress("API", "Connection.ApiUrl", "Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.")
 	AddAddress("Socket", "Connection.SocketUrl", "Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.")
 endFunction
 
@@ -639,7 +639,7 @@ function SaveAddress(string a_setting, string a_address)
 		ShowMessage("https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).", false)
 		return
 	elseif result < 0
-		ShowMessage("\"" + a_address + "\" is not an address chim.dll can use.\n\nType it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chevo.", false)
+		ShowMessage("\"" + a_address + "\" is not an address chim.dll can use.\n\nType it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.", false)
 		return
 	elseif result == 0
 		ShowMessage(NotSavedText(), false)

@@ -1,7 +1,7 @@
 # Player voice for dialogue-menu choices
 
 `features/speech/MenuVoice` speaks the choice the player clicks in the vanilla dialogue menu with the
-player's AI voice, before the NPC answers. The server half is chevo's `PlayerMenuVoice`
+player's AI voice, before the NPC answers. The server half is chim's `PlayerMenuVoice`
 (`player-voice/menu-prefetch`, `menu-line`, `menu-cancel`). Every setting lives on the server's Player
 page: Voice my dialogue choices, wording, NPC answer timing, Skip goodbye choices and the wait for an
 unready choice. There is no chim.ini or MCM setting.

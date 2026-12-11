@@ -15,14 +15,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Logging;
+namespace Chim\Drivers\Llm\Logging;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMResponse;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\ResponseParser;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMResponse;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\ResponseParser;
 use InvalidArgumentException;
 use Throwable;
 
@@ -72,7 +72,7 @@ final class LlmRequestReplayer
      * request running at the same time can never be returned instead.
      *
      * @param int|null $connectorId Connector to use instead of the original one.
-     * @param callable(\Chevo\Drivers\Llm\StreamResult): (bool|null)|null $onUpdate Called with each streamed update.
+     * @param callable(\Chim\Drivers\Llm\StreamResult): (bool|null)|null $onUpdate Called with each streamed update.
      * @param (callable(int, LlmRequestRecorder): LLMWrapper)|null $wrapperFor Builds the wrapper of the connector with the
      *        given recorder, such as a checked or scripted one; by default the connector is loaded as it is stored.
      * @return array{

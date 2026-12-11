@@ -1,7 +1,7 @@
 /** Encodes portable authored biographies, previews donor CSV without guessing actor identity, and binds the donor Batch Upload controls. */
 window.ChimBiographyTransfer = (() => {
     'use strict';
-    const FORMAT = 'chevo-npc-biography-templates-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
+    const FORMAT = 'chim-npc-biography-templates-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
     const COLUMNS = ['npc_name','core','oghma_knowledge_tags','npc_static_bio','personality','appearance','relationships','occupation','skills','speechstyle','goals','voiceid','gender','race','refid'];
     const CSV_WARNING = 'CSV does not preserve actor/base bindings, enabled state, voice filters, goal IDs/status, or null versus empty values. Reimported goals become active; CSV cannot reliably preserve multiline goal boundaries. Legacy CHIM may skip rows without a core description. Use native JSON for complete transfer.';
     const goalId = () => 'goal-' + [...crypto.getRandomValues(new Uint8Array(16))].map(byte=>byte.toString(16).padStart(2,'0')).join('');

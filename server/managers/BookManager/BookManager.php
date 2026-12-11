@@ -12,15 +12,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BookManager;
+namespace Chim\Managers\BookManager;
 
-use Chevo\Core\Entities\System\Book;
-use Chevo\Managers\BglManager\BglLetters;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\NarrativeText;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Book;
+use Chim\Managers\BglManager\BglLetters;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\NarrativeText;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

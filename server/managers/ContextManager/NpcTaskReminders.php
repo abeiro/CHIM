@@ -16,14 +16,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceField;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Throwable;
 
 final class NpcTaskReminders
@@ -95,7 +95,7 @@ final class NpcTaskReminders
                     ? NpcTaskDAO::remindersForPrompt($playthroughId, $characterId)
                     : []);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('NpcTaskReminders', 'Reading NPC task reminders', $exception);
+            \Chim\Lib\SoftFailure::log('NpcTaskReminders', 'Reading NPC task reminders', $exception);
             return [];
         }
 

@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\Base\AbstractTriggerFire;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\Base\AbstractTriggerFire;
 
 class TriggerFire extends AbstractTriggerFire
 {

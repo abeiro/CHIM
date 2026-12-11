@@ -424,7 +424,7 @@ Done by the archive migration `Version20261106120000` (2026-11-06):
 
 - `core_npc_actor_history`, `core_actor_assignment`, `core_actor_binding`
   and `core_registration_operation` moved, rows included, to schema
-  `chevo_retired_20261106`; `core_npc_actor.assignment_*` and
+  `chim_retired_20261106`; `core_npc_actor.assignment_*` and
   `core_save_point.identity_snapshot_version` values are archived there and
   the columns dropped. `Version20261105170000::down()` stays irreversible
   and unedited.
@@ -573,7 +573,7 @@ nothing waits for the player's answer.
 - **Capture.** Migration `Version20261202090000` adds an `AFTER DELETE`
   statement trigger on each timeline table that copies the statement's
   deleted rows into `core_timeline_branch_row` in one insert, only while the
-  transaction's `chevo.timeline_branch` setting names a branch, which
+  transaction's `chim.timeline_branch` setting names a branch, which
   `openBranch()` sets and `closeBranch()` clears around the cut. Cascaded
   children (diaries, private thoughts, physical observations, encounter
   transitions and receipts, letter receipts) are captured the same way.

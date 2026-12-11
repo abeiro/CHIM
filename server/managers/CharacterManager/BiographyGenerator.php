@@ -16,21 +16,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\NpcBiographyGeneration;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Workers\LlmTextCompletion;
-use Chevo\Workers\TextCompletion;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\NpcBiographyGeneration;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Workers\LlmTextCompletion;
+use Chim\Workers\TextCompletion;
 use Closure;
 use RuntimeException;
 
 final class BiographyGenerator
 {
     public const PURPOSE = 'npc.biography_generation';
-    // X-Chevo-Request value the NPC editor sends, so another web site cannot spend a model call (SameOriginRequest).
+    // X-Chim-Request value the NPC editor sends, so another web site cannot spend a model call (SameOriginRequest).
     public const MARKER = 'biography-generate';
 
     // Each stored column: the field the model writes, what to write there, and the longest text accepted, in characters.

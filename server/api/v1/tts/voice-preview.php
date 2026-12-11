@@ -20,10 +20,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\CharacterManager\VoicePreview;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\CharacterManager\VoicePreview;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

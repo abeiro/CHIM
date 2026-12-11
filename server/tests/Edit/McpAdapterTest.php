@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\McpAdapter\McpAccess;
-use Chevo\Managers\McpAdapter\McpPolicy;
-use Chevo\Managers\McpAdapter\McpServer;
-use Chevo\Managers\McpAdapter\McpTools;
-use Chevo\Migrations\Version20261127100000;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\McpAdapter\McpAccess;
+use Chim\Managers\McpAdapter\McpPolicy;
+use Chim\Managers\McpAdapter\McpServer;
+use Chim\Managers\McpAdapter\McpTools;
+use Chim\Migrations\Version20261127100000;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

@@ -27,18 +27,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Response\ActionResolutionParser;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Response\ActionResolutionParser;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Closure;
 use Throwable;
 
@@ -175,7 +175,7 @@ final class ActionResolver
 
             return $result->isFromModel() && $result->chosen === 'book' && !$cancelWhen();
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ActionResolver', 'Deciding whether to read a book', $exception);
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Deciding whether to read a book', $exception);
             return false;
         }
     }
@@ -401,7 +401,7 @@ final class ActionResolver
                 $result = $this->chooseWithFallback($question);
             }
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ActionResolver', 'Choosing an action', $exception);
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Choosing an action', $exception);
             return ['action' => ''];
         }
         if (!$result->isFromModel() || $result->chosen === ChoiceQuestion::NONE || $result->reason !== null) {
@@ -455,7 +455,7 @@ final class ActionResolver
                 maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
             );
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ActionResolver', 'Building the action question', $exception);
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Building the action question', $exception);
             return null;
         }
 
@@ -554,7 +554,7 @@ final class ActionResolver
             }
             $result = $this->chooseWithFallback($question);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ActionResolver', 'Choosing the kind of action', $exception);
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Choosing the kind of action', $exception);
             return null;
         }
         if (!$result->isFromModel() || $result->chosen === ChoiceQuestion::NONE || $result->reason !== null) {
@@ -1475,7 +1475,7 @@ final class ActionResolver
             );
             $answer = ($this->chatComplete)($request);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('ActionResolver', 'Completing the action arguments', $exception);
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Completing the action arguments', $exception);
             return ['action' => ''];
         }
         if (!is_array($answer) || ($cancelWhen !== null && $cancelWhen() === true)) {

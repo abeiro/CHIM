@@ -22,7 +22,7 @@ handler-level ordering, not proof of the transitive methods' rollback behavior.
 Three extracted fake-method checks passed: same-ID refusal before method calls,
 both promotion calls before a narrator-promotion failure stops deletion, and
 successful promotion calls preceding deletion refusal without compensation in
-this handler. External `chevo-web-profile-replacement-contract` retains the
+this handler. External `chim-web-profile-replacement-contract` retains the
 pinned hash, branch and `results.json`. No actual default or deletion changed.
 
 The native port preserves the user's block-references/default policy. It does
@@ -45,7 +45,7 @@ DELETE endpoint. Production data and services were untouched.
 - The pause trigger/function were removed. The disposable NPC assignment was
   restored to null and the probe's profile rules were removed.
 
-Results: `D:/build/chevo-web-profile-delete-guard/results.json`.
+Results: `D:/build/chim-web-profile-delete-guard/results.json`.
 PHP lint and diff checks passed. No new test files or schema migrations.
 
 ## Scope and limits
@@ -75,7 +75,7 @@ Browser checks used the integrated isolated runtime:
   Its confirmation fit 390px: width 356px at x=17, with no page overflow.
 - Confirming deletion returned to Profiles; the deleted profile was absent and
   the editor showed the first remaining profile. Browser error logs were empty.
-- Screenshots are under `D:/build/chevo-web-profile-delete-ui/browser/`.
+- Screenshots are under `D:/build/chim-web-profile-delete-ui/browser/`.
 
 Exact-handler probes separately exercised refused, unknown and successful
 responses, duplicate suppression and pending-control locks. These were VM

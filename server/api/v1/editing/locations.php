@@ -23,7 +23,7 @@
  * Checks run in this order, all before any database work: for any method
  * other than GET, LocalAccess (403 forbidden, even for a malformed path); the
  * path (404), the method (405 with Allow), SameOriginRequest with
- * X-Chevo-Request: locations-edit for a change (403 invalid_origin), then the
+ * X-Chim-Request: locations-edit for a change (403 invalid_origin), then the
  * query, path ID and bounded body (400). Reads answer anyone, like the generic
  * edit routes. Only
  * then does the handler call Database::boot() itself (boot() returns at once
@@ -33,11 +33,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\LocationManager\LocationEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\LocationManager\LocationEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

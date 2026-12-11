@@ -11,10 +11,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Dao\PlaythroughCopyDAO;
-use Chevo\Managers\PlaythroughCopies\PlaythroughCopyEditor;
+use Chim\Core\DbManager\Dao\PlaythroughCopyDAO;
+use Chim\Managers\PlaythroughCopies\PlaythroughCopyEditor;
 use InvalidArgumentException;
 use JsonException;
 use PHPUnit\Framework\TestCase;
@@ -32,7 +32,7 @@ final class PlaythroughCopyEditorTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => PlaythroughCopyEditor::MARKER,
+            'HTTP_X_CHIM_REQUEST' => PlaythroughCopyEditor::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -47,7 +47,7 @@ final class PlaythroughCopyEditorTest extends TestCase
         $this->assertSame('forbidden', PlaythroughCopyEditor::refusal($page + ['HTTP_X_FORWARDED_FOR' => '203.0.113.4'], 'POST'));
         $this->assertSame('invalid_origin', PlaythroughCopyEditor::refusal($local, 'GET'));
         $this->assertSame('invalid_origin', PlaythroughCopyEditor::refusal(
-            ['HTTP_X_CHEVO_REQUEST' => 'npc-tasks'] + $page,
+            ['HTTP_X_CHIM_REQUEST' => 'npc-tasks'] + $page,
             'POST'
         ));
     }

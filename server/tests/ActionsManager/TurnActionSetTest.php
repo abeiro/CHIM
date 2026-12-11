@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionsManager;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\TurnActionSet;
 use PHPUnit\Framework\TestCase;
 
 final class TurnActionSetTest extends TestCase

@@ -23,7 +23,7 @@ Exact-source binding VM probes covered no-op saves, changed-field bodies,
 retained fields, input freezing, unknown-outcome retention/no retry, and create
 completion. Renderer VM probes covered paged catalog, supplied read-only detail,
 custom detail, supplied text alongside additions and invalid-topic refusal.
-Nine HTTP checks covered the page and byte-identical assets at root, `/chevo`
+Nine HTTP checks covered the page and byte-identical assets at root, `/chim`
 and `/review/nested` prefixes. JavaScript/PHP syntax and whitespace passed.
 The VM uses element doubles; it is not a browser or DOM test.
 

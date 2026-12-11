@@ -36,7 +36,7 @@ or spoken acceptance. Full details use the existing recorded-log serializer.
   assertion and compact-history CRLF/LF expectation. The suite is not green.
 - PHPUnit 13.4.7 tooling was restored under the isolated build folder; no repo
   dependency/lock file changed. Focused evidence is under
-  `D:/build/chevo-web-response-api/`.
+  `D:/build/chim-web-response-api/`.
 - Current unrelated drafts #108/#110 have no changed-path overlap with this
   slice. No production deployment, merge, provider call or gameplay acceptance.
 
@@ -73,7 +73,7 @@ access boundary is unchanged, and arbitrary prompt text is not newly sanitized.
 - JavaScript syntax, PHP lint and diff checks passed. No runtime/backend change
   in this UI slice; the pre-existing full-suite failures above still apply.
 - Screenshots remain outside source under
-  `D:/build/chevo-web-roleplay-responses/`. No production deployment or game test.
+  `D:/build/chim-web-roleplay-responses/`. No production deployment or game test.
 
 Clean and full-export controls remain disabled with an explanation.
 No Oghma retrieval provenance, combined LLM/TTS time, delivery or speech state
@@ -105,7 +105,7 @@ Clean Log targets donor log, whereas the old sent-response cleanup targets
 responselog; these must not be conflated with each other or the native queue.
 Export and cleanup remain separate incomplete contracts; no new writer exists.
 
-Controller artifacts: `artifacts/chevo-web-response-prompt-copy` in CHIM.
+Controller artifacts: `artifacts/chim-web-response-prompt-copy` in CHIM.
 Ten full-module simulated DOM groups pass for literal exact prompt copying,
 huge string log identity, no extra request, manual fallback/reuse, pending and
 late replies, Prompt-only controls, stale detail/scope refusal and close/disposal.

@@ -5,18 +5,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\NpcRegistration;
+namespace Chim\Tests\NpcRegistration;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Managers\NpcRegistration\NpcManagementPolicy;
-use Chevo\Managers\NpcRegistration\NpcRegistrar;
-use Chevo\Managers\NpcRegistration\NpcRegistrationRequest;
-use Chevo\Managers\NpcRegistration\NpcRegistrationResult;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
-use Chevo\Tests\ReferenceResolver\Support\ReferenceDatabase;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Managers\NpcRegistration\NpcManagementPolicy;
+use Chim\Managers\NpcRegistration\NpcRegistrar;
+use Chim\Managers\NpcRegistration\NpcRegistrationRequest;
+use Chim\Managers\NpcRegistration\NpcRegistrationResult;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Tests\ReferenceResolver\Support\ReferenceDatabase;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;

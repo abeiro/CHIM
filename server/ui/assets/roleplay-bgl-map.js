@@ -1,5 +1,5 @@
 /* Background Life map: a Canvas 2D map of one worldspace (Skyrim, Solstheim or a mod's) drawn only from the location catalog (GET /bgl/map) and the roster's
-   positions. chevo ships no map image. The ground is the land the catalogued places cover, tinted by hold; the hold
+   positions. chim ships no map image. The ground is the land the catalogued places cover, tinted by hold; the hold
    borders fall halfway between places of different holds.
    Views follow the camera, like a web map: Skyrim, a hold, a town (its buildings at their doors). Clicking a hold or
    town opens it; clicking a building selects it, so the panel shows who is there. The breadcrumb, Escape or Backspace
@@ -39,7 +39,7 @@
     const TERRAIN = {cell: 4096, px: 256, levels: [32, 16, 8, 4], slack: 1.5, loading: 12};
     // Skyrim's cells, for a page that gives no map.
     const SKYRIM_MAP = {id: 'skyrim', name: 'Skyrim', cells: {x0: -96, y0: -96, x1: 95, y1: 95}, levels: [32, 16, 8, 4], regions: 'holds'};
-    // Place icons: chevo's own glyphs (16 x 16 path data), picked by the first matching catalog tag, so the most specific
+    // Place icons: chim's own glyphs (16 x 16 path data), picked by the first matching catalog tag, so the most specific
     // kind wins (an inn is an inn before it is a house). The colour says the family: settled places gold, sacred ivory,
     // military steel, work tan, hostile camps orange, dungeons red, Dwarven teal, dragons violet, water blue, wilds green.
     const FAMILIES = {settled: '#f1c86d', sacred: '#ece3c8', military: '#a9bfd4', work: '#cfa66b', hostile: '#e88a5c', dungeon: '#d9675a',

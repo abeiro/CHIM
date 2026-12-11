@@ -1,14 +1,14 @@
 <?php
 
 /**
- * Stores deferred events in core_plugin_events; the queue every chevo process uses.
+ * Stores deferred events in core_plugin_events; the queue every chim process uses.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginEvent;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginEvent;
 use DateTimeImmutable;
 use DateTimeZone;
 

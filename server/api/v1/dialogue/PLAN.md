@@ -64,22 +64,22 @@ This component does not include:
 The implementation must follow these project decisions:
 
 - `api/index.php` remains the API v1 router and the application entry point is
-  [index.php](/var/www/html/chevo/index.php).
+  [index.php](/var/www/html/chim/index.php).
 - Database access is initialized through `Database::boot()`.
 - Top-level API code uses system entities and never calls DAOs directly.
 - The two-layer entity convention is documented in
-  [core/dbmanager/PLAN.MD](/var/www/html/chevo/core/dbmanager/PLAN.MD).
+  [core/dbmanager/PLAN.MD](/var/www/html/chim/core/dbmanager/PLAN.MD).
 - `MessageHandler` generates `request_id` values and owns queue state.
 - `LLMWrapper` is the only public entry point for LLM connectors.
 - `TTSWrapper` is the only public entry point for TTS connectors.
 - The queue contract is documented in
-  [MessageHandler/PLAN.md](/var/www/html/chevo/managers/MessageHandler/PLAN.md).
+  [MessageHandler/PLAN.md](/var/www/html/chim/managers/MessageHandler/PLAN.md).
 - The end-to-end reference is
-  [llm-dialogue-queue-example.php](/var/www/html/chevo/tests/llm-dialogue-queue-example.php).
+  [llm-dialogue-queue-example.php](/var/www/html/chim/tests/llm-dialogue-queue-example.php).
 
 New PHP files must use `declare(strict_types=1);`, PSR-12 formatting, explicit
 visibility and types, and English file/method comments as required by
-[coding-standards.txt](/var/www/html/chevo/coding-standards.txt).
+[coding-standards.txt](/var/www/html/chim/coding-standards.txt).
 
 ## 4. Request Contract
 
@@ -1099,7 +1099,7 @@ origin, the active load and the switch are accepted, then calls the same
 selector and provider as key-press Soul Gaze. A stale load after the provider
 returns is not sent back. A second claim is refused. The key-press path (no
 mode) and the background path stay as they are. The describe answer is
-`{"type":"vision.description","text":...}` and does not enqueue dialogue itself. The client can submit that exact description once as a bound action observation. Chevo checks the description digest, listener, active load and chain before admitting the NPC response.
+`{"type":"vision.description","text":...}` and does not enqueue dialogue itself. The client can submit that exact description once as a bound action observation. Chim checks the description digest, listener, active load and chain before admitting the NPC response.
 
 An older game sends no flag, so the action is never listed. An older server
 does not advertise `server.capabilities.use_soulgaze`, so a newer game does
@@ -1838,7 +1838,7 @@ and `book_summary.rid`; the server reads the book from `core_book` (see
 
 The request records both lines in `core_context_event` through
 `DialogueEventRecorder` (see
-[ContextManager/README.md](/var/www/html/chevo/managers/ContextManager/README.md#dialogue-request-lines)),
+[ContextManager/README.md](/var/www/html/chim/managers/ContextManager/README.md#dialogue-request-lines)),
 in the request's original `playthrough_id`, the one admitted in section 12.
 It is never replaced by the playthrough active later, but these writes run
 after the `202` and do not check that load again:
@@ -1876,7 +1876,7 @@ after the `202` and do not check that load again:
 ## 10b. Playback Report: `POST /api/v1/dialogue/spoken`
 
 The DLL reports what happened to a delivered NPC reply. The logic lives in
-[`DialogueSpokenHandler`](/var/www/html/chevo/managers/ContextManager/DialogueSpokenHandler.php);
+[`DialogueSpokenHandler`](/var/www/html/chim/managers/ContextManager/DialogueSpokenHandler.php);
 the endpoint only reads the body (at most 16 KiB) and answers.
 
 ```json
@@ -1945,7 +1945,7 @@ The DLL (or the chat UI) cancels the player's dialogue that has not reached
 the game yet, for example when the player closes the dialogue or presses a
 cancel key. It works like the cancellation a new player line causes
 (section 13). The logic lives in
-[`DialogueCancelHandler`](/var/www/html/chevo/managers/ContextManager/DialogueCancelHandler.php);
+[`DialogueCancelHandler`](/var/www/html/chim/managers/ContextManager/DialogueCancelHandler.php);
 the endpoint only reads the body (at most 16 KiB) and answers.
 
 ```json
@@ -2183,7 +2183,7 @@ Tests must cover:
 - a complete `POST -> enqueue -> complete -> notify -> GET` flow.
 
 The existing
-[llm-dialogue-queue-example.php](/var/www/html/chevo/tests/llm-dialogue-queue-example.php)
+[llm-dialogue-queue-example.php](/var/www/html/chim/tests/llm-dialogue-queue-example.php)
 is the behavioral reference for the first integration test. Tests should use
 fake LLM/TTS transports and notification clients rather than making provider
 or WebSocket calls.
@@ -2207,7 +2207,7 @@ or WebSocket calls.
 - No API, driver, or test code accesses a DAO directly.
 
 ## 18. Working test
-php tests/dialogue-request-example.php --api=http://localhost/chevo/api/v1
+php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
 
 ## Bounded Rechat
 
@@ -2989,7 +2989,7 @@ plus `event` (`plugin.<plugin id>.<name>`) and an optional `details` object
 of at most 2 KiB; bodies are capped at 4 KiB and kept private like other
 comments. The enabled plugins write the prompt in the
 `dialogue.plugin_comment` filter (see CHIM_4 docs/plugins/, "Plugin
-comments"); chevo has no wording of its own for it. Without a prompt, for
+comments"); chim has no wording of its own for it. Without a prompt, for
 another load or a repeated chain, for an NPC without a model, or while the
 unprompted-speech gap and budget or live player, narrator or book work stand
 in the way, it answers 200 `skipped` with a reason. An admitted line answers
@@ -3344,7 +3344,7 @@ The published queue message has type `dialogue.director.scene` and this body:
 ```json
 {
   "type": "dialogue.director.scene",
-  "schema": "chevo.director_scene.plan.v1",
+  "schema": "chim.director_scene.plan.v1",
   "plan_id": "the chain UUID",
   "playthrough_id": "...",
   "session_id": "...",
@@ -3369,7 +3369,7 @@ The published queue message has type `dialogue.director.scene` and this body:
 }
 ```
 
-`schema` is `chevo.director_scene.plan.v1`. `cast` is the admitted roster in
+`schema` is `chim.director_scene.plan.v1`. `cast` is the admitted roster in
 the same order, including actors who do not speak. `line` and `after_line`
 are 1-based and stable. `listener_rid` null means the player. The queued
 `action` object includes `after_line`, `speaker_rid`,

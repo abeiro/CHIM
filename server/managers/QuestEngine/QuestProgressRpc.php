@@ -20,13 +20,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameDeadlineExceededException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameDeadlineExceededException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameTimeoutException;
 use Closure;
 use Throwable;
 
@@ -88,7 +88,7 @@ final class QuestProgressRpc
      */
     public static function actionId(string $eventId, string $questId, int $revision): string
     {
-        $hash = sha1("chevo.ai_quest.advance\n{$eventId}\n{$questId}\n{$revision}");
+        $hash = sha1("chim.ai_quest.advance\n{$eventId}\n{$questId}\n{$revision}");
         // Shaped as a name-based (version 5, RFC 4122 variant) UUID.
         $hash[12] = '5';
         $hash[16] = dechex(8 | (hexdec($hash[16]) & 3));
@@ -153,7 +153,7 @@ final class QuestProgressRpc
         try {
             $reply = $this->send(self::GET, $params, $deadlineNs);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('QuestProgressRpc', 'Reading quest progress from the game', $exception);
+            \Chim\Lib\SoftFailure::log('QuestProgressRpc', 'Reading quest progress from the game', $exception);
             return null;
         }
 
@@ -199,7 +199,7 @@ final class QuestProgressRpc
             } catch (GameCallFailedException) {
                 return ['outcome' => self::INVALID_ACK, 'retried' => $retried];
             } catch (Throwable $exception) {
-                \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::WARN, 'QuestProgressRpc', 'The game did not confirm the quest progress; it may or may not have applied (' . $exception::class . ')');
+                \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'QuestProgressRpc', 'The game did not confirm the quest progress; it may or may not have applied (' . $exception::class . ')');
                 return ['outcome' => self::ACK_LOST, 'retried' => $retried];
             }
         }

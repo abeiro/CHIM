@@ -38,7 +38,7 @@ Four extracted-helper groups passed with fake profiles/global values:
 - Enabled global routes sharing an ID produce one job; disabled routes skip.
 - Warning capture retains both returned content and warning detail.
 
-External `chevo-web-connector-test-contract` retains the pinned source hash and
+External `chim-web-connector-test-contract` retains the pinned source hash and
 `pure-results.json`. No provider-test function, complete API/bootstrap, real
 profile/key read, translation, audio generation or image read ran.
 

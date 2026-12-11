@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The DwemerDistro global API key store as CHEVO's API badges use it.
+ * The DwemerDistro global API key store as CHIM's API badges use it.
  *
  * Metadata (catalog) and dispatch (resolve) are separate: the catalog never
  * holds a secret or a masked preview, and resolve is called only for one
@@ -10,7 +10,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use PDO;
 
@@ -38,7 +38,7 @@ interface SharedKeyStore
      *
      * The answer is ['outcome' => string, 'id' => ?int]. 'bound' means the reference is committed and
      * visible to Core; 'unknown' means the write may have completed and must be reloaded, never retried.
-     * $db must be CHEVO's own idle pdo_pgsql connection.
+     * $db must be CHIM's own idle pdo_pgsql connection.
      *
      * @param callable(): ?int $write
      * @return array{outcome: string, id: ?int}

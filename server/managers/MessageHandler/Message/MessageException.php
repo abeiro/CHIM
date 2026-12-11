@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MessageHandler\Message;
+namespace Chim\Managers\MessageHandler\Message;
 
 use RuntimeException;
 

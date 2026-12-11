@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\LocationManager;
+namespace Chim\Tests\LocationManager;
 
-use Chevo\Managers\LocationManager\LocationTags;
+use Chim\Managers\LocationManager\LocationTags;
 use PHPUnit\Framework\TestCase;
 
 final class LocationTagsTest extends TestCase

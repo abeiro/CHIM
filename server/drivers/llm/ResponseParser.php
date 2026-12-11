@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\Response\FieldDefinition;
-use Chevo\Drivers\Llm\Response\IncrementalJsonDecoder;
-use Chevo\Drivers\Llm\Response\ParserUpdate;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Response\FieldDefinition;
+use Chim\Drivers\Llm\Response\IncrementalJsonDecoder;
+use Chim\Drivers\Llm\Response\ParserUpdate;
 
 abstract class ResponseParser
 {

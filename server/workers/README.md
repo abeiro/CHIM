@@ -66,9 +66,9 @@ anything. A run prints one JSON line:
 | 1 | `failed` | The run itself failed (unknown worker, database down). |
 
 Defaults: `--max-units=1`, `--max-seconds=120`. The time limit only stops
-starting new units. Errors are also logged through `Chevo\Lib\Logger`.
+starting new units. Errors are also logged through `Chim\Lib\Logger`.
 The supervisor journals each child's outcome (`worker.failed` / `worker.recovered`) and
-marks its children with `CHEVO_WORKER_SUPERVISED=1`; a run started any other way (cron, by
+marks its children with `CHIM_WORKER_SUPERVISED=1`; a run started any other way (cron, by
 hand) journals its own outcome.
 
 In PHP a worker implements `WorkerInterface` (`name()`, `description()`,
@@ -91,7 +91,7 @@ so a crash or a memory leak in a run never stops it. Without `--workers` it
 runs every listed worker, the memory chain first (`memory-context`,
 `memory-sources`, `memory-embedding`, `middle-term`), then the others.
 
-`bin/chevo-services.sh start|stop|restart|status` starts and stops the
+`bin/chim-services.sh start|stop|restart|status` starts and stops the
 supervisor together with `bin/notify-server.php` (output in `log/<name>.out`).
 
 `WorkerScheduler` plans each worker's next run from how its last one ended:

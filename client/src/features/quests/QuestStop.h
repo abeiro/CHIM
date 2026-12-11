@@ -2,7 +2,7 @@
 // asks: the server ends the quests' activations (POST /api/v1/quests/ai-stop, scope "clear"), and its
 // quest-assets worker then sends "ai_quest.assets.retain" with the quests still active, so QuestAssets
 // deletes the stopped quests' NPCs and placed objects. Saved quest drafts stay in the AI Quest Manager
-// and can be activated again. Server side: chevo api/v1/quests/ai-stop.php.
+// and can be activated again. Server side: chim api/v1/quests/ai-stop.php.
 
 #pragma once
 

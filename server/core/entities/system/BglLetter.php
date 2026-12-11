@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\BglDAO;
-use Chevo\Core\DbManager\Dao\BglLetterDAO;
-use Chevo\Core\Entities\Base\AbstractBglLetter;
+use Chim\Core\DbManager\Dao\BglDAO;
+use Chim\Core\DbManager\Dao\BglLetterDAO;
+use Chim\Core\Entities\Base\AbstractBglLetter;
 
 class BglLetter extends AbstractBglLetter
 {

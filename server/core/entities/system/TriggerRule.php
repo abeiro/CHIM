@@ -7,10 +7,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\Base\AbstractTriggerRule;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\Base\AbstractTriggerRule;
 
 class TriggerRule extends AbstractTriggerRule
 {

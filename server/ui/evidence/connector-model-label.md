@@ -15,5 +15,5 @@ Supported-browser checks on the isolated runtime:
   and the final list showed no model string for that descriptor-only row.
 - Browser error logs were empty. JavaScript syntax and diff checks passed.
 
-Screenshots: `D:/build/chevo-web-connector-model-label/browser/`.
+Screenshots: `D:/build/chim-web-connector-model-label/browser/`.
 No provider calls, source connector writes, deployment or gameplay acceptance.

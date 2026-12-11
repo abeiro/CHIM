@@ -1,4 +1,4 @@
-// Server-to-game pushes of plugin server halves (docs/plugins/game-api.md, "Wire messages"). chevo's GameBridge
+// Server-to-game pushes of plugin server halves (docs/plugins/game-api.md, "Wire messages"). chim's GameBridge
 // sends them as RPC calls on the game socket; each is checked here and handed to its owner:
 //   plugin.notify     one HUD line, optionally also a system line in CHIM's chat
 //   plugin.turn       a waiting plugin turn (length short or full), asked for once the floor is free (PluginTurns)

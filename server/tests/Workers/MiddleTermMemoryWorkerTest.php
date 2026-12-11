@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\MemoryRecords;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -36,7 +36,7 @@ final class MiddleTermMemoryWorkerTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->database->addProfile(self::ENABLED_PROFILE, true);
         $this->database->addProfile(self::DISABLED_PROFILE, null);

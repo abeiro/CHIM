@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TriggerManager;
+namespace Chim\Managers\TriggerManager;
 
-use Chevo\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextEventType;
 use InvalidArgumentException;
 
 final class TriggerRuleDefinition

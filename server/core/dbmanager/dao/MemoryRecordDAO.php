@@ -3,12 +3,12 @@
 /** Projects bounded administrative memory records, and creates, replaces or clears one NPC's middle-term summaries. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\MemoryRecords;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\WorldManager\WorldManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\ArrayParameterType;

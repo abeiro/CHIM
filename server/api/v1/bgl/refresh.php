@@ -10,7 +10,7 @@
  * in missing and keeps its older position.
  *
  * Answered only for a page of this server (SameOriginRequest,
- * X-Chevo-Request: bgl-refresh). Like the other Background Life APIs it needs
+ * X-Chim-Request: bgl-refresh). Like the other Background Life APIs it needs
  * no login.
  *
  *   200  {"type": "bgl.refresh.done", "asked": N, "stored": N, "missing": [character_id, ...]}
@@ -22,14 +22,14 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Workers\BglTrack\BglTrackWorker;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Workers\BglTrack\BglTrackWorker;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

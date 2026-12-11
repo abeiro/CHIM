@@ -7,7 +7,7 @@ NPC is not supported yet.
 
 Code: `src/features/trading/ConfirmedTrading` (offer, binding, box, lifecycle) and
 `src/features/trading/TradeTransfer` (the only code that reads stack shapes or moves items).
-Server side: chevo `managers/ActionsManager/README.md`, section "Confirmed trading".
+Server side: chim `managers/ActionsManager/README.md`, section "Confirmed trading".
 
 ## When trading is offered
 

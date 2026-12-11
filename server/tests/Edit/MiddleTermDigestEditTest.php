@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\MemoryRecords;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -37,14 +37,14 @@ final class MiddleTermDigestEditTest extends TestCase
     {
         $page = [
             'HTTP_HOST' => 'localhost',
-            'HTTP_X_CHEVO_REQUEST' => MemoryRecords::EDIT_MARKER,
+            'HTTP_X_CHIM_REQUEST' => MemoryRecords::EDIT_MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
             'HTTP_ORIGIN' => 'http://localhost',
         ];
 
         $this->assertNull(MemoryRecords::editOriginRefusal($page));
-        $page['HTTP_X_CHEVO_REQUEST'] = 'npc-manual-save';
+        $page['HTTP_X_CHIM_REQUEST'] = 'npc-manual-save';
         $this->assertSame('invalid_origin', MemoryRecords::editOriginRefusal($page));
     }
 
@@ -801,7 +801,7 @@ final class MiddleTermDigestEditTest extends TestCase
         if ($this->database === null) {
             $created = WorkerDatabase::create();
             if ($created === null) {
-                self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+                self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
             }
             $this->database = $created;
         }

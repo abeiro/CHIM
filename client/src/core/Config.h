@@ -310,7 +310,7 @@ namespace chim {
         // Reads an on/off value.
         static bool flag(const std::string& argValue);
 
-        // SocketUrl from ApiUrl: http://host/chevo becomes http://host/chevo/ws (ServerSocket reads http as ws).
+        // SocketUrl from ApiUrl: http://host/chim becomes http://host/chim/ws (ServerSocket reads http as ws).
         static std::string socketUrlFrom(std::string argApiUrl);
 
         // ASCII lower-case copy, used for case-insensitive section and key names.

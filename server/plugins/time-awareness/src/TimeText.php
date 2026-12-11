@@ -15,7 +15,7 @@
  */
 declare(strict_types=1);
 
-namespace Chim\TimeAwareness;
+namespace TimeAwareness;
 
 final class TimeText
 {

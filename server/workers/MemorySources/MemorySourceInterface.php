@@ -12,7 +12,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemorySources;
+namespace Chim\Workers\MemorySources;
 
 interface MemorySourceInterface
 {

@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Vision;
+namespace Chim\Tests\Vision;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractPlaythrough;
-use Chevo\Core\Entities\Base\AbstractTimelineControl;
-use Chevo\Core\Entities\Base\AbstractVisionDescription;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\VisionManager\BackgroundFrame;
-use Chevo\Managers\VisionManager\BackgroundVision;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractPlaythrough;
+use Chim\Core\Entities\Base\AbstractTimelineControl;
+use Chim\Core\Entities\Base\AbstractVisionDescription;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\VisionManager\BackgroundFrame;
+use Chim\Managers\VisionManager\BackgroundVision;
 use DateTimeImmutable;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;

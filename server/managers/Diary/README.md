@@ -15,7 +15,7 @@ dialogue").
 `api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most
 512 bytes. It needs a strictly local request (`LocalAccess` with
 `REMOTE_USER` and `AUTH_TYPE` removed, so a remote user the web server logged
-in is refused) and `SameOriginRequest` with `X-Chevo-Request: requested-diary`.
+in is refused) and `SameOriginRequest` with `X-Chim-Request: requested-diary`.
 `api/index.php` must answer it before the plugin host is built, so no
 plugin sees the lines or the entries.
 

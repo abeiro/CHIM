@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MemoryManager\MiniMe;
+namespace Chim\Managers\MemoryManager\MiniMe;
 
-use Chevo\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\DialogueIntent;
 
 interface MiniMeClientInterface
 {

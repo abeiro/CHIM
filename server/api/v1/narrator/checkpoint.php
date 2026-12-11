@@ -9,13 +9,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\NarratorActions;
-use Chevo\Managers\Narrator\NarratorCheckpoints;
-use Chevo\Managers\Narrator\NarratorAudio;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\NarratorActions;
+use Chim\Managers\Narrator\NarratorCheckpoints;
+use Chim\Managers\Narrator\NarratorAudio;
+use Chim\Managers\MessageHandler\MessageHandler;
 
 if ($method !== 'POST') {
     header('Allow: POST');

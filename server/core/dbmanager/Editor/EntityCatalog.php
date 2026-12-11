@@ -10,35 +10,35 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractBook;
-use Chevo\Core\Entities\Base\AbstractContextEvent;
-use Chevo\Core\Entities\Base\AbstractDialogueRequest;
-use Chevo\Core\Entities\Base\AbstractIttConnector;
-use Chevo\Core\Entities\Base\AbstractLlmConnector;
-use Chevo\Core\Entities\Base\AbstractLlmRequestLog;
-use Chevo\Core\Entities\Base\AbstractLocation;
-use Chevo\Core\Entities\Base\AbstractLocationMarker;
-use Chevo\Core\Entities\Base\AbstractLocationState;
-use Chevo\Core\Entities\Base\AbstractMemory;
-use Chevo\Core\Entities\Base\AbstractNpc;
-use Chevo\Core\Entities\Base\AbstractNpcActor;
-use Chevo\Core\Entities\Base\AbstractNpcHistory;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRule;
-use Chevo\Core\Entities\Base\AbstractOghmaArticle;
-use Chevo\Core\Entities\Base\AbstractOghmaCustom;
-use Chevo\Core\Entities\Base\AbstractPlaythrough;
-use Chevo\Core\Entities\Base\AbstractGameFile;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Core\Entities\Base\AbstractReplyRating;
-use Chevo\Core\Entities\Base\AbstractSavePoint;
-use Chevo\Core\Entities\Base\AbstractServer;
-use Chevo\Core\Entities\Base\AbstractSttConnector;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Core\Entities\Base\AbstractWorldspace;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractBook;
+use Chim\Core\Entities\Base\AbstractContextEvent;
+use Chim\Core\Entities\Base\AbstractDialogueRequest;
+use Chim\Core\Entities\Base\AbstractIttConnector;
+use Chim\Core\Entities\Base\AbstractLlmConnector;
+use Chim\Core\Entities\Base\AbstractLlmRequestLog;
+use Chim\Core\Entities\Base\AbstractLocation;
+use Chim\Core\Entities\Base\AbstractLocationMarker;
+use Chim\Core\Entities\Base\AbstractLocationState;
+use Chim\Core\Entities\Base\AbstractMemory;
+use Chim\Core\Entities\Base\AbstractNpc;
+use Chim\Core\Entities\Base\AbstractNpcActor;
+use Chim\Core\Entities\Base\AbstractNpcHistory;
+use Chim\Core\Entities\Base\AbstractNpcProfileRule;
+use Chim\Core\Entities\Base\AbstractOghmaArticle;
+use Chim\Core\Entities\Base\AbstractOghmaCustom;
+use Chim\Core\Entities\Base\AbstractPlaythrough;
+use Chim\Core\Entities\Base\AbstractGameFile;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\Entities\Base\AbstractReplyRating;
+use Chim\Core\Entities\Base\AbstractSavePoint;
+use Chim\Core\Entities\Base\AbstractServer;
+use Chim\Core\Entities\Base\AbstractSttConnector;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\Entities\Base\AbstractWorldspace;
 
 final class EntityCatalog
 {

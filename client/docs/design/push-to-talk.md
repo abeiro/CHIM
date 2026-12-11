@@ -8,7 +8,7 @@ evidence under "Earlier evidence" belongs to `5f19ef5` only.
 
 Hold `[Voice] PushToTalkKey`, speak, release. The server turns the recording into text and the
 text is sent to the NPC as if it had been typed. Off by default (`PushToTalkKey=0`). The server
-side is described in the chevo server repository's `drivers/stt/PLAN.md`.
+side is described in the chim server repository's `drivers/stt/PLAN.md`.
 
 Scope: one physical NPC listener, chosen like a typed line. Narrators and other non-NPC characters
 are not supported by push-to-talk. Open mic (hands-free) reuses this take pipeline and is described

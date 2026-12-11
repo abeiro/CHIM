@@ -18,7 +18,7 @@
  *
  * Checks run in this order, all before any database work: LocalAccess
  * (403 forbidden), the path (404), the method (405 with Allow), SameOriginRequest
- * with X-Chevo-Request: interact-compositions for a change (403 invalid_origin),
+ * with X-Chim-Request: interact-compositions for a change (403 invalid_origin),
  * then the query and the body (400). The handler then calls Database::boot().
  * A stale revision, a merged recipe the validator refuses, or an exhausted
  * revision counter is 409 and writes nothing of that request. detail is the
@@ -26,11 +26,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\InteractManager\InteractCompositionEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\InteractManager\InteractCompositionEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

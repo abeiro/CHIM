@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers\Support;
+namespace Chim\Tests\Workers\Support;
 
-use Chevo\Workers\TextCompletion;
+use Chim\Workers\TextCompletion;
 
 /**
  * Records each call and returns the answer of the field its request_id ends with.

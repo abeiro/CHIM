@@ -11,18 +11,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ScheduleManager;
+namespace Chim\Managers\ScheduleManager;
 
-use Chevo\Core\Entities\System\NpcSchedule;
-use Chevo\Core\Entities\System\NpcScheduleOccurrence;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\Entities\System\NpcSchedule;
+use Chim\Core\Entities\System\NpcScheduleOccurrence;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 use JsonException;
 
 final class ScheduleEditor
 {
-    // What a page of this server sends in X-Chevo-Request with a change.
+    // What a page of this server sends in X-Chim-Request with a change.
     public const MARKER = 'npc-schedules';
     public const MAX_BODY_BYTES = 4096;
 

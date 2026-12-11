@@ -1,7 +1,7 @@
 /** Reads donor-format description CSV and portable JSON without changing authored text. */
 window.ChimDescriptionTransfer = (() => {
     'use strict';
-    const FORMAT = 'chevo-item-descriptions-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
+    const FORMAT = 'chim-item-descriptions-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
     const columns = ['plugin','baseid','name','description'];
     const csvWarning = 'CSV turns null values into empty text. Use JSON for a complete backup that preserves nulls.';
 
@@ -18,7 +18,7 @@ window.ChimDescriptionTransfer = (() => {
         if (text.trimStart().startsWith('{')) {
             let body;
             try { body = JSON.parse(text); } catch { throw new Error('Invalid description JSON.'); }
-            if (!body || body.format !== FORMAT || Object.keys(body).some(key=>!['format','rows'].includes(key))) throw new Error('Choose a chevo-item-descriptions-1 JSON export.');
+            if (!body || body.format !== FORMAT || Object.keys(body).some(key=>!['format','rows'].includes(key))) throw new Error('Choose a chim-item-descriptions-1 JSON export.');
             checkRows(body.rows);
             return {body,warnings:[],kind:'JSON'};
         }

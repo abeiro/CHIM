@@ -7,7 +7,7 @@ unavailable actor reads produce no observation. A guard whose bounty cannot
 be verified can report that the amount is unknown. A known zero comes from
 a successful engine read.
 
-The paired chevo server matches the observation to the player, original
+The paired chim server matches the observation to the player, original
 listener, current session and turn. It adds the fact to the guard's private
 dialogue prompt. Ordinary replies keep their usual history. The bounty
 total gives no information about particular crimes, witnesses, guilt or

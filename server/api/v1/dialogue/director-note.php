@@ -12,12 +12,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\DirectorSceneNote;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\DirectorSceneNote;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ConfigManager\ConfigManager;
 
 try {
     $body = RequestBody::read();

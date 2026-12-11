@@ -24,7 +24,7 @@
     function nativeInfo(raw,canonical=true) {
         if(typeof raw!=='string' || new TextEncoder().encode(raw).length>MAX_BYTES)throw new Error('Native documents must be UTF-8 JSON text up to 16 MiB.');
         let doc;try{doc=JSON.parse(raw);}catch{throw new Error('The native JSON document is invalid.');}
-        if(!doc || doc.format!=='chevo-oghma-custom' || doc.format_version!==1 || !Array.isArray(doc.rows) || doc.rows.length>MAX_ROWS)throw new Error('Choose chevo-oghma-custom version 1 JSON with at most 5000 rows.');
+        if(!doc || doc.format!=='chim-oghma-custom' || doc.format_version!==1 || !Array.isArray(doc.rows) || doc.rows.length>MAX_ROWS)throw new Error('Choose chim-oghma-custom version 1 JSON with at most 5000 rows.');
         if(doc.catalog_version!==undefined && doc.catalog_version!==null && (typeof doc.catalog_version!=='string' || doc.catalog_version.length>64))throw new Error('Native catalog version metadata is invalid.');
         const topics=doc.rows.map(row=>{
             if(!row || (canonical?!topicValid(row.topic):typeof row.topic!=='string') || !['addition','custom_only'].includes(row.kind) || !['manual','legacy'].includes(row.source))throw new Error('Native rows need supported topics, kinds and sources.');
@@ -111,7 +111,7 @@
         const additions=JSON.parse(result.document), blocked=JSON.parse(result.review_document);
         const validDoc=(doc,format)=>doc && doc.format===format && doc.format_version===1 && doc.catalog_version===result.catalog_version && Array.isArray(doc.rows) && doc.rows.length<=20000
             && Object.keys(doc).every(key=>['format','format_version','catalog_version','exported_at','created_at','rows'].includes(key));
-        if(!validDoc(additions,'chevo-oghma-custom') || !validDoc(blocked,'chevo-oghma-legacy-review') || additions.rows.length!==summary.additions || blocked.rows.length!==summary.review
+        if(!validDoc(additions,'chim-oghma-custom') || !validDoc(blocked,'chim-oghma-legacy-review') || additions.rows.length!==summary.additions || blocked.rows.length!==summary.review
             || !additions.rows.every(row=>row && topicValid(row.topic) && row.kind==='addition' && row.source==='legacy' && fields.every(field=>row[field]===null || typeof row[field]==='string'))
             || new Set(additions.rows.map(row=>row.topic)).size!==additions.rows.length
             || !blocked.rows.every(row=>row && (row.topic===null || topicValid(row.topic)) && Object.hasOwn(row,'legacy') && Array.isArray(row.reasons) && row.reasons.length && row.reasons.every(reason=>typeof reason==='string' && reason.length)))throw new Error('Conversion counts, identities or review fields are incomplete.');

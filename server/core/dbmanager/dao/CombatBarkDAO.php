@@ -3,9 +3,9 @@
 /** Reads and writes the last admitted combat bark of one playthrough, and finds a bark's request, inside the caller's transaction. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 

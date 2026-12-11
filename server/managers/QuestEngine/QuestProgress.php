@@ -37,14 +37,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Dao\OghmaUpdateRuleDAO;
-use Chevo\Core\DbManager\Dao\QuestMilestoneDAO;
-use Chevo\Core\Entities\System\OghmaSubject;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\OghmaManager\OghmaUpdateRules;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
+use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\OghmaManager\OghmaUpdateRules;
 use Closure;
 
 final class QuestProgress

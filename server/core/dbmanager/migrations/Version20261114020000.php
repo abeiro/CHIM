@@ -3,7 +3,7 @@
 /** Records registration-time biography application without rewinding it on save loads. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

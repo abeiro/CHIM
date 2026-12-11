@@ -64,7 +64,7 @@ with TemporaryDirectory() as name:
         assert calls == []
         assert "Previous release restored" in rejects(RuntimeError, lambda: updater["install"](active, old, Path("/fixture-hook"), found, 1, 1))
         assert calls == ["prepare","stop","backup","migrate","start","verify","stop","restore","start","verify","resume"]
-        assert active.resolve() == old and not (root / ".chevo-update-recovery").exists()
+        assert active.resolve() == old and not (root / ".chim-update-recovery").exists()
         failing_phase = "migrate"
         calls.clear()
         assert "Previous release restored" in rejects(RuntimeError, lambda: updater["install"](active, old, Path("/fixture-hook"), found, 1, 1))
@@ -73,7 +73,7 @@ with TemporaryDirectory() as name:
         failing_phase = "resume"
         calls.clear()
         assert "reopening traffic failed" in rejects(RuntimeError, lambda: updater["install"](active, old, Path("/fixture-hook"), found, 1, 1))
-        record = root / ".chevo-update-recovery"
+        record = root / ".chim-update-recovery"
         journal = json.loads(record.read_text())
         assert journal["phase"] == "resume" and journal["snapshot_ready"] is True
         assert active.resolve() == Path(journal["expected"]) != old

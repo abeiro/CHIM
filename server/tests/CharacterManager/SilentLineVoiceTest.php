@@ -6,10 +6,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\CharacterManager;
+namespace Chim\Tests\CharacterManager;
 
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Managers\CharacterManager\SilentLineVoice;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Managers\CharacterManager\SilentLineVoice;
 use PHPUnit\Framework\TestCase;
 
 final class SilentLineVoiceTest extends TestCase

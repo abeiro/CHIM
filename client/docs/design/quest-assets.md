@@ -3,7 +3,7 @@
 Status: implemented 2026-12-09, built only. Not yet tested in game.
 
 A CHIM AI quest step can place a named NPC near the player, give or place an item,
-and give or place a letter the player can read. The server (chevo) owns the quest
+and give or place a letter the player can read. The server (chim) owns the quest
 definitions; the plugin owns what is placed, so a placement follows the save that
 made it. Code: `src/features/quests/QuestAssets.cpp`.
 

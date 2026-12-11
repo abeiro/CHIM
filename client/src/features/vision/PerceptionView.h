@@ -1,4 +1,4 @@
-// A picture of what an NPC sees, described by the server for that NPC's later replies (chevo NpcPerception::describeView).
+// A picture of what an NPC sees, described by the server for that NPC's later replies (chim NpcPerception::describeView).
 // Taken after a fresh perception scan of an NPC asked for a reply, only as the server's perception_image policy
 // allows (GET /api/v1/vision/policy):
 //   shared  the player's own frame, when the camera is near the NPC's eyes and faces the same way;

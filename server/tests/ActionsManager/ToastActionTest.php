@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\ToastAction;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\ToastAction;
 use PHPUnit\Framework\TestCase;
 
 final class ToastActionTest extends TestCase

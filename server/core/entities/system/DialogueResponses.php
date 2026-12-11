@@ -3,9 +3,9 @@
 /** Provides bounded read-only response pages without changing dialogue or memory workers. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\DialogueResponseDAO;
+use Chim\Core\DbManager\Dao\DialogueResponseDAO;
 use InvalidArgumentException;
 
 final class DialogueResponses

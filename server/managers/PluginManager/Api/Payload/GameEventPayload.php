@@ -1,14 +1,14 @@
 <?php
 
 /**
- * Filtered by game.event.received: a game event from the DLL, before chevo checks and stores it.
+ * Filtered by game.event.received: a game event from the DLL, before chim checks and stores it.
  *
  * A handler may change the event (which is checked again afterwards) or drop
  * it; a dropped event is answered as ignored and never stored.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
 final class GameEventPayload
 {
@@ -38,7 +38,7 @@ final class GameEventPayload
     }
 
     /**
-     * Returns a copy that tells chevo not to store the event.
+     * Returns a copy that tells chim not to store the event.
      */
     public function drop(): self
     {

@@ -12,17 +12,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TriggerManager;
+namespace Chim\Managers\TriggerManager;
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\TriggerFire;
-use Chevo\Core\Entities\System\TriggerRule;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SoftFailure;
-use Chevo\Managers\BglManager\BglNeeds;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\TriggerFire;
+use Chim\Core\Entities\System\TriggerRule;
+use Chim\Lib\Logger;
+use Chim\Lib\SoftFailure;
+use Chim\Managers\BglManager\BglNeeds;
 use Closure;
 use Throwable;
 

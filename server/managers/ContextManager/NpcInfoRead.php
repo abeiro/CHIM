@@ -18,21 +18,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameDeadlineExceededException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\CrosshairDescription;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameDeadlineExceededException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\CrosshairDescription;
 use Closure;
 use JsonException;
 
@@ -40,7 +40,7 @@ final class NpcInfoRead
 {
     public const METHOD = 'actor.info.get';
 
-    // What a page of this server sends in X-Chevo-Request.
+    // What a page of this server sends in X-Chim-Request.
     public const MARKER = 'npc-info';
     public const MAX_BODY_BYTES = 512;
 

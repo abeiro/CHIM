@@ -1,6 +1,6 @@
 # Dialogue actions (two-step resolution)
 
-The server can choose an NPC's action in two LLM calls (chevo setting `dialogue.action_resolution:
+The server can choose an NPC's action in two LLM calls (chim setting `dialogue.action_resolution:
 two_step`). The reply's lines stream as usual and carry no action; the resolved action follows in
 its own queue message, `dialogue.action`. The server only does this for a line that says the plugin
 reads those messages.

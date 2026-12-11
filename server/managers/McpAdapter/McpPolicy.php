@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\McpAdapter;
+namespace Chim\Managers\McpAdapter;
 
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Database;
 
 /** The installation-wide access mode, outside the settings and preset catalogs. */
 enum McpPolicy: string

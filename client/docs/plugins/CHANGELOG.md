@@ -1,12 +1,12 @@
 # Plugin API changelog
 
-The plugin API version is chevo's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
+The plugin API version is chim's `PluginApi::VERSION`, which `plugin.json` `"api"` ranges match.
 From 2.0.0 the version changes once per planned release, never per change.
 
 ## 2.0.0
 
 The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",
-1.0 to 1.15) with one way per job. A plugin made for 1.x must be ported; chevo refuses it with reason
+1.0 to 1.15) with one way per job. A plugin made for 1.x must be ported; chim refuses it with reason
 `built_for_older_plugin_api`.
 
 ### Renamed
@@ -15,9 +15,10 @@ The first release of plugin API 2, with game API 2 level 0. It replaces plugin A
 |---|---|
 | "Extension" | "Plugin", everywhere: classes, routes, hooks, tables, CLI, Papyrus and docs |
 | `extension.json`, `Data/SKSE/Plugins/CHIM/Extensions/<id>/` | `plugin.json`, `Data/CHIM/Plugins/<id>/` |
-| `Chevo\Managers\ExtensionManager\Api\Extension*` | `Chevo\Managers\PluginManager\Api\Plugin*` |
+| `Chim\Managers\ExtensionManager\Api\Extension*` | `Chim\Managers\PluginManager\Api\Plugin*` |
+| Server namespace `Chevo\…`, URL `/chevo/` | `Chim\…`, `/chim/` (the `Chim\` prefix stays reserved for the server) |
 | `bin/extensions.php`, `ExtensionTestCase` | `bin/plugins.php`, `PluginTestCase` |
-| Own tables `ext_<snake>_*` | `plugin_<snake>_*` (chevo renames installed tables) |
+| Own tables `ext_<snake>_*` | `plugin_<snake>_*` (chim renames installed tables) |
 | Event types `ext.<id>.<name>` | `plugin.<id>.<name>` |
 | Routes `/api/v1/ext/<id>/…`, pages `/ui/ext/<id>/…` | `/api/v1/plugin/<id>/…`, `/ui/plugin/<id>/…` |
 | `requires.plugins` | `requires.game_files` |
@@ -42,7 +43,7 @@ The first release of plugin API 2, with game API 2 level 0. It replaces plugin A
 | `ActionProvider::chosen()`, `VersionedActionProvider` | One `ActionProvider` with `declaration()` and `execute()` |
 | `pages[]`, Twig `ui/` pages, `registrar->page()`, frame `nav`, `web` field | One `page` served from `web/`, frame `shell` or `none` |
 | `provides`, `permissions` | Gone; names come from `actions`, `workers` and `event_types` |
-| Required `include_<event>` setting | Added by chevo |
+| Required `include_<event>` setting | Added by chim |
 
 ### Removed
 

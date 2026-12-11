@@ -34,7 +34,7 @@ On 2026-11-14:
   repository tests changed. Other connector actions retain their prior evidence;
   these checks specifically cover ordinary read/save identity handling.
 
-Controller artifacts: `chevo-web-connector-response-identity/before-results.json`,
+Controller artifacts: `chim-web-connector-response-identity/before-results.json`,
 `dom-results.json` and `native-schema-results.json`, outside Git.
 The DOM schema/API were simulated; no real connector was written or deleted.
 Browser/visual acceptance, independent review and provider/gameplay behavior

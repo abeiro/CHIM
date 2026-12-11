@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Types;
+namespace Chim\Core\DbManager\Types;
 
 use DateTimeImmutable;
 use DateTimeZone;

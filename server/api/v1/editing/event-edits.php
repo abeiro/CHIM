@@ -15,19 +15,19 @@
  * - GET  /edit/event-edits/{playthrough_id}/audit?limit=&offset=&entity=  → {"items", "total"}
  *
  * Ids are decimal strings or JSON integers, 1 to 200 different ones. Checks run before any database
- * work: LocalAccess and SameOriginRequest with X-Chevo-Request: event-edit (403), the path (404), the
+ * work: LocalAccess and SameOriginRequest with X-Chim-Request: event-edit (403), the path (404), the
  * method (405), then the query and body (400). Answers are never cached. See ContextEventRemoval for
  * the rules and EditArchiveDAO for Undo.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\ContextManager\ContextEventRemoval;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\ContextManager\ContextEventRemoval;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

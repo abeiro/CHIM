@@ -12,9 +12,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Audio;
+namespace Chim\Drivers\Tts\Audio;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
@@ -166,7 +166,7 @@ final class VoiceSampleConverter
      */
     private function createTemporaryFile(): string
     {
-        $path = tempnam(sys_get_temp_dir(), 'chevo-voice-');
+        $path = tempnam(sys_get_temp_dir(), 'chim-voice-');
         if ($path === false) {
             throw new TTSFileException('Unable to create a temporary file for the voice sample.');
         }

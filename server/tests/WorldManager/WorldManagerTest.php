@@ -6,9 +6,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\WorldManager;
+namespace Chim\Tests\WorldManager;
 
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\WorldManager\WorldManager;
 use PHPUnit\Framework\TestCase;
 
 final class WorldManagerTest extends TestCase

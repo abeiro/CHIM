@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts;
+namespace Chim\Drivers\Tts;
 
 final class TTSProcessResult
 {

@@ -3,8 +3,8 @@
 /**
  * The services a plugin may use. Everything it touches is scoped to its own id.
  *
- * This is the only door from a plugin into chevo: plugins do not use
- * DAOs, chevo's EntityManager or global variables. The data services
+ * This is the only door from a plugin into chim: plugins do not use
+ * DAOs, chim's EntityManager or global variables. The data services
  * (npcData, globalStore, saveStore, database) connect to the database when first used, so
  * they belong in handlers, never in register().
  *
@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Managers\PluginManager\Api\Core\CoreService;
+use Chim\Managers\PluginManager\Api\Core\CoreService;
 
 interface PluginContext
 {
@@ -41,7 +41,7 @@ interface PluginContext
     /**
      * Writes a line to the application log, marked with the plugin id.
      *
-     * @param int $level One of Chevo\Lib\Logger::ERROR, INFO or DEBUG.
+     * @param int $level One of Chim\Lib\Logger::ERROR, INFO or DEBUG.
      */
     public function log(int $level, string $message): void;
 
@@ -88,7 +88,7 @@ interface PluginContext
     public function database(): PluginDatabase;
 
     /**
-     * Returns the helpers that read and write chevo's own data for the active playthrough (API 1.5).
+     * Returns the helpers that read and write chim's own data for the active playthrough (API 1.5).
      */
     public function core(): CoreService;
 

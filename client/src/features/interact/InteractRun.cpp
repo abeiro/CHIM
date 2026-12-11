@@ -209,7 +209,7 @@ namespace chim {
                     InteractRun::REASON_UNBOUNDED, InteractRun::REASON_NO_CHANGE});
         }
 
-        // One plugin action row, chevo's labelling (InteractPlugins::REASON_OUTCOMES): never applied, never evidence.
+        // One plugin action row, chim's labelling (InteractPlugins::REASON_OUTCOMES): never applied, never evidence.
         // A plugin_* reason is the handler's word (source plugin_reported); any other reason is a native close
         // (source native). A row the sequence closed without dispatching carries no source.
         bool pluginRowOk(const InteractRun::Record& argRecord) {
@@ -1601,7 +1601,7 @@ namespace chim {
     // ---- Plugin actions inside a plan ----
 
     bool InteractRun::pluginActionId(std::string_view argEffect) {
-        // chevo's ID_PATTERN: ([a-z][a-z0-9_]{0,30}):([a-z][a-z0-9_]{0,30}), the namespaces chim and recipe reserved.
+        // chim's ID_PATTERN: ([a-z][a-z0-9_]{0,30}):([a-z][a-z0-9_]{0,30}), the namespaces chim and recipe reserved.
         const auto colon = argEffect.find(':');
         if (colon == std::string_view::npos) {
             return false;
@@ -1624,7 +1624,7 @@ namespace chim {
     }
 
     nlohmann::json InteractRun::pluginsJson(const std::vector<PluginAction>& argPluginActions) {
-        // chevo's descriptor shape. A descriptor it would drop is not sent, so a bad registration cannot cost the others.
+        // chim's descriptor shape. A descriptor it would drop is not sent, so a bad registration cannot cost the others.
         nlohmann::json list = nlohmann::json::array();
         for (const auto& pluginAction : argPluginActions) {
             if (list.size() >= MAX_PLUGIN_ACTIONS) {
@@ -1659,7 +1659,7 @@ namespace chim {
     }
 
     InteractRun::PluginStepResult InteractRun::pluginStepResult(std::string_view argOutcome, bool argNative, bool argTimedOut) {
-        // chevo's plugin labels. A plugin_* reason is the handler's word; the rest are the registry's native closes.
+        // chim's plugin labels. A plugin_* reason is the handler's word; the rest are the registry's native closes.
         PluginStepResult result;
         if (argNative) {
             result.source = SOURCE_NATIVE;

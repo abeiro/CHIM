@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\MemoryManager;
+namespace Chim\Managers\MemoryManager;
 
 final class DialogueIntent
 {

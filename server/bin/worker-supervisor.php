@@ -14,18 +14,18 @@
  */
 declare(strict_types=1);
 
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Workers\IndividualMemory\IndividualMemoryWorker;
-use Chevo\Workers\MemoryContext\MemoryContextWorker;
-use Chevo\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
-use Chevo\Workers\MemorySources\MemorySourcesWorker;
-use Chevo\Workers\MiddleTerm\MiddleTermMemoryWorker;
-use Chevo\Workers\Supervisor\PersistentWorkers;
-use Chevo\Workers\Supervisor\WorkerScheduler;
-use Chevo\Workers\Supervisor\WorkerSupervisor;
-use Chevo\Workers\WorkerRegistry;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
+use Chim\Workers\MemoryContext\MemoryContextWorker;
+use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Chim\Workers\MemorySources\MemorySourcesWorker;
+use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
+use Chim\Workers\Supervisor\PersistentWorkers;
+use Chim\Workers\Supervisor\WorkerScheduler;
+use Chim\Workers\Supervisor\WorkerSupervisor;
+use Chim\Workers\WorkerRegistry;
 
 require __DIR__ . '/../vendor/autoload.php';
 

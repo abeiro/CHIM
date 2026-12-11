@@ -24,7 +24,7 @@
  */
 // API details for the four inline connector tests (window.ChimApiDetails). A test calls mount(resultCard) once and
 // show(exchange) only after an explicit Run test; clear() on a new run or a save. Everything is set as plain text:
-// the JSON body the browser sent to chevo, chevo's HTTP status, MIME type and size, and its response only when it
+// the JSON body the browser sent to chim, chim's HTTP status, MIME type and size, and its response only when it
 // parsed as JSON. Header values are never read. Members named like a credential are hidden, strings, lists and
 // nesting are capped, and a body that is not JSON is never shown. Binary audio is summarised and never rendered.
 window.ChimApiDetails = window.ChimApiDetails || (() => {
@@ -122,12 +122,12 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
     // A null response means no HTTP answer came back. omit names the one response member shown as provider data.
     const render = (exchange) => {
         const method = String(exchange.method || 'GET').toUpperCase();
-        const parts = [part('Browser request to chevo', line(`${method} ${plainPath(exchange.url)}`),
-            exchange.body === undefined ? note('No body.') : block('request JSON sent to chevo', pretty(exchange.body)))];
+        const parts = [part('Browser request to chim', line(`${method} ${plainPath(exchange.url)}`),
+            exchange.body === undefined ? note('No body.') : block('request JSON sent to chim', pretty(exchange.body)))];
         const answer = exchange.response;
         if (!answer) {
-            parts.push(part('chevo response', line('No response', ' cw-api-none'),
-                note(exchange.failure || 'The request failed before chevo answered (network error, timeout or stopped request).')));
+            parts.push(part('chim response', line('No response', ' cw-api-none'),
+                note(exchange.failure || 'The request failed before chim answered (network error, timeout or stopped request).')));
         } else {
             const facts = [`HTTP ${answer.status}`, answer.mime || 'no content type', Number.isSafeInteger(answer.bytes) ? `${answer.bytes} bytes` : 'size unknown'].join(' · ');
             let shown;
@@ -138,15 +138,15 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                 if (exchange.omit && body && typeof body === 'object' && !Array.isArray(body) && Object.hasOwn(body, exchange.omit)) {
                     body = {...body, [exchange.omit]:'[shown under Provider exchange]'};
                 }
-                shown = block('response JSON from chevo', pretty(body));
+                shown = block('response JSON from chim', pretty(body));
             }
-            parts.push(part('chevo response', line(facts), shown));
+            parts.push(part('chim response', line(facts), shown));
         }
         if (exchange.provider) {
-            const provider = part('Provider exchange (reported by chevo)',
-                note('What chevo sent to the provider and the bounded answer it kept. The browser never contacts the provider.'),
-                node('p', 'cw-api-sub', 'Request'), block('provider request reported by chevo', pretty(exchange.provider.request ?? null)),
-                node('p', 'cw-api-sub', 'Response'), block('provider response reported by chevo', pretty(exchange.provider.response ?? null)));
+            const provider = part('Provider exchange (reported by chim)',
+                note('What chim sent to the provider and the bounded answer it kept. The browser never contacts the provider.'),
+                node('p', 'cw-api-sub', 'Request'), block('provider request reported by chim', pretty(exchange.provider.request ?? null)),
+                node('p', 'cw-api-sub', 'Response'), block('provider response reported by chim', pretty(exchange.provider.response ?? null)));
             provider.classList.add('cw-api-provider');
             parts.push(provider);
         } else if (exchange.providerNote) {
@@ -992,12 +992,12 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
     // Starting points only; nothing here is saved or sent anywhere. Services without a list take a typed model ID.
     const picks = {
         'llm-connector': {
-            openrouter:{models:[['openai/gpt-oss-20b','GPT OSS 20B','Chevo’s starting model'],['google/gemma-4-26b-a4b-it','Gemma 4 26B A4B','Chevo uses it for Background Life'],['z-ai/glm-4.7','GLM 4.7','A dialogue choice']],start:'openai/gpt-oss-20b'},
+            openrouter:{models:[['openai/gpt-oss-20b','GPT OSS 20B','Chim’s starting model'],['google/gemma-4-26b-a4b-it','Gemma 4 26B A4B','Chim uses it for Background Life'],['z-ai/glm-4.7','GLM 4.7','A dialogue choice']],start:'openai/gpt-oss-20b'},
             openai:{models:[['gpt-4.1-mini','GPT-4.1 mini','Text and images'],['gpt-4.1','GPT-4.1','Larger; costs more']],start:'gpt-4.1-mini'},
             groq:{models:[['openai/gpt-oss-20b','GPT OSS 20B','Starting point'],['openai/gpt-oss-120b','GPT OSS 120B','Larger']],start:'openai/gpt-oss-20b'},
             ploofy:{models:[['sage','Sage',''],['novelist','Novelist',''],['bard','Bard',''],['swift','Swift','']],
                 note:'Ploofy lists these models. Which ones you can use depends on your Ploofy account.'},
-            nanogpt:{models:[['openai/gpt-oss-20b','GPT OSS 20B','Chevo’s starting model'],['z-ai/glm-4.7','GLM 4.7','A dialogue choice']],start:'openai/gpt-oss-20b'},
+            nanogpt:{models:[['openai/gpt-oss-20b','GPT OSS 20B','Chim’s starting model'],['z-ai/glm-4.7','GLM 4.7','A dialogue choice']],start:'openai/gpt-oss-20b'},
             dwemerdistro:{note:'Type the exact ID of the model loaded in DwemerDistro LLM Studio.'},
             google:{note:'Type a Gemini model ID from Google AI Studio.'},
             koboldcpp:{note:'Type the name of the model loaded in KoboldCpp.'},

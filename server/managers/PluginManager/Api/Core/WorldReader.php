@@ -6,11 +6,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Npc;
 
 final class WorldReader
 {
@@ -25,7 +25,7 @@ final class WorldReader
     /**
      * Returns the player's location, or null before the game reported one in the active playthrough.
      *
-     * Fields the game did not send are null. API 1.14 adds what chevo's location catalog knows about the place:
+     * Fields the game did not send are null. API 1.14 adds what chim's location catalog knows about the place:
      * parentName (the location that holds it), town (the city or town it is in, itself included) and holdName (its
      * hold), each null when unknown. hold stays the hold name the game sent.
      *
@@ -59,7 +59,7 @@ final class WorldReader
      * Returns who the game last saw around the player (API 1.14), outside any request, or null before it sent anything.
      *
      * It reads the newest event the game sent with the scene (a dialogue line, an overheard line, a location change or
-     * an action), so it is as old as that event: gamets tells when. actors are the NPCs chevo manages that were
+     * an action), so it is as old as that event: gamets tells when. actors are the NPCs chim manages that were
      * present, as {characterId, name, rid, role}, the player left out; role is how the event listed them, such as
      * speaker, listener or present. others are the creatures and unmanaged actors a dialogue line saw nearby, as the
      * game listed them: {rid, name, distance?, is_creature, hostile, in_combat, dead, far} and the state flags it set.

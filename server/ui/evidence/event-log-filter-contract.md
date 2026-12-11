@@ -79,7 +79,7 @@ limits stated explicitly, or keep it blocked for a commit-ordered backend feed.
 No choice is assumed. The stronger feed would need runtime ownership and a
 publication/recovery contract; it is not a UI polling change.
 
-Local evidence: `chevo-web-monitor-cursor-contract/results.json`, outside Git.
+Local evidence: `chim-web-monitor-cursor-contract/results.json`, outside Git.
 Database identity and UTF8 were checked before creating the random owned schema;
 both writer connections were settled and the schema dropped in `finally`.
 No poller, API, migration, repository test or runtime producer changed. No
@@ -105,7 +105,7 @@ remains separate from the display-preference question.
 
 ## Evidence and remaining gates
 
-Controller artifacts: `artifacts/chevo-web-event-filter-contract/` outside Git.
+Controller artifacts: `artifacts/chim-web-event-filter-contract/` outside Git.
 Five source blobs are pinned/fingerprinted: the page, API, event helper, shared
 table helper and separate table initializer. The exact API query region was
 extracted without loading configuration or the server.

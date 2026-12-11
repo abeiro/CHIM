@@ -1,7 +1,7 @@
 /* Voice Management provider tabs and Fallback Voices (tts-studio-providers.twig).
    Part 1 is HerikaServer origin/aiagent ui/xtts_clone.php inline <style> for the controls tts-studio.css leaves
    out: provider tab badges, the on-server mark and sync/unsync/resync/delete buttons of a voice tile, and the
-   fallback race cards (MIT, see herika/LICENSE-HerikaServer). Part 2 is chevo layout. */
+   fallback race cards (MIT, see herika/LICENSE-HerikaServer). Part 2 is chim layout. */
 
 /* ===== Part 1: donor ui/xtts_clone.php ===== */
 .voice-management .tab-status.connected { background: rgba(76, 175, 80, 0.16); color: #7ee08a; border-color: rgba(76, 175, 80, 0.35); }
@@ -41,7 +41,7 @@
     .voice-management .fallback-voice-grid, .voice-management .fallback-gender-grid { grid-template-columns: 1fr; }
 }
 
-/* ===== Part 2: chevo ===== */
+/* ===== Part 2: chim ===== */
 .voice-management .tts-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .voice-management .tab-nav a.tab-btn:focus-visible { outline: 2px solid var(--chim-accent-bright, rgb(242, 124, 17)); outline-offset: -3px; }
 .voice-management .tab-nav a.tab-btn { padding: 10px 16px; font-size: 15px; }

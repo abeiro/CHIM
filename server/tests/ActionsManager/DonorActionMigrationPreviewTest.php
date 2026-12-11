@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionMetadataEditor;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DonorActionMigrationPreview;
-use Chevo\Managers\ActionsManager\HireCarriageAction;
-use Chevo\Managers\ActionsManager\HireFerryAction;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionMetadataEditor;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DonorActionMigrationPreview;
+use Chim\Managers\ActionsManager\HireCarriageAction;
+use Chim\Managers\ActionsManager\HireFerryAction;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

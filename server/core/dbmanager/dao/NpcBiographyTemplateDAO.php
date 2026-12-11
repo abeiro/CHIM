@@ -3,10 +3,10 @@
 /** Persists authored biographies with revision guards and recoverable deletion. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\NpcBiographyTemplate;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Clears all game data from the chevo database, keeping the configuration, after a verified safety backup.
+ * Clears all game data from the chim database, keeping the configuration, after a verified safety backup.
  *
  * "Game data" is every row that belongs to a playthrough: the core_playthrough rows and every table with a
  * playthrough_id column, found from the schema at run time so a new playthrough table is covered without a list here.
@@ -18,7 +18,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 use Doctrine\DBAL\Connection;
 

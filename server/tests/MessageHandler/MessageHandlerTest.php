@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\MessageHandler;
+namespace Chim\Tests\MessageHandler;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

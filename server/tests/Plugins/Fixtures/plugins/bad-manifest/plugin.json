@@ -5,7 +5,7 @@
   "entry": "NoNamespace",
   "autoload": {
     "psr-4": {
-      "Chevo\\Evil\\": "src/"
+      "Chim\\Evil\\": "src/"
     }
   },
   "hooks": [

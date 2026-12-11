@@ -12,15 +12,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\AssistantStore;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\SttConnector;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\AssistantStore;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -31,7 +31,7 @@ final class AssistantProposals
     public const MAX_PER_TEN_MINUTES = 6;
     private const VERBS = ['restart', 'start', 'stop', 'update'];
     // The CHIM server's own stack: stopping, restarting or updating it from a CHIM page would cut the run off mid-way.
-    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chevo'];
+    private const OWN_STACK = ['apache', 'apache2', 'postgresql', 'postgres', 'chim'];
 
     /**
      * CHIM 4 settings the assistant may change: alias => [config key, kind, label].
@@ -65,7 +65,7 @@ final class AssistantProposals
                 'description' => 'Restart, start or stop a distro service/component, or update a server, through DwemerDistro (use operation_targets first).',
                 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start, stop or update', 'branch' => 'only for update, optional'],
             ],
-            'chevo_setting' => [
+            'chim_setting' => [
                 'description' => 'Change one CHIM 4 setting. Allowed settings: ' . implode(', ', array_keys(self::SETTINGS)) . '.',
                 'args' => ['setting' => 'one allowed setting', 'value' => 'new value (connector id number, true/false, text or a chat mode)'],
             ],
@@ -87,7 +87,7 @@ final class AssistantProposals
         }
         [$card, $plan] = match ($kind) {
             'distro_operation' => self::previewOperation($args),
-            'chevo_setting' => self::previewSetting($args),
+            'chim_setting' => self::previewSetting($args),
             default => throw new InvalidArgumentException('Unknown proposal kind.'),
         };
         AssistantStore::voidPending($conversationId);
@@ -144,7 +144,7 @@ final class AssistantProposals
         try {
             [$state, $result, $undo] = match ($proposal['kind']) {
                 'distro_operation' => self::runOperation($proposal['plan']),
-                'chevo_setting' => self::runSetting($proposal['plan']),
+                'chim_setting' => self::runSetting($proposal['plan']),
                 default => ['not_executed', ['message' => 'Unknown kind.'], null],
             };
         } catch (Throwable $exception) {
@@ -349,7 +349,7 @@ final class AssistantProposals
             AssistantSettings::publish(AssistantSettings::all());
         }
         $verified = $config->get($key) === $plan['value'];
-        $undo = ['kind' => 'chevo_setting', 'args' => ['setting' => $plan['alias'], 'value' => $plan['previous']]];
+        $undo = ['kind' => 'chim_setting', 'args' => ['setting' => $plan['alias'], 'value' => $plan['previous']]];
 
         return [$verified ? 'verified' : 'unverified', ['message' => $verified ? 'Saved and read back.' : 'Saved, but the read-back differs.'], $plan['previous'] === null ? null : $undo];
     }
@@ -367,7 +367,7 @@ final class AssistantProposals
                 default => SttConnector::findById($id) !== null,
             };
             if (!$exists) {
-                throw new InvalidArgumentException('Use the id of an existing ' . strtoupper($kind) . ' connector (see chevo_connectors).');
+                throw new InvalidArgumentException('Use the id of an existing ' . strtoupper($kind) . ' connector (see chim_connectors).');
             }
 
             return $id;

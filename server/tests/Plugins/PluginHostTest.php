@@ -2,27 +2,27 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\TurnKind;
-use Chevo\Managers\PluginManager\DialogueTurnHooks;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\HostContext;
-use Chevo\Managers\PluginManager\HostRegistrar;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\Plugins\Support\MemoryEventQueue;
-use Chevo\Tests\Plugins\Support\TextPayload;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\HostContext;
+use Chim\Managers\PluginManager\HostRegistrar;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\Plugins\Support\MemoryEventQueue;
+use Chim\Tests\Plugins\Support\TextPayload;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -43,7 +43,7 @@ final class PluginHostTest extends TestCase
         FixtureLog::reset();
         $this->failures = [];
         $this->switchOffAfter = PHP_INT_MAX;
-        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
     }
 
     protected function tearDown(): void

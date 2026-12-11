@@ -310,7 +310,7 @@ window.ChimProfilePresets = (() => {
             try {
                 const result = await api(PATH + '/' + preset.id + '/export');
                 if (!current()) return;
-                if (result?.document?.format !== 'chevo-profile-settings-preset' || typeof result.filename !== 'string') throw new Error('Export was empty');
+                if (result?.document?.format !== 'chim4-profile-settings-preset' || typeof result.filename !== 'string') throw new Error('Export was empty');
                 const url = URL.createObjectURL(new Blob([JSON.stringify(result.document, null, 2)], {type: 'application/json'}));
                 const link = document.createElement('a');
                 link.href = url;
@@ -1016,8 +1016,8 @@ window.ChimSettings = (() => {
         if (Number.isInteger(number) && number >= slider.min && number <= slider.max) return {position:number,stored:''};
         return {position:Number.isFinite(number) ? Math.min(slider.max,Math.max(slider.min,Math.round(number))) : slider.max,stored:JSON.stringify(value)};
     };
-    // Row icons from HerikaServer 47eaae92 ui/global_settings.php icon_for_field(): the donor icon of each chevo setting
-    // that has a donor counterpart, then the donor's own keyword fallbacks, applied to the chevo key.
+    // Row icons from HerikaServer 47eaae92 ui/global_settings.php icon_for_field(): the donor icon of each chim setting
+    // that has a donor counterpart, then the donor's own keyword fallbacks, applied to the chim key.
     const donorIcons = {
         'dialogue.roleplay_guidance':'🔝','dialogue.emotions':'🎭','dialogue.rechat.mode':'🔁',
         'dialogue.rechat.strict_reply':'🎯','oghma.enabled':'📚','oghma.max_articles':'🔢',

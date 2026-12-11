@@ -181,7 +181,7 @@ Detailed component documentation should live alongside the relevant code, partic
 The main architecture should establish responsibilities and communication paths without locking the project into premature implementation decisions. Components should remain easy to understand, test, and extend as CHIM Evolution grows.
 
 DO NOT ASSUME project is deployed at a root level. 
-http://localhost/chevo/
+http://localhost/chim/
 http://localhost/
 http://localhost:80/
 

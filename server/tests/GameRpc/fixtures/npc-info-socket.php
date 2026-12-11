@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 if (($argv[1] ?? '') === '--call') {
     require dirname(__DIR__, 3) . '/vendor/autoload.php';
-    $client = new Chevo\Managers\GameRpc\GameRpcClient($argv[2]);
+    $client = new Chim\Managers\GameRpc\GameRpcClient($argv[2]);
     try {
         $result = $client->call('actor.info.get', [
             'playthrough_id' => $argv[5],
@@ -28,7 +28,7 @@ if (($argv[1] ?? '') === '--call') {
             'ok' => false,
             'type' => $exception::class,
             'message' => $exception->getMessage(),
-            'notForwarded' => $exception instanceof Chevo\Managers\GameRpc\GameRpcException && $exception->notForwarded,
+            'notForwarded' => $exception instanceof Chim\Managers\GameRpc\GameRpcException && $exception->notForwarded,
         ];
     }
     file_put_contents($argv[3], json_encode($outcome, JSON_THROW_ON_ERROR));

@@ -12,11 +12,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\InteractManager;
+namespace Chim\Managers\InteractManager;
 
-use Chevo\Core\DbManager\Dao\InteractCompositionDAO;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\InteractCompositionDAO;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 use JsonException;
 

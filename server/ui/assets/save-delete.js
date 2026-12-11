@@ -3,7 +3,7 @@
  * GET /edit/save-delete lists {active, backup_ready, saves:[{playthrough_id, short_id, label, created_at, updated_at,
  * last_gamets, events, memories, diaries, save_points}]}, the inactive saves only. POST /edit/save-delete with
  * {playthrough_id, confirm} deletes one after the server has made a database backup; confirm is the save's label or
- * short ID, typed in the dialog. Every request sends X-Chevo-Request: save-delete with a JSON Content-Type, as the
+ * short ID, typed in the dialog. Every request sends X-Chim-Request: save-delete with a JSON Content-Type, as the
  * route's same-origin check requires. The list is read when the section is first opened and after every delete.
  * Each save shows the shared server label (SaveLabel: save name, else character name, else "New game") with its
  * label_detail and short ID. The confirmation is the short ID, or the save or character name when the game reported one.
@@ -63,7 +63,7 @@
         try {
             reply = await fetch(PATH, {
                 method: write ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 ...(write ? {body: JSON.stringify(body)} : {}),
             });
         } catch {

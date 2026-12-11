@@ -9,14 +9,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Drivers\Llm\LLMFailover;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Database;
+use Chim\Drivers\Llm\LLMFailover;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use InvalidArgumentException;
 use Throwable;

@@ -4,7 +4,7 @@
  * Reads one roster NPC's live position for the NPC editor's Update Location button.
  *
  * POST /api/v1/bgl/position-refresh
- * Header X-Chevo-Request: npc-bgl-position-refresh
+ * Header X-Chim-Request: npc-bgl-position-refresh
  * No query string. Body, at most 256 bytes, those two keys in either order:
  * {"playthrough_id": "<lowercase uuid>", "character_id": N}
  *
@@ -34,10 +34,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\BglManager\BglPositionRefresh;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\BglManager\BglPositionRefresh;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

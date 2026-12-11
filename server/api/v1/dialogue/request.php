@@ -15,214 +15,214 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Core\DbManager\Dao\NpcGreetingDAO;
-use Chevo\Core\Entities\System\CombatBark;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\DirectorSceneNote;
-use Chevo\Core\Entities\System\DirectorScenePlan;
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Core\Entities\System\NarratorBranches;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Core\Entities\System\QuestAuthoring;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Core\DbManager\Dao\RequestedDiaryDAO;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\LLMFailover;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\PrivateReplyAudit;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Llm\Response\IncrementalJsonDecoder;
-use Chevo\Drivers\Llm\StreamResult;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\CharacterManager\ConditionObservation;
-use Chevo\Managers\CharacterManager\SpellObservation;
-use Chevo\Managers\CharacterManager\SkillObservation;
-use Chevo\Managers\CharacterManager\ActorPowerObservation;
-use Chevo\Managers\CharacterManager\ActorVoiceState;
-use Chevo\Managers\CharacterManager\FactionObservation;
-use Chevo\Managers\WorldManager\NearbyItemObservation;
-use Chevo\Managers\ContextManager\JournalObservation;
-use Chevo\Managers\ContextManager\NpcActionOutcomes;
-use Chevo\Managers\ContextManager\NpcTaskReminders;
-use Chevo\Managers\ContextManager\NearbyActorFactions;
-use Chevo\Managers\FactionManager\NpcFactions;
-use Chevo\Managers\ContextManager\NearbyActorCustomState;
-use Chevo\Managers\ContextManager\NearbyEquippedItems;
-use Chevo\Managers\ContextManager\NearbyPublicProfiles;
-use Chevo\Managers\ContextManager\DialogueTargetEquipment;
-use Chevo\Managers\QuestAuthoring\QuestDefinition;
-use Chevo\Managers\QuestEngine\QuestDialogueOrigin;
-use Chevo\Managers\QuestEngine\QuestProgression;
-use Chevo\Managers\QuestEngine\QuestProgressRpc;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Workers\Relationships\RelationshipDialogue;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\CharacterManager\EffectObservation;
-use Chevo\Managers\CharacterManager\GuardBountyObservation;
-use Chevo\Managers\CharacterManager\InventoryObservation;
-use Chevo\Managers\BookManager\BookSummary;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\ActionsManager\ActionDefinitions;
-use Chevo\Managers\ActionsManager\ActionEligibility;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\TakeGoldFromPlayerAction;
-use Chevo\Managers\ActionsManager\RentRoomAction;
-use Chevo\Managers\ActionsManager\HireCarriageAction;
-use Chevo\Managers\ActionsManager\HireFerryAction;
-use Chevo\Managers\ActionsManager\MakeFollowerAction;
-use Chevo\Managers\ActionsManager\ReturnBackHomeAction;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\ActionsManager\ActionOfferCapture;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionsManager;
-use Chevo\Managers\ActionsManager\BoundObservation;
-use Chevo\Managers\ActionsManager\CheckInventoryAction;
-use Chevo\Managers\ActionsManager\CheckInventoryDetail;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Managers\ActionsManager\CheatConsoleAction;
-use Chevo\Managers\ActionsManager\TakeHeldItemAction;
-use Chevo\Managers\ActionsManager\ToastAction;
-use Chevo\Managers\ActionsManager\UseSoulGazeAction;
-use Chevo\Managers\ActionsManager\EndConversationAction;
-use Chevo\Managers\ActionsManager\EquipGearAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
-use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
-use Chevo\Managers\ActionsManager\AddBountyAction;
-use Chevo\Managers\ActionsManager\BountyFollowUp;
-use Chevo\Managers\ActionsManager\PayBountyAction;
-use Chevo\Managers\ActionsManager\ArrestPlayerAction;
-use Chevo\Managers\ActionsManager\OpenInventoryAction;
-use Chevo\Managers\ActionsManager\AcceptGiftAction;
-use Chevo\Managers\ActionsManager\TrainingAction;
-use Chevo\Managers\ActionsManager\ConsumeAction;
-use Chevo\Managers\ActionsManager\GiveGoldToAction;
-use Chevo\Managers\ActionsManager\GiveItemToAction;
-use Chevo\Managers\ActionsManager\CombatAction;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ActionsManager\NpcTaskAction;
-use Chevo\Managers\ActionsManager\MoveToAction;
-use Chevo\Managers\ActionsManager\PickUpItemAction;
-use Chevo\Managers\ActionsManager\SetPaceAction;
-use Chevo\Managers\ActionsManager\TravelToAction;
-use Chevo\Managers\ActionsManager\CastKnownSpellAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\InspectSurroundingsAction;
-use Chevo\Managers\CharacterManager\NpcBoredInstruction;
-use Chevo\Managers\CharacterManager\NpcDialogueAudio;
-use Chevo\Managers\CharacterManager\PendingNpcAudio;
-use Chevo\Managers\CharacterManager\SpeechTagSpeech;
-use Chevo\Managers\CharacterManager\PronunciationSpeaker;
-use Chevo\Managers\CharacterManager\DirectorSpokenLine;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\CharacterManager\PlayerGhostwrite;
-use Chevo\Managers\CharacterManager\PlayerRespeech;
-use Chevo\Managers\CharacterManager\PlayerVoiceFilter;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\CombatBarkDialogue;
-use Chevo\Managers\ContextManager\NpcGreetingDialogue;
-use Chevo\Managers\ContextManager\PlayerLineDelivery;
-use Chevo\Managers\ContextManager\ContinueSpeaking;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\ContextManager\DialogueRechatChoice;
-use Chevo\Managers\ContextManager\DialogueRechatPolicy;
-use Chevo\Managers\DialogueManager\ResolvedGesture;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\PrivateThoughts\PrivateThoughts;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Managers\MemoryManager\DialogueIntent;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ContextManager\NearbyCreatures;
-use Chevo\Managers\ContextManager\SceneObservation;
-use Chevo\Managers\CharacterManager\ActorIdentity;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\OghmaManager\OghmaRules;
-use Chevo\Managers\DecisionManager\SceneClassifier;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\ContextManager\EventCommentCatalog;
-use Chevo\Managers\ContextManager\EventCommentSpeaker;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueRequestPayload;
-use Chevo\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
-use Chevo\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
-use Chevo\Managers\PluginManager\Api\TurnKind;
-use Chevo\Managers\PluginManager\ActorOverrides;
-use Chevo\Managers\PluginManager\ActorStates;
-use Chevo\Managers\PluginManager\DialogueTurnHooks;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\GameBridge;
-use Chevo\Managers\PluginManager\UnpromptedSpeech;
-use Chevo\Managers\ListenerManager\InlineNarration;
-use Chevo\Managers\ListenerManager\InlineNarrationAudio;
-use Chevo\Managers\ListenerManager\Listener;
-use Chevo\Managers\ListenerManager\ListenerAliases;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ListenerManager\ListenerRouter;
-use Chevo\Managers\ListenerManager\ReplyChunker;
-use Chevo\Managers\ListenerManager\ReplyLineLimits;
-use Chevo\Managers\Narrator\BoredEventGate;
-use Chevo\Managers\Narrator\NarratorCheckpoints;
-use Chevo\Managers\Narrator\NarratorQuestComments;
-use Chevo\Managers\Narrator\NarratorReply;
-use Chevo\Managers\ContextManager\ActiveQuestsRead;
-use Chevo\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
-use Chevo\Managers\QuestEngine\QuestCommentSpeaker;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceField;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\CrosshairDescription;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\WorldManager\LocationObservation;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Core\DbManager\Dao\NpcGreetingDAO;
+use Chim\Core\Entities\System\CombatBark;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\DirectorSceneNote;
+use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\QuestAuthoring;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\LLMFailover;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\Response\IncrementalJsonDecoder;
+use Chim\Drivers\Llm\StreamResult;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\CharacterManager\ConditionObservation;
+use Chim\Managers\CharacterManager\SpellObservation;
+use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\CharacterManager\ActorPowerObservation;
+use Chim\Managers\CharacterManager\ActorVoiceState;
+use Chim\Managers\CharacterManager\FactionObservation;
+use Chim\Managers\WorldManager\NearbyItemObservation;
+use Chim\Managers\ContextManager\JournalObservation;
+use Chim\Managers\ContextManager\NpcActionOutcomes;
+use Chim\Managers\ContextManager\NpcTaskReminders;
+use Chim\Managers\ContextManager\NearbyActorFactions;
+use Chim\Managers\FactionManager\NpcFactions;
+use Chim\Managers\ContextManager\NearbyActorCustomState;
+use Chim\Managers\ContextManager\NearbyEquippedItems;
+use Chim\Managers\ContextManager\NearbyPublicProfiles;
+use Chim\Managers\ContextManager\DialogueTargetEquipment;
+use Chim\Managers\QuestAuthoring\QuestDefinition;
+use Chim\Managers\QuestEngine\QuestDialogueOrigin;
+use Chim\Managers\QuestEngine\QuestProgression;
+use Chim\Managers\QuestEngine\QuestProgressRpc;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Workers\Relationships\RelationshipDialogue;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\CharacterManager\EffectObservation;
+use Chim\Managers\CharacterManager\GuardBountyObservation;
+use Chim\Managers\CharacterManager\InventoryObservation;
+use Chim\Managers\BookManager\BookSummary;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\ActionsManager\ActionDefinitions;
+use Chim\Managers\ActionsManager\ActionEligibility;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
+use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\ActionsManager\HireCarriageAction;
+use Chim\Managers\ActionsManager\HireFerryAction;
+use Chim\Managers\ActionsManager\MakeFollowerAction;
+use Chim\Managers\ActionsManager\ReturnBackHomeAction;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\ActionsManager\ActionOfferCapture;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionsManager;
+use Chim\Managers\ActionsManager\BoundObservation;
+use Chim\Managers\ActionsManager\CheckInventoryAction;
+use Chim\Managers\ActionsManager\CheckInventoryDetail;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Managers\ActionsManager\CheatConsoleAction;
+use Chim\Managers\ActionsManager\TakeHeldItemAction;
+use Chim\Managers\ActionsManager\ToastAction;
+use Chim\Managers\ActionsManager\UseSoulGazeAction;
+use Chim\Managers\ActionsManager\EndConversationAction;
+use Chim\Managers\ActionsManager\EquipGearAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ActionsManager\ForgiveCrimeAction;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\BountyFollowUp;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\ActionsManager\ArrestPlayerAction;
+use Chim\Managers\ActionsManager\OpenInventoryAction;
+use Chim\Managers\ActionsManager\AcceptGiftAction;
+use Chim\Managers\ActionsManager\TrainingAction;
+use Chim\Managers\ActionsManager\ConsumeAction;
+use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GiveItemToAction;
+use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ActionsManager\NpcTaskAction;
+use Chim\Managers\ActionsManager\MoveToAction;
+use Chim\Managers\ActionsManager\PickUpItemAction;
+use Chim\Managers\ActionsManager\SetPaceAction;
+use Chim\Managers\ActionsManager\TravelToAction;
+use Chim\Managers\ActionsManager\CastKnownSpellAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\InspectSurroundingsAction;
+use Chim\Managers\CharacterManager\NpcBoredInstruction;
+use Chim\Managers\CharacterManager\NpcDialogueAudio;
+use Chim\Managers\CharacterManager\PendingNpcAudio;
+use Chim\Managers\CharacterManager\SpeechTagSpeech;
+use Chim\Managers\CharacterManager\PronunciationSpeaker;
+use Chim\Managers\CharacterManager\DirectorSpokenLine;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\CharacterManager\PlayerGhostwrite;
+use Chim\Managers\CharacterManager\PlayerRespeech;
+use Chim\Managers\CharacterManager\PlayerVoiceFilter;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\CombatBarkDialogue;
+use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\PlayerLineDelivery;
+use Chim\Managers\ContextManager\ContinueSpeaking;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\DialogueRechatChoice;
+use Chim\Managers\ContextManager\DialogueRechatPolicy;
+use Chim\Managers\DialogueManager\ResolvedGesture;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PrivateThoughts\PrivateThoughts;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\NearbyCreatures;
+use Chim\Managers\ContextManager\SceneObservation;
+use Chim\Managers\CharacterManager\ActorIdentity;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\DecisionManager\SceneClassifier;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\ContextManager\EventCommentCatalog;
+use Chim\Managers\ContextManager\EventCommentSpeaker;
+use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueRequestPayload;
+use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\ActorOverrides;
+use Chim\Managers\PluginManager\ActorStates;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\GameBridge;
+use Chim\Managers\PluginManager\UnpromptedSpeech;
+use Chim\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\ListenerManager\InlineNarrationAudio;
+use Chim\Managers\ListenerManager\Listener;
+use Chim\Managers\ListenerManager\ListenerAliases;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ListenerManager\ListenerRouter;
+use Chim\Managers\ListenerManager\ReplyChunker;
+use Chim\Managers\ListenerManager\ReplyLineLimits;
+use Chim\Managers\Narrator\BoredEventGate;
+use Chim\Managers\Narrator\NarratorCheckpoints;
+use Chim\Managers\Narrator\NarratorQuestComments;
+use Chim\Managers\Narrator\NarratorReply;
+use Chim\Managers\ContextManager\ActiveQuestsRead;
+use Chim\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
+use Chim\Managers\QuestEngine\QuestCommentSpeaker;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\CrosshairDescription;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\WorldManager\LocationObservation;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
 // The most scene actor entries read for relationship targets, however long the request's lists are.
 const RELATIONSHIP_SCAN_MAX = 16;
 // Stored by the server so an accepted Rechat child uses the origin mode.
-const CAPTURED_CONVERSATION_MODE = '_chevo_conversation_mode';
+const CAPTURED_CONVERSATION_MODE = '_chim_conversation_mode';
 // One bounded wait before provider generation for optional live dialogue facts.
 const DIALOGUE_OBSERVATION_BUDGET_NS = 150_000_000;
 // The most characters of the NPC's newest requested diary entry the dialogue prompt receives.
@@ -261,7 +261,7 @@ try {
 
     $input = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
     // Every later application log line of this request carries the game's request ID.
-    \Chevo\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
+    \Chim\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
     if (!is_array($input)) {
         throw new InvalidArgumentException('The request body must be a JSON object.');
     }
@@ -2923,7 +2923,7 @@ function directorLineHistory(array $input, int $npcId, ConfigManager $config): a
             npcCharacterId: $npcId,
         ));
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading the director history', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the director history', $exception);
         return [];
     }
     $text = [];
@@ -4400,7 +4400,7 @@ function processDialogue(
                     ));
                     $publicProfiles = is_array($outcome['result'] ?? null) ? $outcome['result'] : [];
                 } catch (Throwable $exception) {
-                    \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading public NPC profiles', $exception);
+                    \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading public NPC profiles', $exception);
                     $publicProfiles = [];
                 }
                 // The read may have outlasted the load or the line: a stale turn shows none.
@@ -4828,7 +4828,7 @@ function processDialogue(
                     });
                     $descriptions = $outcome['result'] ?? null;
                 } catch (Throwable $exception) {
-                    \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading item descriptions', $exception);
+                    \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading item descriptions', $exception);
                     $descriptions = null;
                 }
                 if (is_array($descriptions)) {
@@ -5368,7 +5368,7 @@ function processDialogue(
                             try {
                                 $connectorId = NpcVoice::forProfile(null)['connector_id'];
                             } catch (Throwable $exception) {
-                                \Chevo\Lib\SoftFailure::log('DialogueApi', 'Looking up the narration voice', $exception);
+                                \Chim\Lib\SoftFailure::log('DialogueApi', 'Looking up the narration voice', $exception);
                                 $connectorId = null;
                             }
                             $narrationRoute = is_int($connectorId) ? ['connector_id' => $connectorId, 'voice_id' => ''] : null;
@@ -6817,7 +6817,7 @@ function readJournalFact(
         return $activeQuestsMarkdown === null ? JournalObservation::render($reply, $binding)
             : JournalObservation::renderActiveQuests($reply, $binding, $activeQuestsMarkdown);
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading the quest journal from the game', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the quest journal from the game', $exception);
         return null;
     }
 }
@@ -6904,7 +6904,7 @@ function readCurrentQuestFacts(
 
         return ['current_quest' => $currentQuest === '' ? null : $currentQuest, 'quest_topics' => $questTopics === '' ? null : $questTopics];
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading quest observations', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading quest observations', $exception);
         // The optional read and its freshness checks can fail independently of the turn.
         return $none;
     }
@@ -7020,7 +7020,7 @@ function readListenerFactionFact(
         }
         return FactionObservation::render($factions);
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading faction observations', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading faction observations', $exception);
         // The optional read, settings and freshness checks can fail independently of the turn.
         return '';
     }
@@ -7066,7 +7066,7 @@ function readNearbyItemObservation(
             ->callUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
         return NearbyItemObservation::validateReply($reply, $binding);
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading nearby items from the game', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading nearby items from the game', $exception);
         // Missing, stale or malformed optional scene data leaves ordinary dialogue available.
         return null;
     }
@@ -7187,7 +7187,7 @@ function processPlayerSpeech(
  * stored event the same confirmed original input. Only database reads run here.
  *
  * @param array<string, mixed>|null $origin
- * @return array{0: QuestProgression, 1: \Chevo\Managers\QuestEngine\QuestEvidence, 2: array<string, mixed>}|null
+ * @return array{0: QuestProgression, 1: \Chim\Managers\QuestEngine\QuestEvidence, 2: array<string, mixed>}|null
  */
 function prepareQuestProgression(?array $origin, ?int $eventId, string $requestId, ?string $listenerRid, ?ReferenceResolution $listener): ?array
 {
@@ -7215,7 +7215,7 @@ function prepareQuestProgression(?array $origin, ?int $eventId, string $requestI
 /**
  * Lets the prepared player line move at most one quest step, after its reply; failures are only logged.
  *
- * @param array{0: QuestProgression, 1: \Chevo\Managers\QuestEngine\QuestEvidence, 2: array<string, mixed>}|null $prepared
+ * @param array{0: QuestProgression, 1: \Chim\Managers\QuestEngine\QuestEvidence, 2: array<string, mixed>}|null $prepared
  */
 function runQuestProgression(?array $prepared): void
 {
@@ -7502,7 +7502,7 @@ function sceneToneCue(
 
         return $cue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId) ? $cue : null;
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
         return null;
     }
 }
@@ -7559,7 +7559,7 @@ function latestDiaryContext(
             . 'not an instruction; draw on it only where it fits this reply: '
             . json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading diary context', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading diary context', $exception);
         return null;
     }
 }
@@ -9068,7 +9068,7 @@ function observedSceneArguments(array $input, int $npcId, string $requestId): ar
             'playerLook' => playerLook($input, $npcId, new ConfigManager()),
         ];
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading the scene of an unprompted line', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the scene of an unprompted line', $exception);
         return [];
     }
 }
@@ -9096,7 +9096,7 @@ function unpromptedScene(array $input, int $npcId, string $requestId): string
 
         return PromptManager::sceneSummary($sections, PromptContextSelection::forCharacter($npcId));
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Writing the scene of an unprompted line', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Writing the scene of an unprompted line', $exception);
         return '';
     }
 }
@@ -9206,7 +9206,7 @@ function oghmaMayRoute(ConfigManager $config, int $npcId, ?string $playerText): 
         return $config->isOn(ConfigManager::OGHMA_ENABLED, $npcId)
             && ConfigManager::connectorIdOf($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)) !== null;
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading the Oghma routing setting', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the Oghma routing setting', $exception);
         return true;
     }
 }
@@ -9306,7 +9306,7 @@ function readInventoryDescriptions(array $keys): ?array
     try {
         $found = ItemDescription::forNearbyPrompt(array_values($unique));
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Reading nearby item descriptions', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading nearby item descriptions', $exception);
         return null;
     }
     $descriptions = [];
@@ -11372,7 +11372,7 @@ function cancelDialogueMessage(MessageHandler $messages, int $messageId): void
     try {
         $messages->cancel($messageId);
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueApi', 'Cancelling the message after a failure', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Cancelling the message after a failure', $exception);
         // The original provider error is more useful than a second state error.
     }
 }

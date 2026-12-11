@@ -63,7 +63,7 @@ or performed by the presence of this document.
 
 ## Evidence and scope
 
-Controller artifacts: `artifacts/chevo-web-addon-script-contracts/` outside Git.
+Controller artifacts: `artifacts/chim-web-addon-script-contracts/` outside Git.
 
 - Five exact script byte hashes and ten related source fingerprints verified
   against pinned Git objects.
@@ -125,7 +125,7 @@ clearing; overlapping sends. No real HTML was parsed or executed by those fake
 elements, and no request was sent. These are source-behavior probes, not browser
 interoperability or exploit tests. They do not justify copying donor defects.
 
-External `chevo-web-addon-template-contract` retains four pinned hashes and
+External `chim-web-addon-template-contract` retains four pinned hashes and
 `results.json`. No quest rows, real templates/data, graph files, subprocess,
 model, browser, speech or audio device ran. Existing chat, diary, generation and
 quest ownership decisions remain open; independent review and native/browser

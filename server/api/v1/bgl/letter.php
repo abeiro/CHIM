@@ -14,7 +14,7 @@
  * api/index.php requires this script before the plugin host is built, so
  * no plugin sees the character id or the answer. The query, the method,
  * the same-origin marker and the small body are refused before the database
- * is opened. Requires local access and X-Chevo-Request: bgl-letter from a
+ * is opened. Requires local access and X-Chim-Request: bgl-letter from a
  * page of this server (SameOriginRequest). A letter costs at most one
  * LLM call, within bgl.budget.calls_per_hour.
  *
@@ -28,13 +28,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BglManager\BglManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglManager;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

@@ -2,7 +2,7 @@
  * Roleplay › Soulgaze › Gallery (roleplay-soulgaze.twig): the Soulgaze gallery and the NPC portrait picker.
  *
  * Reads GET {apiBase}/gallery and serves files from {apiRoot}/gallery/file/<id>. Writes (all with
- * X-Chevo-Request: soulgaze-gallery): POST {apiBase}/gallery (raw picture), PATCH/DELETE {apiBase}/gallery/<id>,
+ * X-Chim-Request: soulgaze-gallery): POST {apiBase}/gallery (raw picture), PATCH/DELETE {apiBase}/gallery/<id>,
  * PUT .../portrait, POST .../appearance, .../location-look and .../tools/<tool> ({hint, traits}: traits asks the server
  * to read the character's distinctive features with ITT first; the choice is remembered in localStorage). Pictures above 7 MB, or of another
  * type, are re-encoded to JPEG in the browser before upload. ?portrait_for=<character_id>&npc=<name> opens the picker:
@@ -62,7 +62,7 @@
     var descriptionDrafts = new Map();
     var pendingAppearances = new Set();
     var traitsBox = root.querySelector('[data-sg-traits]');
-    var TRAITS_KEY = 'chevo.soulgaze.readTraits';
+    var TRAITS_KEY = 'chim.soulgaze.readTraits';
     try { traitsBox.checked = window.localStorage.getItem(TRAITS_KEY) === '1'; } catch (ignore) {}
     traitsBox.addEventListener('change', function () {
         try { window.localStorage.setItem(TRAITS_KEY, traitsBox.checked ? '1' : '0'); } catch (ignore) {}
@@ -86,7 +86,7 @@
     function request(method, path, body, raw) {
         var options = {method: method, cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}};
         if (method !== 'GET') {
-            options.headers['X-Chevo-Request'] = MARKER;
+            options.headers['X-Chim-Request'] = MARKER;
             if (raw) {
                 options.headers['Content-Type'] = raw.type;
                 options.body = raw;

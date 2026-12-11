@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ServerDAO;
-use Chevo\Core\Entities\Base\AbstractServer;
+use Chim\Core\DbManager\Dao\ServerDAO;
+use Chim\Core\Entities\Base\AbstractServer;
 use DateTimeImmutable;
 
 class Server extends AbstractServer

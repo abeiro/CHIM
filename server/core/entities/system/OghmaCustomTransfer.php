@@ -3,12 +3,12 @@
 /** Exposes reviewed native authored transfers and portable recovery without replacing supplied Oghma content. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\OghmaCatalogStateDAO;
-use Chevo\Core\DbManager\Dao\OghmaCustomDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\OghmaManager\OghmaImporter;
+use Chim\Core\DbManager\Dao\OghmaCatalogStateDAO;
+use Chim\Core\DbManager\Dao\OghmaCustomDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\OghmaManager\OghmaImporter;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -183,7 +183,7 @@ final class OghmaCustomTransfer
         if (($document['format'] ?? null) !== OghmaImporter::CUSTOM_FORMAT || ($document['format_version'] ?? null) !== 1
             || !isset($document['rows']) || !is_array($document['rows']) || !array_is_list($document['rows'])
             || count($document['rows']) > OghmaCustom::MAX_ROWS) {
-            throw new InvalidArgumentException('Supply a chevo-oghma-custom version 1 native document with at most 5000 rows.');
+            throw new InvalidArgumentException('Supply a chim-oghma-custom version 1 native document with at most 5000 rows.');
         }
         foreach ($document['rows'] as $index => $row) {
             if (!is_array($row) || array_is_list($row)) {

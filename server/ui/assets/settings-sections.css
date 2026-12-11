@@ -10,11 +10,11 @@
 :where(.herika-pilot) .herika-settings-tabs .settings-tab:hover { border-color: rgba(242, 124, 17, 0.55); background: #383838; }
 body .herika-settings-tabs .settings-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,124,17) !important; color: #fff !important; background: rgba(92, 53, 25, 0.95) !important; box-shadow: inset 0 0 0 1px rgba(242, 124, 17, 0.28), 0 0 12px rgba(242, 124, 17, 0.24) !important; transform: translateY(-1px) !important; }
 :where(.herika-pilot) .herika-settings-tabs .settings-tab:focus-visible { outline: 2px solid rgb(242,124,17); outline-offset: 2px; }
-/* chevo: the tabs are links (each section has its own URL), so they centre their text the way the donor buttons did. */
+/* chim: the tabs are links (each section has its own URL), so they centre their text the way the donor buttons did. */
 :where(.herika-pilot) .herika-settings-tabs a.settings-tab { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
-/* chevo: chim-theme.css colours every link gold; a tab link keeps the donor button's text colour (active: rule above). */
+/* chim: chim-theme.css colours every link gold; a tab link keeps the donor button's text colour (active: rule above). */
 body .herika-settings-tabs a.settings-tab:not(.is-active) { color: #ddd !important; }
-/* chevo: Profiles, Narrators and Player are other pages, not Global tabs: their own row, a lighter outlined look. */
+/* chim: Profiles, Narrators and Player are other pages, not Global tabs: their own row, a lighter outlined look. */
 :where(.herika-pilot) .herika-settings-tabs .settings-tab.is-page { min-height: 34px; padding: 6px 10px; border-style: dashed; background: transparent; font-weight: 600; }
 :where(.herika-pilot) .herika-settings-tabs .settings-tab.is-page-first { grid-column-start: 1; }
 @media (max-width: 1100px) { :where(.herika-pilot) .herika-settings-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

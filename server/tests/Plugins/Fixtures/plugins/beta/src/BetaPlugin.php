@@ -7,11 +7,11 @@ declare(strict_types=1);
 
 namespace ExtFixtures\Beta;
 
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\Plugins\Support\TextPayload;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\Plugins\Support\TextPayload;
 
 final class BetaPlugin implements PluginInterface
 {

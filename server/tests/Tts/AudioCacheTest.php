@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

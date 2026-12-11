@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Drivers\Tts\TTSWrapper;
+use Chim\Drivers\Tts\TTSWrapper;
 use Throwable;
 
 final class SpeechTagSpeech
@@ -78,7 +78,7 @@ final class SpeechTagSpeech
 
             return self::canonicalTags($speech->getNonVerbalTags());
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('SpeechTagSpeech', 'Reading the speech connector tags', $exception);
+            \Chim\Lib\SoftFailure::log('SpeechTagSpeech', 'Reading the speech connector tags', $exception);
             return [];
         }
     }

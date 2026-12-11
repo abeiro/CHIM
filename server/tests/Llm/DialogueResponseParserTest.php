@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\Response\ActionResolutionParser;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Response\ActionResolutionParser;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use PHPUnit\Framework\TestCase;
 
 final class DialogueResponseParserTest extends TestCase

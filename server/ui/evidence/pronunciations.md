@@ -45,9 +45,9 @@ counts are not proof that every rendered action in the entire donor is covered.
 Twelve pure native probes passed for built-in count/limits, defaults on/off,
 same-source override/suppression, whole words, noncascading replacements,
 normalization, duplicate rejection and explicit refusal of all three donor access
-keys. Six read-only HTTP requests at root, `/chevo` and nested mounts verified
+keys. Six read-only HTTP requests at root, `/chim` and nested mounts verified
 the real config catalog schema and value/source shape. Evidence stores metadata
-without rule contents at `artifacts/chevo-web-pronunciation-action-map` in CHIM.
+without rule contents at `artifacts/chim-web-pronunciation-action-map` in CHIM.
 No persistent setting, TTS provider, sample, cache or audio was changed.
 
 The user was asked whether to build the native global editor and preserve
@@ -75,14 +75,14 @@ nor TTS execution is changed. There is no preview polling or provider call.
 This supplies an independent global UI prerequisite while the runtime-scope
 decision stays pending; it does not assume authorization for scoped semantics.
 
-Controller artifacts: `artifacts/chevo-web-pronunciation-preview` in CHIM.
+Controller artifacts: `artifacts/chim-web-pronunciation-preview` in CHIM.
 
 - 82 pure checks include all 48 built-in field-by-field comparisons, native
   limits, defaults on/off, same-source override/suppression, Unicode words and
   character limits, longest matching, whitespace/apostrophe normalization,
   literal/noncascading replacement, exact byte boundary, output overflow,
   256 rules and refusals for excess, duplicate, malformed and scoped rules.
-- 48 HTTP checks cover root, /chevo and nested mounts; catalog and explicit
+- 48 HTTP checks cover root, /chim and nested mounts; catalog and explicit
   draft preview, malformed JSON/body/query/path/method refusals, input/request
   size bounds, strict JSON array shape (including empty/numeric-keyed object
   refusal) and output fallback. A digest comparison of the complete config

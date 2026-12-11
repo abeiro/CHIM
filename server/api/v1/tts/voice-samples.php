@@ -5,8 +5,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Lib\Logger;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

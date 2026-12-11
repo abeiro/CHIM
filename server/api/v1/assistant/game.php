@@ -17,15 +17,15 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\AssistantStore;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\AssistantManager\AssistantAudio;
-use Chevo\Managers\AssistantManager\AssistantRunner;
-use Chevo\Managers\AssistantManager\AssistantSettings;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\AssistantStore;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\AssistantManager\AssistantAudio;
+use Chim\Managers\AssistantManager\AssistantRunner;
+use Chim\Managers\AssistantManager\AssistantSettings;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 const ASSISTANT_GAME_MAX_BODY = 16384;

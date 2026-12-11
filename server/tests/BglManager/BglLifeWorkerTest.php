@@ -5,32 +5,32 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\BglLedger;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Managers\BglManager\BglEconomy;
-use Chevo\Managers\BglManager\BglGameState;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglMerchants;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Core\DbManager\Database;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\BglLife\BglLifeWorker;
-use Chevo\Workers\MemorySources\BglDiarySource;
-use Chevo\Workers\MemorySources\BglLetterSource;
-use Chevo\Workers\MemorySources\MemorySourcesWorker;
-use Chevo\Workers\WorkerLimits;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Managers\BglManager\BglEconomy;
+use Chim\Managers\BglManager\BglGameState;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglMerchants;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\MemorySources\BglDiarySource;
+use Chim\Workers\MemorySources\BglLetterSource;
+use Chim\Workers\MemorySources\MemorySourcesWorker;
+use Chim\Workers\WorkerLimits;
 use DateTimeImmutable;
 use DomainException;
 use InvalidArgumentException;
@@ -228,12 +228,12 @@ final class BglLifeWorkerTest extends TestCase
         $clock = 9 * self::HOUR;
         $db = $this->database->connection;
         $db->executeStatement('UPDATE core_playthrough SET companion_comment_session = ? WHERE playthrough_id = ?', [$session, self::PLAYTHROUGH]);
-        \Chevo\Core\DbManager\Dao\BglDAO::noteCourierCapability('2020-01-01T00:00:00+00:00');
+        \Chim\Core\DbManager\Dao\BglDAO::noteCourierCapability('2020-01-01T00:00:00+00:00');
         $this->database->addLocation($clock, 'Whiterun');
         $this->addPosition($this->lydia, $clock, true);
         $this->addPosition($this->farengar, $clock, true);
         $body = str_repeat("\u{1F4DC}", BglLifeWorker::MAX_LETTER_BODY);
-        $letter = \Chevo\Core\Entities\System\BglLetter::insert([
+        $letter = \Chim\Core\Entities\System\BglLetter::insert([
             'playthrough_id' => self::PLAYTHROUGH, 'gamets' => $clock, 'author_character_id' => $this->lydia,
             'recipient_character_id' => null, 'title' => 'Courier fixture', 'body' => $body, 'run_id' => null,
         ]);
@@ -270,15 +270,15 @@ final class BglLifeWorkerTest extends TestCase
         $stale = '33333333-3333-4333-8333-333333333333';
         $db = $this->database->connection;
         $db->executeStatement('UPDATE core_playthrough SET companion_comment_session = ? WHERE playthrough_id = ?', [$session, self::PLAYTHROUGH]);
-        \Chevo\Core\DbManager\Dao\BglDAO::noteCourierCapability('2020-01-01T00:00:00+00:00');
-        $letter = \Chevo\Core\Entities\System\BglLetter::insert([
+        \Chim\Core\DbManager\Dao\BglDAO::noteCourierCapability('2020-01-01T00:00:00+00:00');
+        $letter = \Chim\Core\Entities\System\BglLetter::insert([
             'playthrough_id' => self::PLAYTHROUGH, 'gamets' => 1000, 'author_character_id' => $this->lydia,
             'recipient_character_id' => null, 'title' => 'Fixture letter', 'body' => 'A disposable letter.', 'run_id' => null,
         ]);
         $ack = static fn (string $load, int $gamets, string $state): bool =>
-            \Chevo\Core\DbManager\Dao\BglDAO::acknowledgeCourier(self::PLAYTHROUGH, $load, $letter, $gamets, $state);
+            \Chim\Core\DbManager\Dao\BglDAO::acknowledgeCourier(self::PLAYTHROUGH, $load, $letter, $gamets, $state);
         $work = static fn (string $load, int $gamets): array =>
-            \Chevo\Core\DbManager\Dao\BglDAO::courierWork(self::PLAYTHROUGH, $load, $gamets, 5);
+            \Chim\Core\DbManager\Dao\BglDAO::courierWork(self::PLAYTHROUGH, $load, $gamets, 5);
         self::assertSame([], $work($stale, 1100));
         self::assertSame([], $work($session, 999));
         self::assertSame([['id' => $letter, 'author_character_id' => $this->lydia, 'title' => 'Fixture letter', 'body' => 'A disposable letter.', 'queued' => false]], $work($session, 1000));
@@ -291,10 +291,10 @@ final class BglLifeWorkerTest extends TestCase
         self::assertSame('stored', $db->fetchOne('SELECT delivery FROM core_bgl_letter WHERE id = ?', [$letter]));
         $journal = BglManager::createDefault();
         self::assertSame('delivered', $journal->journal(self::PLAYTHROUGH, $this->lydia, 5)[0]['courier_state']);
-        \Chevo\Core\DbManager\Dao\PlaythroughDAO::restoreLoad(self::PLAYTHROUGH, 1200, null, $stale);
+        \Chim\Core\DbManager\Dao\PlaythroughDAO::restoreLoad(self::PLAYTHROUGH, 1200, null, $stale);
         self::assertSame(['queued'], $db->fetchFirstColumn('SELECT state FROM core_bgl_letter_courier_receipt WHERE letter_id = ?', [$letter]));
         self::assertSame('Fixture letter', $db->fetchOne('SELECT title FROM core_bgl_letter WHERE id = ?', [$letter]));
-        $second = \Chevo\Core\Entities\System\BglLetter::insert([
+        $second = \Chim\Core\Entities\System\BglLetter::insert([
             'playthrough_id' => self::PLAYTHROUGH, 'gamets' => 1050, 'author_character_id' => $this->lydia,
             'recipient_character_id' => null, 'title' => 'Second fixture letter', 'body' => 'Still stored.', 'run_id' => null,
         ]);
@@ -361,12 +361,12 @@ final class BglLifeWorkerTest extends TestCase
         );
         $worker->run(new WorkerLimits(1, 60));
         self::assertSame([], $calls);
-        $old = \Chevo\Core\Entities\System\BglLetter::insert([
+        $old = \Chim\Core\Entities\System\BglLetter::insert([
             'playthrough_id' => self::PLAYTHROUGH, 'gamets' => $clock, 'author_character_id' => $this->lydia,
             'recipient_character_id' => null, 'title' => 'Old letter', 'body' => 'Written earlier.', 'run_id' => null,
         ]);
         $db->executeStatement("UPDATE core_bgl_letter SET created_at = '2019-01-01T00:00:00+00' WHERE id = ?", [$old]);
-        $live = \Chevo\Core\Entities\System\BglLetter::insert([
+        $live = \Chim\Core\Entities\System\BglLetter::insert([
             'playthrough_id' => self::PLAYTHROUGH, 'gamets' => $clock, 'author_character_id' => $this->lydia,
             'recipient_character_id' => null, 'title' => 'New letter', 'body' => 'Written after.', 'run_id' => null,
         ]);
@@ -415,7 +415,7 @@ final class BglLifeWorkerTest extends TestCase
         $mode = 'queue-observed';
         $worker->run(new WorkerLimits(1, 60));
         self::assertCount(5, $calls);
-        self::assertTrue(\Chevo\Core\DbManager\Dao\BglDAO::acknowledgeCourier(self::PLAYTHROUGH, $session, $old, $clock, 'queued'));
+        self::assertTrue(\Chim\Core\DbManager\Dao\BglDAO::acknowledgeCourier(self::PLAYTHROUGH, $session, $old, $clock, 'queued'));
         $mode = 'queue';
         $calls = [];
         $worker->run(new WorkerLimits(1, 60));
@@ -437,7 +437,7 @@ final class BglLifeWorkerTest extends TestCase
         $clock = 9 * self::HOUR;
         $db = $this->database->connection;
         $db->executeStatement('UPDATE core_playthrough SET companion_comment_session = ? WHERE playthrough_id = ?', [$session, self::PLAYTHROUGH]);
-        (new \Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize(
+        (new \Chim\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable()
         );
         foreach ([$this->lydia => '000A2C94', $this->farengar => '0001A67E'] as $id => $ref) {
@@ -446,7 +446,7 @@ final class BglLifeWorkerTest extends TestCase
         }
         $this->setNpc($this->lydia, ['bgl.encounter.loot' => true]);
         $this->database->addLocation($clock, 'Whiterun');
-        $ledger = new \Chevo\Core\DbManager\Dao\BglEncounterDAO($db);
+        $ledger = new \Chim\Core\DbManager\Dao\BglEncounterDAO($db);
         $actors = [
             ['character_id' => $this->lydia, 'side' => 'aggressor', 'intended_outcome' => 'unhurt'],
             ['character_id' => $this->farengar, 'side' => 'defender', 'intended_outcome' => 'incapacitated'],
@@ -507,7 +507,7 @@ final class BglLifeWorkerTest extends TestCase
         $clock = 9 * self::HOUR;
         $db = $this->database->connection;
         $db->executeStatement('UPDATE core_playthrough SET companion_comment_session = ? WHERE playthrough_id = ?', [$session, self::PLAYTHROUGH]);
-        (new \Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize(
+        (new \Chim\Managers\ReferenceResolver\LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable()
         );
         foreach ([$this->lydia => '000A2C94', $this->farengar => '0001A67E'] as $id => $ref) {
@@ -1386,7 +1386,7 @@ final class BglLifeWorkerTest extends TestCase
     {
         $page = [
             'HTTP_HOST' => 'localhost',
-            'HTTP_X_CHEVO_REQUEST' => 'bgl-letter',
+            'HTTP_X_CHIM_REQUEST' => 'bgl-letter',
             'CONTENT_TYPE' => 'application/json',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
             'HTTP_ORIGIN' => 'http://localhost',
@@ -1404,7 +1404,7 @@ final class BglLifeWorkerTest extends TestCase
         self::assertStringContainsString('Use POST.', $get['output']);
 
         $unmarked = $marked;
-        unset($unmarked['HTTP_X_CHEVO_REQUEST']);
+        unset($unmarked['HTTP_X_CHIM_REQUEST']);
         $forbidden = $this->dispatchLetter($unmarked, $body, false, []);
         self::assertFalse($forbidden['host_built']);
         self::assertSame(403, $forbidden['status']);
@@ -1682,7 +1682,7 @@ final class BglLifeWorkerTest extends TestCase
         if ($useSchema) {
             $searchPath = (string) $this->database->connection->fetchOne('SHOW search_path');
             $schema = trim(explode(',', $searchPath)[0], " \t\"");
-            self::assertSame(1, preg_match('/\Achevo_test_[a-f0-9]+\z/', $schema));
+            self::assertSame(1, preg_match('/\Achim_test_[a-f0-9]+\z/', $schema));
             $parameters = PostgresTestSchema::connectionParameters();
         }
         $root = dirname(__DIR__, 2);
@@ -1693,7 +1693,7 @@ final class BglLifeWorkerTest extends TestCase
             foreach ($autoload as $prefix => $directory) {
                 $loader->setPsr4($prefix, $root . '/' . $directory);
             }
-            \Chevo\Core\DbManager\Database::registerTypes();
+            \Chim\Core\DbManager\Database::registerTypes();
             $configuration = \Doctrine\ORM\ORMSetup::createAttributeMetadataConfiguration([$root . '/core/entities/base'], true);
             $configuration->enableNativeLazyObjects(true);
             if (is_string($schema)) {
@@ -1705,14 +1705,14 @@ final class BglLifeWorkerTest extends TestCase
                 $entityManager = new \Doctrine\ORM\EntityManager($connection, $configuration);
                 (new \Doctrine\ORM\Tools\SchemaTool($entityManager))->createSchema($entityManager->getMetadataFactory()->getAllMetadata());
             }
-            \Chevo\Core\DbManager\Database::bootWith($entityManager);
+            \Chim\Core\DbManager\Database::bootWith($entityManager);
             $_SERVER = $server;
             $_GET = $query;
-            \Chevo\Lib\RequestBody::replace($body);
+            \Chim\Lib\RequestBody::replace($body);
             ob_start();
             require $root . '/api/index.php';
             $output = (string) ob_get_clean();
-            $host = new \ReflectionProperty(\Chevo\Managers\PluginManager\PluginHost::class, 'shared');
+            $host = new \ReflectionProperty(\Chim\Managers\PluginManager\PluginHost::class, 'shared');
             echo json_encode(['status' => http_response_code(), 'output' => $output, 'host_built' => $host->getValue() !== null]);
             PHP;
 

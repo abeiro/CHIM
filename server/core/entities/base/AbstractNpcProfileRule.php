@@ -3,7 +3,7 @@
 /** Maps the rules used to choose a profile when registering a new NPC. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
 use Doctrine\ORM\Mapping as ORM;
 

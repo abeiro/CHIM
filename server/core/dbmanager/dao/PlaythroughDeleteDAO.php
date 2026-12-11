@@ -20,9 +20,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Database;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 use RuntimeException;
@@ -255,7 +255,7 @@ final class PlaythroughDeleteDAO
         return self::connection()->transactional(static function (Connection $connection) use ($playthroughId, $confirm, $remoteAddress): array {
             $connection->executeStatement("SET LOCAL lock_timeout = '" . self::LOCK_TIMEOUT . "'");
             // No timeline branch is open here: the archive triggers must not copy the deleted rows anywhere.
-            $connection->fetchOne("SELECT set_config('chevo.timeline_branch', '', true)");
+            $connection->fetchOne("SELECT set_config('chim.timeline_branch', '', true)");
             if ($connection->fetchOne('SELECT control_revision FROM core_timeline_control WHERE control_id = 1 FOR UPDATE') === false) {
                 throw new RuntimeException('The core_timeline_control row is missing; run the database migrations first.');
             }

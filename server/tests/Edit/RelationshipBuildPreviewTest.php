@@ -6,16 +6,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
-use Chevo\Managers\Relationships\RelationshipBuildPreview;
-use Chevo\Managers\Relationships\RelationshipBuildRefused;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Managers\Relationships\RelationshipBuildPreview;
+use Chim\Managers\Relationships\RelationshipBuildRefused;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -62,7 +62,7 @@ final class RelationshipBuildPreviewTest extends TestCase
 
         self::assertSame('invalid_origin', RelationshipBuildPreview::originRefusal([]));
         self::assertNull(RelationshipBuildPreview::originRefusal([
-            'HTTP_X_CHEVO_REQUEST' => RelationshipBuildPreview::MARKER,
+            'HTTP_X_CHIM_REQUEST' => RelationshipBuildPreview::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_HOST' => 'localhost',
             'HTTP_ORIGIN' => 'http://localhost',
@@ -139,7 +139,7 @@ final class RelationshipBuildPreviewTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $db = $schema->connection;
         $editor = new EntityEditor(Database::getEntityManager());

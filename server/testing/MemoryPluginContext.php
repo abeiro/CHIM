@@ -3,23 +3,23 @@
 /**
  * The PluginContext a plugin gets inside PluginTestCase: settings, stores and NPC data in memory.
  *
- * It follows the real context's rules for settings and sizes, so a test fails where chevo
- * would. Services that need chevo's database or a running game (database, game, tts) come from the test
- * through PluginTestCase::useService(), usually as PHPUnit stubs; core() and llm() need a real chevo
+ * It follows the real context's rules for settings and sizes, so a test fails where chim
+ * would. Services that need chim's database or a running game (database, game, tts) come from the test
+ * through PluginTestCase::useService(), usually as PHPUnit stubs; core() and llm() need a real chim
  * and throw here. Log lines are kept for the test to read.
  */
 declare(strict_types=1);
 
-namespace Chevo\Testing;
+namespace Chim\Testing;
 
-use Chevo\Managers\PluginManager\Api\Core\CoreService;
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginDatabase;
-use Chevo\Managers\PluginManager\Api\PluginStore;
-use Chevo\Managers\PluginManager\Api\GameService;
-use Chevo\Managers\PluginManager\Api\LlmService;
-use Chevo\Managers\PluginManager\Api\TtsService;
-use Chevo\Managers\PluginManager\HostStore;
+use Chim\Managers\PluginManager\Api\Core\CoreService;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginDatabase;
+use Chim\Managers\PluginManager\Api\PluginStore;
+use Chim\Managers\PluginManager\Api\GameService;
+use Chim\Managers\PluginManager\Api\LlmService;
+use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Managers\PluginManager\HostStore;
 use InvalidArgumentException;
 use LogicException;
 
@@ -75,7 +75,7 @@ final class MemoryPluginContext implements PluginContext
     }
 
     /**
-     * Returns a declared setting; an undeclared name throws as it does in chevo.
+     * Returns a declared setting; an undeclared name throws as it does in chim.
      */
     public function setting(string $name): mixed
     {
@@ -87,7 +87,7 @@ final class MemoryPluginContext implements PluginContext
     }
 
     /**
-     * Keeps the log line for the test instead of writing chevo's log.
+     * Keeps the log line for the test instead of writing chim's log.
      */
     public function log(int $level, string $message): void
     {
@@ -148,23 +148,23 @@ final class MemoryPluginContext implements PluginContext
     }
 
     /**
-     * Always throws: core data needs a real chevo database.
+     * Always throws: core data needs a real chim database.
      *
      * @throws LogicException
      */
     public function core(): CoreService
     {
-        throw new LogicException('core() needs chevo\'s database; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
+        throw new LogicException('core() needs chim\'s database; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
     }
 
     /**
-     * Always throws: LLM calls need a real chevo.
+     * Always throws: LLM calls need a real chim.
      *
      * @throws LogicException
      */
     public function llm(): LlmService
     {
-        throw new LogicException('llm() needs a real chevo; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
+        throw new LogicException('llm() needs a real chim; PluginTestCase has none. Test the code around it, or link the plugin in dev mode.');
     }
 
     /**

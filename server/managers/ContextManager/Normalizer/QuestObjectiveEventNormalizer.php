@@ -14,12 +14,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager\Normalizer;
+namespace Chim\Managers\ContextManager\Normalizer;
 
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\QuestProgressText;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\QuestProgressText;
 use InvalidArgumentException;
 
 final class QuestObjectiveEventNormalizer implements ContextEventNormalizer

@@ -261,7 +261,7 @@ Guards, in order:
 1. `POST` only. Anything else is `405 {"error":"method_not_allowed"}` with
    header `Allow: POST`.
 2. `LocalAccess`, or `403 {"error":"forbidden"}`.
-3. Same-origin JSON with header `X-Chevo-Request: npc-bgl-position-refresh`,
+3. Same-origin JSON with header `X-Chim-Request: npc-bgl-position-refresh`,
    or `403 {"error":"invalid_origin"}`.
 4. No query string, and a declared body of at most 256 bytes, or
    `400 {"error":"bad_request"}` before the body is read. The body above is
@@ -410,7 +410,7 @@ NPC that ran 6 times in 2 real minutes waits.
 Run now: `{"character_id": N}` queues a `manual_run` task in `core_bgl_task`.
 The next `bgl-life` pass runs that NPC first, ignoring the period and the
 player's presence. A second request while one is pending answers the same
-task. Only for the UI: `X-Chevo-Request: bgl-run` from a page of this server
+task. Only for the UI: `X-Chim-Request: bgl-run` from a page of this server
 (SameOriginRequest). Like the edit API, neither route needs a login, so the UI
 also works through the WSL address.
 
@@ -420,7 +420,7 @@ also works through the WSL address.
 
 ### `POST /api/v1/bgl/letter`
 
-The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the same journal read that enabled Send Letter. Only a daily companion whose own `bgl.letters` is on may request one. That setting is NPC scope only and on when unset. The worker stores the letter for the player and closes the task with `args.letter_id` and `args.run_id` in the same transaction. A duplicate request returns the pending task. Run now stays separate. If Send Letters is turned off after the model answers and before publish, the letter is not stored and the letter task is cancelled; a Run now in that same pass still finishes. The route requires local access and `X-Chevo-Request: bgl-letter`, before plugins. It accepts no query string and a JSON body of at most 256 bytes. Letters remain `delivery` `stored`. Storing one does not send it.
+The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the same journal read that enabled Send Letter. Only a daily companion whose own `bgl.letters` is on may request one. That setting is NPC scope only and on when unset. The worker stores the letter for the player and closes the task with `args.letter_id` and `args.run_id` in the same transaction. A duplicate request returns the pending task. Run now stays separate. If Send Letters is turned off after the model answers and before publish, the letter is not stored and the letter task is cancelled; a Run now in that same pass still finishes. The route requires local access and `X-Chim-Request: bgl-letter`, before plugins. It accepts no query string and a JSON body of at most 256 bytes. Letters remain `delivery` `stored`. Storing one does not send it.
 
 `workers/BglLife/BglLifeWorker.php` (`resumeCourier`) may then ask the game to carry one letter per pass, method `bgl.letter.queue` (allowed in `bin/notify-server.php`, `RPC_METHODS`). The author must have `bgl.enabled` and `bgl.letters` on. `bgl.llm_enabled` off is checked before a new handoff, and that letter stays stored with no new receipt; a letter that already has a `queued` receipt in the active load is still reconciled. The first pass writes `bgl.letter.courier_capability_at` into `core_config_setting`. That key is not a setting in `ConfigManager::SETTINGS` and is not edited by hand. A letter whose `created_at` is earlier stays stored and is not newly dispatched. One that already has a queued receipt is still reconciled. `core/dbmanager/dao/BglDAO.php` (`acknowledgeCourier`) inserts with `ON CONFLICT (letter_id, state) DO NOTHING`, so a repeated confirmation does not add a second receipt. `core/dbmanager/dao/PlaythroughDAO.php` (`discardEventsAfter`) deletes `core_bgl_letter_courier_receipt` rows with `gamets` after the loaded save and leaves the letter. A receipt removed that way is not created again for a letter from before courier capability.
 
@@ -441,7 +441,7 @@ wait for the courier, and `bgl.courier.daily_limit` caps one game day. The
 letter is a `core_bgl_letter` row with `author_character_id` null, the NPC as
 recipient, the fee of that moment (`fee`), and the title "A letter from
 <player> to <NPC> (<date>)", with " 2", " 3"... when the playthrough has it
-already. The route requires local access and `X-Chevo-Request:
+already. The route requires local access and `X-Chim-Request:
 bgl-letter-write`, before plugins, accepts no query string and a body of at
 most 16 KiB, and wakes the `bgl-letters` worker.
 
@@ -503,7 +503,7 @@ answer leaves it pending for the next run. Like every task it follows saves
 and loads. The overview has `inception` (the pending text or null) and the
 journal lists inceptions as kind `inception` with their `status` (`pending`,
 `done`, or `cancelled` when a newer one replaced it). Only for the UI:
-`X-Chevo-Request: bgl-inception` from a page of this server.
+`X-Chim-Request: bgl-inception` from a page of this server.
 
 - `202 {"type": "bgl.inception.queued", "inception_id": 9, "task_id": 7}`
 - `400` malformed, or a thought that is empty or too long; `403` not sent from a page of this server
@@ -556,7 +556,7 @@ now with `bgl.position.get` (in batches of 20, as `bgl-track` does,
 `BglTrackWorker::refreshAll()`), due or not, and stores the answer like the
 worker's. Drive mode is not settled here. An NPC the game sends nothing for is
 listed in `missing`, keeps its older position and is not marked failed. Body
-`{}`. Only for the UI: `X-Chevo-Request: bgl-refresh` from a page of this
+`{}`. Only for the UI: `X-Chim-Request: bgl-refresh` from a page of this
 server.
 
 - `200 {"type": "bgl.refresh.done", "asked": 3, "stored": 2, "missing": [213]}`
@@ -573,10 +573,10 @@ is a map with a side panel. `ui/assets/roleplay-bgl-map.js` draws the map;
 `GET /bgl/journal` and fills the panel. The header bar carries the roster count by state and
 **Refresh positions** (`POST /api/v1/bgl/refresh`, then the pins move).
 
-- **Map.** chevo ships no map image. The ground is the land the catalogued
+- **Map.** chim ships no map image. The ground is the land the catalogued
   places cover, tinted by hold, with hold borders halfway between places of
   different holds. Where terrain tiles were imported (below), the player's own
-  hill-shaded terrain lies under the tints. Every place has an icon of chevo's
+  hill-shaded terrain lies under the tints. Every place has an icon of chim's
   own (`KINDS` in `roleplay-bgl-map.js`): 27 kinds picked from its catalog
   tags, most specific first (an inn before a house), coloured by family
   (settled, sacred, military, work, hostile, dungeon, Dwarven, dragon, water,
@@ -1043,7 +1043,7 @@ Debug commands for a driven NPC, shown on the roster as **Re-send** and
 **Release** next to Run now: `{"character_id": N, "operation": "resend"}` sends
 the NPC's travel or stay to the game again (the DLL re-evaluates its package),
 and `"operation": "release"` frees its slot and writes a `release` row (reason
-`manual`). Only for the UI: `X-Chevo-Request: bgl-drive` from a page of this
+`manual`). Only for the UI: `X-Chim-Request: bgl-drive` from a page of this
 server.
 
 - `200 {"type": "bgl.drive.done", "done": "resent"|"released", "state": {...}|null}`

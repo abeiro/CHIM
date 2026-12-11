@@ -35,10 +35,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Managers\OghmaManager\OghmaImporter;
-use Chevo\Managers\OghmaManager\OghmaUpdateRules;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Managers\OghmaManager\OghmaImporter;
+use Chim\Managers\OghmaManager\OghmaUpdateRules;
 
 require __DIR__ . '/../vendor/autoload.php';
 

@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\MemoryManager;
+namespace Chim\Tests\MemoryManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\MemoryManager\DialogueIntent;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\MemoryManager\MemoryRecallQuery;
-use Chevo\Tests\Workers\Support\FakeMiniMe;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Memory;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Tests\Workers\Support\FakeMiniMe;
+use Chim\Tests\Workers\Support\WorkerDatabase;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
@@ -49,7 +49,7 @@ final class MemoryManagerTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         if (!$this->database->hasMemorySearch) {
             $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');

@@ -50,7 +50,7 @@ Four extracted/static PHP groups passed:
 The manager constructor, archive extraction, upload, activation, rollback and
 migrations were never invoked. No real database operation, file/configuration
 mutation, service or provider request ran. External
-`chevo-web-extension-admin-contract` retains four pinned hashes and
+`chim-web-extension-admin-contract` retains four pinned hashes and
 `pure-results.json`. Path normalization alone is not full archive/install security
 or recovery proof. Independent review and native/browser acceptance remain open.
 Documentation only; no merge or deployment.

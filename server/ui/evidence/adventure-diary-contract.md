@@ -64,7 +64,7 @@ timeline, memory, narrator and TTS ownership; no entry or audio is generated.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-adventure-diary-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-adventure-diary-contract` in CHIM.
 Three pure existing-clock checks verify epoch, month and year boundaries.
 Nine GET-only root/nested checks confirm native observation storage and absent
 Adventure/Diary edit entities/routes. No private content is retained.

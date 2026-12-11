@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;

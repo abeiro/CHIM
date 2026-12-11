@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
 final class LLMResponse
 {

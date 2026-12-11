@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts;
+namespace Chim\Drivers\Tts;
 
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Exception\TTSUnsupportedOperationException;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Exception\TTSUnsupportedOperationException;
 
 interface TTSDriverInterface
 {

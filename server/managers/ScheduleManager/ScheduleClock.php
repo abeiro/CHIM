@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ScheduleManager;
+namespace Chim\Managers\ScheduleManager;
 
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 
 final class ScheduleClock

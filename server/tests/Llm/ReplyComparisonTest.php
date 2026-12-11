@@ -7,17 +7,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\System\DialogueResponses;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Logging\LlmRequestReplayer;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReplyReview\ReplyReview;
-use Chevo\Tests\Llm\Support\FakeTransport;
-use Chevo\Tests\Llm\Support\ReplyLogFixture;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\System\DialogueResponses;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Logging\LlmRequestReplayer;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReplyReview\ReplyReview;
+use Chim\Tests\Llm\Support\FakeTransport;
+use Chim\Tests\Llm\Support\ReplyLogFixture;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;

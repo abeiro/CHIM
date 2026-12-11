@@ -1,10 +1,10 @@
-# Plan: more context events for the CHEVO server
+# Plan: more context events for the CHIM server
 
 Status: group 1 implemented 2026-10-28 in `features/context/ActionEvents` (builds; not tested in game). Proposal written 2026-10-28. Source: the old plugin's `Plugin.cpp` (`C:\WorkSpace\HerikaAI\CHIM\CHIM\Plugin`),
 which listens to 30 game events and sends them as text lines (`death|ts|gamets|...`). The new plugin
 sends them as `POST /api/v1/context/event` with the ContextManager contract.
 
-**Server check (2026-10-28, CHEVO `managers/ContextManager/`):** `action` is free text (no list); only
+**Server check (2026-10-28, CHIM `managers/ContextManager/`):** `action` is free text (no list); only
 `payload.action` is validated, the rest of the payload is stored as is and returned raw in `recent_events`
 for the PromptManager, so `description` and other fields are still worth sending. `npc.action` needs a
 `characters_present` entry with role `actor`; `player.action` needs no role. Roles must match
@@ -202,5 +202,5 @@ reported again. Without the player update hook only the raising is sent.
 
 ## Answered questions
 
-1. Server code: CHEVO on absws, `/var/www/html/chevo/managers/ContextManager/` (read by a session there).
+1. Server code: CHIM on absws, `/var/www/html/chim/managers/ContextManager/` (read by a session there).
 2. Action names: free text, so lowercase `snake_case` names are fine.

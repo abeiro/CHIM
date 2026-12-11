@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Read-only Action Catalog for the configuration UI: every action chevo can describe to the model, who owns it,
+ * Read-only Action Catalog for the configuration UI: every action chim can describe to the model, who owns it,
  * and why a given dialogue turn may or may not offer it.
  *
  * Built-in definitions are read from the classes that write them into the prompt, so the catalog never keeps its
@@ -11,15 +11,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginState;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginState;
 use Closure;
 use Throwable;
 
@@ -1295,7 +1295,7 @@ final class ActionCatalog
             'gates' => [
                 'Offered on the player\'s ordinary direct line to a registered placed NPC that the game sent with "' . NpcTaskAction::CAPABILITY . '": 1, "' . DialogueActions::CAPABILITY . '": 1 and "' . ActionReceipt::CAPABILITY . '": 1. Not in Rechat, Director or Cheat Mode lines.',
                 $create
-                    ? 'Listed only while the NPC holds fewer than ' . \Chevo\Core\DbManager\Dao\NpcTaskDAO::MAX_ASSIGNED_PER_CHARACTER . ' assigned tasks and the playthrough fewer than ' . \Chevo\Core\DbManager\Dao\NpcTaskDAO::MAX_ASSIGNED_PER_PLAYTHROUGH . '.'
+                    ? 'Listed only while the NPC holds fewer than ' . \Chim\Core\DbManager\Dao\NpcTaskDAO::MAX_ASSIGNED_PER_CHARACTER . ' assigned tasks and the playthrough fewer than ' . \Chim\Core\DbManager\Dao\NpcTaskDAO::MAX_ASSIGNED_PER_PLAYTHROUGH . '.'
                     : 'Listed only while the NPC has an open reminder. Destinations, withdrawn or completed tasks and other NPCs\' tasks are never offered.',
                 'Nothing is written when the reply is chosen. The task is written only after the game confirms the published action with applied / ' . NpcTaskAction::REASON_CONFIRMED . ' while that line is still current, so a cancelled reply or a newer line writes nothing.',
                 'Profile locking does not block the write: tasks are their own rows.',

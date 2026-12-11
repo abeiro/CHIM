@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Response\BoredInstructionParser;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Response\BoredInstructionParser;
 use Closure;
 use Throwable;
 
@@ -83,7 +83,7 @@ final class NpcBoredInstruction
             );
             $answer = ($this->complete)($request);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('NpcBoredInstruction', 'Asking for a bored instruction', $exception);
+            \Chim\Lib\SoftFailure::log('NpcBoredInstruction', 'Asking for a bored instruction', $exception);
             return null;
         }
 

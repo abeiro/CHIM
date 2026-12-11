@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Managers\PluginManager\Api\PluginStore;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\PluginManager\Api\PluginStore;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

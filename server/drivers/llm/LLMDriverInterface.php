@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
-use Chevo\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\DriverException;
 
 interface LLMDriverInterface
 {

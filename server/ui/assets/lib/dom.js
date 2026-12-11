@@ -1,5 +1,5 @@
 /**
- * ChimUi.dom: HTML escaping and a small DOM builder shared by the chevo pages.
+ * ChimUi.dom: HTML escaping and a small DOM builder shared by the chim pages.
  * Classic script, no dependencies; the shells load it first of the ui/assets/lib files.
  */
 (() => {

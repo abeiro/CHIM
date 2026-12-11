@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ListenerManager;
+namespace Chim\Tests\ListenerManager;
 
-use Chevo\Managers\CharacterManager\PlayerRespeech;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ListenerManager\InlineNarration;
-use Chevo\Managers\ListenerManager\InlineNarrationAudio;
-use Chevo\Managers\ListenerManager\InlineNarrationReceipt;
-use Chevo\Managers\ListenerManager\Listener;
-use Chevo\Managers\ListenerManager\ReplyChunker;
-use Chevo\Managers\ListenerManager\ReplyLineLimits;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\PromptManager\PromptTemplateCatalog;
+use Chim\Managers\CharacterManager\PlayerRespeech;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\ListenerManager\InlineNarrationAudio;
+use Chim\Managers\ListenerManager\InlineNarrationReceipt;
+use Chim\Managers\ListenerManager\Listener;
+use Chim\Managers\ListenerManager\ReplyChunker;
+use Chim\Managers\ListenerManager\ReplyLineLimits;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\PromptManager\PromptTemplateCatalog;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

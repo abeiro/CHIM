@@ -25,11 +25,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Dao\MemoryDAO;
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Dao\MemoryDAO;
+use Chim\Core\DbManager\Database;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;

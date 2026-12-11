@@ -16,14 +16,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Workers\BglLife\BglLifeWorker;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Workers\BglLife\BglLifeWorker;
 use DomainException;
 use InvalidArgumentException;
 use JsonException;

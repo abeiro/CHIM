@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\Logging\LlmRequestReplayer;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\Logging\LlmRequestReplayer;
 
 require __DIR__ . '/../vendor/autoload.php';
 

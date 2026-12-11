@@ -6,7 +6,7 @@
  * Answered before the plugin host is built, so no request or response
  * filter sees it. Only a browser on this machine may use it (LocalAccess with
  * a web-server login ignored). The body is JSON from a page of this server
- * (SameOriginRequest, X-Chevo-Request: npc-info) and names exactly
+ * (SameOriginRequest, X-Chim-Request: npc-info) and names exactly
  * playthrough_id, session_id and character_id. No answer may be cached.
  * Nothing stored is returned as a measurement, and a playthrough that is not
  * the current load is inactive rather than answered from another load
@@ -23,10 +23,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ContextManager\NpcInfoRead;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ContextManager\NpcInfoRead;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);

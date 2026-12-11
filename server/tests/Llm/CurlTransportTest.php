@@ -5,17 +5,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\Drivers\OpenRouterJsonDriver;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Http\CurlTransport;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Llm\StreamState;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\Drivers\OpenRouterJsonDriver;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Http\CurlTransport;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\StreamState;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 

@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractNpcActor;
+use Chim\Core\Entities\Base\AbstractNpcActor;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -181,7 +181,7 @@ class NpcActorDAO
             return;
         }
         $connection->executeStatement(
-            "SELECT pg_advisory_xact_lock(hashtext('chevo.actor'), hashtext(CAST(:plugin AS text) || '/' || CAST(:refId AS text)))",
+            "SELECT pg_advisory_xact_lock(hashtext('chim.actor'), hashtext(CAST(:plugin AS text) || '/' || CAST(:refId AS text)))",
             ['plugin' => $plugin, 'refId' => $refId]
         );
     }

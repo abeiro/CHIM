@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionMetadata;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
@@ -24,7 +24,7 @@ final class ActionMetadataDAO
     public const ACCEPTED = 'accepted';
     public const REJECTED = 'rejected';
 
-    private const SCOPE = 'chevo.action_metadata';
+    private const SCOPE = 'chim.action_metadata';
 
     private static ?EntityManagerInterface $entityManager = null;
 

@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReferenceResolver;
+namespace Chim\Managers\ReferenceResolver;
 
-use Chevo\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcActor;
 
 final class ActorReferenceResolver implements ReferenceTypeResolver, RuntimeFormResolver
 {

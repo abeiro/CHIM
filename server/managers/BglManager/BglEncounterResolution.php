@@ -15,10 +15,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\DbManager\Dao\BglEncounterDAO;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Dao\BglEncounterDAO;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 final class BglEncounterResolution
 {

@@ -13,17 +13,17 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\PlayerVoiceFilter;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ListenerManager\InlineNarration;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\PlayerVoiceFilter;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -35,7 +35,7 @@ try {
 
     $input = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
     // Every later application log line of this request carries the game's request ID.
-    \Chevo\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
+    \Chim\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
     if (!is_array($input)) {
         throw new InvalidArgumentException('The request body must be a JSON object.');
     }

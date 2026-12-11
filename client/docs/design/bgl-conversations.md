@@ -1,9 +1,9 @@
 # Background Life conversations between NPCs (game side)
 
-CHEVO lets a Background Life NPC that is staying somewhere talk with someone near it, and writes a short
+CHIM lets a Background Life NPC that is staying somewhere talk with someone near it, and writes a short
 exchange when a roster NPC trades with a merchant. The game's part is to say who is near, and to register
 that person with CHIM so the conversation can reach its memories. The conversation itself, the prompt
-with both profiles, the cooldown per pair and where it is stored are on the server: CHEVO
+with both profiles, the cooldown per pair and where it is stored are on the server: CHIM
 `managers/BglManager/README.md`, section "Conversations".
 
 `src/features/bgl/BglNearbyRpc` answers two game calls, both on the game thread.

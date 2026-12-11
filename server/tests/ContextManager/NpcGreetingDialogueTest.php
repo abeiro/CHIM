@@ -7,26 +7,26 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Core\DbManager\Dao\NpcGreetingDAO;
-use Chevo\Lib\ServerBuild;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\NpcGreetingDialogue;
-use Chevo\Managers\ContextManager\SpeechConfirmation;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Tests\MessageHandler\Support\FakeMessageNotifier;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\NpcGreetingDAO;
+use Chim\Lib\ServerBuild;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\SpeechConfirmation;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Tests\MessageHandler\Support\FakeMessageNotifier;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -57,7 +57,7 @@ final class NpcGreetingDialogueTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize([['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable(self::START));
         Playthrough::recordSave(self::PLAYTHROUGH, 0, 50, self::SESSION);

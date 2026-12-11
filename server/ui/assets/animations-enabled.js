@@ -73,7 +73,7 @@
         try {
             response = await fetch(root.dataset.apiBase + '/gesture-variants/enabled', {
                 method: 'PATCH', cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'gesture-variants'},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'gesture-variants'},
                 body: JSON.stringify({key, enabled}),
             });
         } catch {

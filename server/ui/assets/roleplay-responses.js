@@ -4,11 +4,11 @@
     'use strict';
     if (window.ChimEditorRedirecting) return;
     const content = document.querySelector('#roleplay-content');
-    if (!window.ChevoRoleplayActivity) {
+    if (!window.ChimRoleplayActivity) {
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no responses were requested. Reload this page.</p>';
         return;
     }
-    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChevoRoleplayActivity;
+    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
     const limit = ['50','100','200'].includes(params.get('limit')) ? Number(params.get('limit')) : 50;
     const kinds = {prompt:'Prompt', response:'Response', http:'HTTP details'};
     // Only the three listed views exist; inherited names such as "__proto__" or "constructor" fall back to Response.
@@ -98,7 +98,7 @@
     };
 
     // Rating is optional page furniture: without its script the list still reads as before.
-    const ratings = window.ChevoReplyRatings ?? null;
+    const ratings = window.ChimReplyRatings ?? null;
     // A replay row carries this status instead of its original's dialogue request status.
     const dialogueStatus = status => status === 'not_sent' ? 'Not sent to the game (replay)' : status;
 

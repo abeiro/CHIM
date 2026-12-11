@@ -3,7 +3,7 @@
 /** Tracks native courier acknowledgments separately from the generated letter. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

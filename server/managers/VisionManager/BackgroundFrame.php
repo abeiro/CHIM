@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class BackgroundFrame

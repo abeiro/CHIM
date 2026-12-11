@@ -188,7 +188,7 @@ and skills from the game, and spells when that game sends them
 (`managers/ContextManager/NpcInfoRead.php`). It is
 answered before any plugin hook. Only a browser on this machine may use it
 (`LocalAccess` with a web-server login ignored, otherwise `403`). The body
-must be JSON from a page of this server (`X-Chevo-Request: npc-info`,
+must be JSON from a page of this server (`X-Chim-Request: npc-info`,
 otherwise `403 invalid_origin`) and must be exactly `playthrough_id`,
 `session_id` and `character_id`. Anything else, including a plugin, refid,
 rid or request id supplied by the browser, is `400`. The answer is never cached.

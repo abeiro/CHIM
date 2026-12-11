@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Http;
+namespace Chim\Drivers\Tts\Http;
 
 final class CurlTtsTransport implements TTSHttpTransportInterface
 {

@@ -41,7 +41,7 @@ Three extracted PHP groups passed using fake clock/files:
   stacked suffixes are not all removed in one call.
 
 No real status file, database row, actor observation or pipeline flag was read or
-changed. External `chevo-web-status-overlay-contract` retains three pinned source
+changed. External `chim-web-status-overlay-contract` retains three pinned source
 hashes and `pure-results.json`. Full producer/caller and concurrency validation
 remain open.
 

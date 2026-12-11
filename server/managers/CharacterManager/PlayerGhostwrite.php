@@ -12,25 +12,25 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ListenerManager\InlineNarration;
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceField;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use InvalidArgumentException;
 use Throwable;
 
@@ -127,7 +127,7 @@ final class PlayerGhostwrite
         try {
             $active = $activePlaythrough === null ? self::activePlaythrough() : $activePlaythrough();
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('PlayerGhostwrite', 'Reading the active playthrough', $exception);
+            \Chim\Lib\SoftFailure::log('PlayerGhostwrite', 'Reading the active playthrough', $exception);
             $active = null;
         }
         if ($active !== $input['playthrough_id']) {
@@ -140,7 +140,7 @@ final class PlayerGhostwrite
                 ? self::writeLine($instruction, $listenerName, $input, $listenerRid)
                 : $writeLine($instruction, $listenerName, $input, $listenerRid);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('PlayerGhostwrite', 'Writing the Auto Chat line', $exception);
+            \Chim\Lib\SoftFailure::log('PlayerGhostwrite', 'Writing the Auto Chat line', $exception);
             $line = null;
         }
         if (!is_string($line) || $line === '') {
@@ -221,7 +221,7 @@ final class PlayerGhostwrite
                 npcCharacterId: $npcId,
             ), playerWitnessed: true);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('PlayerGhostwrite', 'Reading recent dialogue', $exception);
+            \Chim\Lib\SoftFailure::log('PlayerGhostwrite', 'Reading recent dialogue', $exception);
             return [];
         }
         $text = [];

@@ -24,7 +24,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -1092,7 +1092,7 @@ final class BglEncounterDAO
         sort($ids);
         foreach ($ids as $characterId) {
             $this->connection->executeStatement(
-                "SELECT pg_advisory_xact_lock(hashtext('chevo.bgl_encounter'), :character)",
+                "SELECT pg_advisory_xact_lock(hashtext('chim.bgl_encounter'), :character)",
                 ['character' => $characterId],
                 ['character' => ParameterType::INTEGER]
             );

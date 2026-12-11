@@ -1,8 +1,8 @@
 # Server API
 
 The PHP API of a plugin's server half, plugin API 2.0. Classes live in
-`Chevo\Managers\PluginManager\Api`. For autocomplete, add a chevo checkout (or
-`\\wsl$\DwemerAI4Skyrim3\opt\chevo`) to your editor's include path.
+`Chim\Managers\PluginManager\Api`. For autocomplete, add a chim checkout (or
+`\\wsl$\DwemerAI4Skyrim3\opt\chim`) to your editor's include path.
 
 ## One way per job
 
@@ -180,7 +180,7 @@ $registrar->on(Hooks::PLUGIN_TURN_COMPLETED, static function (TurnCompletedEvent
 
 | `status` | Meaning |
 |---|---|
-| `spoken` | chevo wrote the line and handed it to the game |
+| `spoken` | chim wrote the line and handed it to the game |
 | `skipped` | No line: `busy`, `stale`, `unsupported`, the game's own reason, or your `skip()` reason |
 | `failed` | Taken but never written (`cancelled`, `no_line`, `no_reply`), or the game reports it never played |
 | `expired` | The game never asked for it within 120 seconds |
@@ -246,7 +246,7 @@ Speakers are character ids or `GameService::NARRATOR`.
 | `beginOverride(...)`, `endOverride($scopeId)` | [Below](#overrides) |
 
 Methods that return `bool` return false when the push was dropped (no game, or over the rate).
-`delay_seconds` (1 to 3,600) holds the push in chevo unless the game loads or disconnects first.
+`delay_seconds` (1 to 3,600) holds the push in chim unless the game loads or disconnects first.
 
 ## Overrides
 
@@ -272,12 +272,12 @@ in handlers, never in `register()`.
 |---|---|
 | `id()`, `version()` | From the manifest |
 | `setting($name)` | The saved value or the default. Throws for an undeclared name. Secret settings are readable here only. |
-| `log($level, $message)` | `Logger::ERROR`, `INFO` or `DEBUG`, under `Plugin:<id>` in chevo's log |
+| `log($level, $message)` | `Logger::ERROR`, `INFO` or `DEBUG`, under `Plugin:<id>` in chim's log |
 | `globalStore()` | Key/value store for every playthrough; loads do not change it |
 | `saveStore()` | Key/value store that follows saves |
 | `npcData($id)`, `setNpcData($id, $data)` | Per-NPC data that follows saves |
 | `database()` | Own tables |
-| `core()` | Read and write chevo's data ([below](#core-data)) |
+| `core()` | Read and write chim's data ([below](#core-data)) |
 | `game()` | Talk to the game ([above](#talk-to-the-game)) |
 | `llm()`, `tts()` | Model and voice calls ([below](#llm-and-tts)) |
 | `wakeWorker($name)` | Ask the supervisor to run one of your workers soon |
@@ -306,7 +306,7 @@ one transaction.
 - Ship a `.down.sql` for every migration if you want users to be able to go back to an older version.
 - Tables do not follow saves. Store `playthrough_id` and `gamets` in rows that depend on the game, and
   delete the rows a loaded save made untrue on `save.loaded`.
-- Read chevo's own data through `core()`, not SQL: core tables may change in any release.
+- Read chim's own data through `core()`, not SQL: core tables may change in any release.
 
 ### Core data
 
@@ -365,13 +365,13 @@ The manifest `page` opens a file in `web/`, served at `/ui/plugin/<id>/web/`. A 
 It may echo HTML, call `header()`, read `$_GET` and `$_POST`, or return a PSR-7 response. Other files
 are sent as they are.
 
-- With frame `shell` (default) print a fragment. chevo puts it inside its page shell, under the
+- With frame `shell` (default) print a fragment. chim puts it inside its page shell, under the
   page head with your title.
-- With frame `none` print the whole document. Print `$web->navBar()` for chevo's top bar.
+- With frame `none` print the whole document. Print `$web->navBar()` for chim's top bar.
 - **Settings form:** add
   `<section data-chim-settings data-api-base="<?= $h($web->apiBase) ?>"></section>` and
   `<script src="<?= $h($web->uiBase) ?>/assets/plugin-settings.js"></script>`. It lists your settings,
-  shows connector pickers and password fields, and saves through chevo.
+  shows connector pickers and password fields, and saves through chim.
 - Escape everything you print. The scaffold's `web/index.php` is a working starting point.
 
 ## Routes
@@ -379,7 +379,7 @@ are sent as they are.
 `$registrar->route('GET', 'notes/{id}', $handler)` answers `/api/v1/plugin/<id>/notes/12`. Methods:
 `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. The handler gets a `PluginRoute` (`method`, `path`,
 `parameters`, `body`, `query`, `json()`, `fromGame()`) and returns `new ApiResponse($status, $body)`.
-Routes use chevo's local API, which has no authentication.
+Routes use chim's local API, which has no authentication.
 
 Your own SKSE DLL calls its routes through CHIM's connection with `callRoute`
 ([game-api.md](game-api.md#c-api)). Then `fromGame()` is true and `$route->game` holds the load's
@@ -387,7 +387,7 @@ Your own SKSE DLL calls its routes through CHIM's connection with `callRoute`
 
 ## Workers
 
-A class implementing `Chevo\Workers\WorkerInterface` (`name()`, `description()`, `pendingUnits()`,
+A class implementing `Chim\Workers\WorkerInterface` (`name()`, `description()`, `pendingUnits()`,
 `run(WorkerLimits): WorkerReport`), registered with `$registrar->worker()` and named in the manifest
 `workers`. The supervisor runs it as `<id>:<name>`, and picks up new and removed workers without a
 restart. Its exceptions count as plugin failures.

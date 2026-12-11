@@ -32,7 +32,7 @@
  * connection: the TCP peer and the Host header are loopback, and no
  * forwarding header is present. A header the client sends cannot grant this.
  * A POST must also come from a page of this server (SameOriginRequest with
- * X-Chevo-Request: connector-test): same scheme, host and port as this
+ * X-Chim-Request: connector-test): same scheme, host and port as this
  * request, the path ignored. It must declare a body of at most 256 bytes.
  * Those checks run before the database is opened. One test runs at a time
  * per installation, under cache/connector-test.lock. The vision test also
@@ -55,13 +55,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\GlobalConnectorTest;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\GlobalConnectorTest;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

@@ -3,14 +3,14 @@
 /** Drives an explicit NPC destination task using native Travel and save-scoped completion. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\NpcTaskManager;
+namespace Chim\Managers\NpcTaskManager;
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\ScheduleBroker;
-use Chevo\Managers\ScheduleManager\ScheduleWorker;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
 
 final class DestinationTask

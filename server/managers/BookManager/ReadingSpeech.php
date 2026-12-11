@@ -3,20 +3,20 @@
 /** Builds the ordinary NPC speech payload for a reserved reading passage. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BookManager;
+namespace Chim\Managers\BookManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Lib\Logger;
-use Chevo\Managers\CharacterManager\NpcDialogueAudio;
-use Chevo\Managers\CharacterManager\PronunciationSpeaker;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Lib\Logger;
+use Chim\Managers\CharacterManager\NpcDialogueAudio;
+use Chim\Managers\CharacterManager\PronunciationSpeaker;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Throwable;
 
 final class ReadingSpeech

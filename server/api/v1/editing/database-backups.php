@@ -6,7 +6,7 @@
  * - GET  /edit/database-backups
  *        {"ready","reason","directory","schema_version","list_limit","keep_scheduled","upload_max_bytes",
  *         "backups":[{"id","readable","protected","kind","created_at","label","schema_version","migration_count",
- *                     "chevo_build","bytes","sha256","request_logs_included","playthroughs","row_counts",
+ *                     "chim_build","bytes","sha256","request_logs_included","playthroughs","row_counts",
  *                     "uploaded_at","source_kind"}]}
  *        Reads manifests only. A backup whose manifest cannot be read is listed with readable false.
  * - POST /edit/database-backups {"label","include_request_logs"} makes one verified backup: 201 {"backup"}.
@@ -14,20 +14,20 @@
  * - POST /edit/database-backups/{id}/protect {"protected": bool}. Retention skips and delete refuses a protected backup.
  * - POST /edit/database-backups/{id}/delete {"confirm": id}. 409 protected.
  * - POST /edit/database-backups/{id}/download-token {} → {"token","expires_in","filename"}, single use, 5 minutes.
- * - GET  /edit/database-backups/download/{token} streams {id}.chevo-backup (a tar of manifest.json and
+ * - GET  /edit/database-backups/download/{token} streams {id}.chim-backup (a tar of manifest.json and
  *        database.dump). A browser navigation cannot add the marker header, so this one route needs LocalAccess, a
  *        same-origin or absent Sec-Fetch-Site and the token instead. 404 when the token is unknown, used or expired.
  * - POST /edit/database-backups/uploads {"bytes"} → 201 {"upload_id","chunk_bytes"}.
  * - POST /edit/database-backups/uploads/{upload_id} {"offset","data": base64} → {"received"}; 409 offset_mismatch
  *        with the bytes received so far.
  * - POST /edit/database-backups/uploads/{upload_id}/finish {} checks the file and answers 201 {"backup"}, or 422
- *        {"error":"rejected","reason"} naming why it is not an acceptable chevo backup. Nothing is restored.
+ *        {"error":"rejected","reason"} naming why it is not an acceptable chim backup. Nothing is restored.
  * - POST /edit/database-backups/uploads/{upload_id}/cancel {}.
  * - POST /edit/database-backups/{id}/restore-preview {} → {"backup","schema": same|older|newer,
  *        "migrations_to_apply","restore_ready","preview_token","expires_in"}. No token for a newer backup or when the
  *        helper is not installed.
  * - POST /edit/database-backups/restore {"preview_token","confirm":"RESTORE"} → 202 {"job"}. The job is queued for
- *        bin/chevo-dbadmin (root, one sudoers rule). 409 preview_expired or job_running; 503 helper_missing.
+ *        bin/chim-dbadmin (root, one sudoers rule). 409 preview_expired or job_running; 503 helper_missing.
  * - GET  /edit/database-backups/jobs/{job_id} → {"job":{"job_id","action","target","requested_at","state":
  *        pending|running|succeeded|failed,"phase","message","kept_database","safety_backup_id",...}}.
  * - POST /edit/database-backups/jobs/{job_id}/cancel {} withdraws a job the helper has not started (409 job_started).
@@ -36,7 +36,7 @@
  * - POST /edit/database-backups/maintenance/check {} → {"report":{"database_bytes","public_bytes","catalog_bytes",
  *        "tables":[...top 10 by dead rows],"schemas":[leftover test/retired schemas],"checked_at"}}. Statistics only.
  * - POST /edit/database-backups/maintenance/vacuum_analyze {} and .../compact_catalog {} → {"result"}.
- * - POST /edit/database-backups/maintenance/drop_test_schemas {"schemas":[chevo_test_...],"confirm":"DROP"}.
+ * - POST /edit/database-backups/maintenance/drop_test_schemas {"schemas":[chim_test_...],"confirm":"DROP"}.
  *        Maintenance needs no backup folder and no helper; 409 maintenance_running while another action runs.
  * - POST /edit/database-backups/reset/preview {"include_logs": bool} → {"tables":{table: rows},"total","kept",
  *        "preview_token","expires_in"}. Counts only.
@@ -46,16 +46,16 @@
  * Every write answers 503 not_ready when the backup folder is missing or not writable.
  *
  * Checks run in this order, before any database work: LocalAccess and SameOriginRequest with
- * X-Chevo-Request: database-backups (403), then the path (404), the method (405 with Allow), and the query and body
+ * X-Chim-Request: database-backups (403), then the path (404), the method (405 with Allow), and the query and body
  * (400, or 413 over the route's limit: 2048 bytes, or about 4 MiB for an upload chunk).
  */
 declare(strict_types=1);
 
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\DatabaseBackups\BackupArchive;
-use Chevo\Managers\DatabaseBackups\BackupStore;
-use Chevo\Managers\DatabaseBackups\DatabaseBackupEditor;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\DatabaseBackups\BackupArchive;
+use Chim\Managers\DatabaseBackups\BackupStore;
+use Chim\Managers\DatabaseBackups\DatabaseBackupEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -139,7 +139,7 @@ function handleDatabaseBackupEdit(string $method, array $key): void
 }
 
 /**
- * Streams one backup as a .chevo-backup file for a single-use token.
+ * Streams one backup as a .chim-backup file for a single-use token.
  */
 function handleDatabaseBackupDownload(string $method, string $token): void
 {

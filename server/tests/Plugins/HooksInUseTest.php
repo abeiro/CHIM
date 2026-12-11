@@ -2,20 +2,20 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Tests\Plugins\Support\FixtureLog;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Tests\Plugins\Support\FixtureLog;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -34,7 +34,7 @@ final class HooksInUseTest extends TestCase
     {
         FixtureLog::reset();
         $this->failures = [];
-        $file = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $file = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
         PluginRegistry::build([(new ManifestReader())->read(self::FIXTURES . '/notes')], [], self::FIXTURES)->writeTo($file);
         $failures = new class ($this->failures) implements PluginFailures {
             /** @param list<string> $failures */

@@ -19,12 +19,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Managers\SaveState\SaveSignal;
-use Chevo\Managers\SaveState\SaveStateManager;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Managers\SaveState\SaveSignal;
+use Chim\Managers\SaveState\SaveStateManager;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

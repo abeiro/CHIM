@@ -30,7 +30,7 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\ConfigManager;
+namespace Chim\Managers\ConfigManager;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -39,7 +39,7 @@ use RuntimeException;
 
 final class SettingsMigration
 {
-    public const VERSION = 'chevo.settings-migration.v2';
+    public const VERSION = 'chim.settings-migration.v2';
 
     public const APPLIED = 'applied';
     public const ROLLED_BACK = 'rolled_back';
@@ -222,7 +222,7 @@ final class SettingsMigration
             }
             // The key lock ConfigSettingDAO::update() takes; worker captures and publications hold it shared (settingsFallbackProfileId()).
             $this->connection->executeStatement(
-                "SELECT pg_advisory_xact_lock(hashtext('chevo.config'), hashtext(CAST(? AS text)))",
+                "SELECT pg_advisory_xact_lock(hashtext('chim.config'), hashtext(CAST(? AS text)))",
                 [ConfigManager::SETTINGS_MIGRATION_KEY]
             );
             $tables = array_values(array_filter(self::LOCKED_TABLES, static fn (string $table): bool => $schema->tablesExist([$table])));

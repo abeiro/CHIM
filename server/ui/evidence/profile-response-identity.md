@@ -18,7 +18,7 @@ fault groups (wrong/missing IDs, missing/wrong core or connector values, retaine
 drafts, blocked retries, rejected initial identity); five existing inactive
 connector groups and 21 existing profile-sidebar scenarios passed. The positive
 core save still sends only changed fields. External evidence is in the task's
-`chevo-web-profile-response-identity` artifact directory.
+`chim-web-profile-response-identity` artifact directory.
 
 These are simulated DOM/API checks, not browser or native write proof. The
 Global Settings default-slot call site is inspected but has no new dedicated

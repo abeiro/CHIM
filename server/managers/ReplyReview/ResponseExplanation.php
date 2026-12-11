@@ -3,10 +3,10 @@
 /** Builds the request that examines a recorded prompt and its raw reply. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReplyReview;
+namespace Chim\Managers\ReplyReview;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\LLMRequest;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\LLMRequest;
 
 final class ResponseExplanation
 {

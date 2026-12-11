@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt\Drivers;
+namespace Chim\Drivers\Stt\Drivers;
 
-use Chevo\Drivers\Stt\Exception\STTException;
-use Chevo\Drivers\Stt\STTDriverInterface;
+use Chim\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\STTDriverInterface;
 use CURLStringFile;
 
 final class OpenAiTranscriptionDriver implements STTDriverInterface

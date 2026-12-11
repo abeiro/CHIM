@@ -8,25 +8,25 @@
  * badge revision the client read and raises it. Linking to a global key is an
  * explicit, previewed switch: all connectors using the badge must allow the
  * key's provider at its exact origin, and the link is written only through
- * DwemerDistro Core's bindChevoBadge on CHEVO's own connection. Switching
+ * DwemerDistro Core's bindChimBadge on CHIM's own connection. Switching
  * back to local is explicit too and uses the retained (or a new) local value.
  * Nothing here returns, logs or masks a secret: badges report only whether a
  * local value is present.
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ApiBadgeDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Lib\SharedKeyStore;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Core\DbManager\Dao\ApiBadgeDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Lib\SharedKeyStore;
+use Chim\Lib\SharedKeyUnavailableException;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 final class ApiKeyAdmin
 {
-    /** The X-Chevo-Request value every write must carry (SameOriginRequest). */
+    /** The X-Chim-Request value every write must carry (SameOriginRequest). */
     public const MARKER = 'api-keys';
     public const MAX_BODY_BYTES = 16384;
     public const LABEL_MAX = 128;
@@ -187,7 +187,7 @@ final class ApiKeyAdmin
             in_array($result['outcome'], self::INCOMPATIBLE, true)
                 => throw EditError::conflict('linked_key_incompatible: ' . $result['outcome'] . '. Nothing was saved.'),
             $result['outcome'] === 'not_prepared'
-                => throw EditError::unavailable('global_not_prepared: this CHEVO database is not enrolled with DwemerDistro. Nothing was saved.'),
+                => throw EditError::unavailable('global_not_prepared: this CHIM database is not enrolled with DwemerDistro. Nothing was saved.'),
             $result['outcome'] === 'unavailable'
                 => throw EditError::unavailable('global_unavailable: the global key store cannot be used now. Nothing was saved.'),
             // Core refuses before running the write when the connection is already in a transaction.

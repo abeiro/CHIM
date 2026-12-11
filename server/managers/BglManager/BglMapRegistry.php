@@ -4,7 +4,7 @@
  * Lists the maps the Background Life page can draw: one per map worldspace, from manifests or made up automatically.
  *
  * A manifest is one small JSON file per map, text only (never an image):
- * - shipped with chevo in data/maps/ (Skyrim and Solstheim), versioned;
+ * - shipped with chim in data/maps/ (Skyrim and Solstheim), versioned;
  * - added by a user or a mod in cache/bgl-map/maps/, which Git and updates leave alone. A user manifest with the
  *   id of a shipped one replaces it.
  * See data/maps/README.md for the fields. A map whose worldspace is not in the location catalog (its plugin is not
@@ -16,9 +16,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Location;
 use JsonException;
 
 final class BglMapRegistry
@@ -55,7 +55,7 @@ final class BglMapRegistry
     }
 
     /**
-     * The folder of the manifests shipped with chevo.
+     * The folder of the manifests shipped with chim.
      */
     public static function shippedDirectory(): string
     {

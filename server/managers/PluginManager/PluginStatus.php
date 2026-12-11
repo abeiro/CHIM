@@ -3,15 +3,15 @@
 /**
  * Turns a plugin row into the status the game reads (sync.md "States" and "Reasons").
  *
- * chevo keeps its own PluginState; the game sees a smaller set of wire
+ * chim keeps its own PluginState; the game sees a smaller set of wire
  * states, each with the code CHIM_API.GetPluginStatus returns, plus a
  * reason code and a short message for the player.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\Entities\System\Plugin;
+use Chim\Core\Entities\System\Plugin;
 
 final class PluginStatus
 {

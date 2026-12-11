@@ -6,10 +6,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ScheduleManager;
+namespace Chim\Tests\ScheduleManager;
 
-use Chevo\Managers\ScheduleManager\ScheduleClock;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

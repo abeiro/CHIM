@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TriggerManager;
+namespace Chim\Managers\TriggerManager;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Lib\SoftFailure;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Lib\SoftFailure;
 use Throwable;
 
 final class TriggerNarration

@@ -24,7 +24,7 @@ parameter forwarding, unknown-tab fallback, and queue lower clamps/truthiness.
 No redirect destination was dispatched. No clear/export, database operation,
 external script fetch, real storage access or browser automation ran.
 
-External `chevo-web-shared-support` retains nine pinned hashes, extracted code,
+External `chim-web-shared-support` retains nine pinned hashes, extracted code,
 `footer-results.json` and `redirect-results.json`. These are source/fixture
 claims, not browser behavior or full dependency acceptance. The authorized
 Codex fallback continues while the UI worker is unavailable. Independent review,

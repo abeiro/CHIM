@@ -5,13 +5,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Managers\InteractManager\InteractCompositions;
-use Chevo\Managers\InteractManager\InteractEffects;
-use Chevo\Managers\InteractManager\InteractPlugins;
-use Chevo\Managers\InteractManager\InteractPlanner;
-use Chevo\Managers\InteractManager\InteractRuns;
+use Chim\Managers\InteractManager\InteractCompositions;
+use Chim\Managers\InteractManager\InteractEffects;
+use Chim\Managers\InteractManager\InteractPlugins;
+use Chim\Managers\InteractManager\InteractPlanner;
+use Chim\Managers\InteractManager\InteractRuns;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

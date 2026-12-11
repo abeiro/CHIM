@@ -1,9 +1,9 @@
 /**
  * TTS connectors page: HerikaServer ui/core/tts_connectors.php (list cards with assignment counts, New/Import,
  * Save/Test/Export/Clone/Delete row, grouped Service select, URL and API Badge blocks that follow the service,
- * NPC Fallbacks and "<PROVIDER> Settings" groups) bound to chevo's /api/v1/edit/tts-connector records.
+ * NPC Fallbacks and "<PROVIDER> Settings" groups) bound to chim's /api/v1/edit/tts-connector records.
  *
- * Provider fields are the metadata keys chevo's own TTS drivers read (drivers/tts/PLAN.md); stored keys a driver
+ * Provider fields are the metadata keys chim's own TTS drivers read (drivers/tts/PLAN.md); stored keys a driver
  * does not read stay visible under "Other stored values" and are never dropped silently (voice_directories,
  * cache_revision and default_voice are kept but shown only in Advanced > Metadata JSON). Only changed columns are
  * PATCHed, record IDs never change, and API key values never reach the page. Test checks the saved configuration
@@ -47,7 +47,7 @@
     window.addEventListener('beforeunload',(event) => { if (dirty || pending || uncertain) event.preventDefault(); });
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
-    // Donor display names, provider titles and the Recommended/Others grouping, limited to chevo's drivers.
+    // Donor display names, provider titles and the Recommended/Others grouping, limited to chim's drivers.
     const names = {pockettts:'PocketTTS',chatterbox:'Chatterbox','xtts-fastapi':'XTTS',omnivoice:'OmniVoice',inworld:'Inworld',
         cartesia:'Cartesia',elevenlabs:'ElevenLabs',higgs:'Higgs TTS 3',deepgram:'Deepgram',mimic3:'Mimic3',
         '11labs':'ElevenLabs',openai:'OpenAI',kokoro:'Kokoro','piper-tts':'Piper TTS'};
@@ -69,7 +69,7 @@
         inworld:'The NPC voice is an Inworld voice ID.',cartesia:'The NPC voice is a Cartesia voice ID.',elevenlabs:'The NPC voice is an ElevenLabs voice ID.',
         'piper-tts':'The NPC voice names a voice the Piper server knows.',kokoro:'The NPC voice is a Kokoro voice such as af_sky (or a blend such as am_fenrir+am_onyx), or a Skyrim voice type the built-in map knows.'};
 
-    // Metadata keys each chevo driver reads. blank = the driver default, shown as the placeholder.
+    // Metadata keys each chim driver reads. blank = the driver default, shown as the placeholder.
     // Kept out of the form (not shown as fields or under Other stored values): voice sample folders, the audio cache
     // revision and the generic default voice. Existing values stay in metadata through form saves.
     const hiddenKeys = new Set(['voice_directories','cache_revision','default_voice']);
@@ -612,7 +612,7 @@
         // Run test, with the same Request / Result layout and status words as the LLM, STT and ITT tests. Nothing is
         // retried automatically. A save clears the audio, since it came from the settings saved before; leaving the
         // page aborts the request and frees the audio. API details (connector-workbench.js) show the JSON sent to
-        // chevo and its answer: a JSON failure as parsed, WAV audio only as its status, type and size.
+        // chim and its answer: a JSON failure as parsed, WAV audio only as its status, type and size.
         const testHost = form.querySelector('[data-tts-test]');
         if (testHost) {
             testHost.classList.add('cw-inline-test');
@@ -718,7 +718,7 @@
                     try {
                         response = await fetch(endpoint,{
                             method:'POST', cache:'no-store', signal:mine.signal,
-                            headers:{Accept:'audio/wav, application/json','Content-Type':'application/json','X-Chevo-Request':'voice-preview'},
+                            headers:{Accept:'audio/wav, application/json','Content-Type':'application/json','X-Chim-Request':'voice-preview'},
                             body:JSON.stringify(sent),
                         });
                     } catch (error) {

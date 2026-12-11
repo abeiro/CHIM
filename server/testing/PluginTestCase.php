@@ -3,13 +3,13 @@
 /**
  * A PHPUnit base class for plugin authors: loads one plugin folder and runs its handlers without a database.
  *
- * loadPlugin() reads the folder's plugin.json with chevo's own checks and registers the plugin on
+ * loadPlugin() reads the folder's plugin.json with chim's own checks and registers the plugin on
  * a real PluginHost, so a hook missing from "hooks", an undeclared route or a wrong return type fails
- * exactly as it would in chevo. The plugin's context lives in memory (MemoryPluginContext): settings,
+ * exactly as it would in chim. The plugin's context lives in memory (MemoryPluginContext): settings,
  * the two stores and NPC data work as they are; database(), game() and tts() use test doubles given with
  * useService(). The payload builders fill the fields a handler rarely cares about.
  *
- * Differences from a running chevo: cooldowns of manifest actions are not applied (they need the database),
+ * Differences from a running chim: cooldowns of manifest actions are not applied (they need the database),
  * deferred events are handed over at once with deliver(), and saves do not cut the save-aware store.
  *
  *     final class MyModTest extends PluginTestCase {
@@ -22,29 +22,29 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Testing;
+namespace Chim\Testing;
 
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
 
-use Chevo\Managers\PluginManager\Api\Payload\ActionCompletedPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ApiResponse;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\ActionCompletedPayload;
+use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 
-use Chevo\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\SaveEvent;
-use Chevo\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
-use Chevo\Managers\PluginManager\Api\TurnKind;
-use Chevo\Managers\PluginManager\DeliveryOutcome;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DeliveryOutcome;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Closure;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -89,7 +89,7 @@ abstract class PluginTestCase extends TestCase
     }
 
     /**
-     * Reads a plugin folder with chevo's manifest checks and loads it on a fresh host, with optional setting values.
+     * Reads a plugin folder with chim's manifest checks and loads it on a fresh host, with optional setting values.
      *
      * The folder is the plugin folder itself (the one holding plugin.json, named after the id). Values in
      * $settings must be declared settings of the right type; the others keep their defaults.
@@ -107,7 +107,7 @@ abstract class PluginTestCase extends TestCase
 
         // The real registry, compiled to a temporary file; cooldowns are dropped because they read the database.
         // Each file gets a new name, so a cached copy of an earlier file is never read instead.
-        $compiledFile = (string) tempnam(sys_get_temp_dir(), 'chevo-plugin-test-');
+        $compiledFile = (string) tempnam(sys_get_temp_dir(), 'chim-plugin-test-');
         PluginRegistry::build([$manifest], [$manifest->id => $settings], dirname($manifest->directory))
             ->writeTo($compiledFile);
         $compiled = include $compiledFile;
@@ -115,7 +115,7 @@ abstract class PluginTestCase extends TestCase
         foreach ($compiled['plugins'][$manifest->id]['actions'] ?? [] as $name => $action) {
             $compiled['plugins'][$manifest->id]['actions'][$name]['cooldown_seconds'] = 0;
         }
-        $this->registryFile = (string) tempnam(sys_get_temp_dir(), 'chevo-plugin-test-');
+        $this->registryFile = (string) tempnam(sys_get_temp_dir(), 'chim-plugin-test-');
         file_put_contents($this->registryFile, '<?php return ' . var_export($compiled, true) . ";\n");
         $registry = PluginRegistry::load($this->registryFile);
 

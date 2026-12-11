@@ -11,11 +11,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\ActionReceipt;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\ActionReceipt;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -28,7 +28,7 @@ try {
     }
     $input = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
     // Every later application log line of this request carries the game's request ID.
-    \Chevo\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
+    \Chim\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
     if (!is_array($input)) {
         throw new InvalidArgumentException('The action receipt must be a JSON object.');
     }

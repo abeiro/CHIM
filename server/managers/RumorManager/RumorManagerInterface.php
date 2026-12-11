@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\RumorManager;
+namespace Chim\Managers\RumorManager;
 
 interface RumorManagerInterface
 {

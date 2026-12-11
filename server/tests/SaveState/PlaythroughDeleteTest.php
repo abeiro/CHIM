@@ -6,16 +6,16 @@
  * The coverage check needs no database. It reads every Doctrine mapping and every migration that creates a table with
  * a playthrough_id column, or adds one, and fails when such a table is missing from KNOWN_TABLES, so a new
  * playthrough table is reviewed for the delete before it ships. Names the scan finds that hold no playthrough rows
- * any more are listed in RETIRED_TABLES. The delete check runs on the PostgreSQL test database (CHEVO_TEST_DATABASE_URL) and is skipped
+ * any more are listed in RETIRED_TABLES. The delete check runs on the PostgreSQL test database (CHIM_TEST_DATABASE_URL) and is skipped
  * without one: it refuses the active save and a wrong confirmation, then deletes an inactive save and checks that no
  * row of it is left in any playthrough table while the active save keeps its rows.
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\SaveState;
+namespace Chim\Tests\SaveState;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDeleteDAO;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\PlaythroughDeleteDAO;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManager;
@@ -221,7 +221,7 @@ final class PlaythroughDeleteTest extends TestCase
         $connection = $this->schema->connection;
         foreach ($versions as $version) {
             require_once self::MIGRATIONS . "/{$version}.php";
-            $class = "Chevo\\Migrations\\{$version}";
+            $class = "Chim\\Migrations\\{$version}";
             $migration = new $class($connection, new NullLogger());
             $run = static function () use ($connection, $migration): void {
                 $migration->up(new Schema());

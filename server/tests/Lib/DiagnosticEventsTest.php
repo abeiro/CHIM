@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\DiagnosticEvents;
+use Chim\Lib\DiagnosticEvents;
 use PHPUnit\Framework\TestCase;
 
 final class DiagnosticEventsTest extends TestCase
@@ -19,7 +19,7 @@ final class DiagnosticEventsTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir() . '/chevo-diagnostic-events-' . bin2hex(random_bytes(4));
+        $this->directory = sys_get_temp_dir() . '/chim-diagnostic-events-' . bin2hex(random_bytes(4));
         mkdir($this->directory, 0770);
         DiagnosticEvents::useFixture($this->directory, null, null);
     }

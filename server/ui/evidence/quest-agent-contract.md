@@ -29,7 +29,7 @@ blocks, empty/null versus trimmed content, uppercase nonmatching and undecoded
 entity text. No full validator or retry loop was exercised. These observations
 must not be reported as safe XML/code generation or native quest acceptance.
 
-External `chevo-web-quest-agent-contract` retains four pinned hashes, extracted
+External `chim-web-quest-agent-contract` retains four pinned hashes, extracted
 helpers and `pure-results.json`. No bootstrap, world/event query, provider,
 generated PHP, quest row/file, worker or game operation ran. Independent review,
 full dependency traversal and native/browser acceptance remain open.
@@ -51,7 +51,7 @@ silently reuse the private RPC or turn an unavailable read into an empty list.
 
 Four current-source pure checks passed: `quest` enum refusal, bound partial
 rendering, complete-empty wording and mismatched-request refusal. External
-`chevo-web-active-quest-boundary/results.json` retains results. No RPC, game,
+`chim-web-active-quest-boundary/results.json` retains results. No RPC, game,
 storage, provider or browser ran. Active Quests still requires stable identities,
 producer/snapshot semantics and supported read scope; existing quest subsystem
 planning remains separate. Independent review and native/browser acceptance

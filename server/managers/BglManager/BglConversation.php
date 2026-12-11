@@ -18,18 +18,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglConversation as BglConversationRow;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\BglConversation as BglConversationRow;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\WorldManager\WorldManager;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -89,7 +89,7 @@ final class BglConversation
      * @param array{plugin: string, refid: string} $actor The NPC's game reference.
      * @param list<int> $rosterIds
      * @return array<string, mixed>|null A person (see person()).
-     * @throws \Chevo\Managers\GameRpc\GameRpcException when the game cannot be asked.
+     * @throws \Chim\Managers\GameRpc\GameRpcException when the game cannot be asked.
      */
     public function findPartner(string $playthroughId, int $characterId, array $actor, int $gamets, array $rosterIds, ?string $prefer = null): ?array
     {
@@ -178,7 +178,7 @@ final class BglConversation
             '{{max_lines}}' => (string) self::MAX_LINES,
             '{{language}}' => $language === '' ? '' : "- Write every line in {$language}.",
         ];
-        $messages = [['role' => 'system', 'content' => trim(\Chevo\Managers\PromptManager\PromptWording::worker('background_life_conversation', $template, $values))]];
+        $messages = [['role' => 'system', 'content' => trim(\Chim\Managers\PromptManager\PromptWording::worker('background_life_conversation', $template, $values))]];
         foreach ([$first, $second] as $person) {
             $messages[] = ['role' => 'user', 'content' => "# {$person['name']}\n" . self::describePerson($person)];
         }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover and install immutable chevo releases on a managed Linux host."""
+"""Discover and install immutable chim releases on a managed Linux host."""
 
 import argparse
 import fcntl
@@ -14,9 +14,9 @@ import sys
 import tarfile
 import tempfile
 
-REPOSITORY = "abeiro/chevo"
+REPOSITORY = "abeiro/CHIM_4"
 RELEASE_REPOSITORY = f"github.com/{REPOSITORY}"
-PACKAGE = "chevo-server.tar.gz"
+PACKAGE = "chim-server.tar.gz"
 STABLE_TAG = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 SHA256 = re.compile(r"sha256:([a-f0-9]{64})")
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024
@@ -147,11 +147,11 @@ def install(active, current, hook, release, client_protocol, min_server_protocol
     """Keep the old release and a database snapshot until the candidate is healthy."""
     tag, digest, size = release
     root = active.parent.resolve()
-    recovery = root / ".chevo-update-recovery"
+    recovery = root / ".chim-update-recovery"
     if recovery.exists():
         raise ValueError(f"Resolve the interrupted server update recorded in {recovery} first")
 
-    with tempfile.TemporaryDirectory(prefix=".chevo-stage-", dir=root) as work:
+    with tempfile.TemporaryDirectory(prefix=".chim-stage-", dir=root) as work:
         temporary = Path(work)
         commit = run("gh", "api", "--hostname", "github.com",
                      f"repos/{REPOSITORY}/commits/refs%2Ftags%2F{tag}",
@@ -177,11 +177,11 @@ def install(active, current, hook, release, client_protocol, min_server_protocol
         if candidate_identity["version"] != f"git-{commit}":
             raise ValueError("Packaged build stamp differs from the official tagged commit")
 
-        candidate = Path(tempfile.mkdtemp(prefix=f".chevo-{tag}-", dir=root))
+        candidate = Path(tempfile.mkdtemp(prefix=f".chim-{tag}-", dir=root))
         candidate.rmdir()
         stage.rename(candidate)
         # The host hook owns service credentials, shared state and the database snapshot.
-        snapshot = Path(tempfile.mkdtemp(prefix=".chevo-snapshot-", dir=root))
+        snapshot = Path(tempfile.mkdtemp(prefix=".chim-snapshot-", dir=root))
 
         snapshot_ready = False
 
@@ -249,7 +249,7 @@ def install(active, current, hook, release, client_protocol, min_server_protocol
             ) from failure
         recovery.unlink()
         sync_directory(root)
-        print(f"Installed chevo {tag[1:]}. Previous release and snapshot kept at {current} and {snapshot}.")
+        print(f"Installed chim {tag[1:]}. Previous release and snapshot kept at {current} and {snapshot}.")
 
 
 def main():
@@ -268,12 +268,12 @@ def main():
     active = args.current.parent.resolve(strict=True) / args.current.name
     current = active.resolve(strict=True)
     if args.action == "check":
-        recovery = active.parent / ".chevo-update-recovery"
+        recovery = active.parent / ".chim-update-recovery"
         if recovery.exists():
             raise ValueError(f"Resolve the interrupted server update recorded in {recovery} first")
         installed = identity(current)["product_version"]
         release = find_release(installed)
-        print(f"Update available {release[0]}" if release else f"chevo {installed} is current on stable")
+        print(f"Update available {release[0]}" if release else f"chim {installed} is current on stable")
         return
 
     if not active.is_symlink() or current.parent != active.parent.resolve():
@@ -283,10 +283,10 @@ def main():
     if not hasattr(tarfile, "data_filter"):
         parser.error("apply requires Python with the tarfile data extraction filter")
     hook = args.lifecycle.resolve()
-    lock_path = active.parent / ".chevo-update.lock"
+    lock_path = active.parent / ".chim-update.lock"
     with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        recovery = active.parent / ".chevo-update-recovery"
+        recovery = active.parent / ".chim-update-recovery"
         if recovery.exists():
             raise ValueError(f"Resolve the interrupted server update recorded in {recovery} first")
         current = active.resolve(strict=True)
@@ -297,11 +297,11 @@ def main():
         if release:
             install(active, current, hook, release, args.client_protocol, args.min_server_protocol)
         else:
-            print(f"chevo {installed} is current on stable")
+            print(f"chim {installed} is current on stable")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, tarfile.TarError) as error:
-        sys.exit(f"chevo update failed: {error}")
+        sys.exit(f"chim update failed: {error}")

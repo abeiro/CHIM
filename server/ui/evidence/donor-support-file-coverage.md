@@ -48,7 +48,7 @@ witness. The four initial settings-loader/export observations retain the weaker
 `workflow-source-reference` scope; the other rows use `bounded-source-contract`.
 These scopes do not certify every operation, caller, field, dependency or test.
 The original lexical states are retained as historical evidence, not current
-missing-work totals. External `chevo-web-support-reconciliation` retains the
+missing-work totals. External `chim-web-support-reconciliation` retains the
 34-row result and hash/evidence checks.
 
 Source witnesses use token-bounded full/root-relative paths or a unique or
@@ -90,7 +90,7 @@ acceptance. All branches/fields/callers and other support-file buckets still nee
 their own evidence; complete parity and independent/browser/native review remain
 open.
 
-Controller artifacts: `artifacts/chevo-web-donor-support-coverage/` outside Git.
+Controller artifacts: `artifacts/chim-web-donor-support-coverage/` outside Git.
 The generator reads Git blobs, verifies every support hash against the earlier
 124-file inventory and rechecks all 1159 original candidates against their exact
 pinned source lines. It verifies the disjoint 76 + 9 + 124 partition, evidence

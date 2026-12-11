@@ -1,34 +1,34 @@
 <?php
 
 /**
- * Writes the text of Oghma NPC articles from the candidate list, with one saved chevo LLM connector.
+ * Writes the text of Oghma NPC articles from the candidate list, with one saved chim LLM connector.
  *
- *   php tools/oghma-npcs/generate.php [--chevo=<chevo root>] --candidates=<candidates.jsonl> --out=<articles.jsonl> --connector=<id>
+ *   php tools/oghma-npcs/generate.php [--chim=<chim root>] --candidates=<candidates.jsonl> --out=<articles.jsonl> --connector=<id>
  *       [--model=<model id>] [--notes=<notes.json>] [--shard=<i>/<n>] [--limit=<n>] [--only=<topic>[,<topic>...]]
  *
- * Offline build tooling: it is never run by the server. The connector is read from the chevo database and called
- * through LLMWrapper, so its key never leaves chevo; the reply is redacted like every worker reply. The model sees
+ * Offline build tooling: it is never run by the server. The connector is read from the chim database and called
+ * through LLMWrapper, so its key never leaves chim; the reply is redacted like every worker reply. The model sees
  * only the candidate's game facts and the short stock-biography hints, never any outside text. Each finished
  * article is appended to --out as one JSON line, so a run can be stopped and started again: topics already in any
  * articles-*.jsonl beside --out are skipped. A reply that fails the shape checks is retried once, then recorded with "error" for review.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\NullLlmRequestRecorder;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
 
-$options = getopt('', ['chevo:', 'candidates:', 'out:', 'connector:', 'model:', 'notes:', 'shard:', 'limit:', 'only:']);
+$options = getopt('', ['chim:', 'candidates:', 'out:', 'connector:', 'model:', 'notes:', 'shard:', 'limit:', 'only:']);
 foreach (['candidates', 'out', 'connector'] as $required) {
     if (!isset($options[$required])) {
         fwrite(STDERR, "Missing --{$required}.\n");
         exit(1);
     }
 }
-// By default the chevo checkout this script lives in; --chevo names another installation (its config and connectors).
-require rtrim($options['chevo'] ?? __DIR__ . '/../..', '/') . '/vendor/autoload.php';
+// By default the chim checkout this script lives in; --chim names another installation (its config and connectors).
+require rtrim($options['chim'] ?? __DIR__ . '/../..', '/') . '/vendor/autoload.php';
 Database::boot();
 
 const BASIC_MAX = 400;

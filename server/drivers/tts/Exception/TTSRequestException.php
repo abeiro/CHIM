@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Exception;
+namespace Chim\Drivers\Tts\Exception;
 
 use Throwable;
 

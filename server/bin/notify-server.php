@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Managers\MessageHandler\Message\MessageNotification;
-use Chevo\Managers\Narrator\LocalNarrationBroker;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Managers\MessageHandler\Message\MessageNotification;
+use Chim\Managers\Narrator\LocalNarrationBroker;
 
 /**
  * Small process server:

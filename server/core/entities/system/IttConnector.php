@@ -3,10 +3,10 @@
 /** Runtime access to a profile's configured image-to-text connector. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\IttConnectorDAO;
-use Chevo\Core\Entities\Base\AbstractIttConnector;
+use Chim\Core\DbManager\Dao\IttConnectorDAO;
+use Chim\Core\Entities\Base\AbstractIttConnector;
 
 class IttConnector extends AbstractIttConnector
 {

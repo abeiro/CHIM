@@ -11,9 +11,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
-use Chevo\Workers\TextCompletion;
+use Chim\Workers\TextCompletion;
 use Closure;
 use InvalidArgumentException;
 use JsonException;
@@ -189,7 +189,7 @@ final class ServerLogAssistant
         $toolText = implode("\n", $tools);
 
         return <<<PROMPT
-You are the diagnostics assistant of a CHIM 4 server (chevo), the PHP and PostgreSQL server behind an AI NPC mod for Skyrim. You help the player find out why something does not work, using only the read-only tools below. You cannot change settings, files or the database.
+You are the diagnostics assistant of a CHIM 4 server (chim), the PHP and PostgreSQL server behind an AI NPC mod for Skyrim. You help the player find out why something does not work, using only the read-only tools below. You cannot change settings, files or the database.
 
 Reply with exactly one JSON object and nothing else:
 - {"tool": "<name>", "args": {...}} to read something, or
@@ -204,7 +204,7 @@ Rules:
 - Credentials are redacted as [redacted]. Never ask for API keys or passwords.
 - Answer briefly and practically in plain text: what is wrong, the evidence (log name, time, message, request log #id) and the next steps.
 - Only name pages that exist in the CHIM 4 web UI:
-  Server status and database migrations: the server's start page with ?status (/chevo/?status).
+  Server status and database migrations: the server's start page with ?status (/chim/?status).
   Configuration: LLM, TTS, STT and ITT connectors; API Keys; Settings > Models (which model each task uses), Dialogue, Memory, Context, World; Prompts Manager; Profiles; Narrators; Player.
   Control Panel: Server Logs, Request Logs (every LLM request with its payload), Response Queue, Cost Breakdown, Playthrough Management.
   TTS Studio: voices and local TTS services.

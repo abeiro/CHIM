@@ -20,15 +20,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\CharacterManager\FactionObservation;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ListenerManager\InlineNarrationReceipt;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\CharacterManager\FactionObservation;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ListenerManager\InlineNarrationReceipt;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class QuestDialogueOrigin

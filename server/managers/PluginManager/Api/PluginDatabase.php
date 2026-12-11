@@ -7,12 +7,12 @@
  * folder, run on install and upgrade. They are not part of the save
  * timeline: rows that depend on the game should carry the playthrough_id
  * and gamets, and the plugin removes what a loaded save made untrue
- * (save.loaded). Queries go to chevo's PostgreSQL database; use parameters,
+ * (save.loaded). Queries go to chim's PostgreSQL database; use parameters,
  * never values pasted into SQL.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 use InvalidArgumentException;
 

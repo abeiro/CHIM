@@ -3,10 +3,10 @@
 // Binds a private journal read to the game's original direct player line.
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\WorldManager\NearbyItemObservation;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\WorldManager\NearbyItemObservation;
 
 final class JournalObservation {
     public const CAPABILITY = 'listener_journal_rpc';

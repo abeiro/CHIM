@@ -41,7 +41,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
 use Closure;
 use DomainException;

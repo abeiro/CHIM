@@ -49,7 +49,7 @@
             const controller = new AbortController(); controllers.add(controller);
             try {
                 const headers = {Accept: 'application/json'};
-                if (body !== undefined) { headers['Content-Type'] = 'application/json'; headers['X-Chevo-Request'] = marker; }
+                if (body !== undefined) { headers['Content-Type'] = 'application/json'; headers['X-Chim-Request'] = marker; }
                 const response = await fetch(apiBase + path, {method, cache: 'no-store', signal: controller.signal, headers, body: body === undefined ? undefined : JSON.stringify(body)});
                 let data = null;
                 try { data = await response.json(); } catch { data = null; }

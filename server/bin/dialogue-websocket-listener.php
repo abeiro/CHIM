@@ -18,12 +18,12 @@
  *
  * Apache-proxied WebSocket endpoint:
  *
- *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chevo/ws
+ *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chim/ws
  *
  * Override the messages API endpoint when needed:
  *
- *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chevo/ws \
- *       --api=http://127.0.0.1/chevo/api/v1
+ *   php bin/dialogue-websocket-listener.php --ws=http://127.0.0.1/chim/ws \
+ *       --api=http://127.0.0.1/chim/api/v1
  */
 declare(strict_types=1);
 
@@ -145,7 +145,7 @@ function parseWebSocketAddress(string $address): array
     $parts = parse_url($address);
     if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
         throw new InvalidArgumentException(
-            'The --ws value must be a URL such as tcp://127.0.0.1:8090 or http://127.0.0.1/chevo/ws.'
+            'The --ws value must be a URL such as tcp://127.0.0.1:8090 or http://127.0.0.1/chim/ws.'
         );
     }
 
@@ -206,7 +206,7 @@ function deriveApiAddress(string $address): string
         }
     }
 
-    return 'http://localhost/chevo/api/v1';
+    return 'http://localhost/chim/api/v1';
 }
 
 /**

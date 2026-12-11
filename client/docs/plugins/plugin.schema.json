@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/plugins/plugin.schema.json",
+  "$id": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "title": "CHIM 4 plugin manifest (plugin.json)",
-  "description": "The manifest of a CHIM 4 server plugin, plugin API 2. See docs/plugins/layout.md. chevo's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace, and that a declared include_<event> setting is a boolean.",
+  "description": "The manifest of a CHIM 4 server plugin, plugin API 2. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace, and that a declared include_<event> setting is a boolean.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api", "entry", "autoload"],
   "properties": {
-    "$schema": {"description": "Lets editors find this schema. chevo ignores its value."},
+    "$schema": {"description": "Lets editors find this schema. chim ignores its value."},
     "id": {
       "description": "Lowercase words joined by hyphens. Equals the plugin's folder name. Never changes.",
       "allOf": [
@@ -24,7 +24,7 @@
     },
     "description": {"type": "string", "maxLength": 500},
     "authors": {
-      "description": "A list. Each entry is {\"name\", \"email\", \"url\"} by convention; chevo does not read them.",
+      "description": "A list. Each entry is {\"name\", \"email\", \"url\"} by convention; chim does not read them.",
       "type": "array"
     },
     "license": {"type": "string", "maxLength": 100},
@@ -100,7 +100,7 @@
           "minProperties": 1,
           "propertyNames": {
             "pattern": "^([A-Za-z_][A-Za-z0-9_]*\\\\)+$",
-            "not": {"pattern": "^Chevo\\\\"}
+            "not": {"pattern": "^Chim\\\\"}
           },
           "additionalProperties": {"type": "string"}
         }
@@ -134,7 +134,7 @@
       }
     },
     "settings": {
-      "description": "Settings the user changes on the plugin's page. chevo adds include_<name> for each event type unless you declare it.",
+      "description": "Settings the user changes on the plugin's page. chim adds include_<name> for each event type unless you declare it.",
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
       "additionalProperties": {"$ref": "#/$defs/setting"}
@@ -188,13 +188,13 @@
           "not": {"pattern": "[A-Za-z0-9\\s]"}
         },
         "frame": {
-          "description": "shell (the default: inside chevo's page shell) or none (the page is the whole document).",
+          "description": "shell (the default: inside chim's page shell) or none (the page is the whole document).",
           "enum": ["shell", "none"]
         }
       }
     },
     "content": {
-      "description": "Files under assets/ chevo uses while the plugin is enabled: Oghma lore articles and NPC biographies.",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles and NPC biographies.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

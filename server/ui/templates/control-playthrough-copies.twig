@@ -1,7 +1,7 @@
 {#
   Control Panel › Playthrough Management: named copies of one playthrough's NPC runtime, made and restored by
   playthrough-copies.js through GET/POST /edit/playthrough-copies and POST /edit/playthrough-copies/{copy_id}/restore, and deletes reviewed copies into server recovery through
-  POST .../cleanup-preview, POST .../cleanup and POST .../{copy_id}/recover (X-Chevo-Request: playthrough-copies).
+  POST .../cleanup-preview, POST .../cleanup and POST .../{copy_id}/recover (X-Chim-Request: playthrough-copies).
   The page shell is static; the script fills the copy form, the playthrough list, the copy list and the recovery list after each read.
 #}
 <p class="control-meta pt-copy-intro">Save a named copy of NPC runtime, NPC history, and retained save points. You can restore it when the original playthrough is inactive and its retained save points still match. Deleted copies move to Recovery, where you can recover them.</p>

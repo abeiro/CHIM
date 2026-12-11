@@ -89,7 +89,7 @@ Three native loaded-class roots and hashes were verified. The mapping generator
 matched every identity to both the donor manifest and replayed catalog, retained
 156 crosswalk rows and updated exactly 44 selections.
 
-Controller artifacts: `chevo-web-context-option-semantics/results.json` and
+Controller artifacts: `chim-web-context-option-semantics/results.json` and
 `map.py`, outside Git. No application/database boot, provider, worker, private
 observation RPC, browser or game ran. No product code, repository test,
 dependency, schema, deployment, merge or authoring API changed. This does not

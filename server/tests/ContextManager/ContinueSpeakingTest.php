@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\ContinueSpeaking;
+use Chim\Managers\ContextManager\ContinueSpeaking;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

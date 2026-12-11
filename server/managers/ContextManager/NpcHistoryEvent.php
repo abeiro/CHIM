@@ -18,11 +18,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\ContextEvent;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\ContextEvent;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;

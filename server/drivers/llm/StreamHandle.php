@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm;
+namespace Chim\Drivers\Llm;
 
-use Chevo\Drivers\Llm\Http\HttpConnectionInterface;
-use Chevo\Drivers\Llm\Response\SseDecoder;
+use Chim\Drivers\Llm\Http\HttpConnectionInterface;
+use Chim\Drivers\Llm\Response\SseDecoder;
 
 final class StreamHandle
 {

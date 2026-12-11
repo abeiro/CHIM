@@ -17,20 +17,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Core\Entities\System\NpcDynamicBiography;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Workers\DynamicBiography\DynamicBiographyWorker;
-use Chevo\Workers\Supervisor\WorkerWake;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Core\Entities\System\NpcDynamicBiography;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 final class DynamicProfileControl
 {
-    // The X-Chevo-Request value of both write routes, as biography/generate uses its own.
+    // The X-Chim-Request value of both write routes, as biography/generate uses its own.
     public const MARKER = 'biography-refresh';
     // What the request log once stored in place of a private dialogue request; such old rows hold no prompt.
     private const RETIRED_PRIVATE_REQUEST = 'private_npc_context';

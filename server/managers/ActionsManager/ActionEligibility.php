@@ -26,13 +26,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PronunciationDictionary;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Lib\Logger;
+use Chim\Lib\PronunciationDictionary;
 use InvalidArgumentException;
 use LogicException;
 use Throwable;

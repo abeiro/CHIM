@@ -7,9 +7,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\CharacterManager\SpeechTagSpeech;
+use Chim\Managers\CharacterManager\SpeechTagSpeech;
 use PHPUnit\Framework\TestCase;
 
 final class SpeechTagSpeechTest extends TestCase

@@ -3,12 +3,12 @@
 /** Runs one relationship evaluation when an exact settled source adapter is available. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -60,7 +60,7 @@ final readonly class RelationshipWorker implements WorkerInterface
         try {
             return $this->process($this->source);
         } catch (Throwable $exception) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'RelationshipWorker', 'Reading the relationship source failed (' . $exception::class . ')');
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'RelationshipWorker', 'Reading the relationship source failed (' . $exception::class . ')');
             return WorkerReport::failed(self::NAME, 'relationship_source_unavailable');
         }
     }

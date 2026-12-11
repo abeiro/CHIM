@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PhysicalObservationDAO;
-use Chevo\Core\Entities\Base\AbstractPhysicalObservation;
+use Chim\Core\DbManager\Dao\PhysicalObservationDAO;
+use Chim\Core\Entities\Base\AbstractPhysicalObservation;
 
 class PhysicalObservation extends AbstractPhysicalObservation
 {

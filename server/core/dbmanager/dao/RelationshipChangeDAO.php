@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;

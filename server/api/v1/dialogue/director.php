@@ -9,30 +9,30 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\NpcGreetingDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\DirectorScenePlan;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\ActionOfferCapture;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\PluginManager\Api\TurnKind;
-use Chevo\Managers\PluginManager\DialogueTurnHooks;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Dao\NpcGreetingDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\ActionOfferCapture;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 $accepted = false;
 try {

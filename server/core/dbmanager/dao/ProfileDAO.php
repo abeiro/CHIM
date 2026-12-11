@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractProfile;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 
 class ProfileDAO

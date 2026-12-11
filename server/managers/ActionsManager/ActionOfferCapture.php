@@ -11,11 +11,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\System\ActionOfferCapture as StoredActionOffer;
-use Chevo\Lib\Logger;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Core\Entities\System\ActionOfferCapture as StoredActionOffer;
+use Chim\Lib\Logger;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Throwable;
 
 final class ActionOfferCapture

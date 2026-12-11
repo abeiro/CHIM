@@ -19,10 +19,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class DirectorSceneCatalog

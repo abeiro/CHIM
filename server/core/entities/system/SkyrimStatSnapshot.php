@@ -11,11 +11,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
-use Chevo\Managers\Skyrim\SkyrimStatsReport;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
+use Chim\Managers\Skyrim\SkyrimStatsReport;
 use DateTimeImmutable;
 use DateTimeZone;
 

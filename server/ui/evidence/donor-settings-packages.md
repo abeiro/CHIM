@@ -53,7 +53,7 @@ normally fails. It does not invalidate rollback for failures before commit.
 The fixture extracted donor function definitions and used fake database,
 setting persistence and version-file functions. No real database transaction,
 file read/write, stored setting, credential or runtime service was accessed.
-External `chevo-web-portability-command-contract` retains the pinned source hash
+External `chim-web-portability-command-contract` retains the pinned source hash
 and `import-results.json`. Native transfer behavior is unchanged; complete
 mapping/recovery and independent/native/browser acceptance remain open.
 
@@ -80,7 +80,7 @@ those consumers through an importer.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-donor-settings-packages` in CHIM.
+Controller artifacts: `artifacts/chim-web-donor-settings-packages` in CHIM.
 Source extraction finds exactly 19/33/57 declared settings and nine prompt keys;
 the two reference shapes are source-inspected. Four pure existing-decoder
 checks confirm donor-package refusal and preservation of deliberate blank

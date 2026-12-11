@@ -41,10 +41,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcBiographyImportDAO;
-use Chevo\Core\Entities\Base\AbstractNpcBiographyImport;
+use Chim\Core\DbManager\Dao\NpcBiographyImportDAO;
+use Chim\Core\Entities\Base\AbstractNpcBiographyImport;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use RuntimeException;
@@ -66,7 +66,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
     public const MAX_CSV_ROWS = 2000;
     public const MAX_CSV_VALUE_LENGTH = 20000;
 
-    private const FORMAT = 'chevo-npc-biography-identities-1';
+    private const FORMAT = 'chim-npc-biography-identities-1';
     // Lower-case plugin names the map may point at: the stock masters it was built from.
     private const STOCK_PLUGINS = ['skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm'];
     private const LOCAL_FORMID_PATTERN = '/\A00[0-9A-F]{6}\z/';

@@ -12,16 +12,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\McpAdapter;
+namespace Chim\Managers\McpAdapter;
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\System\MemoryRecords;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\MemoryManager\MemoryEditor;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\MemoryManager\MemoryEditor;
 use Closure;
 use InvalidArgumentException;
 use JsonException;

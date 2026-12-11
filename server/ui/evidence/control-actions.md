@@ -47,7 +47,7 @@ Validation used an isolated migrated database with 101 disposable log rows.
 The exact-source VM renderer and payload callbacks checked 100/200 limits,
 paging, HTML-looking table values, payload text, null/zero counts, invalid IDs,
 empty/read-error states and superseded payload reads. All requests were GET.
-Thirty-three HTTP page/asset checks passed across root, `/chevo`, `/review/nested`;
+Thirty-three HTTP page/asset checks passed across root, `/chim`, `/review/nested`;
 the default remains Server Logs and the six other gaps are explicit. A real
 DELETE probe returned 405 and list rows remained unchanged. Shared legacy-link
 VM checks, JavaScript/PHP syntax and whitespace passed. No new test files were

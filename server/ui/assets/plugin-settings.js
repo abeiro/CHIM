@@ -4,7 +4,7 @@
  * Any element with data-chim-settings and data-api-base (the page's api_base, ".../api/v1/plugin/<id>/") becomes a form
  * of the settings the plugin's plugin.json declares. It reads them from GET /api/v1/plugins/<id> and saves the
  * changed ones with PATCH /api/v1/plugins/<id>/settings, the same routes "bin/plugins.php settings" uses.
- * Plain script with no chevo page code, so Twig pages and a web folder's own pages can both load it.
+ * Plain script with no chim page code, so Twig pages and a web folder's own pages can both load it.
  */
 (() => {
     'use strict';
@@ -21,7 +21,7 @@
         if (setting.type === 'enum') {
             choices = (setting.options || []).map(option => ({value: option, label: option}));
         } else if (setting.type === 'llm_connector' || setting.type === 'tts_connector') {
-            // 0 uses the Global connector; the others are the connectors chevo lists.
+            // 0 uses the Global connector; the others are the connectors chim lists.
             const rows = connectors[setting.type === 'llm_connector' ? 'llm' : 'tts'] || [];
             choices = [{value: 0, label: 'Global default'}].concat(rows.map(row => ({value: row.id, label: row.label || ('#' + row.id)})));
         }

@@ -54,7 +54,7 @@ a frozen history or claim historical names.
   both clocks against the real read API at three mount prefixes. JavaScript
   syntax, changed PHP lint and diff checks pass. Existing editor suite run.
 
-Scratch probes/results: `artifacts/chevo-web-adventure-day-presentation/` outside
+Scratch probes/results: `artifacts/chim-web-adventure-day-presentation/` outside
 Git. No new repository tests or dependencies. No provider calls, game tests or
 production deployment. The user-authorized implementation fallback remains in
 effect while the UI worker is quota-limited; no independent review is claimed.

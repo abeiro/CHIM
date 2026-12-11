@@ -1,15 +1,15 @@
 /* Oghma Infinium: the inline <style> of HerikaServer 47eaae92 ui/oghma_upload.php (MIT, see herika/LICENSE-HerikaServer),
    scoped to .knowledge-page because the page shares one document with the hub instead of living in an iframe.
    The donor `main` rule is the .herika-embed-main box. main.css, chim-theme.css and the MagicCards face come from the shell.
-   Marked "chevo:" where CHIM 4 adds or changes something. */
-/* chevo: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
+   Marked "chim:" where CHIM 4 adds or changes something. */
+/* chim: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */
 
 /* The donor Upload is a submit <input>, so chim-theme's submit rule made it green; the Upload JSON link gets the same colours. */
 .knowledge-page a.action-button.upload-csv { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
 
-/* chevo: replaces the donor tab strip; a plain link under Database Management opens the authored-only list. */
+/* chim: replaces the donor tab strip; a plain link under Database Management opens the authored-only list. */
 .knowledge-page .oghma-custom-link { margin: 14px 0 0; }
 .knowledge-page .content-section label,
 .knowledge-page .oghma-upload-label {
@@ -48,7 +48,7 @@
 }
 .knowledge-page .button-group { display: flex; gap: 15px; margin-top: 15px; flex-wrap: wrap; }
 
-/* chevo: the donor's 32px ui/images/oghma_infinium.png is not shipped with chevo; the hub's tab glyph stands in at the same size. */
+/* chim: the donor's 32px ui/images/oghma_infinium.png is not shipped with chim; the hub's tab glyph stands in at the same size. */
 
 .knowledge-page .header-note {
     max-width: 720px;
@@ -95,7 +95,7 @@
 .knowledge-page .oghma-entries th:nth-child(8), .knowledge-page .oghma-entries td:nth-child(8) { width: 7%; }
 .knowledge-page .oghma-entries th:nth-child(9), .knowledge-page .oghma-entries td:nth-child(9) { width: 6%; }
 .knowledge-page .oghma-entries th:nth-child(10), .knowledge-page .oghma-entries td:nth-child(10) { width: 7%; }
-/* chevo: the authored list has seven columns (no Aliases/Tags/Category); Kind sits where Aliases does. */
+/* chim: the authored list has seven columns (no Aliases/Tags/Category); Kind sits where Aliases does. */
 .knowledge-page .oghma-entries--authored th:nth-child(1), .knowledge-page .oghma-entries--authored td:nth-child(1) { width: 12%; }
 .knowledge-page .oghma-entries--authored th:nth-child(2), .knowledge-page .oghma-entries--authored td:nth-child(2) { width: 10%; }
 .knowledge-page .oghma-entries--authored th:nth-child(3), .knowledge-page .oghma-entries--authored td:nth-child(3) { width: 27%; }
@@ -112,7 +112,7 @@
 .knowledge-page .oghma-class-basic { background: rgba(242, 124, 17, 0.15); font-weight: 400; }
 .knowledge-page .oghma-muted { color: #888; font-style: italic; }
 .knowledge-page .oghma-none { color: #888; }
-/* chevo: a list that could not be read again after a save keeps its rows and says so above them. */
+/* chim: a list that could not be read again after a save keeps its rows and says so above them. */
 .knowledge-page .knowledge-list-error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid rgba(255,107,107,.55); border-radius: 6px; background: rgba(255,107,107,.08); }
 .knowledge-page .knowledge-list-error p { margin: 0; flex: 1 1 280px; }
 
@@ -188,7 +188,7 @@ dialog.oghma-modal .modal-body textarea {
 dialog.oghma-modal .modal-body input:focus,
 dialog.oghma-modal .modal-body textarea:focus { border-color: rgba(242, 124, 17, 0.5); outline: none; box-shadow: 0 0 0 3px rgba(242, 124, 17, 0.1); }
 dialog.oghma-modal .modal-body input.is-readonly { background-color: rgba(20, 20, 20, 0.85); color: #bdbdbd; border-style: dashed; cursor: default; }
-/* chevo: the supplied text an addition is appended to, shown read-only above the field that adds to it. */
+/* chim: the supplied text an addition is appended to, shown read-only above the field that adds to it. */
 dialog.oghma-modal .oghma-supplied { margin: 0 0 8px; padding: 8px 12px; border: 1px dashed #3a3a3a; border-radius: 6px; background: rgba(20, 20, 20, 0.85); color: #bdbdbd; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
 dialog.oghma-modal .oghma-status { margin: 8px 0 0; color: #d8d8d8; }
 dialog.oghma-modal .oghma-status[role="alert"] { color: #ffb5a5; }

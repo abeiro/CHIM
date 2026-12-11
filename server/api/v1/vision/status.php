@@ -15,12 +15,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Lib\Logger;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Lib\Logger;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 try {
     $playthroughId = $_GET['playthrough_id'] ?? null;

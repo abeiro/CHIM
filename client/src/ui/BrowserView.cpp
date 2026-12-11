@@ -29,7 +29,7 @@ namespace chim {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
 
-        // The allow-list: the server-relative path of each page, as chevo routes it (ui/public/index.php,
+        // The allow-list: the server-relative path of each page, as chim routes it (ui/public/index.php,
         // the Control and Roleplay tab tables). Anything not listed here is never opened. browser.js
         // checks the same list again before it loads a frame.
         const char* pagePath(BrowserView::Page argPage) {

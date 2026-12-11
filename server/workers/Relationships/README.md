@@ -35,8 +35,8 @@ An invalid or unavailable token yields authored state and a diagnostic
 reason at the restore boundary.
 
 After registration and matched-client validation, a deployment may opt in
-using [the cron example](../../examples/services/chevo-relationships.cron).
-It expects the existing OS cron daemon, chevo service user, runtime paths
+using [the cron example](../../examples/services/chim-relationships.cron).
+It expects the existing OS cron daemon, chim service user, runtime paths
 and PHP configuration. Install and verify it before enabling the feature.
 The single unit command uses a lock and watchdog. The model adapter has a
 shorter deadline so a worker can record an ordinary provider failure before

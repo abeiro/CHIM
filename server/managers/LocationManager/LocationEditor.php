@@ -19,19 +19,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\LocationManager;
+namespace Chim\Managers\LocationManager;
 
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use JsonException;
 
 final class LocationEditor
 {
-    // The X-Chevo-Request value a page of this server sends with a change.
+    // The X-Chim-Request value a page of this server sends with a change.
     public const MARKER = 'locations-edit';
 
     // A description of MAX_DESCRIPTION characters (up to four bytes each) and the short fields fit within this.

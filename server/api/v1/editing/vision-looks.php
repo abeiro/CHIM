@@ -14,17 +14,17 @@
  *          forgets the described text of an unlocked row so the next frame describes it again; the authored text
  *          and the lock stay. {"changed": bool}.
  *
- * Every route needs LocalAccess (403); PUT and DELETE also need same-origin JSON with X-Chevo-Request:
+ * Every route needs LocalAccess (403); PUT and DELETE also need same-origin JSON with X-Chim-Request:
  * vision-looks (403 invalid_origin). No provider is
  * called and no image is read or stored; a location look is shared by every playthrough.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\VisionManager\NpcPerception;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\VisionManager\NpcPerception;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

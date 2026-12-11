@@ -32,7 +32,7 @@ provider parameters can be passed per request through `LLMRequest::$options`.
 
 ## 3. Directory structure
 
-All classes use the `Chevo\Drivers\Llm` namespace (PSR-4, `drivers/llm/`).
+All classes use the `Chim\Drivers\Llm` namespace (PSR-4, `drivers/llm/`).
 
 ```text
 drivers/llm/
@@ -549,7 +549,7 @@ the request and never select classes.
 
 ## 13. Logging
 
-Logging uses `Chevo\Lib\Logger` (classifier `LLMDriver` for drivers,
+Logging uses `Chim\Lib\Logger` (classifier `LLMDriver` for drivers,
 `LLMWrapper` for the wrapper), which sends entries to the configured PHP error log.
 
 - **Request sent** (DEBUG, in `open`): connector, URL, headers without

@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\MessageHandler\Support;
+namespace Chim\Tests\MessageHandler\Support;
 
-use Chevo\Managers\MessageHandler\Message\MessageException;
-use Chevo\Managers\MessageHandler\Message\MessageNotification;
-use Chevo\Managers\MessageHandler\Notification\MessageNotifierInterface;
+use Chim\Managers\MessageHandler\Message\MessageException;
+use Chim\Managers\MessageHandler\Message\MessageNotification;
+use Chim\Managers\MessageHandler\Notification\MessageNotifierInterface;
 
 final class FakeMessageNotifier implements MessageNotifierInterface
 {

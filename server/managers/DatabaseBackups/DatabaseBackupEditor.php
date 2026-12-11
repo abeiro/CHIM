@@ -4,12 +4,12 @@
  * Checks and answers /api/v1/edit/database-backups, apart from HTTP.
  *
  * Every JSON route, the read included, must be machine-local and carry same-origin JSON with
- * X-Chevo-Request: database-backups. The read lists manifests and names the current schema version; it never opens a
+ * X-Chim-Request: database-backups. The read lists manifests and names the current schema version; it never opens a
  * dump and never starts a backup. The one plain GET is a download, which needs a single-use token that only a marked
  * POST can make. Only explicit POSTs make, upload, protect or delete a backup.
  *
  * A restore is two steps: a preview that reads the manifest and issues a single-use 15-minute token, then a request
- * that confirms with that token and the word RESTORE. The request is queued for bin/chevo-dbadmin, which runs as root
+ * that confirms with that token and the word RESTORE. The request is queued for bin/chim-dbadmin, which runs as root
  * and does the work; the page follows the job through GET .../jobs/{job_id}. Deleting a kept previous database is
  * queued the same way.
  *
@@ -22,11 +22,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 
 final class DatabaseBackupEditor
@@ -113,7 +113,7 @@ final class DatabaseBackupEditor
                 return ['kind' => 'job-cancel', 'job_id' => $key[1]];
             }
         }
-        if (count($key) === 3 && $key[0] === 'kept' && preg_match('/\Achevo(?:_[a-z0-9]+){0,5}\z/', $key[1]) === 1
+        if (count($key) === 3 && $key[0] === 'kept' && preg_match('/\Achim(?:_[a-z0-9]+){0,5}\z/', $key[1]) === 1
             && preg_match(self::KEPT_SUFFIX, $key[1]) === 1 && $key[2] === 'discard') {
             return ['kind' => 'kept-discard', 'database' => $key[1]];
         }
@@ -612,7 +612,7 @@ final class DatabaseBackupEditor
         }
         foreach ($fields['schemas'] as $schema) {
             if (!is_string($schema) || preg_match(DatabaseMaintenance::TEST_SCHEMA, $schema) !== 1) {
-                throw new InvalidArgumentException('Only leftover chevo_test_ schemas can be dropped.');
+                throw new InvalidArgumentException('Only leftover chim_test_ schemas can be dropped.');
             }
         }
 

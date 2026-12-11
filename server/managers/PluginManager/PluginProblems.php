@@ -7,14 +7,14 @@
  * - "game": a problem the game found in the mod folder (bad manifest, too large, bad layout, a missing game
  *   plugin, a failed upload). It shows on the plugin's card, or as a card of its own when the plugin was never
  *   installed. The game reports it in the sync request or with POST plugins/sync/problem.
- * - "server": a folder chevo refused while another copy stays active. Sync answers the saved status for that
+ * - "server": a folder chim refused while another copy stays active. Sync answers the saved status for that
  *   folder hash instead of asking for the same upload on every launch.
  * A successful install, an uninstall, or the game listing the folder again without the problem forgets it.
  * Callers hold the sync advisory lock, so reads and writes do not race.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
 use DateTimeImmutable;
 use DateTimeZone;

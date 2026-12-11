@@ -12,9 +12,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\InteractManager\InteractCompositions;
+use Chim\Managers\InteractManager\InteractCompositions;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\ParameterType;
@@ -31,7 +31,7 @@ final class InteractCompositionDAO
 
     public const MAX_BATCH = 16;
 
-    private const SCOPE = 'chevo.interact_composition';
+    private const SCOPE = 'chim.interact_composition';
 
     private static ?EntityManagerInterface $entityManager = null;
 

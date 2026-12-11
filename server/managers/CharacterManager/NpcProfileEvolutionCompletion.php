@@ -8,14 +8,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\NullLlmRequestRecorder;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
+use Chim\Workers\TextCompletion;
 use RuntimeException;
 
 final class NpcProfileEvolutionCompletion implements TextCompletion

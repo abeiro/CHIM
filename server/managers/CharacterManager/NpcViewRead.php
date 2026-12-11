@@ -3,16 +3,16 @@
 /** Projects saved NPC information for the passive in-game view. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Profile;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DomainException;
 use InvalidArgumentException;
 

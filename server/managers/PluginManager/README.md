@@ -27,9 +27,9 @@ this page describes how the host works. The phases are in [`PLAN.md`](./PLAN.md)
 
 State is stored in `core_plugins` through the `Plugin` system entity.
 Its `source` says where the active copy came from: `bundled` for a folder in
-chevo's `plugins/`, `mod` for a copy the game uploaded, which lives in the
-plugin store (`/var/lib/chevo/plugins/<id>/<folder hash>/`, or
-`CHEVO_PLUGIN_STORE`) and is named by `store_path` and `folder_hash`.
+chim's `plugins/`, `mod` for a copy the game uploaded, which lives in the
+plugin store (`/var/lib/chim/plugins/<id>/<folder hash>/`, or
+`CHIM_PLUGIN_STORE`) and is named by `store_path` and `folder_hash`.
 `scan()` never touches `mod` rows; sync does. `user_disabled` keeps the
 user's "off" across syncs, `state_reason` holds the reason code the game
 shows, and `last_seen_at` the last sync that listed the plugin.
@@ -42,14 +42,14 @@ shows, and `last_seen_at` the last sync that listed the plugin.
    otherwise puts the id in `need` and opens `.incoming/<id>-<hash>/` for it.
    Every `mod` row the game did not list goes through `markAbsent()`: off with
    reason `absent`, data kept, or back to the bundled folder of the same id.
-2. The game sends its generated file list, then the files chevo lacks
+2. The game sends its generated file list, then the files chim lacks
    (`PluginSync::upload()`); files the active copy already holds with the
    same hash are copied.
 3. The install request checks every hash, moves the copy into the store and
    calls `installCopy()`. That runs the older copy's undo files for a
    downgrade (refused without them), the migrations and `install()` or
    `upgrade()` in one transaction, then enables the plugin unless the user
-   or chevo switched it off. A failure leaves the previous copy active. The
+   or chim switched it off. A failure leaves the previous copy active. The
    copy it replaced stays until the next switch, so work started on it can
    finish.
 
@@ -74,7 +74,7 @@ which loads that plugin only. `api/index.php` runs `app.boot` and
 `api.request` before choosing a route, then includes `api/routes.php`, and
 buffers the output for `api.response` only when a plugin uses it and the
 route does not answer the DLL early. API scripts read their body through
-`Chevo\Lib\RequestBody` so a changed body reaches them.
+`Chim\Lib\RequestBody` so a changed body reaches them.
 
 Deferred events cannot be notified directly. `defer()` stores one row per
 enabled plugin that declared the hook, without loading any plugin, and

@@ -8,19 +8,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Managers\TtsStudio\MemoryStudioState;
-use Chevo\Managers\TtsStudio\StudioAdmin;
-use Chevo\Managers\TtsStudio\StudioCatalog;
-use Chevo\Managers\TtsStudio\StudioFallbackOverrides;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
-use Chevo\Tests\Tts\Support\TestTtsConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Managers\TtsStudio\MemoryStudioState;
+use Chim\Managers\TtsStudio\StudioAdmin;
+use Chim\Managers\TtsStudio\StudioCatalog;
+use Chim\Managers\TtsStudio\StudioFallbackOverrides;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Tests\Tts\Support\TestTtsConnector;
 use DomainException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;

@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Supervisor;
+namespace Chim\Workers\Supervisor;
 
-use Chevo\Lib\Logger;
+use Chim\Lib\Logger;
 
 final class PersistentWorkers
 {
@@ -153,7 +153,7 @@ final class PersistentWorkers
     private function start(string $name, array &$worker, float $now): void
     {
         $command = [PHP_BINARY, self::WORKER_SCRIPT, $name, '--persistent'];
-        $environment = ['CHEVO_WORKER_SUPERVISED' => '1'] + getenv();
+        $environment = ['CHIM_WORKER_SUPERVISED' => '1'] + getenv();
         $logFile = self::LOG_DIRECTORY . '/persistent-' . preg_replace('/[^a-z0-9-]+/', '-', $name) . '.log';
         $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', $logFile, 'w']], $pipes, null, $environment);
         if (!is_resource($process)) {

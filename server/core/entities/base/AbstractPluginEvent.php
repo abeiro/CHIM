@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
@@ -110,7 +110,7 @@ class AbstractPluginEvent
     }
 
     /**
-     * Returns when chevo gave up on the event, or null while it is still retried.
+     * Returns when chim gave up on the event, or null while it is still retried.
      */
     public function getFailedAt(): ?DateTimeImmutable
     {

@@ -17,18 +17,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DecisionManager;
+namespace Chim\Managers\DecisionManager;
 
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Response\TypedChoiceParser;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Response\TypedChoiceParser;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use InvalidArgumentException;
 use Throwable;
@@ -225,7 +225,7 @@ final class TypedChoice
         } catch (ResponseParseException) {
             return [null, ChoiceResult::REASON_INVALID_ANSWER];
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('TypedChoice', 'Asking the decision model', $exception);
+            \Chim\Lib\SoftFailure::log('TypedChoice', 'Asking the decision model', $exception);
             // An abandoned call fails too; the cancel check tells the two apart.
             $cancelled = $question->cancelWhen !== null && ($question->cancelWhen)() === true;
 

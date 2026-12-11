@@ -1,6 +1,6 @@
 # Background Life letters: the courier
 
-The player can write letters to Background Life NPCs from the server's NPC editor (chevo,
+The player can write letters to Background Life NPCs from the server's NPC editor (chim,
 `POST /api/v1/bgl/letter/write`). The server's `bgl-letters` worker then asks the game for a courier
 with one game call, `bgl.letter.collect`, for every letter still waiting. When the game answers
 `collected`, the letters travel and reach their NPCs some game hours later; that part is the

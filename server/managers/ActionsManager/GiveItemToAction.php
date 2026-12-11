@@ -19,9 +19,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\CharacterManager\InventoryObservation;
+use Chim\Managers\CharacterManager\InventoryObservation;
 
 final class GiveItemToAction
 {

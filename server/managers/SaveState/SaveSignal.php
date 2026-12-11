@@ -21,10 +21,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\SaveState;
+namespace Chim\Managers\SaveState;
 
-use Chevo\Core\Entities\Relationships\RelationshipLoadRequest;
-use Chevo\Lib\Logger;
+use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
+use Chim\Lib\Logger;
 use InvalidArgumentException;
 
 final class SaveSignal

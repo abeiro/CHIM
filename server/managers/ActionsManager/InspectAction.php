@@ -12,12 +12,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Managers\ContextManager\NearbyCreatures;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\ContextManager\NearbyCreatures;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 
 final class InspectAction
 {

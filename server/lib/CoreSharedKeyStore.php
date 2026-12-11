@@ -4,14 +4,14 @@
  * Uses the global API keys of DwemerDistro Core through its installed bridge, DistroSharedKeys.
  *
  * The bridge is loaded only from its fixed root-owned path and only when it
- * advertises chevo_badge_binding (bindChevoBadge, resolveChevo and
- * chevoKeyCatalog). Without it every global key is unavailable while local
+ * advertises chim_badge_binding (bindChimBadge, resolveChim and
+ * chimKeyCatalog). Without it every global key is unavailable while local
  * badges keep working. Core opens its own metadata connections and reads its
- * own configuration; CHEVO hands it nothing but the call arguments.
+ * own configuration; CHIM hands it nothing but the call arguments.
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use PDO;
 use Throwable;
@@ -19,7 +19,7 @@ use Throwable;
 final class CoreSharedKeyStore implements SharedKeyStore
 {
     public const BRIDGE = '/usr/local/lib/dwemerdistro/shared_keys.php';
-    public const CAPABILITY = 'chevo_badge_binding';
+    public const CAPABILITY = 'chim_badge_binding';
     private const UUID = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 
     private ?string $state = null;
@@ -59,7 +59,7 @@ final class CoreSharedKeyStore implements SharedKeyStore
     {
         $this->requireAvailable();
         try {
-            $rows = \DistroSharedKeys::chevoKeyCatalog();
+            $rows = \DistroSharedKeys::chimKeyCatalog();
         } catch (Throwable) {
             throw new SharedKeyUnavailableException();
         }
@@ -93,9 +93,9 @@ final class CoreSharedKeyStore implements SharedKeyStore
             return $write();
         };
         try {
-            $result = \DistroSharedKeys::bindChevoBadge($db, $keyId, $provider, $kind, $endpoint, $guarded);
+            $result = \DistroSharedKeys::bindChimBadge($db, $keyId, $provider, $kind, $endpoint, $guarded);
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('CoreSharedKeyStore', 'Binding the shared API key', $exception);
+            \Chim\Lib\SoftFailure::log('CoreSharedKeyStore', 'Binding the shared API key', $exception);
             return ['outcome' => $called ? 'unknown' : 'unavailable', 'id' => null];
         }
         $outcome = is_array($result) && is_string($result['outcome'] ?? null) ? $result['outcome'] : 'unknown';
@@ -105,13 +105,13 @@ final class CoreSharedKeyStore implements SharedKeyStore
     }
 
     /**
-     * Resolves through Core's CHEVO dispatch check; every refusal becomes the same fixed exception.
+     * Resolves through Core's CHIM dispatch check; every refusal becomes the same fixed exception.
      */
     public function resolve(string $keyId, string $provider, string $kind, string $endpoint): string
     {
         $this->requireAvailable();
         try {
-            $secret = \DistroSharedKeys::resolveChevo($keyId, $provider, $kind, $endpoint);
+            $secret = \DistroSharedKeys::resolveChim($keyId, $provider, $kind, $endpoint);
         } catch (Throwable) {
             throw new SharedKeyUnavailableException();
         }
@@ -123,7 +123,7 @@ final class CoreSharedKeyStore implements SharedKeyStore
     }
 
     /**
-     * Stops unless the bridge is installed and supports CHEVO.
+     * Stops unless the bridge is installed and supports CHIM.
      */
     private function requireAvailable(): void
     {

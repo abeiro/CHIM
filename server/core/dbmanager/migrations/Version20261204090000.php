@@ -6,7 +6,7 @@
  * core_timeline_branch gains the cause 'edit': one delete from the Event Log
  * (web) or from the in-game Chat page (game). The archive trigger of
  * Version20261202090000 already copies every row a delete removes, cascades
- * included, while chevo.timeline_branch is set; the editor sets it the same
+ * included, while chim.timeline_branch is set; the editor sets it the same
  * way a rollback cut does. An edit branch may hold a single event, so its
  * game times may be equal. Its status is 'kept' while the rows stay deleted
  * and 'restored' once Undo has put them back. Edit branches are not rollbacks:
@@ -20,7 +20,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

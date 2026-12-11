@@ -3,7 +3,7 @@
 /** Adds the retained relationship checkpoint pointer of each playthrough and the negotiated result of each grant. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

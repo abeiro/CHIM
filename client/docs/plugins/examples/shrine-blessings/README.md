@@ -2,7 +2,7 @@
 
 A finished plugin with both halves, on plugin API 2.0 and game API 2.
 
-Status: the server half passes `pack` with no warnings on chevo `codex/plugin-api-2`, and
+Status: the server half passes `pack` with no warnings on chim `codex/plugin-api-2`, and
 `ShrineBlessingsChim.psc` compiles against [CHIM_API.psc](../../CHIM_API.psc) with 0 errors and 0
 warnings. There is no ESP in this folder, so it has not been played in game; [The ESP](#the-esp) says
 what to make.
@@ -24,7 +24,7 @@ table became `plugin_shrine_blessings_log`, and the Quest script became a player
 3. Every NPC prompt shows recent blessings in a `recent_blessings` section.
 4. An NPC may choose `GrantBlessing`. The player confirms it, Papyrus casts the blessing, and the NPC
    says one line about it.
-5. A Blessings page in chevo lists them. Loading an older save removes blessings from the future.
+5. A Blessings page in chim lists them. Loading an older save removes blessings from the future.
 
 ## Files
 
@@ -38,7 +38,7 @@ The folder mirrors the mod's `Data` folder, plus `build.ps1`.
 | [src/ShrineBlessingsPlugin.php](CHIM/Plugins/shrine-blessings/src/ShrineBlessingsPlugin.php) | server | `promptSection()`, a deferred event, `plugin.turn.requested`, an action follow-up, save rewind and a route |
 | [src/GrantBlessingAction.php](CHIM/Plugins/shrine-blessings/src/GrantBlessingAction.php) | server | An action whose outcome data goes to Papyrus |
 | [migrations/0001_create_log.sql](CHIM/Plugins/shrine-blessings/migrations/0001_create_log.sql) and [.down.sql](CHIM/Plugins/shrine-blessings/migrations/0001_create_log.down.sql) | server | Own table, with a down migration so downgrades work |
-| [web/index.php](CHIM/Plugins/shrine-blessings/web/index.php) and [web/style.css](CHIM/Plugins/shrine-blessings/web/style.css) | server | The page, in chevo's page shell, with the settings form |
+| [web/index.php](CHIM/Plugins/shrine-blessings/web/index.php) and [web/style.css](CHIM/Plugins/shrine-blessings/web/style.css) | server | The page, in chim's page shell, with the settings form |
 | [build.ps1](build.ps1) | both | Runs `pack`, can compile the script (`-Compile`), copies the mod into an MO2 mod folder and can zip it (`-Zip`) |
 
 ## The ESP
@@ -82,6 +82,6 @@ php bin/plugins.php link /mnt/c/<path>/shrine-blessings/CHIM/Plugins/shrine-bles
 
 - Pray at a shrine with a follower nearby. The follower says a line about it.
 - Ask the follower for a blessing and confirm it. The blessing is cast and the follower says a line.
-- In chevo, open **Settings > Server Plugins** and press **Open** on Shrine Blessings. The page lists
+- In chim, open **Settings > Server Plugins** and press **Open** on Shrine Blessings. The page lists
   the blessings and has the settings form.
 - Load an earlier save and open the page again. Later blessings are gone.

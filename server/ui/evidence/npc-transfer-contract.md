@@ -15,7 +15,7 @@ the donor handler was not executed or its complete data corpus replayed here.
 
 | Donor export keys | Native reusable-template mapping / blocker |
 | --- | --- |
-| export_version, export_date | Donor envelope. Native JSON requires its own `chevo-npc-biography-templates-1` format and document list; these are not template fields. |
+| export_version, export_date | Donor envelope. Native JSON requires its own `chim-npc-biography-templates-1` format and document list; these are not template fields. |
 | npc_name | Could supply a reviewed template label within its 128-character limit. Neither a name nor a template label identifies a native actor/NPC target. The flat donor object is not a native document. |
 | npc_static_bio, oghma_knowledge_tags, personality, occupation, appearance, speechstyle, voiceid, core | Eight text-compatible storage fields, subject to native UTF-8/NUL/20000-character checks. This does not authorize overwriting an existing NPC. |
 | skills | Ninth text-compatible field. Native skills is retired from ordinary NPC editing. Registration-time application combines template skills into background expertise; raw NPC-column replay is not the supported mapping. |
@@ -88,7 +88,7 @@ Preserve the runtime and memory owner; no owner message has been sent.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-npc-transfer-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-transfer-contract` in CHIM.
 
 - Exact export keys extracted from the pinned source; 42 pure native checks
   classify all payload fields and verify refusals, null/empty distinction,
@@ -98,7 +98,7 @@ Controller artifacts: `artifacts/chevo-web-npc-transfer-contract` in CHIM.
 - Eight pure existing-codec checks prove native JSON roundtrip, flat donor/local
   ID refusal, explicit CSV loss and metadata/reference boundaries. Synthetic
   documents only; no file download or import apply occurs.
-- Fifteen read-only HTTP checks across root, /chevo and nested mounts inspect
+- Fifteen read-only HTTP checks across root, /chim and nested mounts inspect
   native schema, template export/store, separate NPC records and actor reads.
   Private texts/actor identities are not retained in evidence. No mutation route
   is called. The application behavior above is source-inspected, not replayed

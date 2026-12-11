@@ -22,13 +22,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PrivateThoughts;
+namespace Chim\Managers\PrivateThoughts;
 
-use Chevo\Core\DbManager\Dao\PrivateThoughtDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\PrivateThoughtDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use JsonException;
 use Throwable;
 

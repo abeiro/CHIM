@@ -24,12 +24,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\DbManager\Dao\EditArchiveDAO;
-use Chevo\Core\DbManager\Dao\PrismaHistoryReadDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
+use Chim\Core\DbManager\Dao\EditArchiveDAO;
+use Chim\Core\DbManager\Dao\PrismaHistoryReadDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;

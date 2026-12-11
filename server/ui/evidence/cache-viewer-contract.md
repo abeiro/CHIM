@@ -3,7 +3,7 @@
 Donor: HerikaServer `748f62d48dfcc9519320bcfd9a585cb1cc23a4ab`,
 `ui/cache_browser.php`, SHA-256
 `3912842b56100dbd1d4c7befda04113f37580735a3f8dc7fbe4d637648328b0e`.
-Native source: chevo UI stack `0034b38afbcc14560a70e35743753197a5d60ed5`.
+Native source: chim UI stack `0034b38afbcc14560a70e35743753197a5d60ed5`.
 The Control Panel now implements the bounded audio inventory described below.
 
 ## Donor operations
@@ -69,7 +69,7 @@ AudioCache methods with synthetic owned files. They exercised extension filters,
 recursion, newest-300 selection from 302 files, formatting, hidden files,
 out-of-root file symlinks, native key refusals and markup/URL contracts.
 The synthetic directory was removed in `finally`. Local evidence is
-`chevo-web-cache-contract/results.json`; probe code is outside Git.
+`chim-web-cache-contract/results.json`; probe code is outside Git.
 No live cache, private narrator data, database, provider, browser, playback
 device, production runtime or game was accessed. The probe preceded the native inventory.
 

@@ -3,11 +3,11 @@
 // Validates the answering NPC's private actor level reading and words it as relative strength impressions.
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\ContextManager\NearbyCreatures;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ContextManager\NearbyCreatures;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use stdClass;
 
 final class ActorPowerObservation {

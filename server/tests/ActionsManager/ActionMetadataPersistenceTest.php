@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionCatalog;
-use Chevo\Managers\ActionsManager\ActionMetadataEditor;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Migrations\Version20261127140000;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Managers\ActionsManager\ActionCatalog;
+use Chim\Managers\ActionsManager\ActionMetadataEditor;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Migrations\Version20261127140000;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +31,7 @@ final class ActionMetadataPersistenceTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
     }

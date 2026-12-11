@@ -2,12 +2,12 @@
   LLM, TTS, STT and ITT connector pages. Page-local <style> blocks of HerikaServer 47eaae92
   ui/core/llm_connectors.php, ui/core/tts_connectors.php, ui/stt_connectors.php and ui/itt_connectors.php
   (MIT, see assets/herika/LICENSE-HerikaServer), scoped to .connectors-page. Shared button, card and header styles come
-  from the pilot shell's main.css and chim-theme.css, as they did on the donor. "chevo:" marks the additions.
+  from the pilot shell's main.css and chim-theme.css, as they did on the donor. "chim:" marks the additions.
   The donor page was an iframe, so its 100vh is the frame height: connectors.js sets --connector-vh from the frame.
 */
 .connectors-page { --connector-frame: calc(var(--connector-vh, 1vh) * 100); }
 
-/* chevo: all four menus use the compact .chim-page-head row; its spacing and the shared shell live in connector-workbench.css. */
+/* chim: all four menus use the compact .chim-page-head row; its spacing and the shared shell live in connector-workbench.css. */
 
 .connectors-page .notice { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(242,124,17,.25); background: rgba(42,42,42,.9); color: #e7cfac; }
 
@@ -30,7 +30,7 @@
 .connectors-page .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .connectors-page .btn-row .btn-save, .connectors-page .btn-row .btn-primary, .connectors-page .btn-row .btn-secondary, .connectors-page .btn-row .btn-danger { margin: 0; }
 .connectors-page .placeholder { padding: 24px; border: 1px dashed #4a4a4a; border-radius: 10px; background: rgba(20,20,20,.65); color: #9fb1c9; }
-/* chevo: Bootstrap's loading-skeleton .placeholder (inline-block, 50% opacity, wait cursor) would otherwise apply. */
+/* chim: Bootstrap's loading-skeleton .placeholder (inline-block, 50% opacity, wait cursor) would otherwise apply. */
 .connectors-page .placeholder { display: block; min-height: 0; vertical-align: baseline; opacity: 1; cursor: auto; }
 .connectors-page .placeholder strong { display: block; color: #e9efff; margin-bottom: 6px; }
 .connectors-page .placeholder p { margin: 0 0 6px; }
@@ -76,7 +76,7 @@
 .connectors-page .two-col-llm label { color: #fff !important; }
 .connectors-page .service-picker { display: flex; align-items: center; gap: 12px; margin: 6px 0 12px; }
 .connectors-page .service-icons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-/* chevo: provider tiles carry the provider name; the donor's provider images are not bundled (see report). */
+/* chim: provider tiles carry the provider name; the donor's provider images are not bundled (see report). */
 .connectors-page .service-icon { width: auto; min-width: 56px; height: 56px; margin: 0; padding: 0 10px; border: 1px solid rgba(138,155,182,.3); border-radius: 8px; cursor: pointer; opacity: .8; background: rgba(26,26,26,.82) !important; color: #e9efff !important; font-size: 13px; font-weight: 600; line-height: 1.15; box-shadow: none !important; transform: none !important; }
 .connectors-page .service-icon:hover { opacity: 1; border-color: rgba(242,124,17,.5); }
 .connectors-page .service-icon.active { outline: 2px solid rgb(242,124,17); opacity: 1; background: rgba(52,42,32,.95) !important; }
@@ -84,7 +84,7 @@
 .connectors-page #service_label { color: #fff !important; }
 .connectors-page .tip-label { position: relative; cursor: help; }
 .connectors-page .tip-label::after { content: attr(data-tip); position: absolute; left: 0; top: 120%; max-width: 560px; width: max-content; padding: 8px 10px; background: #0c0f14; color: #cfe0ff; border: 1px solid rgba(138,155,182,.35); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.35); white-space: normal; line-height: 1.3; font-size: 12px; font-weight: normal; opacity: 0; transform: translateY(-4px); transition: opacity .12s ease, transform .12s ease; pointer-events: none; z-index: 9999; }
-/* chevo: hidden tips take no layout, so the right column's tips cannot widen the frame's scroll area. */
+/* chim: hidden tips take no layout, so the right column's tips cannot widen the frame's scroll area. */
 .connectors-page .tip-label::after { display: none; max-width: min(560px, 60vw); }
 .connectors-page .tip-label:hover::after, .connectors-page label:focus-within > .tip-label::after, .connectors-page label:focus-within .tip-label::after { display: block; opacity: 1; transform: translateY(0); }
 .connectors-page .orm-muted { color: #97a6ba; }
@@ -92,7 +92,7 @@
 .connectors-page .list-filters { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; flex-wrap: nowrap; }
 .connectors-page .list-filters input[type="text"] { flex: 1 1 auto; width: 100%; min-width: 0; margin: 0; background: rgba(26,26,26,.8); color: #e9efff; border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 12px; transition: all .2s ease; }
 .connectors-page .list-filters input[type="text"]:focus { border-color: rgba(242,124,17,.5); outline: none; box-shadow: 0 0 0 3px rgba(242,124,17,.1); }
-/* chevo: Search is not a save, so it takes the neutral secondary colours instead of the green submit style. */
+/* chim: Search is not a save, so it takes the neutral secondary colours instead of the green submit style. */
 .connectors-page .list-filters button[type=submit].btn-primary { flex: none; margin: 0; padding: 7px 14px; border-color: #565656 !important; background: #3b3b3b !important; color: var(--chim-text) !important; }
 /* The donor's Export (and LLM card Clone) were submit buttons, which the shared theme paints green. Clone creates a connector, so it keeps green; Export only reads, so it takes the neutral secondary colours. */
 .connectors-page button.btn-primary[data-card-clone] { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
@@ -120,13 +120,13 @@
 .connectors-page .connector-placeholder { border: 1px solid #3a3a3a; background: linear-gradient(180deg, rgba(42,42,42,.95), rgba(34,34,34,.98)); color: #9fb1c9; border-radius: 10px; padding: 18px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
 .connectors-page .connector-placeholder strong { display: block; font-weight: 600; color: #e9efff; margin-bottom: 6px; }
 
-/* chevo: whole-card link; the card's own buttons sit above it. */
+/* chim: whole-card link; the card's own buttons sit above it. */
 .connectors-page .conn-link { color: inherit !important; text-decoration: none !important; }
 .connectors-page .conn-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .connectors-page .conn-link:focus-visible { outline: none; }
 .connectors-page :is(.conn-li, .conn-card):has(.conn-link:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
 .connectors-page .conn-usage.in-use { color: #6dd19c; }
-/* chevo: stored-value tags beside a control (default, unavailable driver, unknown number). */
+/* chim: stored-value tags beside a control (default, unavailable driver, unknown number). */
 .connectors-page .value-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid #4a4a4a; border-radius: 999px; color: #9fb1c9; font-size: 11px; font-weight: normal; vertical-align: middle; }
 .connectors-page .value-tag.warn { border-color: rgba(255,184,98,.45); color: #ffb862; }
 .connectors-page .connector-list-status, .connectors-page .connector-transfer-status { margin: 0 0 8px; color: #9fb1c9; font-size: 12px; }
@@ -167,7 +167,7 @@
 .connectors-llm .llm-test-status[data-outcome='warn'] { color: #ffd180; }
 
 /* LLM OpenRouter model/provider lists and notes (llm_connectors.php .orm-dropdown, .orm-item, .orm-head, .orm-note, .orm-err,
-   #service_tos_warning, decision-model note). chevo: the list is fixed to the viewport because the editor scrolls inside the frame,
+   #service_tos_warning, decision-model note). chim: the list is fixed to the viewport because the editor scrolls inside the frame,
    and the keyboard-highlighted option shares the hover colour. */
 .connectors-llm .orm-dropdown { position: fixed; z-index: 9999; box-sizing: border-box; max-height: 360px; overflow: auto; overscroll-behavior: contain; background: #111; color: #e9efff; border: 1px solid rgba(138,155,182,.3); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .connectors-llm .orm-dropdown .orm-head { position: sticky; top: 0; padding: 8px 10px; font-weight: bold; background: #0c0f14; border-bottom: 1px solid rgba(138,155,182,.3); }
@@ -203,6 +203,6 @@
     .connectors-page :is(.conn-li, .conn-card, .service-icon) { transition: none; }
     .connectors-page :is(.conn-li, .conn-card):hover { transform: none; }
 }
-/* chevo: connector menus do not show where a connector is used or assigned (sidebar usage rows, the editor header
+/* chim: connector menus do not show where a connector is used or assigned (sidebar usage rows, the editor header
    usage line, the STT/ITT "connector in use" summary). The data and the assignments themselves are unchanged. */
 .connectors-page :is(.conn-usage, .cw-usage, [data-active-summary]) { display: none !important; }

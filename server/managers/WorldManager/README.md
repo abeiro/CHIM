@@ -117,10 +117,10 @@ plugins leave both out, which reads as false. The prompt writes them as
 sample.
 
 The client takes a short-lived sample when a typed or push-to-talk request
-starts for a direct listener in the same loaded cell. Chevo can redeem that
+starts for a direct listener in the same loaded cell. Chim can redeem that
 sample once for the final admitted listener. The two optional dialogue
 observations share a 150 ms request budget. The feature setting
-`context.include.nearby_items` controls disclosure to Chevo and use in the
+`context.include.nearby_items` controls disclosure to Chim and use in the
 reply. The client can still hold the bounded sample briefly in memory.
 
 Only the answering NPC receives the sample. The prompt describes potentially
@@ -130,7 +130,7 @@ prompts, history, memory and full prompt logs.
 
 # Crosshair item descriptions
 
-Player dialogue can include a catalog description for the object under the crosshair. The DLL sends the placed `rid` and, when it knows the base form's owner, `base_rid` and `base_plugin`. Chevo decodes the base against the active manifest and looks up the exact plugin and local FormID only if the owner agrees. Missing or conflicting observations keep the ordinary crosshair context. Plugins that replace the observed target cannot attach a catalog description to it.
+Player dialogue can include a catalog description for the object under the crosshair. The DLL sends the placed `rid` and, when it knows the base form's owner, `base_rid` and `base_plugin`. Chim decodes the base against the active manifest and looks up the exact plugin and local FormID only if the owner agrees. Missing or conflicting observations keep the ordinary crosshair context. Plugins that replace the observed target cannot attach a catalog description to it.
 
 Apply the server migrations before updating the DLL. Import the bundled factory catalog explicitly from the server root.
 

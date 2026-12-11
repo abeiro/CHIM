@@ -4,7 +4,7 @@
  * event table), ui/addons/snqe/hub.php and index.php (AI Quest Manager), ui/mapview.php and
  * ui/css/background_life_history.css (Background Life tabs and history). Every rule is scoped to
  * .roleplay-page inside herika-shell.twig, so no other page changes. Shared donor CSS and the pilot shell CSS load
- * unchanged before this file. Rules marked "chevo" style controls that exist only in CHIM 4 (dialogs, filters, gaps).
+ * unchanged before this file. Rules marked "chim" style controls that exist only in CHIM 4 (dialogs, filters, gaps).
  */
 
 /* ---- Document (events-memories.php inline style) ---- */
@@ -76,7 +76,7 @@ body.herika-pilot .roleplay-page .event-log-note { background: #1a4d6d; border-l
 body.herika-pilot .roleplay-page .event-log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 6px; }
 body.herika-pilot .roleplay-page .event-log-toolbar[hidden] { display: none; }
 
-/* chevo: the playthrough scope and filters sit in the donor toolbar row as compact inline fields. */
+/* chim: the playthrough scope and filters sit in the donor toolbar row as compact inline fields. */
 body.herika-pilot .roleplay-page #activity-filters label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #9fb1c9; font-size: 0.85em; white-space: nowrap; }
 body.herika-pilot .roleplay-page #activity-filters :is(select, input:not([type=hidden])) { width: auto; min-width: 150px; max-width: 340px; min-height: 34px; padding: 5px 8px; font-size: 0.8rem; }
 body.herika-pilot .roleplay-page #activity-filters select[name=playthrough] { max-width: 380px; }
@@ -98,7 +98,7 @@ body.herika-pilot .roleplay-page :is(.activity-page-count, .activity-summary, .m
 body.herika-pilot .roleplay-page .activity-pages .activity-page-count { margin: 0 4px; }
 body.herika-pilot .roleplay-page .activity-recover { margin: 8px 0; }
 
-/* chevo: donor operations without a CHIM 4 contract are named in a quiet disclosure, never as a control. */
+/* chim: donor operations without a CHIM 4 contract are named in a quiet disclosure, never as a control. */
 body.herika-pilot .roleplay-page :is(.activity-unavailable, .roleplay-unavailable-list, .memory-unavailable) { max-width: 46rem; margin: 6px 0; font-size: 0.85em; }
 body.herika-pilot .roleplay-page :is(.activity-unavailable, .roleplay-unavailable-list, .memory-unavailable) > summary {
     display: inline-block; padding: 3px 10px; border: 1px dashed #8a6a45; border-radius: 6px; color: #d5a56f; cursor: pointer;
@@ -109,7 +109,7 @@ body.herika-pilot .roleplay-page .activity-pager > .activity-unavailable[open] {
 body.herika-pilot .roleplay-page .activity-note { margin: 6px 0; font-size: 0.85em; color: #c9c9c9; }
 body.herika-pilot .roleplay-page .activity-note summary, body.herika-pilot .roleplay-page details summary { color: #d5a56f; cursor: pointer; }
 
-/* ---- Shared chevo utilities the page scripts emit (app.css is not loaded on this donor page) ---- */
+/* ---- Shared chim utilities the page scripts emit (app.css is not loaded on this donor page) ---- */
 body.herika-pilot .roleplay-page .muted { color: #9a9a9a; }
 body.herika-pilot .roleplay-page :is(p, div, span).error, body.herika-pilot .roleplay-page .error-text { color: #ffb7a7; }
 body.herika-pilot .roleplay-page div.error { padding: 9px 12px; border-left: 4px solid var(--chim-danger); border-radius: 5px; background: #2a1d1d; }
@@ -175,7 +175,7 @@ body.herika-pilot .roleplay-page .activity-new { color: #7fd19b; }
 body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table th:nth-child(3), body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table td:nth-child(3) { min-width: 160px; }
 body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table td:nth-child(2) { min-width: 260px; }
 
-/* Reply ratings on AI Responses (chevo): stars in the list, the rating form and answers side by side. */
+/* Reply ratings on AI Responses (chim): stars in the list, the rating form and answers side by side. */
 body.herika-pilot .roleplay-page .reply-rating-cell { white-space: nowrap; }
 body.herika-pilot .roleplay-page .reply-stars { color: #f27c11; letter-spacing: 1px; }
 body.herika-pilot .roleplay-page .reply-unrated { color: #b9b9b9; letter-spacing: 0; }
@@ -496,7 +496,7 @@ body.herika-pilot .roleplay-page .bgl-kind.bgl-inception { border-left-color: #a
 }
 
 /* main.css gives every nav 20px bold type. The donor rendered pagination and the calendar toggle as divs and forms,
-   so those chevo navs take body type. MagicCards draws a
+   so those chim navs take body type. MagicCards draws a
    hairline space, so multi-word headings set explicit word spacing. */
 body.herika-pilot .roleplay-page :is(nav.activity-pages, nav.calendar-mode-toggle) { font-size: 15px; font-weight: normal; }
 body.herika-pilot .roleplay-page :is(h1, h3, .quest-aside-panel h2, .qa-hub-tab) { word-spacing: 0.35em; }
@@ -592,7 +592,7 @@ body.herika-pilot .roleplay-page .bgl-history h2 { margin: 0; font-size: 17px; }
     body.herika-pilot .roleplay-page .bgl-map-hint { display: none; }
 }
 
-/* ---- chevo: the Event Log page. Events | Adventure subtabs under the playthrough bar. ---- */
+/* ---- chim: the Event Log page. Events | Adventure subtabs under the playthrough bar. ---- */
 body.herika-pilot .roleplay-page .event-log-views { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--chim-border, #404040); }
 body.herika-pilot .roleplay-page .event-log-views a { display: grid; padding: 6px 14px 7px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: var(--chim-text-muted, #aaa69e); text-decoration: none; line-height: 1.2; }
 body.herika-pilot .roleplay-page .event-log-views a b { font-size: 0.95rem; }
@@ -603,7 +603,7 @@ body.herika-pilot .roleplay-page .event-log-views a[aria-current] small { color:
 @media (max-width: 760px) {
     body.herika-pilot .roleplay-page .event-log-views a { flex: 1; }
 }
-/* ---- chevo: the Adventure subtab as a journal. One chapter per day in a serif reading column. The date between the
+/* ---- chim: the Adventure subtab as a journal. One chapter per day in a serif reading column. The date between the
    previous and next day opens a month calendar popup; quest and Background Life notes sit at the side. ---- */
 body.herika-pilot .roleplay-page .journal-page { position: relative; padding: 14px clamp(14px, 3vw, 36px) 22px; background: #1e1c19; border: 1px solid #3b362e; border-radius: 10px; }
 body.herika-pilot .roleplay-page .journal-head { display: grid; justify-items: center; gap: 2px; margin-bottom: 16px; text-align: center; }

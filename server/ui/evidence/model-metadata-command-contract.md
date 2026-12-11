@@ -35,7 +35,7 @@ Four extracted PHP transform groups passed with synthetic responses:
   and omits image/request charges.
 
 These are historical formatting behaviors, not verified contemporary pricing or
-recommended accounting. External `chevo-web-model-metadata-contract` retains all
+recommended accounting. External `chim-web-model-metadata-contract` retains all
 four full pinned hashes and `pure-results.json`. No HTTP, stored-key access,
 database operation or provider request ran.
 

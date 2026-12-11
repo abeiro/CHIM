@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ReferenceResolver;
+namespace Chim\Tests\ReferenceResolver;
 
-use Chevo\Managers\ReferenceResolver\ReferenceField;
+use Chim\Managers\ReferenceResolver\ReferenceField;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

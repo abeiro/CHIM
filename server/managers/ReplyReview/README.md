@@ -92,7 +92,7 @@ is shown to the player only and is never added to a prompt.
 
 See "Reply ratings and comparison" in
 [`api/v1/editing/README.md`](../../api/v1/editing/README.md). Changes must
-pass `SameOriginRequest` with `X-Chevo-Request: reply-review`.
+pass `SameOriginRequest` with `X-Chim-Request: reply-review`.
 
 ## Tests
 

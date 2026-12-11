@@ -3,7 +3,7 @@
 /** Previews a donor CSV or JSON export, and can print a plan from local metadata files. */
 declare(strict_types=1);
 
-use Chevo\Managers\ActionsManager\DonorActionMigrationPreview;
+use Chim\Managers\ActionsManager\DonorActionMigrationPreview;
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

@@ -16,12 +16,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\CharacterManager\SilentLineVoice;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\CharacterManager\SilentLineVoice;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

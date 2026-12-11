@@ -36,7 +36,7 @@ Two groups passed without provider or storage access:
 
 These are source/pure/fake-I/O observations, not an exploit or full job test.
 All nine hashes match the existing inventory. External
-`chevo-web-gallery-command-contract` retains source hashes and `pure-results.json`.
+`chim-web-gallery-command-contract` retains source hashes and `pure-results.json`.
 No image, video, stored credential or runtime record was read; no file deletion,
 provider call, remote download, generation or polling job ran.
 

@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractPlugin;
-use Chevo\Core\Entities\System\Plugin;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\PluginState;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractPlugin;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\PluginState;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -37,7 +37,7 @@ final class PluginManagerTest extends TestCase
         Database::bootWith($entityManager);
 
         // The manager works on a copy, so tests can change manifests freely.
-        $this->workDirectory = sys_get_temp_dir() . '/chevo-plugins-' . bin2hex(random_bytes(4));
+        $this->workDirectory = sys_get_temp_dir() . '/chim-plugins-' . bin2hex(random_bytes(4));
         foreach (['alpha', 'beta', 'bad-manifest'] as $id) {
             $this->copyFolder(self::FIXTURES . '/' . $id, $this->workDirectory . '/plugins/' . $id);
         }

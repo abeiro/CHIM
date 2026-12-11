@@ -174,7 +174,7 @@ disposable WSL stage, PHP 8.4.27, PostgreSQL 17 and fictional fixtures as
 below:
 
 - Edge 158 (`Edg/158.0.4370.33`): 58/58 at the root, under the nested
-  `/fixture/chevo` prefix, and from the legacy `tab=profiles&profile=3`
+  `/fixture/chim` prefix, and from the legacy `tab=profiles&profile=3`
   bookmark, with the checks listed below. The Back check also requires the
   just-applied word target (25 → 0). Before the stale-page fix, the nested run
   failed only that check (57/58). The restored page still had a script marker

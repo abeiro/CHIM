@@ -17,13 +17,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TriggerManager;
+namespace Chim\Managers\TriggerManager;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\System\DirectorMoment;
-use Chevo\Core\Entities\System\TriggerFire;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\System\DirectorMoment;
+use Chim\Core\Entities\System\TriggerFire;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 
 final class DirectorMoments
@@ -185,7 +185,7 @@ final class DirectorMoments
         }
         $context = [
             'location' => TriggerDAO::currentLocationName($playthroughId),
-            'hour_of_day' => \Chevo\Managers\BglManager\BglNeeds::hour($gamets),
+            'hour_of_day' => \Chim\Managers\BglManager\BglNeeds::hour($gamets),
             'nearby' => array_map(static fn (array $actor): array => [
                 'name' => $names[$actor['character_id']] ?? 'Someone',
                 'travels_with_player' => $actor['follower'],

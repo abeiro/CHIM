@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts;
+namespace Chim\Drivers\Tts;
 
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Http\TTSHttpConnectionInterface;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Http\TTSHttpConnectionInterface;
 
 final class TTSJob
 {

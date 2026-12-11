@@ -44,7 +44,7 @@
     // The server stores a voice under VoiceSampleCache::normalizeVoiceId(); a new voice is sent in that form.
     const MAX_VOICE_ID_LENGTH = 128;
     // Per-tab memory of the chosen voice and connector; never a sample, a line or a secret. The key carries the
-    // installation's API path, so a chevo at the origin's root and one mounted under a sub-path never share it.
+    // installation's API path, so a chim at the origin's root and one mounted under a sub-path never share it.
     const STORAGE_KEY = (() => {
         let path = apiRoot;
         try {
@@ -52,7 +52,7 @@
         } catch {
             // A path the URL parser refuses is used as written.
         }
-        return `chevo.tts-studio.selection:${path}`;
+        return `chim.tts-studio.selection:${path}`;
     })();
     const HASH_PREFIX = '#voice=';
     const remembered = (() => {
@@ -190,7 +190,7 @@
         method: body === undefined ? 'GET' : 'POST',
         headers: {
             Accept: accept,
-            ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER }),
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Chim-Request': MARKER }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store',
@@ -1059,7 +1059,7 @@
             const files = [];
             let total = 0;
             for (const file of chosen) {
-                const decoded = /\.zip$/i.test(file.name) ? await window.ChevoStudioArchive(file) : [file];
+                const decoded = /\.zip$/i.test(file.name) ? await window.ChimStudioArchive(file) : [file];
                 if (token !== batchSelection) return;
                 total += decoded.reduce((size,sample) => size + sample.size,0);
                 if (total > 32 * 1024 * 1024 || files.length + decoded.length > 100) {

@@ -3,12 +3,12 @@
 /** Accepts a marked player presentation receipt without changing the original utterance. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 use InvalidArgumentException;
 
 final class PlayerPresentationReceipt

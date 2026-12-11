@@ -15,13 +15,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 use RuntimeException;
 
 final class BackupStore
 {
-    public const DEFAULT_DIRECTORY = '/var/lib/chevo/db-backups';
+    public const DEFAULT_DIRECTORY = '/var/lib/chim/db-backups';
 
     public const DUMP_FILE = 'database.dump';
 
@@ -31,7 +31,7 @@ final class BackupStore
 
     /**
      * Kinds that retention here prunes; manual and uploaded backups are only deleted by a person. Pre-update backups
-     * are written and pruned by bin/chevo-lifecycle (backup_keep_pre_update).
+     * are written and pruned by bin/chim-lifecycle (backup_keep_pre_update).
      */
     public const PRUNED_KINDS = ['scheduled', 'pre-restore', 'pre-reset'];
 

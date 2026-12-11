@@ -2,7 +2,7 @@
   Action Catalog: HerikaServer 47eaae92 ui/function_editor.php presentation, rendered in the pilot shell.
   Donor page head, Action Summary and How It Works cards, the filter toolbar (search, chip filters, Reset
   Filters), the compact table and the Advanced Options modal, used here for details.
-  The router supplies action_catalog = ActionCatalog::read(). Chevo cannot tell which actions are offered to
+  The router supplies action_catalog = ActionCatalog::read(). Chim cannot tell which actions are offered to
   an NPC right now, so the donor's Currently Active Actions dialog, behavior checkboxes and schema editor have
   no counterpart here. A built-in entry with a `metadata` projection (core offer_sale,
   core wait_here, core take_gold_from_player, core rent_room, core hire_carriage, core hire_ferry) gets an Edit metadata section in Details showing
@@ -10,13 +10,13 @@
   A plugin declaration carries no projection, because this render never starts the plugin host. Its
   Details hold an empty Edit metadata section keyed by the exact owner (manifest id) and action ID, which
   action-catalog.js fills only when those Details open, from GET /edit/action-metadata.
-  The Offer Preview section is chevo's own: action-catalog.js lists NPCs from GET /edit/npc only when Find is
+  The Offer Preview section is chim's own: action-catalog.js lists NPCs from GET /edit/npc only when Find is
   pressed, and reads GET /edit/action-offer-preview/{character_id}[/{request_id}] only when Show preview is
   pressed. Nothing is read when the page loads.
-  The Interact Recipes section is chevo's own as well: action-catalog.js reads GET /edit/interact-compositions only
+  The Interact Recipes section is chim's own as well: action-catalog.js reads GET /edit/interact-compositions only
   when Load recipes is pressed, and edits one stock recipe's enabled, label, failure narration and registered steps
   through PUT /edit/interact-compositions/{id} or POST .../{id}/reset, with expected_revision and
-  X-Chevo-Request: interact-compositions. Custom recipes are not offered. Free-text plans come from the
+  X-Chim-Request: interact-compositions. Custom recipes are not offered. Free-text plans come from the
   game's Interact menu (InteractPlanner) and are not edited here.
   Built from layouts/page.twig.
 #}
@@ -71,7 +71,7 @@
         {% endembed %}
     </div>
 
-    {# chevo: what one NPC may be offered. Built and filled by action-catalog.js; every server value is placed as text. #}
+    {# chim: what one NPC may be offered. Built and filled by action-catalog.js; every server value is placed as text. #}
     {% embed 'components/card.twig' with {card: {class: 'ac-preview', attrs_html: ' data-ac-preview', id: 'ac-preview-title', title: 'Offer Preview', header: true}} %}
     {% block body %}
         <p class="ac-how">
@@ -124,7 +124,7 @@
     {% endblock %}
     {% endembed %}
 
-    {# chevo: the stock Interact recipes. Built and filled by action-catalog.js from GET /edit/interact-compositions
+    {# chim: the stock Interact recipes. Built and filled by action-catalog.js from GET /edit/interact-compositions
        only when Load recipes is pressed; every server value is placed as text. #}
     {% embed 'components/card.twig' with {card: {class: 'ac-recipes', attrs_html: ' data-ac-recipes', id: 'ac-recipes-title', title: 'Interact Recipes', header: true}} %}
     {% block body %}

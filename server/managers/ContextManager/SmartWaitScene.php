@@ -14,13 +14,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\Diary\WaitDiaries;
-use Chevo\Managers\Diary\WaitIngress;
-use Chevo\Managers\Narrator\NarratorAuthoring;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\Diary\WaitDiaries;
+use Chim\Managers\Diary\WaitIngress;
+use Chim\Managers\Narrator\NarratorAuthoring;
 use DomainException;
 use InvalidArgumentException;
 

@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\CharacterManager\NpcHypnosis;
-use Chevo\Managers\CharacterManager\NpcHypnosisRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Lib\RequestBody;
+use Chim\Managers\CharacterManager\NpcHypnosis;
+use Chim\Managers\CharacterManager\NpcHypnosisRequest;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 header('Cache-Control: no-store');

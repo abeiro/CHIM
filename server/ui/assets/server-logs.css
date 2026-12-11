@@ -1,4 +1,4 @@
-/* Server Logs (chevo-only): one log viewer. A sticky toolbar (source, time, search, live; level chips and view toggles),
+/* Server Logs (chim-only): one log viewer. A sticky toolbar (source, time, search, live; level chips and view toggles),
    then one scrolling list of monospace rows with a level-coloured edge. Flat, compact and in the Control Panel colours.
    The shared theme styles every <button> with !important, so the viewer's buttons restate their look the same way. */
 .control-page[data-control-tab="srvlogs"] .control-card { overflow:visible; }

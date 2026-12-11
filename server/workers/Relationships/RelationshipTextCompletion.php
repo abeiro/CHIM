@@ -1,14 +1,14 @@
 <?php
 
-/** Sends one bounded relationship evaluation through chevo's existing LLM wrapper. */
+/** Sends one bounded relationship evaluation through chim's existing LLM wrapper. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Workers\TextCompletion;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Workers\TextCompletion;
 
 final class RelationshipTextCompletion implements TextCompletion
 {

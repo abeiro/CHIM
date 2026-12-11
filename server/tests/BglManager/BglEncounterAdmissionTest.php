@@ -7,11 +7,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Managers\BglManager\BglEncounterAdmission;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\BglManager\BglEncounterAdmission;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

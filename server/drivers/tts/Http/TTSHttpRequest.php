@@ -6,7 +6,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Http;
+namespace Chim\Drivers\Tts\Http;
 
 use InvalidArgumentException;
 use SensitiveParameter;

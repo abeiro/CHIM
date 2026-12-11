@@ -13,11 +13,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
-use Chevo\Managers\ActionsManager\ActionDefinitions;
-use Chevo\Managers\AssistantManager\AssistantSettings;
-use Chevo\Managers\ContextManager\EventCommentCatalog;
+use Chim\Managers\ActionsManager\ActionDefinitions;
+use Chim\Managers\AssistantManager\AssistantSettings;
+use Chim\Managers\ContextManager\EventCommentCatalog;
 
 final class ServerBuild
 {

@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\Entities\System\Memory;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\Workers\Support\FakeMiniMe;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\Memory;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\Workers\Support\FakeMiniMe;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +28,7 @@ final class MemoryEmbeddingWorkerTest extends TestCase
     {
         $this->database = WorkerDatabase::create();
         if ($this->database === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         if (!$this->database->hasMemorySearch) {
             $this->markTestSkipped('The pgvector extension is not available in PostgreSQL.');

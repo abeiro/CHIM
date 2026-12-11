@@ -13,14 +13,14 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\ServerLogAssistant;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Workers\LlmTextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\ServerLogAssistant;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Workers\LlmTextCompletion;
 
 const SERVER_LOG_ASSIST_MAX_BODY = 65536;
 const SERVER_LOG_ASSIST_MAX_TOKENS = 1200;

@@ -12,11 +12,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class DialogueEventRecorder

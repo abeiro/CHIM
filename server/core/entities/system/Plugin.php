@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\PluginDAO;
-use Chevo\Core\Entities\Base\AbstractPlugin;
+use Chim\Core\DbManager\Dao\PluginDAO;
+use Chim\Core\Entities\Base\AbstractPlugin;
 use DateTimeImmutable;
 
 class Plugin extends AbstractPlugin

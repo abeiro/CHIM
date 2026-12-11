@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\ActionResolver;
-use Chevo\Managers\ActionsManager\AddBountyAction;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\EndConversationAction;
-use Chevo\Managers\ActionsManager\ForgiveCrimeAction;
-use Chevo\Managers\ActionsManager\PayBountyAction;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\AddBountyAction;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\EndConversationAction;
+use Chim\Managers\ActionsManager\ForgiveCrimeAction;
+use Chim\Managers\ActionsManager\PayBountyAction;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use PHPUnit\Framework\TestCase;
 
 final class PayBountyActionTest extends TestCase

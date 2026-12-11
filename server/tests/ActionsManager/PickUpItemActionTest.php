@@ -6,12 +6,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionChoices;
-use Chevo\Managers\ActionsManager\ActionDefinitions;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\PickUpItemAction;
+use Chim\Managers\ActionsManager\ActionChoices;
+use Chim\Managers\ActionsManager\ActionDefinitions;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\PickUpItemAction;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

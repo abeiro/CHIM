@@ -10,12 +10,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ListenerManager;
+namespace Chim\Managers\ListenerManager;
 
-use Chevo\Core\Entities\System\NarratorBranches;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\Profile;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Throwable;
 
 final class InlineNarrationAudio
@@ -79,7 +79,7 @@ final class InlineNarrationAudio
 
             return ['connector_id' => $connectorId, 'voice_id' => $selected['voice']];
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('InlineNarrationAudio', 'Choosing the narration voice', $exception);
+            \Chim\Lib\SoftFailure::log('InlineNarrationAudio', 'Choosing the narration voice', $exception);
             return null;
         }
     }

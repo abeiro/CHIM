@@ -8,15 +8,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceSampleConverter;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleConflictException;
-use Chevo\Managers\TtsStudio\TtsStudio;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
-use Chevo\Tests\Tts\Support\TestTtsConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
+use Chim\Managers\TtsStudio\TtsStudio;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Tests\Tts\Support\TestTtsConnector;
 use DomainException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -53,14 +53,14 @@ final class TtsStudioTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => 'tts-studio', 'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CHIM_REQUEST' => 'tts-studio', 'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
         ];
 
         $this->assertNull(TtsStudio::refusal($local, 'GET'));
         $this->assertNull(TtsStudio::refusal($page, 'POST'));
         $this->assertSame('invalid_origin', TtsStudio::refusal($local, 'POST'));
-        $this->assertSame('invalid_origin', TtsStudio::refusal(['HTTP_X_CHEVO_REQUEST' => 'voice-preview'] + $page, 'POST'));
+        $this->assertSame('invalid_origin', TtsStudio::refusal(['HTTP_X_CHIM_REQUEST' => 'voice-preview'] + $page, 'POST'));
         $this->assertSame('invalid_origin', TtsStudio::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         // The page itself cannot unlock a request from elsewhere, nor through a proxy.
         $this->assertSame('forbidden', TtsStudio::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $page, 'POST'));

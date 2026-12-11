@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\Narrator\NarratorAuthoring;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\Narrator\NarratorAuthoring;
 
 final class NarratorReader
 {

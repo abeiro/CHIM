@@ -18,13 +18,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Core\Entities\System\ItemDescription;
-use Chevo\Managers\CharacterManager\SkillObservation;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\CrosshairDescription;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\CrosshairDescription;
 use JsonException;
 use stdClass;
 use Throwable;
@@ -255,7 +255,7 @@ final class NearbyEquippedItems {
         try {
             $found = ItemDescription::forNearbyPrompt(array_values($keys));
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('NearbyEquippedItems', 'Reading equipped item descriptions', $exception);
+            \Chim\Lib\SoftFailure::log('NearbyEquippedItems', 'Reading equipped item descriptions', $exception);
             return [];
         }
         $descriptions = [];

@@ -3,7 +3,7 @@
 /** Stores immutable relationship checkpoints separately from legacy save and NPC history. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

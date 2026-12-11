@@ -18,9 +18,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\InteractManager;
+namespace Chim\Managers\InteractManager;
 
-use Chevo\Core\DbManager\Dao\InteractCompositionDAO;
+use Chim\Core\DbManager\Dao\InteractCompositionDAO;
 use InvalidArgumentException;
 
 final class InteractCompositions
@@ -641,7 +641,7 @@ final class InteractCompositions
         if (!is_array($problems) || $problems === [] || $problems === ['disabled']) {
             return;
         }
-        \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::WARN, 'InteractCompositions', 'interact_composition_excluded id=' . $projection['id'] . ' reason=' . implode(',', $problems));
+        \Chim\Lib\Logger::log(\Chim\Lib\Logger::WARN, 'InteractCompositions', 'interact_composition_excluded id=' . $projection['id'] . ' reason=' . implode(',', $problems));
     }
 
     /**

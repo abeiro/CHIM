@@ -3,9 +3,9 @@
 /** Stores and reads the latest correlated Oghma retrieval decisions. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Database;
 use Doctrine\DBAL\Connection;
 use Throwable;
 
@@ -47,7 +47,7 @@ final class OghmaAudit
                 );
             });
         } catch (Throwable $exception) {
-            \Chevo\Lib\SoftFailure::log('OghmaAudit', 'Writing the Oghma audit', $exception);
+            \Chim\Lib\SoftFailure::log('OghmaAudit', 'Writing the Oghma audit', $exception);
             // Retrieval continues when this optional audit is unavailable.
         }
     }

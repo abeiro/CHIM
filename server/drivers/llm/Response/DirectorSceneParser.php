@@ -8,9 +8,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Response;
+namespace Chim\Drivers\Llm\Response;
 
-use Chevo\Drivers\Llm\ResponseParser;
+use Chim\Drivers\Llm\ResponseParser;
 
 final class DirectorSceneParser extends ResponseParser
 {

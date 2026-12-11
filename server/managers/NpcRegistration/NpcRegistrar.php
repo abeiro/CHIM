@@ -27,20 +27,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\NpcRegistration;
+namespace Chim\Managers\NpcRegistration;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Lib\Logger;
-use Chevo\Managers\FactionManager\NpcFactions;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
-use Chevo\Managers\MessageHandler\Notification\MessageNotifierInterface;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Lib\Logger;
+use Chim\Managers\FactionManager\NpcFactions;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Managers\MessageHandler\Notification\MessageNotifierInterface;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
 use Throwable;
 
 final class NpcRegistrar

@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\Entities\Base\AbstractRelationshipOutputProof;
+use Chim\Core\Entities\Base\AbstractRelationshipOutputProof;
 
 final class RelationshipOutputProof extends AbstractRelationshipOutputProof
 {

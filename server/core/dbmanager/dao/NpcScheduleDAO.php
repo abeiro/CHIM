@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\ScheduleManager\ScheduleClock;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;
@@ -245,7 +245,7 @@ final class NpcScheduleDAO
     public function lockCharacter(int $characterId): void
     {
         $this->connection->executeStatement(
-            "SELECT pg_advisory_xact_lock(hashtext('chevo.npc_schedule'), :character)",
+            "SELECT pg_advisory_xact_lock(hashtext('chim.npc_schedule'), :character)",
             ['character' => $characterId],
             ['character' => ParameterType::INTEGER]
         );

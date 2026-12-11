@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\WorldManager;
+namespace Chim\Managers\WorldManager;
 
-use Chevo\Core\Entities\System\ItemDescription;
+use Chim\Core\Entities\System\ItemDescription;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use JsonException;
@@ -25,7 +25,7 @@ final class ItemDescriptionImporter
     // The catalog package shipped with the server.
     public const BUNDLED_PACKAGE = __DIR__ . '/../../resources/item-descriptions/herikaserver-5fe38b7-items-20260611005';
 
-    private const PACKAGE_FORMAT = 'chevo-item-description-catalog';
+    private const PACKAGE_FORMAT = 'chim-item-description-catalog';
     private const FORMAT_VERSION = 1;
 
     // The fields of a package row, in the order its row checksum covers them.

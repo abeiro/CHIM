@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Drivers\HiggsTtsDriver;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Exception\TTSUnsupportedOperationException;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
-use Chevo\Tests\Tts\Support\TestTtsConnector;
+use Chim\Drivers\Tts\Drivers\HiggsTtsDriver;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Exception\TTSUnsupportedOperationException;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Tests\Tts\Support\TestTtsConnector;
 use PHPUnit\Framework\TestCase;
 
 final class HiggsTtsDriverTest extends TestCase

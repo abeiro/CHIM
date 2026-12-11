@@ -43,18 +43,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\GameplayOghma;
+namespace Chim\Workers\GameplayOghma;
 
-use Chevo\Core\DbManager\Dao\OghmaArticleDAO;
-use Chevo\Core\DbManager\Dao\OghmaGameplayDAO;
-use Chevo\Core\DbManager\Dao\OghmaSubjectDAO;
-use Chevo\Core\Entities\System\OghmaArticle;
-use Chevo\Core\Entities\System\OghmaValues;
-use Chevo\Managers\OghmaManager\OghmaGameplayRules;
-use Chevo\Managers\OghmaManager\OghmaGameplaySettings;
-use Chevo\Managers\OghmaManager\OghmaRules;
-use Chevo\Managers\OghmaManager\OghmaTopicRouter;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Core\DbManager\Dao\OghmaSubjectDAO;
+use Chim\Core\Entities\System\OghmaArticle;
+use Chim\Core\Entities\System\OghmaValues;
+use Chim\Managers\OghmaManager\OghmaGameplayRules;
+use Chim\Managers\OghmaManager\OghmaGameplaySettings;
+use Chim\Managers\OghmaManager\OghmaRules;
+use Chim\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\WorldManager\WorldManager;
 
 final class GameplayOghmaBatch
 {

@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Core\Entities\System\Plugin;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\HostContext;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\HostContext;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -30,10 +30,10 @@ final class PluginDataTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         FixtureLog::reset();
-        $this->workDirectory = sys_get_temp_dir() . '/chevo-plugins-' . bin2hex(random_bytes(4));
+        $this->workDirectory = sys_get_temp_dir() . '/chim-plugins-' . bin2hex(random_bytes(4));
         $this->copyFolder(self::FIXTURES . '/ledger', $this->workDirectory . '/plugins/ledger');
         // The second migration arrives with the upgrade test.
         unlink($this->workDirectory . '/plugins/ledger/migrations/0002_add_seen.sql');

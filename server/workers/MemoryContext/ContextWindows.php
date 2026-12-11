@@ -13,7 +13,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\MemoryContext;
+namespace Chim\Workers\MemoryContext;
 
 final class ContextWindows
 {

@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\OghmaSubjectDAO;
+use Chim\Core\DbManager\Dao\OghmaSubjectDAO;
 
 final class OghmaSubject
 {

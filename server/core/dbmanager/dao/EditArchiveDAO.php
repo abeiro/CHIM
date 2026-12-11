@@ -4,7 +4,7 @@
  * Keeps what an editor deletes as an undoable timeline branch, and writes the edit audit.
  *
  * A delete opens a core_timeline_branch with cause 'edit' and sets
- * chevo.timeline_branch for the rest of the statement batch, so the archive
+ * chim.timeline_branch for the rest of the statement batch, so the archive
  * trigger of every timeline table copies each removed row, cascades included,
  * into core_timeline_branch_row (Version20261202090000). Memory embeddings and
  * the generated search column are not archived; a restored memory is embedded
@@ -26,9 +26,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Database;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\ConstraintViolationException;
@@ -101,7 +101,7 @@ final class EditArchiveDAO
                 'session' => is_string($session) && $session !== '' ? $session : null,
             ]
         );
-        $connection->fetchOne("SELECT set_config('chevo.timeline_branch', :branch, true)", ['branch' => $branch]);
+        $connection->fetchOne("SELECT set_config('chim.timeline_branch', :branch, true)", ['branch' => $branch]);
         try {
             foreach (['npc' => 'core_npc_diary', 'player' => 'core_player_diary'] as $kind => $table) {
                 $ids = $diaryIds[$kind] ?? [];
@@ -120,7 +120,7 @@ final class EditArchiveDAO
                 ['ids' => ArrayParameterType::INTEGER]
             );
         } finally {
-            $connection->fetchOne("SELECT set_config('chevo.timeline_branch', '', true)");
+            $connection->fetchOne("SELECT set_config('chim.timeline_branch', '', true)");
         }
         if ($deleted !== count($eventIds)) {
             throw new RuntimeException('The events could not be removed.');

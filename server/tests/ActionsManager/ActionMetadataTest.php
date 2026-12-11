@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\CastKnownSpellAction;
-use Chevo\Managers\ActionsManager\ActionMetadataEditor;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\HireCarriageAction;
-use Chevo\Managers\ActionsManager\HireFerryAction;
-use Chevo\Managers\ActionsManager\NarratorActions;
-use Chevo\Managers\ActionsManager\RentRoomAction;
-use Chevo\Managers\ActionsManager\TakeGoldFromPlayerAction;
-use Chevo\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\CastKnownSpellAction;
+use Chim\Managers\ActionsManager\ActionMetadataEditor;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\HireCarriageAction;
+use Chim\Managers\ActionsManager\HireFerryAction;
+use Chim\Managers\ActionsManager\NarratorActions;
+use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
+use Chim\Managers\ActionsManager\TurnActionSet;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -178,7 +178,7 @@ final class ActionMetadataTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => ActionMetadataEditor::MARKER,
+            'HTTP_X_CHIM_REQUEST' => ActionMetadataEditor::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -188,7 +188,7 @@ final class ActionMetadataTest extends TestCase
         $this->assertSame('forbidden', ActionMetadataEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
         $this->assertSame('invalid_origin', ActionMetadataEditor::refusal($local, 'PUT'));
         $this->assertNull(ActionMetadataEditor::refusal($page, 'POST'));
-        $this->assertSame('invalid_origin', ActionMetadataEditor::refusal(['HTTP_X_CHEVO_REQUEST' => 'npc-schedules'] + $page, 'PUT'));
+        $this->assertSame('invalid_origin', ActionMetadataEditor::refusal(['HTTP_X_CHIM_REQUEST' => 'npc-schedules'] + $page, 'PUT'));
     }
 
     /**

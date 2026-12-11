@@ -1,11 +1,11 @@
 /*
  * NPC Biographies: the inline <style> of HerikaServer 47eaae92 ui/npc_upload.php, scoped to .biographies-page (the
  * donor's own <main> inside the hub embed) and to its dialogs. The pilot shell already loads the donor main.css and
- * chim-theme.css, so buttons, alphabet links, panels and the modal chrome keep their donor classes. chevo additions
+ * chim-theme.css, so buttons, alphabet links, panels and the modal chrome keep their donor classes. chim additions
  * are marked: dialogs open as native modals, row metadata, paging, the store disclosure and automatic matching.
  */
 
-/* chevo: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
+/* chim: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css); this file styles what is inside them. */
 .biographies-page .content-section h3 { text-align: center; margin-bottom: 15px; }
 .biographies-page .content-section h4 { text-align: center; margin-bottom: 25px; }
@@ -13,17 +13,17 @@
 .biographies-page .button-group { display: flex; gap: 15px; margin-top: 15px; flex-wrap: wrap; }
 /* Donor inline colour of "Export Custom NPCs". */
 .biographies-page .bio-export { background: rgba(242, 124, 17, 0.8); }
-/* chevo: the recoverable store reset sits where the donor's Factory Reset form was. */
+/* chim: the recoverable store reset sits where the donor's Factory Reset form was. */
 .biographies-page .bio-store-reset { margin-top: 10px; }
 .biographies-page .bio-transfer-status:empty { display: none; }
 
 /* The letter filter, Add New Entry and search share the library toolbar in herika/shell-pilot.css. */
-/* chevo: the biography lists live in the Database Management card, which opens while My templates or Recently deleted is in use. */
+/* chim: the biography lists live in the Database Management card, which opens while My templates or Recently deleted is in use. */
 .biographies-page .bio-manage-label { margin: 0 0 6px; color: rgb(242, 124, 17); font-weight: bold; }
 .biographies-page .bio-stores { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .biographies-page .bio-stores a { font-size: 0.95rem; }
 .biographies-page .bio-stores [aria-current="page"] { color: rgb(242, 124, 17) !important; font-weight: 600; text-decoration: none !important; }
-/* chevo: count above the table and paging below it, as on the donor's Oghma pane. */
+/* chim: count above the table and paging below it, as on the donor's Oghma pane. */
 .biographies-page .bio-pager { align-items: center; justify-content: center; margin: 10px 0; gap: 12px; }
 .biographies-page .bio-pager .bio-refresh { font-size: 0.9em; }
 
@@ -156,7 +156,7 @@
     margin-top: 20px;
     border-top: 1px solid #4a4a4a;
 }
-/* chevo: Delete stays apart from Save and Cancel. */
+/* chim: Delete stays apart from Save and Cancel. */
 .bio-modal .modal-footer .bio-delete { margin-left: auto; }
 .bio-modal .bio-status:empty { display: none; }
 .bio-modal .bio-callout { color: #bbb; }
@@ -164,7 +164,7 @@
 .bio-modal .bio-check input { width: auto; margin: 0; }
 .bio-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* chevo: structured goals, and the stable registration binding folded under Automatic matching. */
+/* chim: structured goals, and the stable registration binding folded under Automatic matching. */
 .bio-modal .bio-goals { margin: 15px 0 0; padding: 0; border: 0; }
 .bio-modal .bio-goals legend { color: rgb(242, 124, 17); font-weight: bold; font-size: 1em; margin: 0; }
 .bio-modal .bio-goal { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 10px; align-items: end; margin: 8px 0; }
@@ -197,7 +197,7 @@
 }
 .bio-modal .bio-profile-text.bio-empty { color: #888; font-style: italic; }
 .bio-modal .bio-voice-lines { font-size: 0.9em; }
-/* chevo: formatted read-only profile. Summary Bio and tags lead; groups, lists and seed notes read as prose. */
+/* chim: formatted read-only profile. Summary Bio and tags lead; groups, lists and seed notes read as prose. */
 .bio-modal .bio-profile { display: grid; gap: 18px; }
 .bio-modal .bio-profile-group { display: grid; gap: 12px; }
 .bio-modal .bio-profile-group > h3 { margin: 0; }
@@ -231,7 +231,7 @@
 .bio-modal .bio-profile-missing { margin: 0; font-size: 0.85em; color: #888; font-style: italic; }
 .bio-modal .bio-profile .bio-matching { margin-top: 0; }
 .bio-modal .bio-profile .bio-matching .bio-callout { margin: 4px 0; }
-/* chevo: bounded tag badges on list rows; the profile lists every tag. */
+/* chim: bounded tag badges on list rows; the profile lists every tag. */
 .biographies-page .bio-tags .bio-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 .biographies-page .bio-tag-more { display: inline-block; margin: 2px; font-size: 0.6em; color: #999; vertical-align: middle; }
 

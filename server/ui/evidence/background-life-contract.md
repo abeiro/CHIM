@@ -64,8 +64,8 @@ has been sent. Preserve the active dialogue/context owner's work.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-background-life-contract` in CHIM.
-Fifteen GET-only checks across root, `/chevo` and nested mounts confirm native
+Controller artifacts: `artifacts/chim-web-background-life-contract` in CHIM.
+Fifteen GET-only checks across root, `/chim` and nested mounts confirm native
 catalog shape, absent dedicated rumor/Background Life/history edit routes and
 the independently available location catalog. No private record content is
 retained. Three pure calls to the actual rumor placeholder return `[]` without

@@ -1,10 +1,10 @@
 /*
   ITT Connector page additions on top of connectors.css: HerikaServer ui/itt_connectors.php service cards
   (#itt_driver_list) and the #itt_test_modal, with the ui/tests/itt-test.php report styles (MIT, see
-  assets/herika/LICENSE-HerikaServer). Scoped to .connectors-ittcfg. "chevo:" marks the additions.
+  assets/herika/LICENSE-HerikaServer). Scoped to .connectors-ittcfg. "chim:" marks the additions.
 */
 
-/* chevo: services are chosen in New (Service, then Model) and under Setup, so the sidebar lists saved connectors only, as on
+/* chim: services are chosen in New (Service, then Model) and under Setup, so the sidebar lists saved connectors only, as on
    LLM. The donor service cards stay in the page, unseen; ?new=1&driver=<service> links still open that service's draft. */
 .connectors-ittcfg :is(.itt-service-list, .itt-records-title) { display: none !important; }
 
@@ -16,7 +16,7 @@
 .connectors-ittcfg .itt-service-card .conn-head { display: flex; }
 .connectors-ittcfg .itt-service-card .conn-sub { display: block; }
 
-/* chevo: draft checks that mirror the vision driver's rules, and the stored-but-unused metadata note. */
+/* chim: draft checks that mirror the vision driver's rules, and the stored-but-unused metadata note. */
 .connectors-ittcfg .itt-check:empty { display: none; }
 .connectors-ittcfg .itt-check.warn { color: #ffb862; }
 .connectors-ittcfg .itt-unused-note { margin-top: 0; }

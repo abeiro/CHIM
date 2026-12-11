@@ -9,13 +9,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\LocationManager;
+namespace Chim\Managers\LocationManager;
 
-use Chevo\Core\Entities\System\Location;
-use Chevo\Managers\ReferenceResolver\PluginFormId;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\ReferenceTypeResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Core\Entities\System\Location;
+use Chim\Managers\ReferenceResolver\PluginFormId;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\ReferenceTypeResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
 
 final class LocationReferenceResolver implements ReferenceTypeResolver
 {

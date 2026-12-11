@@ -14,22 +14,22 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\QuestObjectiveIngress;
-use Chevo\Managers\ContextManager\SpellCastPolicy;
-use Chevo\Managers\Diary\WaitIngress;
-use Chevo\Managers\TriggerManager\TriggerEngine;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\GameEventPayload;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\QuestObjectiveIngress;
+use Chim\Managers\ContextManager\SpellCastPolicy;
+use Chim\Managers\Diary\WaitIngress;
+use Chim\Managers\TriggerManager\TriggerEngine;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

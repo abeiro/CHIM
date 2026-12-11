@@ -9,7 +9,7 @@ line. These replace the main Cheat Mode console uses with typed actions that the
 | `narrator_give_gold` | Adds `amount` gold (Gold001). | `amount` is 1 to 10000. The player's gold must rise by exactly that much. |
 | `narrator_teleport` | Moves the player to a place's map marker. | The location and marker load. The marker has map data and is `kCanTravelTo`: the player discovered it, the same rule the world map uses for fast travel. The player is not in combat. |
 
-The server owns the choice and ships all three disabled (see the chevo ActionsManager README,
+The server owns the choice and ships all three disabled (see the chim ActionsManager README,
 "Narrator actions"). The model never writes a form, count, amount, place or console text.
 
 Source: `src/features/narrator/NarratorActions.{h,cpp}`.

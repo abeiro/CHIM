@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Makes one verified backup of the chevo database.
+ * Makes one verified backup of the chim database.
  *
  * pg_dump runs as the application's own database account, which owns the database, so no extra rights are needed.
  * The custom format is compressed and lets a later restore check the dump before it touches anything. pg_dump reads
@@ -13,10 +13,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\ServerBuild;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\ServerBuild;
 use Doctrine\DBAL\Connection;
 use RuntimeException;
 
@@ -30,7 +30,7 @@ final class BackupRunner
         'core_playthrough', 'core_npc', 'core_memory', 'core_context_event', 'core_npc_diary', 'core_llm_request_log',
     ];
 
-    private const EXCLUDED_SCHEMAS = ['chevo_test_*', 'chevo_retired_*'];
+    private const EXCLUDED_SCHEMAS = ['chim_test_*', 'chim_retired_*'];
 
     private const PLAYTHROUGH_LIMIT = 50;
 
@@ -93,7 +93,7 @@ final class BackupRunner
                 'server_version' => $facts['server_version'],
                 'schema_version' => $facts['schema_version'],
                 'migration_count' => $facts['migration_count'],
-                'chevo_build' => ServerBuild::version(),
+                'chim_build' => ServerBuild::version(),
                 'bytes' => $bytes,
                 'sha256' => $digest,
                 'verified' => true,

@@ -3,9 +3,9 @@
 /** Checks that application logging preserves the PHP sink and leaves legacy files alone. */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\Logger;
+use Chim\Lib\Logger;
 use PHPUnit\Framework\TestCase;
 
 final class LoggerTest extends TestCase
@@ -13,7 +13,7 @@ final class LoggerTest extends TestCase
     /** The existing PHP sink still receives the same entry, without a second per-caller write. */
     public function testWritesOnlyToPhpErrorLog(): void
     {
-        $sink = tempnam(sys_get_temp_dir(), 'chevo-logger-');
+        $sink = tempnam(sys_get_temp_dir(), 'chim-logger-');
         self::assertIsString($sink);
         $legacy = __DIR__ . '/../../log/LoggerTest.php.log';
         $before = is_file($legacy) ? file_get_contents($legacy) : null;
@@ -68,8 +68,8 @@ final class LoggerTest extends TestCase
     {
         $lines = $this->capture(function (): void {
             Logger::setLevel(Logger::DEBUG);
-            \Chevo\Lib\SoftFailure::log('LoggerTest', 'Reading optional data', new \RuntimeException("boom\nsecond line"));
-            \Chevo\Lib\SoftFailure::log('LoggerTest', 'Asking the game', new \Chevo\Managers\GameRpc\GameRpcException('not connected'));
+            \Chim\Lib\SoftFailure::log('LoggerTest', 'Reading optional data', new \RuntimeException("boom\nsecond line"));
+            \Chim\Lib\SoftFailure::log('LoggerTest', 'Asking the game', new \Chim\Managers\GameRpc\GameRpcException('not connected'));
         });
         self::assertStringContainsString('[WARN ] [LoggerTest]', $lines);
         self::assertStringContainsString('Reading optional data failed, continuing (RuntimeException): boom second line', $lines);
@@ -77,8 +77,8 @@ final class LoggerTest extends TestCase
         $lost = new \RuntimeException('wrapped', 0, new \PDOException('SQLSTATE[08006] connection failure'));
         $property = new \ReflectionProperty(\PDOException::class, 'code');
         $property->setValue($lost->getPrevious(), '08006');
-        self::assertTrue(\Chevo\Lib\UncaughtErrors::isConnectionFailure($lost));
-        self::assertFalse(\Chevo\Lib\UncaughtErrors::isConnectionFailure(new \RuntimeException('other')));
+        self::assertTrue(\Chim\Lib\UncaughtErrors::isConnectionFailure($lost));
+        self::assertFalse(\Chim\Lib\UncaughtErrors::isConnectionFailure(new \RuntimeException('other')));
     }
 
     protected function tearDown(): void
@@ -90,7 +90,7 @@ final class LoggerTest extends TestCase
     /** Runs logging with the PHP error log pointed at a temporary file and returns what was written. */
     private function capture(callable $work): string
     {
-        $sink = tempnam(sys_get_temp_dir(), 'chevo-logger-');
+        $sink = tempnam(sys_get_temp_dir(), 'chim-logger-');
         $previous = ini_set('error_log', (string) $sink);
         try {
             $work();

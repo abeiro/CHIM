@@ -1,14 +1,14 @@
 # Author kit
 
 Tools for building, testing and shipping a plugin. Commands run in the DwemerDistro WSL distro, where
-chevo lives at `/opt/chevo`:
+chim lives at `/opt/chim`:
 
 ```text
 wsl -d DwemerAI4Skyrim3
-php /opt/chevo/bin/plugins.php help
+php /opt/chim/bin/plugins.php help
 ```
 
-Below, `php bin/plugins.php` is short for `php /opt/chevo/bin/plugins.php`.
+Below, `php bin/plugins.php` is short for `php /opt/chim/bin/plugins.php`.
 
 ## Commands
 
@@ -22,7 +22,7 @@ Below, `php bin/plugins.php` is short for `php /opt/chevo/bin/plugins.php`.
 | `settings <id> [name=<json> …]` | Shows or changes settings, such as `keep_days=30` |
 | `uninstall <id> [--delete-data]` | Removes a disabled plugin; `--delete-data` also drops its tables and data |
 | `events`, `retry-events [<id>]` | Deferred events waiting or given up; makes given-up events run again |
-| `scan`, `upgrade <id>`, `rebuild` | For bundled plugins in chevo's own `plugins/` folder, and the registry cache |
+| `scan`, `upgrade <id>`, `rebuild` | For bundled plugins in chim's own `plugins/` folder, and the registry cache |
 
 ## `new`
 
@@ -38,7 +38,7 @@ refuses an existing folder.
 | (always) | `plugin.json`, the entry class, `assets/cover.png`, `README.md` and `build.ps1` |
 | `section` | A prompt section with `promptSection()`: the `prompt_line` setting and the newest notes |
 | `action` | An action NPCs may pick, with a 60-second cooldown |
-| `page` | The plugin's page, `web/index.php` in chevo's page shell, with the settings form and a `GET notes` route |
+| `page` | The plugin's page, `web/index.php` in chim's page shell, with the settings form and a `GET notes` route |
 | `event` | Event type `noticed`, stored as a note in `game.event.recorded` |
 | `worker` | Worker `<id>-tidy`, every hour, deleting old notes |
 | `papyrus` | `Scripts/Source/<Name>Chim.psc` with `SendContextEvent` and `OnChimAction`; brings `event` along |
@@ -64,13 +64,13 @@ this skeleton.
 php bin/plugins.php pack /mnt/c/Mods/my-mod/CHIM/Plugins/my-mod
 ```
 
-- Reads `plugin.json` with chevo's own checks, checks the [layout limits](layout.md#limits) and runs
+- Reads `plugin.json` with chim's own checks, checks the [layout limits](layout.md#limits) and runs
   `php -l` on every PHP file. Any problem fails it.
 - Prints the [file list](layout.md#file-list-and-folder-hash) and a JSON line with the folder hash
   and `warnings`.
-- **Hook warnings:** chevo loads your entry class and calls only `register()`, then compares the
+- **Hook warnings:** chim loads your entry class and calls only `register()`, then compares the
   hooks it used with the manifest `hooks`. A hook listed but never used, or used but not listed, is a
-  warning. A warning does not fail `pack`, but a hook used and not listed stops the plugin in chevo.
+  warning. A warning does not fail `pack`, but a hook used and not listed stops the plugin in chim.
   `"warnings": []` means they match.
 
 Compare the folder hash with the game's log line `plugin_scanned … folder_hash=` to see whether the
@@ -86,7 +86,7 @@ php bin/plugins.php unlink my-mod
 Give the plugin folder itself (named after the id). `link` installs it at once (migrations, then
 `install()` or `upgrade()`) and enables it unless you turned it off. While linked:
 
-- chevo runs it straight from your folder. Server Plugins shows it as **Dev (linked folder)**.
+- chim runs it straight from your folder. Server Plugins shows it as **Dev (linked folder)**.
 - PHP and web files are read fresh on every request.
 - When the manifest changes or a migration is added, the next request links it again: new migrations
   run, then `upgrade()`.
@@ -102,7 +102,7 @@ For Papyrus, recompile and reload the save as usual.
 .\build.ps1 -ModFolder "<MO2 folder>\mods\My Mod"
     [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe"
               -ImportDirs "<CHIM_4>\docs\plugins;<Skyrim>\Data\Scripts\Source;<Skyrim>\Data\Source\Scripts"]
-    [-Zip my-mod-1.0.0.zip] [-Distro DwemerAI4Skyrim3] [-Chevo /opt/chevo]
+    [-Zip my-mod-1.0.0.zip] [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 ```
 
 - Runs `pack` in WSL first. A problem stops the build; hook warnings are printed.
@@ -117,9 +117,9 @@ For Papyrus, recompile and reload the save as usual.
 No new harness is needed. In order of cost:
 
 1. **Manifest:** your editor checks `plugin.json` against the [schema](#schema-in-your-editor); `pack`
-   runs chevo's checks.
+   runs chim's checks.
 2. **Syntax and hooks:** `pack`.
-3. **Handlers:** extend `Chevo\Testing\PluginTestCase` in PHPUnit, with a chevo checkout that has
+3. **Handlers:** extend `Chim\Testing\PluginTestCase` in PHPUnit, with a chim checkout that has
    its dev dependencies. It runs your plugin on a real plugin host with an in-memory context, no
    database:
 
@@ -144,7 +144,7 @@ No new harness is needed. In order of cost:
 
 | Where | What |
 |---|---|
-| chevo's log in WSL | Your `$context->log()` lines under `Plugin:<id>`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms |
+| chim's log in WSL | Your `$context->log()` lines under `Plugin:<id>`, and `[Plugins]` lines: hook errors, the reason a plugin was switched off, handlers over 50 ms |
 | Server Plugins | State, last error and the problems the game found with the folder |
 | `php bin/plugins.php list` | State, source and last error |
 | `chim.dll` log (SKSE log folder) | `plugin_scanned`, `plugin_ignored`, `plugin_sync_done` |
@@ -153,14 +153,14 @@ No new harness is needed. In order of cost:
 ## Schema in your editor
 
 The scaffold writes
-`"$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/plugins/plugin.schema.json"`.
+`"$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json"`.
 The repository is private for now, so that address answers 404 without access. Point your editor at a
 clone instead. In VS Code `settings.json`:
 
 ```json
 "json.schemas": [
   {"fileMatch": ["**/CHIM/Plugins/*/plugin.json"],
-   "url": "file:///C:/<your clone>/CHIM_4/docs/plugins/plugin.schema.json"}
+   "url": "file:///C:/<your clone>/CHIM_4/client/docs/plugins/plugin.schema.json"}
 ]
 ```
 

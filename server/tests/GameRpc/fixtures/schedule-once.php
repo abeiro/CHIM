@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 

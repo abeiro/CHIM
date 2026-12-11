@@ -3,9 +3,9 @@
 /** Returns only the active load's eligible public conversation history; this endpoint performs no mutation. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Dao\PrismaHistoryReadDAO;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\PrismaHistoryReadDAO;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 header('Cache-Control: no-store');
@@ -26,6 +26,6 @@ try {
 } catch (DomainException) {
     sendJsonResponse(409, ['error' => 'The loaded game is no longer active.']);
 } catch (Throwable $exception) {
-    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'HistoryApi', 'Reading the history failed (' . $exception::class . ')');
+    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'HistoryApi', 'Reading the history failed (' . $exception::class . ')');
     sendJsonResponse(503, ['error' => 'History is unavailable.']);
 }

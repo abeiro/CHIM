@@ -5,23 +5,23 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\TTSProcessResult;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\PronunciationScope;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
-use Chevo\Tests\Tts\Support\TestTtsConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\TTSProcessResult;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\PronunciationScope;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Tests\Tts\Support\TestTtsConnector;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;

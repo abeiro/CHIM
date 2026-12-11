@@ -8,11 +8,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Http\TTSHttpRequest;
-use Chevo\Drivers\Tts\Http\TTSHttpTransportInterface;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Http\TTSHttpRequest;
+use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
 use DomainException;
 
 final class StudioExchange

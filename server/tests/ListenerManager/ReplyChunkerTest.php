@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ListenerManager;
+namespace Chim\Tests\ListenerManager;
 
-use Chevo\Managers\ListenerManager\Listener;
-use Chevo\Managers\ListenerManager\ListenerRouter;
-use Chevo\Managers\ListenerManager\ReplyChunker;
-use Chevo\Managers\ListenerManager\ReplyLineLimits;
+use Chim\Managers\ListenerManager\Listener;
+use Chim\Managers\ListenerManager\ListenerRouter;
+use Chim\Managers\ListenerManager\ReplyChunker;
+use Chim\Managers\ListenerManager\ReplyLineLimits;
 use PHPUnit\Framework\TestCase;
 
 final class ReplyChunkerTest extends TestCase

@@ -48,7 +48,7 @@ Five extracted groups passed with synthetic, memory-backed file inputs:
 
 No actual log, database row, NPC record or runtime file was read. Full handlers,
 timing SQL and native projections were not exercised. External
-`chevo-web-debug-view-contract` retains three pinned hashes and `pure-results.json`.
+`chim-web-debug-view-contract` retains three pinned hashes and `pure-results.json`.
 
 Native log/diagnostic ownership remains unresolved: an allowlisted byte-bounded,
 redacted reader and honest timing provenance are required. AI View additionally

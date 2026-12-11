@@ -3,10 +3,10 @@
 // Validates a bounded sample of loose objects observed near the answering NPC.
 declare(strict_types=1);
 
-namespace Chevo\Managers\WorldManager;
+namespace Chim\Managers\WorldManager;
 
-use Chevo\Managers\CharacterManager\FactionObservation;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\CharacterManager\FactionObservation;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
 
 final class NearbyItemObservation {

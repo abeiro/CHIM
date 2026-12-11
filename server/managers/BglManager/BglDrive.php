@@ -56,25 +56,25 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Core\Entities\System\BglMerchant;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcClient;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\LocationManager\LocationTags;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\BglMerchant;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\Entities\System\Location;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\LocationManager\LocationTags;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Closure;
 
 final class BglDrive

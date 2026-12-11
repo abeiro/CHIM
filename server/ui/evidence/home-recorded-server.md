@@ -41,7 +41,7 @@ old row, timestamp, nonempty release string or a loaded page.
 
 ## Verification
 
-Controller artifacts: `artifacts/chevo-web-home-recorded-server/` outside Git.
+Controller artifacts: `artifacts/chim-web-home-recorded-server/` outside Git.
 
 - 38 PostgreSQL/SQLite assertions cover empty no-create reads, lowest-ID
   selection versus newer other records, exact response keys, large private

@@ -22,17 +22,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Plugin;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Core\Entities\System\PluginEvent;
-use Chevo\Core\Entities\System\OghmaCustom;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\PluginApi;
-use Chevo\Managers\PluginManager\Api\InstallablePlugin;
-use Chevo\Managers\MessageHandler\Notification\HttpMessageNotifier;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Core\Entities\System\PluginEvent;
+use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\PluginApi;
+use Chim\Managers\PluginManager\Api\InstallablePlugin;
+use Chim\Managers\MessageHandler\Notification\HttpMessageNotifier;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -47,8 +47,8 @@ final class PluginManager implements PluginFailures
 
     private const DEFAULT_PLUGINS_DIRECTORY = __DIR__ . '/../../plugins';
     private const DEFAULT_REGISTRY_FILE = __DIR__ . '/../../cache/plugins.php';
-    // Where copies from the game mod live, unless CHEVO_PLUGIN_STORE names another folder.
-    private const DEFAULT_STORE_DIRECTORY = '/var/lib/chevo/plugins';
+    // Where copies from the game mod live, unless CHIM_PLUGIN_STORE names another folder.
+    private const DEFAULT_STORE_DIRECTORY = '/var/lib/chim/plugins';
     private const CONFIG_FILE = __DIR__ . '/../../config/config.inc.php';
 
     public const SOURCE_MOD = 'mod';
@@ -56,7 +56,7 @@ final class PluginManager implements PluginFailures
     // An author's folder linked with "bin/plugins.php link" (API 1.8.2).
     public const SOURCE_DEV = 'dev';
     // The advisory lock plugin syncs and installs hold; refreshing a dev link takes it too.
-    public const SYNC_LOCK_KEY = 'chevo.plugin_sync';
+    public const SYNC_LOCK_KEY = 'chim.plugin_sync';
 
     // The README in a plugin description (the admin API) is cut at this size.
     private const MAX_README_BYTES = 65536;
@@ -79,7 +79,7 @@ final class PluginManager implements PluginFailures
      */
     public static function createDefault(): self
     {
-        $store = getenv('CHEVO_PLUGIN_STORE');
+        $store = getenv('CHIM_PLUGIN_STORE');
 
         return new self(
             self::DEFAULT_PLUGINS_DIRECTORY,
@@ -129,7 +129,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Returns the saved problems the game reported and the folders chevo refused (PluginProblems).
+     * Returns the saved problems the game reported and the folders chim refused (PluginProblems).
      */
     public function problems(): PluginProblems
     {
@@ -468,7 +468,7 @@ final class PluginManager implements PluginFailures
     public function loadRegistry(): PluginRegistry
     {
         if (PluginRegistry::isStale($this->registryFile)) {
-            // A file an older chevo compiled would run no plugin at all, so it is compiled again once, under the sync lock.
+            // A file an older chim compiled would run no plugin at all, so it is compiled again once, under the sync lock.
             try {
                 Database::boot();
                 PluginData::fetchAll('SELECT pg_advisory_lock(hashtext(:key))', ['key' => self::SYNC_LOCK_KEY]);
@@ -530,7 +530,7 @@ final class PluginManager implements PluginFailures
      * Switches a mod plugin off because the game no longer has it (reason "absent"); its data stays.
      *
      * The user's own "off" and an automatic switch-off are kept as they are.
-     * When chevo bundles the same id, that folder takes over again.
+     * When chim bundles the same id, that folder takes over again.
      */
     public function markAbsent(string $id): void
     {
@@ -558,7 +558,7 @@ final class PluginManager implements PluginFailures
     }
 
     /**
-     * Enables a plugin sync found again, unless the user or chevo switched it off; returns its wire status.
+     * Enables a plugin sync found again, unless the user or chim switched it off; returns its wire status.
      *
      * Covers a mod that returns (reason "absent"), a copy that waited for an
      * plugin it requires or for a conflicting one to go, and the game going
@@ -1086,7 +1086,7 @@ final class PluginManager implements PluginFailures
         $id = $manifest->id;
         $incompatibility = $manifest->incompatibility(PluginApi::VERSION, PHP_VERSION);
         if ($incompatibility !== null) {
-            // A range on an older major API, such as "^1.9", means the plugin is out of date, not chevo.
+            // A range on an older major API, such as "^1.9", means the plugin is out of date, not chim.
             $major = preg_match('/\d+/', $manifest->api, $match) === 1 ? (int) $match[0] : null;
             if ($major !== null && $major < (int) PluginApi::VERSION) {
                 return ['built_for_older_plugin_api', "Plugin '{$id}' was built for plugin API {$major}. "

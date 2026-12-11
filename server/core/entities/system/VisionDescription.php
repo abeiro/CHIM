@@ -17,10 +17,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\VisionDescriptionDAO;
-use Chevo\Core\Entities\Base\AbstractVisionDescription;
+use Chim\Core\DbManager\Dao\VisionDescriptionDAO;
+use Chim\Core\Entities\Base\AbstractVisionDescription;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

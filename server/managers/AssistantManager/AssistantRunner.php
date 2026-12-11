@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\AssistantStore;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Workers\LlmTextCompletion;
+use Chim\Core\Entities\System\AssistantStore;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Workers\LlmTextCompletion;
 use DomainException;
 use InvalidArgumentException;
 use Throwable;

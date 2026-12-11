@@ -26,7 +26,7 @@ out of range, the client stops with reload guidance. It does not loop, traverse
 intervening pages or read the full catalog. Invalid/unsafe totals refuse numbered
 navigation. There is no polling, write, API/schema or runtime-worker change.
 
-Controller evidence: `artifacts/chevo-web-npc-numbered-pages` in CHIM.
+Controller evidence: `artifacts/chim-web-npc-numbered-pages` in CHIM.
 
 - 36 full-client simulated DOM scenarios pass: the previous 26 filter/order/
   Favorite regressions plus ten pager groups. A 1601-record fixture exercises

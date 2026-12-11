@@ -15,7 +15,7 @@ Six full-module simulated DOM/API groups passed for container removal/content
 replacement, late creation success/error, and stale Export/Clone reads into a
 still-connected reused container. The preceding 48 transfer checks also passed,
 plus both changed scripts' syntax and diff checks. External
-`chevo-web-transfer-view-lifetime/results.json` retains focused evidence.
+`chim-web-transfer-view-lifetime/results.json` retains focused evidence.
 Caller generation wiring was source-inspected for Global and Profile adapters.
 No real browser/native writes/provider ran; independent review, browser
 acceptance and target integration remain open. Authorized Codex fallback used
@@ -26,5 +26,5 @@ Rules modules together. Disposing Profiles during delayed Clone/Export reads,
 and Globals during delayed Export, retained the replacement container content
 with no dialog, download or write. This exercises both real caller-generation
 callbacks rather than supplying a synthetic lifetime callback to Transfer.
-Evidence: `chevo-web-transfer-adapter-lifetime/results.json`. Still simulated
+Evidence: `chim-web-transfer-adapter-lifetime/results.json`. Still simulated
 DOM/API, not browser acceptance or a server-write cancellation test.

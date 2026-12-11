@@ -10,13 +10,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
-use Chevo\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\LocationObservation;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\ContextManager\Normalizer\QuestJournalEventNormalizer;
+use Chim\Managers\ContextManager\Normalizer\QuestObjectiveEventNormalizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\LocationObservation;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 
 final class ContextEventInput

@@ -10,9 +10,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
-use Chevo\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\GameRpcException;
 use Throwable;
 
 final class SoftFailure

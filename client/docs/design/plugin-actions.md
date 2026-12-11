@@ -274,7 +274,7 @@ still offered only for a crosshair reference within activate reach.
 quest, fingerprint}` and magic `{rid, plugin, name, kind}`, the bounded snapshot, `effects_supported` (the
 executors whose CHIM.esp records qualify in this load) and `extensions`: the player-only plugin actions that
 accept this target and item choice, as `{id, description, targets, item, min, max, whole, rev}` (never for
-the player as target, at most 16; descriptors chevo would drop are not sent). The step budget is
+the player as target, at most 16; descriptors chim would drop are not sent). The step budget is
 measured from the admitted plan, not from the request. A refusal (409 codes, 503 `planner_unavailable`)
 drops the run before any effect and the box keeps the draft with a message.
 

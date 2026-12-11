@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\TriggerManager;
+namespace Chim\Tests\TriggerManager;
 
-use Chevo\Managers\TriggerManager\TriggerConditions;
-use Chevo\Managers\TriggerManager\TriggerRuleDefinition;
+use Chim\Managers\TriggerManager\TriggerConditions;
+use Chim\Managers\TriggerManager\TriggerRuleDefinition;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

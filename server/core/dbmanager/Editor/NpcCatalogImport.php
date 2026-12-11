@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
-use Chevo\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\NpcProfileValues;
 use InvalidArgumentException;
 
 final class NpcCatalogImport
@@ -21,7 +21,7 @@ final class NpcCatalogImport
         'public_summary', 'public_appearance',
     ];
     private const FLAG_FIELDS = ['npc_favorite', 'lock_profile'];
-    private const FILE_FIELDS = ['export_version', 'export_date', 'npc_name', 'skills', 'goals', 'chevo_goals'];
+    private const FILE_FIELDS = ['export_version', 'export_date', 'npc_name', 'skills', 'goals', 'chim_goals'];
 
     /**
      * Validates the file and returns only native Create NPC values and review notes.
@@ -102,12 +102,12 @@ final class NpcCatalogImport
      * @param list<string> $warnings
      */
     private static function goals(array $document, array &$warnings): ?array {
-        // The native export carries full text and status in chevo_goals, with legacy bullets as a fallback.
-        $source = $document['chevo_goals'] ?? $document['goals'] ?? null;
+        // The native export carries full text and status in chim_goals, with legacy bullets as a fallback.
+        $source = $document['chim_goals'] ?? $document['goals'] ?? null;
         if ($source === null) {
             return null;
         }
-        $legacyText = is_string($source) && !isset($document['chevo_goals']);
+        $legacyText = is_string($source) && !isset($document['chim_goals']);
         if ($legacyText) {
             if (mb_strlen($source) > 20000) {
                 $warnings[] = 'Free-text goals could not be converted. Add them in the NPC editor.';

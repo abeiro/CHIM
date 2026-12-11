@@ -99,7 +99,7 @@ namespace chim {
 
         // plugin.letter {from, recipient: {player: true}, title, body, delivery}: a readable note named title, as a
         // Background Life letter. "courier" gives it to the vanilla courier; "hand" puts it in the player's inventory
-        // when from.actor is loaded near the player, else it goes by courier too. chevo expects no receipt.
+        // when from.actor is loaded near the player, else it goes by courier too. chim expects no receipt.
         RpcOutcome letter(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {
             const auto title = argParams.value("title", nlohmann::json());
             const auto body = argParams.value("body", nlohmann::json());

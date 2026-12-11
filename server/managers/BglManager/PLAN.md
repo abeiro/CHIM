@@ -8,7 +8,7 @@ comments: https://claude.ai/artifact/SNMpZXhAHbXzsoLDGBRPKe
 BGL gives selected NPCs a life while the player is away: they think, work,
 travel, trade, talk, gossip and write, and all of it lands in their context and
 memory so the next conversation reflects it. The rewrite keeps the old feature
-set but moves it onto chevo's worker, context, memory and GameRpc foundations,
+set but moves it onto chim's worker, context, memory and GameRpc foundations,
 and fixes the two failures of the old system: unchecked transactions and fights
 with vanilla AI packages.
 
@@ -73,12 +73,12 @@ Source: HerikaServer.DD `service/processors/backgroundlife/` (entrypoint,
 
 ## Architecture
 
-BGL becomes a manager plus a few workers in chevo, and a feature module in
+BGL becomes a manager plus a few workers in chim, and a feature module in
 CHIM_4. All game commands go through GameRpc (synchronous, with an answer),
 never through fire-and-forget strings.
 
 ```text
-CHIM_4 DLL                          chevo API + notify-server        chevo server
+CHIM_4 DLL                          chim API + notify-server        chim server
 +--------------------------+                                         +-------------------------------+
 | Roster (cosave)          |                                         | BGL workers + LLM budget      |
 | Package watcher          | --- events, positions (HTTP) ---------> | Validator + ledger            |
@@ -90,11 +90,11 @@ CHIM_4 DLL                          chevo API + notify-server        chevo serve
 
 | Component | Where | Responsibility |
 | --- | --- | --- |
-| `BglManager` | chevo `managers/BglManager/` | NPC BGL settings, goals, current activity, prompt sections for BGL and Instruction mode. |
-| `bgl-standard`, `bgl-daily` workers | chevo `workers/` | Scheduled runs and follow-ups; follow worker rules 1 to 8 (bounded, idempotent, capture/call/publish). |
-| `bgl-track` worker | chevo `workers/` | Asks the game for stale positions; no LLM. |
-| `BglValidator` + ledger | chevo `managers/BglManager/` | Turns an LLM proposal into a checked command or a rejection with a reason. |
-| Memory adapters | chevo `workers/` (`MemorySourceInterface`) | Copy BGL diaries, thoughts and letters into `core_memory` via `memory-sources`. |
+| `BglManager` | chim `managers/BglManager/` | NPC BGL settings, goals, current activity, prompt sections for BGL and Instruction mode. |
+| `bgl-standard`, `bgl-daily` workers | chim `workers/` | Scheduled runs and follow-ups; follow worker rules 1 to 8 (bounded, idempotent, capture/call/publish). |
+| `bgl-track` worker | chim `workers/` | Asks the game for stale positions; no LLM. |
+| `BglValidator` + ledger | chim `managers/BglManager/` | Turns an LLM proposal into a checked command or a rejection with a reason. |
+| Memory adapters | chim `workers/` (`MemorySourceInterface`) | Copy BGL diaries, thoughts and letters into `core_memory` via `memory-sources`. |
 | `features/bgl` | CHIM_4 `src/features/bgl/` | Roster in the cosave, package watcher, position reads, BGL quest slots and packages, atomic transfers. |
 | BGL records | CHIM_4 `CHIM.esp` (generated like the order quest) | Quest slots with Travel, Sandbox, Sleep and Find packages driven by globals and aliases. |
 
@@ -398,7 +398,7 @@ All of them reuse the same validation path.
 
 Each phase is usable on its own and ends with a gate; later phases only add.
 
-1. **Foundation (observe only).** chevo: settings keys, `BglManager`,
+1. **Foundation (observe only).** chim: settings keys, `BglManager`,
    `core_bgl_history`, `core_bgl_position`, `BglPositionResolver`, roster API answering
    only after the load fence. CHIM_4: cosave roster, `bgl.roster` on load,
    filtered package watcher, `bgl.position.get` RPC, package logging around
@@ -443,7 +443,7 @@ Each phase is usable on its own and ends with a gate; later phases only add.
    *Phase 5a built (2026-11-20): Travel and Stay. CHIM.esp has 10 Background
    Life slots (CHIM_4 `docs/design/bgl-drive.md`); chim.dll answers
    `bgl.drive`, `bgl.release` and `bgl.drive.list`, and a companion order
-   releases the slot first. chevo: `BglDrive` (travel to a city, a town or a
+   releases the slot first. chim: `BglDrive` (travel to a city, a town or a
    place named in open orders; stay where the NPC is), arrival from positions,
    stuck after twice the walking estimate, release when control or the roster
    changes, and stray slots freed after a load. Not yet then: needs,
@@ -488,7 +488,7 @@ Each phase is usable on its own and ends with a gate; later phases only add.
   inventory. The old server had a tool that sent every faction from the game;
   those with a merchant container were stored in the database and used for
   trades. Planned: the DLL sends the factions (with their merchant container,
-  buy/sell lists and vendor hours) at load or on request; chevo stores them
+  buy/sell lists and vendor hours) at load or on request; chim stores them
   (for example `core_merchant_faction`: faction FormID, name, container
   reference, NPCs in it). A trade with a named merchant then checks and moves
   goods and gold against that container, and BuyItems can list what that

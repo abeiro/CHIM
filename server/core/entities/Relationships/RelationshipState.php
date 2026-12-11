@@ -3,7 +3,7 @@
 /** Applies a bounded gameplay change while keeping authored relationship fields separate. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Relationships;
+namespace Chim\Core\Entities\Relationships;
 
 use InvalidArgumentException;
 

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ProfileDAO;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\ProfileDAO;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Managers\ConfigManager\ConfigManager;
 use InvalidArgumentException;
 
 class Profile extends AbstractProfile

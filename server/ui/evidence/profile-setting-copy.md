@@ -24,7 +24,7 @@ explicit blank overrides remain supported; this legacy whole-form behavior is
 not an import normalization rule or permission to discard unknown metadata.
 
 Six exact extracted-block groups passed, exercising the three cases above in
-both create and update merges. External `chevo-web-profile-metadata-merge`
+both create and update merges. External `chim-web-profile-metadata-merge`
 retains the pinned source hash, both blocks and `results.json`. No actual profile
 save, copy, database or bootstrap ran. Full transitive save/copy recovery and
 browser acceptance were not tested by these pure checks. The native reviewed

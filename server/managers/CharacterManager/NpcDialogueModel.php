@@ -3,14 +3,14 @@
 /** Selects a profile conversation connector for an admitted dialogue request. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Profile;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Managers\ConfigManager\ConfigManager;
 
 final class NpcDialogueModel
 {

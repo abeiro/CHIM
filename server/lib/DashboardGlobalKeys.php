@@ -3,7 +3,7 @@
 /** Uses the Dashboard's local-owner boundary for masked Global key status and replacement. */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -11,7 +11,7 @@ use Psr\Http\Message\ServerRequestInterface;
 final class DashboardGlobalKeys
 {
     private const ACCESS = '/var/www/html/Dwemer-Dashboard/lib/api_keys_access.php';
-    private const SESSION_KEY = 'chevo_dashboard_key_csrf';
+    private const SESSION_KEY = 'chim_dashboard_key_csrf';
     private const UUID = '/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D';
 
     /** Issues a token only to browsers accepted by the installed Dashboard. */
@@ -34,7 +34,7 @@ final class DashboardGlobalKeys
     /** Uses a separate cookie for the CHIM page and releases the session before calling the helper. */
     private static function startSession(bool $readOnly): bool
     {
-        session_name('ChevoGlobalKeys');
+        session_name('ChimGlobalKeys');
         return session_start(['cookie_httponly' => true, 'cookie_samesite' => 'Strict',
             'use_strict_mode' => true, 'read_and_close' => $readOnly]);
     }

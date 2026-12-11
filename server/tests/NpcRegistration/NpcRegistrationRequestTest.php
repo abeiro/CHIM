@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\NpcRegistration;
+namespace Chim\Tests\NpcRegistration;
 
-use Chevo\Managers\NpcRegistration\NpcActivation;
-use Chevo\Managers\NpcRegistration\NpcRegistrationRequest;
+use Chim\Managers\NpcRegistration\NpcActivation;
+use Chim\Managers\NpcRegistration\NpcRegistrationRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

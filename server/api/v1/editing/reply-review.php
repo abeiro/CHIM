@@ -13,16 +13,16 @@
  * - GET|POST       .../rating-insight     reads, or writes with one provider call, a short text about the ratings.
  *
  * Every change must come from a page of this server (SameOriginRequest with
- * X-Chevo-Request: reply-review), so another web site cannot spend provider
+ * X-Chim-Request: reply-review), so another web site cannot spend provider
  * calls or alter ratings. Replays are never delivered to the game. See
  * managers/ReplyReview/README.md.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\ReplyReview\ReplyReview;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\ReplyReview\ReplyReview;
 
 /**
  * Answers one reply review request.

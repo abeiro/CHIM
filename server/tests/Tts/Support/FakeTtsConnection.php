@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts\Support;
+namespace Chim\Tests\Tts\Support;
 
-use Chevo\Drivers\Tts\Http\TTSHttpConnectionInterface;
+use Chim\Drivers\Tts\Http\TTSHttpConnectionInterface;
 
 final class FakeTtsConnection implements TTSHttpConnectionInterface
 {

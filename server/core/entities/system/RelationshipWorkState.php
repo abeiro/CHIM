@@ -3,18 +3,18 @@
 /** Claims exact acknowledged relationship work and commits one durable offer. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\RelationshipBatchDAO;
-use Chevo\Core\DbManager\Dao\RelationshipChangeDAO;
-use Chevo\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Relationships\RelationshipCheckpoint;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\Relationships\RelationshipState;
-use Chevo\Workers\Relationships\RelationshipReceiptAdmission;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
+use Chim\Core\DbManager\Dao\RelationshipChangeDAO;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Relationships\RelationshipCheckpoint;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Workers\Relationships\RelationshipReceiptAdmission;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
 

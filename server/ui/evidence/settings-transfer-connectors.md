@@ -26,7 +26,7 @@ call, persistent cache, polling, dependency or repository test file is added.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-transfer-connector-pages` in CHIM.
+Controller artifacts: `artifacts/chim-web-transfer-connector-pages` in CHIM.
 
 - Eleven full transfer-module simulated DOM groups cover every one of 701
   choices across 15 pages, shared initial reads, off-page clone/user selections,

@@ -31,18 +31,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\BglEnroll;
+namespace Chim\Workers\BglEnroll;
 
-use Chevo\Core\Entities\System\BglEnrollment;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\BglEnrollment;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use Throwable;
 
 final class BglEnrollWorker implements WorkerInterface

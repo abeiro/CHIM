@@ -1,9 +1,9 @@
 /*
   STT connector page additions, loaded only on tab=sttcfg after connectors.css. The test dialog takes the donor
   #stt_test_modal frame of ui/stt_connectors.php and the page styles of ui/tests/stt-test.php (HerikaServer, MIT,
-  see assets/herika/LICENSE-HerikaServer). "chevo:" marks the additions.
+  see assets/herika/LICENSE-HerikaServer). "chim:" marks the additions.
 */
-/* chevo: advisory checks that match what speech input would refuse or change; the form still saves. */
+/* chim: advisory checks that match what speech input would refuse or change; the form still saves. */
 .connectors-sttcfg .stt-check { color: #ffb862; }
 .connectors-sttcfg .stt-provider-note { margin: -2px 0 6px; }
 .connectors-sttcfg .stt-test-note { color: #97a6ba; }

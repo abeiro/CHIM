@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Managers\ContextManager\NearbyPublicProfiles;
+use Chim\Managers\ContextManager\NearbyPublicProfiles;
 use PHPUnit\Framework\TestCase;
 
 final class NearbyPublicProfilesTest extends TestCase

@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Core\Entities\System\Plugin;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Managers\PluginManager\PluginManager;
-use Chevo\Managers\PluginManager\PluginState;
-use Chevo\Managers\PluginManager\PluginSync;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Managers\PluginManager\PluginManager;
+use Chim\Managers\PluginManager\PluginState;
+use Chim\Managers\PluginManager\PluginSync;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -33,10 +33,10 @@ final class PluginSyncTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         FixtureLog::reset();
-        $this->workDirectory = sys_get_temp_dir() . '/chevo-plugin-sync-' . bin2hex(random_bytes(4));
+        $this->workDirectory = sys_get_temp_dir() . '/chim-plugin-sync-' . bin2hex(random_bytes(4));
         mkdir($this->workDirectory . '/plugins', 0775, true);
         $this->manager = new PluginManager(
             $this->workDirectory . '/plugins',
@@ -84,7 +84,7 @@ final class PluginSyncTest extends TestCase
         self::assertSame('enabled', $this->sync->sync($this->request([$mod]))['status']->ledger['state']);
     }
 
-    public function testSyncNeverSwitchesBackOnWhatTheUserOrChevoSwitchedOff(): void
+    public function testSyncNeverSwitchesBackOnWhatTheUserOrChimSwitchedOff(): void
     {
         $this->deliver($this->modCopy('1.0.0'));
         $this->manager->disable('ledger');
@@ -165,7 +165,7 @@ final class PluginSyncTest extends TestCase
     }
 
     /**
-     * Plays the game's side for one folder: sync, file list, the files chevo asks for, install. Returns the install status.
+     * Plays the game's side for one folder: sync, file list, the files chim asks for, install. Returns the install status.
      *
      * @return array<string, mixed>
      */

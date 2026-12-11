@@ -56,7 +56,7 @@ gallery from a successful vision description or expose arbitrary local paths.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-gallery-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-gallery-contract` in CHIM.
 Source URL/tree checks identify the three missing handlers. Six GET-only
 root/nested checks confirm absent gallery/visual-context/portrait edit entities
 and the gallery route. No image bytes or private records are retained. Native

@@ -3,9 +3,9 @@
 /** Validates one explicit favorite choice and its reviewed flag, never an implicit server toggle. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcFavoriteDAO;
+use Chim\Core\DbManager\Dao\NpcFavoriteDAO;
 use InvalidArgumentException;
 
 final class NpcFavorite

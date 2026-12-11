@@ -15,10 +15,10 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\GameRpc\GameRpcException;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\GameRpc\GameRpcException;
 
 require __DIR__ . '/../vendor/autoload.php';
 

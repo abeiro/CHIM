@@ -3,10 +3,10 @@
 /** Validates reusable authored templates; names never identify actors. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcBiographyTemplateDAO;
-use Chevo\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Dao\NpcBiographyTemplateDAO;
+use Chim\Core\DbManager\Editor\EditError;
 use InvalidArgumentException;
 
 final class NpcBiographyTemplate
@@ -15,7 +15,7 @@ final class NpcBiographyTemplate
         'skills', 'speechstyle', 'voiceid', 'gender', 'race', 'refid', 'oghma_knowledge_tags', 'tts_filter_preset'];
     public const MAX_BATCH = 2000;
     public const MAX_TRANSFER_BYTES = 4194304;
-    public const TRANSFER_FORMAT = 'chevo-npc-biography-templates-1';
+    public const TRANSFER_FORMAT = 'chim-npc-biography-templates-1';
 
     /** Rejects unknown properties so import cannot silently lose authored values. */
     public static function keys(array $values, array $allowed): void

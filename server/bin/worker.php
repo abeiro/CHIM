@@ -18,13 +18,13 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerRegistry;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerRegistry;
+use Chim\Workers\WorkerReport;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -83,7 +83,7 @@ try {
 }
 
 // The supervisor records its own children's outcomes; a run started any other way (cron, by hand) records its own.
-if (getenv('CHEVO_WORKER_SUPERVISED') !== '1' && $name !== '') {
+if (getenv('CHIM_WORKER_SUPERVISED') !== '1' && $name !== '') {
     if ($report->status() === WorkerReport::FAILED) {
         DiagnosticEvents::failure(DiagnosticEvents::WORKER_FAILED, ['worker' => $name]);
     } elseif ($report->status() !== WorkerReport::IDLE) {

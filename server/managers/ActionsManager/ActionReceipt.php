@@ -20,16 +20,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Core\Entities\System\ActionReceipt as StoredActionReceipt;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\Entities\System\ActionReceipt as StoredActionReceipt;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\CoreActionCompletedEvent;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

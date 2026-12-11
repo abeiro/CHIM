@@ -5,18 +5,18 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ListenerManager\InlineNarration;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ListenerManager\InlineNarration;
 use Throwable;
 
 final class PlayerRespeech

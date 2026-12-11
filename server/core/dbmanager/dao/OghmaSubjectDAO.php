@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;

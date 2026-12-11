@@ -3,7 +3,7 @@
 /** Runs the Skyrim character conversion workflow on the local ComfyUI server. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
 use Closure;
 use CURLStringFile;
@@ -48,7 +48,7 @@ final class ComfyGalleryTool
         }
 
         $deadline = microtime(true) + GalleryTools::TIMEOUT_SECONDS;
-        $name = 'chevo-' . bin2hex(random_bytes(16)) . '.' . $extension;
+        $name = 'chim-' . bin2hex(random_bytes(16)) . '.' . $extension;
         $upload = $this->decode($this->request('POST', '/upload/image', [
             'image' => new CURLStringFile($source, $name, $mime),
             'type' => 'input',
@@ -62,7 +62,7 @@ final class ComfyGalleryTool
         $workflow['76']['inputs']['image'] = ($subfolder !== '' ? $subfolder . '/' : '') . $name;
         $prompt = trim($workflow['75:74']['inputs']['text'] . $traits . ($hint !== '' ? "\nNotes from the player: " . $hint : ''));
         $workflow['75:74']['inputs']['text'] = $prompt;
-        $workflow['9']['inputs']['filename_prefix'] = 'chevo-' . bin2hex(random_bytes(16));
+        $workflow['9']['inputs']['filename_prefix'] = 'chim-' . bin2hex(random_bytes(16));
         $submitted = $this->decode($this->request('POST', '/prompt', json_encode([
             'prompt' => $workflow,
             'client_id' => bin2hex(random_bytes(16)),

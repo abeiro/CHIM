@@ -64,7 +64,7 @@
         if (!apiBase) return Promise.resolve(new Set());
         emptyRead ??= fetch(apiBase + '/save-delete', {
             cache: 'no-store', credentials: 'same-origin',
-            headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'save-delete'},
+            headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'save-delete'},
         }).then(reply => (reply.ok ? reply.json() : null)).then(data => {
             const empty = new Set();
             if (!isObject(data) || !Array.isArray(data.saves)) return empty;

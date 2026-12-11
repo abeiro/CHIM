@@ -10,7 +10,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\LocationManager;
+namespace Chim\Managers\LocationManager;
 
 final class LocationTags
 {

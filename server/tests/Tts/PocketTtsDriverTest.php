@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Drivers\PocketTtsDriver;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Exception\TTSTimeoutException;
-use Chevo\Drivers\Tts\Exception\TTSUnsupportedOperationException;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSJobState;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Lib\Logger;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Drivers\Tts\Drivers\PocketTtsDriver;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Exception\TTSTimeoutException;
+use Chim\Drivers\Tts\Exception\TTSUnsupportedOperationException;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSJobState;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Lib\Logger;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use PHPUnit\Framework\TestCase;
 
 final class PocketTtsDriverTest extends TestCase

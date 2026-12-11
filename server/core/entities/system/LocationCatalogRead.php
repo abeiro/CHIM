@@ -3,9 +3,9 @@
 /** Validates read-only location-catalog scope and bounded page options. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\LocationCatalogReadDAO;
+use Chim\Core\DbManager\Dao\LocationCatalogReadDAO;
 use InvalidArgumentException;
 
 final class LocationCatalogRead

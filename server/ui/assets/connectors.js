@@ -1,7 +1,7 @@
 /**
  * LLM, TTS, STT and ITT connector pages: the HerikaServer 47eaae92 list cards, service tiles, On/Off toggles,
  * sliders, provider groups and API badge notices (llm_connectors.php, tts_connectors.php, stt_connectors.php,
- * itt_connectors.php) bound to chevo's saved fields through /api/v1/edit/<entity>.
+ * itt_connectors.php) bound to chim's saved fields through /api/v1/edit/<entity>.
  * Only fields the user changes are PATCHed; blank stays null, 0 stays 0, and record IDs never change.
  */
 (() => {
@@ -56,7 +56,7 @@
     sizeFrame();
     window.addEventListener('resize',sizeFrame);
 
-    // Donor display names, provider titles ("<TITLE> Settings") and service groups, limited to chevo's drivers.
+    // Donor display names, provider titles ("<TITLE> Settings") and service groups, limited to chim's drivers.
     const families = {
         'llm-connector': {noun:'LLM',names:{openaijson:'OpenAI JSON',openrouterjson:'OpenRouter JSON'},groups:[['',null]]},
         'tts-connector': {noun:'TTS',
@@ -257,7 +257,7 @@
         const items = isLlm ? [...list.items].sort((a,b) => (a.label || '').toLowerCase().localeCompare((b.label || '').toLowerCase())) : list.items;
         let html = '';
         if (single) {
-            // Donor STT/ITT group service cards under group titles; chevo lists its records under the same groups.
+            // Donor STT/ITT group service cards under group titles; chim lists its records under the same groups.
             const byDriver = new Map();
             for (const record of items) byDriver.set(record.driver || '',[...(byDriver.get(record.driver || '') || []),record]);
             for (const [label,drivers] of groupDrivers([...byDriver.keys()])) {

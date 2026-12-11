@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\LocationManager\LocationManager;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\LocationManager\LocationManager;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

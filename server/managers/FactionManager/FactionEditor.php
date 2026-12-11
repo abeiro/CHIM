@@ -11,9 +11,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\FactionManager;
+namespace Chim\Managers\FactionManager;
 
-use Chevo\Core\Entities\System\Faction;
+use Chim\Core\Entities\System\Faction;
 use InvalidArgumentException;
 use JsonException;
 

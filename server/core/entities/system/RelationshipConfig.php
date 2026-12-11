@@ -6,10 +6,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\RelationshipConfigDAO;
-use Chevo\Core\Entities\Base\AbstractRelationshipConfig;
+use Chim\Core\DbManager\Dao\RelationshipConfigDAO;
+use Chim\Core\Entities\Base\AbstractRelationshipConfig;
 
 class RelationshipConfig extends AbstractRelationshipConfig
 {

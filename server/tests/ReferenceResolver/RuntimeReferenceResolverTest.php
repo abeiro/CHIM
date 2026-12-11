@@ -5,15 +5,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ReferenceResolver;
+namespace Chim\Tests\ReferenceResolver;
 
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\ReferenceResolver\UnresolvedReason;
-use Chevo\Tests\ReferenceResolver\Support\FakeReferenceTypeResolver;
-use Chevo\Tests\ReferenceResolver\Support\ReferenceDatabase;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\ReferenceResolver\UnresolvedReason;
+use Chim\Tests\ReferenceResolver\Support\FakeReferenceTypeResolver;
+use Chim\Tests\ReferenceResolver\Support\ReferenceDatabase;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;

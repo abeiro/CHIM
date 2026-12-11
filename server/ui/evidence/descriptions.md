@@ -55,7 +55,7 @@ a performance guarantee. The base has no equivalent admin operation. Existing
 prompt lookup methods and catalog import writes are unchanged; the new work runs
 only on explicit admin requests. No migration or new dependency is required.
 
-External evidence: `D:/build/chevo-web-description-admin/` (`probe.php`,
+External evidence: `D:/build/chim-web-description-admin/` (`probe.php`,
 `results.json`, `concurrency.php`, `concurrency-results.json`, `sqlite.php`,
 `http.cjs`, `http-results.json`, `checks.sh`, `regress.sh`). No probe/test harness
 or runtime data is added to the repository.
@@ -72,11 +72,11 @@ by the current task authorization.
 ## Screen evidence
 
 The screen uses existing shell routes at `/ui/configuration?tab=items`; root,
-`/chevo` and nested mounts serve its assets correctly. The generic editor remains
+`/chim` and nested mounts serve its assets correctly. The generic editor remains
 reachable through legacy entity hash links. Biography implementation files and
 all backend behavior remain unchanged in the screen slice.
 
-External focused validation under `D:/build/chevo-web-descriptions-ui/`:
+External focused validation under `D:/build/chim-web-descriptions-ui/`:
 
 - 18 transfer checks: UTF-8/BOM, donor quoting/backslash convention, quoted comma
   and multiline text, JSON null/blank preservation, explicit CSV null loss,

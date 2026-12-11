@@ -5,26 +5,26 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Core\DbManager\Dao\RelationshipBatchDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\DbManager\Editor\EntityCatalog;
-use Chevo\Core\DbManager\Editor\EntityEditor;
-use Chevo\Core\Entities\Base\AbstractNpcCustom;
-use Chevo\Core\Entities\Base\AbstractNpcProfileRevision;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\Relationships\RelationshipState;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcProfileValues;
-use Chevo\Core\Entities\System\OghmaValues;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ConfigManager\SettingsMigration;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\DbManager\Dao\RelationshipBatchDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\DbManager\Editor\EntityCatalog;
+use Chim\Core\DbManager\Editor\EntityEditor;
+use Chim\Core\Entities\Base\AbstractNpcCustom;
+use Chim\Core\Entities\Base\AbstractNpcProfileRevision;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\OghmaValues;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\SettingsMigration;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -60,7 +60,7 @@ final class EntityEditorTest extends TestCase
         // NPC Custom text is stored beside core_npc, in a table that is not an entity of its own.
         $classes[] = $entityManager->getClassMetadata(AbstractNpcCustom::class);
         $classes[] = $entityManager->getClassMetadata(AbstractNpcProfileRevision::class);
-        $classes[] = $entityManager->getClassMetadata(\Chevo\Core\Entities\Base\AbstractConfigSetting::class);
+        $classes[] = $entityManager->getClassMetadata(\Chim\Core\Entities\Base\AbstractConfigSetting::class);
         (new SchemaTool($entityManager))->createSchema($classes);
         Database::bootWith($entityManager);
         $this->editor = new EntityEditor($entityManager);
@@ -138,7 +138,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -234,7 +234,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -290,7 +290,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $holder = null;
         try {
@@ -427,7 +427,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -875,11 +875,11 @@ final class EntityEditorTest extends TestCase
         self::assertTrue($status['badges'][1]['configured']);
         // Changing the reference reuses the existing key, without copying it into the connector.
         $this->editor->update('llm-connector', $id, ['api_badge_id' => $shared['id']]);
-        \Chevo\Lib\Logger::setLevel(\Chevo\Lib\Logger::DEBUG);
+        \Chim\Lib\Logger::setLevel(\Chim\Lib\Logger::DEBUG);
         try {
             $status = $this->editor->connectorSetup('llm-connector', $id);
         } finally {
-            \Chevo\Lib\Logger::setLevel(\Chevo\Lib\Logger::INFO);
+            \Chim\Lib\Logger::setLevel(\Chim\Lib\Logger::INFO);
         }
         self::assertSame('configured', $status['connector']['readiness']['status']);
         self::assertFalse($status['connector']['readiness']['provider_tested']);
@@ -911,7 +911,7 @@ final class EntityEditorTest extends TestCase
             self::assertSame($expected, $status['readiness']['status'], $type);
             self::assertFalse($status['readiness']['provider_tested']);
         }
-        $readiness = new \Chevo\Core\DbManager\Editor\ConnectorReadiness(Database::getEntityManager()->getConnection());
+        $readiness = new \Chim\Core\DbManager\Editor\ConnectorReadiness(Database::getEntityManager()->getConnection());
         self::assertSame('disabled', $readiness->inspect('itt', null)['readiness']['status']);
         self::assertTrue($readiness->inspect('llm', 9999)['missing']);
         $this->assertEditError(404, fn () => $this->editor->connectorSetup('api-badge'));
@@ -1029,19 +1029,19 @@ final class EntityEditorTest extends TestCase
 
         $em = Database::getEntityManager();
         foreach (['player.tts' => 'false', 'player.tts_connector_id' => '4'] as $key => $value) {
-            $em->persist(new \Chevo\Core\Entities\Base\AbstractConfigSetting($key, $value, new \DateTimeImmutable()));
+            $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting($key, $value, new \DateTimeImmutable()));
         }
         $em->flush();
         $summary = $this->editor->globalConnectors();
         self::assertSame('incomplete', $summary['Player voice']['readiness']['status']);
         self::assertNull($summary['Player voice']['connector_id']);
-        $stored = $em->find(\Chevo\Core\Entities\Base\AbstractConfigSetting::class, 'player.tts_connector_id');
+        $stored = $em->find(\Chim\Core\Entities\Base\AbstractConfigSetting::class, 'player.tts_connector_id');
         $stored->setValue(4, new \DateTimeImmutable());
         $em->flush();
         self::assertFalse($this->editor->globalConnectors()['Player voice']['enabled']);
 
         $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
-        $manager = new \Chevo\Managers\ConfigManager\ConfigManager();
+        $manager = new \Chim\Managers\ConfigManager\ConfigManager();
         $manager->set('llm.background.default_connector_id', $global['id']);
         $profileKey = [(string) $profile['id']];
         $selection = fn () => $this->editor->globalConnectors()['Default dialogue model'];
@@ -1069,7 +1069,7 @@ final class EntityEditorTest extends TestCase
         self::assertNull($selection()['connector_id']);
         $eventSummaries = fn (): array => $this->editor->llmRouting()['memory']['Event summaries'];
         $summary = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'summary']);
-        $em->persist(new \Chevo\Core\Entities\Base\AbstractConfigSetting(
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
             ConfigManager::MEMORY_SUMMARY_LLM_CONNECTOR_ID, (string) $summary['id'], new \DateTimeImmutable()
         ));
         $em->flush();
@@ -1158,7 +1158,7 @@ final class EntityEditorTest extends TestCase
         $manager->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $global['id']);
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $em = Database::getEntityManager();
-        $em->persist(new \Chevo\Core\Entities\Base\AbstractConfigSetting(
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
             ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new \DateTimeImmutable()
         ));
         $em->flush();
@@ -1210,7 +1210,7 @@ final class EntityEditorTest extends TestCase
         self::assertSame($profile['id'], $this->editor->llmRouting()['legacy_fallback_profile_id']);
 
         $em = Database::getEntityManager();
-        $em->persist(new \Chevo\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
+        $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(ConfigManager::SETTINGS_MIGRATION_KEY,
             ['version' => SettingsMigration::VERSION], new \DateTimeImmutable()));
         $em->flush();
         self::assertNull(ConfigManager::settingsFallbackProfileId());
@@ -1683,7 +1683,7 @@ final class EntityEditorTest extends TestCase
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
-            'HTTP_X_CHEVO_REQUEST' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER,
+            'HTTP_X_CHIM_REQUEST' => EntityEditor::RELATIONSHIP_ORIGIN_MARKER,
         ];
 
         self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'GET'));
@@ -1693,7 +1693,7 @@ final class EntityEditorTest extends TestCase
         self::assertNull(EntityEditor::relationshipOriginRefusal($local, 'PATCH'));
         self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'DELETE'));
         self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal([], 'PATCH'));
-        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_X_CHEVO_REQUEST' => 'npc-schedules'] + $local, 'DELETE'));
+        self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_X_CHIM_REQUEST' => 'npc-schedules'] + $local, 'DELETE'));
         self::assertSame('invalid_origin', EntityEditor::relationshipOriginRefusal(['HTTP_ORIGIN' => 'http://evil.example'] + $local, 'PATCH'));
     }
 
@@ -1704,7 +1704,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         try {
             $editor = new EntityEditor(Database::getEntityManager());
@@ -1888,7 +1888,7 @@ final class EntityEditorTest extends TestCase
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
-            self::markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            self::markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $holder = null;
         try {

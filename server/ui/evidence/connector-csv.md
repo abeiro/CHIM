@@ -46,7 +46,7 @@ Supported in-app browser on the isolated migrated runtime:
   remained 390px. Escape cancelled. Import retained ordinary action styling;
   Delete retains its separately scoped destructive styling.
 - Browser error logs were empty. Screenshots:
-  `D:/build/chevo-web-connector-csv/browser/preview-390.jpg` and
+  `D:/build/chim-web-connector-csv/browser/preview-390.jpg` and
   `batch-import.jpg`.
 - A malformed UTF-8 file was refused in the browser with a file-specific error
   before opening a preview or creating a connector.

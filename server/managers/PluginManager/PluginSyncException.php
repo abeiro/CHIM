@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
 use RuntimeException;
 
 final class PluginSyncException extends RuntimeException
 {
     /**
-     * Keeps the HTTP status, the error code and, for uploads, how many bytes of the file chevo holds.
+     * Keeps the HTTP status, the error code and, for uploads, how many bytes of the file chim holds.
      */
     public function __construct(
         public readonly int $status,

@@ -8,7 +8,7 @@
  *
  * Before the Oghma columns go, every row that holds a value other than the
  * column default is copied, with its topic, into
- * chevo_retired_20261209.core_oghma_custom_columns. The schema and table are
+ * chim_retired_20261209.core_oghma_custom_columns. The schema and table are
  * created only when such a row exists. Nothing reads the archive; it is kept
  * for a manual restore.
  *
@@ -19,14 +19,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 final class Version20261210010000 extends AbstractMigration
 {
-    private const ARCHIVE = 'chevo_retired_20261209';
+    private const ARCHIVE = 'chim_retired_20261209';
 
     private const OGHMA_COLUMNS = ['known_by_races', 'known_by_factions', 'always_include', 'version_key', 'version_priority'];
 

@@ -329,9 +329,9 @@ in-game authority are unchanged. See
   every follow-up.
 - `dialogue.rechat.allow_actions` is profile-only and off by default. It
   allows Go To Sleep and Toast when the game offers the corresponding action
-  for the current responder. Chevo reads the setting again before publishing
+  for the current responder. Chim reads the setting again before publishing
   either action. HerikaServer's seeded Default Profile enabled its broader
-  action list. The Chevo setting starts off and the follow-up budget uses the
+  action list. The Chim setting starts off and the follow-up budget uses the
   NPC that answered the player. HerikaServer used the first follow-up
   responder and also read arbitrary NPC metadata overrides.
 

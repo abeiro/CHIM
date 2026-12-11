@@ -31,7 +31,7 @@ the button. Three pure PHP selection/truncation checks passed: oldest-first
 sample order, explicit nonplayer exclusion with unlabeled retention, and
 whitespace/sample cap. No product source changed.
 
-External `chevo-web-player-style-contract/source-results.json` retains two pinned
+External `chim-web-player-style-contract/source-results.json` retains two pinned
 source hashes and caller results; `pure-results.json` retains selection checks.
 No real event read, stored-style change, model/provider or browser operation ran.
 

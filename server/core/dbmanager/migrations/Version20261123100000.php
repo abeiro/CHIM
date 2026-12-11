@@ -7,7 +7,7 @@
  * it refers to (null: the badge uses its local value); shared_provider is the
  * provider that key was bound for, set and cleared together with it. revision
  * changes with every source switch, local edit and connector assignment change,
- * so guarded writes refuse a stale preview. chevo_key_references is the exact
+ * so guarded writes refuse a stale preview. chim_key_references is the exact
  * unfiltered projection DwemerDistro Core reads to count the badges holding a
  * global key. Connector foreign keys become RESTRICT, so a badge still used by a
  * connector is never deleted and a concurrent assignment and delete cannot leave
@@ -15,7 +15,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
@@ -54,8 +54,8 @@ final class Version20261123100000 extends AbstractMigration
         // Core compares the deparsed definition with exactly this projection; an existing view is left as it is.
         $this->addSql(
             "DO \$\$ BEGIN "
-            . "IF to_regclass('public.chevo_key_references') IS NULL THEN "
-            . "EXECUTE 'CREATE VIEW public.chevo_key_references AS SELECT id, label, shared_key_id FROM public.core_api_badge'; "
+            . "IF to_regclass('public.chim_key_references') IS NULL THEN "
+            . "EXECUTE 'CREATE VIEW public.chim_key_references AS SELECT id, label, shared_key_id FROM public.core_api_badge'; "
             . 'END IF; END $$'
         );
         foreach (self::CONNECTOR_TABLES as $table) {
@@ -84,7 +84,7 @@ final class Version20261123100000 extends AbstractMigration
         foreach (self::CONNECTOR_TABLES as $table) {
             $this->replaceBadgeForeignKey($table, 'SET NULL');
         }
-        $this->addSql('DROP VIEW IF EXISTS public.chevo_key_references');
+        $this->addSql('DROP VIEW IF EXISTS public.chim_key_references');
         $this->addSql('ALTER TABLE public.core_api_badge DROP CONSTRAINT IF EXISTS core_api_badge_shared_pair');
         $this->addSql(
             'ALTER TABLE public.core_api_badge '

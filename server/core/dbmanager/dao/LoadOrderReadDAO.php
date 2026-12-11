@@ -3,7 +3,7 @@
 /** Reads the recorded load order without changing plugin identities or manifest synchronization. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;

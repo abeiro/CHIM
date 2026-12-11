@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\OghmaManager;
+namespace Chim\Tests\OghmaManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\OghmaAudit;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\OghmaCustom;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\OghmaManager\OghmaImporter;
-use Chevo\Managers\OghmaManager\OghmaManager;
-use Chevo\Managers\OghmaManager\OghmaTopicRouter;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\OghmaAudit;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\OghmaCustom;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\OghmaManager\OghmaImporter;
+use Chim\Managers\OghmaManager\OghmaManager;
+use Chim\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -56,7 +56,7 @@ final class OghmaManagerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]],
@@ -599,7 +599,7 @@ final class OghmaManagerTest extends TestCase
             }
             $rows[] = $ordered + ['row_sha256' => hash('sha256', json_encode($ordered, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))];
         }
-        $directory = sys_get_temp_dir() . '/chevo-oghma-package-' . bin2hex(random_bytes(6));
+        $directory = sys_get_temp_dir() . '/chim-oghma-package-' . bin2hex(random_bytes(6));
         mkdir($directory);
         $this->packages[] = $directory;
         $articlesJson = json_encode($rows, JSON_THROW_ON_ERROR);

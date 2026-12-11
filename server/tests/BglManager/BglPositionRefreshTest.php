@@ -5,21 +5,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglPositionRefresh;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameNotConnectedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\BglTrack\BglTrackWorker;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglPositionRefresh;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameNotConnectedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\BglTrack\BglTrackWorker;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -54,7 +54,7 @@ final class BglPositionRefreshTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => BglPositionRefresh::MARKER,
+            'HTTP_X_CHIM_REQUEST' => BglPositionRefresh::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -63,7 +63,7 @@ final class BglPositionRefreshTest extends TestCase
         self::assertNull(BglPositionRefresh::refusal($page));
         self::assertSame('forbidden', BglPositionRefresh::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost']));
         self::assertSame('invalid_origin', BglPositionRefresh::refusal($local));
-        self::assertSame('invalid_origin', BglPositionRefresh::refusal(['HTTP_X_CHEVO_REQUEST' => 'bgl-run'] + $page));
+        self::assertSame('invalid_origin', BglPositionRefresh::refusal(['HTTP_X_CHIM_REQUEST' => 'bgl-run'] + $page));
         self::assertSame('invalid_origin', BglPositionRefresh::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page));
     }
 

@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReferenceResolver;
+namespace Chim\Managers\ReferenceResolver;
 
 interface ReferenceTypeResolver
 {

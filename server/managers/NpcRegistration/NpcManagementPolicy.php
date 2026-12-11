@@ -11,9 +11,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\NpcRegistration;
+namespace Chim\Managers\NpcRegistration;
 
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
 
 class NpcManagementPolicy
 {

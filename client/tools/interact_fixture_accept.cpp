@@ -68,7 +68,7 @@ namespace {
         int argDuration = 0, const char* argDirection = "", const char* argAxis = "", std::initializer_list<int> argRequires = {}) {
         nlohmann::json step = {{"index", argIndex}, {"effect", argEffect}, {"value", argValue}, {"requires", argRequires}, {"alive", false},
             {"duration", argDuration}, {"direction", argDirection}, {"axis", argAxis}, {"min", argMin}, {"max", argMax}, {"whole", argWhole}};
-        // chevo answers a plugin step with the registration revision it planned against.
+        // chim answers a plugin step with the registration revision it planned against.
         if (argEffect.find(':') != std::string::npos) {
             step["plugin_rev"] = 7;
         }
@@ -107,7 +107,7 @@ namespace {
         const auto json = InteractRun::pluginsJson(list);
         expect(json.is_array() && json.size() == 1, "pluginActions: a bad id is left out");
         if (json.size() == 1) {
-            expect(keysAre(json[0], {"id", "description", "targets", "item", "min", "max", "whole", "rev"}), "pluginActions: chevo descriptor keys");
+            expect(keysAre(json[0], {"id", "description", "targets", "item", "min", "max", "whole", "rev"}), "pluginActions: chim descriptor keys");
             expect(json[0]["rev"] == 7 && json[0]["id"] == "mymod:wave" && json[0]["targets"] == nlohmann::json::array({"living", "object"}) &&
                     json[0]["item"] == "optional" && json[0]["min"] == 1 && json[0]["max"] == 3 && json[0]["whole"] == true,
                 "pluginActions: descriptor values");
@@ -123,7 +123,7 @@ namespace {
             badBounds.minValue = 1.2;
             badBounds.maxValue = 1.8;
             expect(InteractRun::pluginsJson({noDescription, noRevision, reserved, badBounds}).empty(),
-                "pluginActions: descriptors chevo would drop are not sent");
+                "pluginActions: descriptors chim would drop are not sent");
         }
         std::vector<InteractRun::PluginAction> many(20, wave);
         expect(InteractRun::pluginsJson(many).size() == InteractRun::MAX_PLUGIN_ACTIONS, "pluginActions: capped at 16");

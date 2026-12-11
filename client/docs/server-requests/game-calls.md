@@ -4,7 +4,7 @@ Status: implemented on both sides, 2026-11-03. Not yet tested in game.
 
 The server can call the plugin and wait for the answer. It replaces the old
 ScriptProxy, which could only send commands. The server's side is described in
-chevo `managers/GameRpc/README.md`.
+chim `managers/GameRpc/README.md`.
 
 ## Messages
 
@@ -78,7 +78,7 @@ FormID. When the reader stopped at 500 stacks, `gold` is `null` (unknown)
 and `truncated` is true; `truncated` is also true when items were left out
 to stay within the limits. Reading the inventory is not bounded in frame
 time: `GetInventory` builds the whole engine inventory first. The server's
-rules are in CHEVO `api/v1/dialogue/PLAN.md`, section 4.
+rules are in CHIM `api/v1/dialogue/PLAN.md`, section 4.
 
 The actor is named by `plugin` + `refid`, the FormID local to the plugin, as
 the server stores actors; `TESDataHandler::LookupForm` places it in the
@@ -150,7 +150,7 @@ Status: implemented 2026-11-23, built only. Not yet tested in game.
 `ai_quest.progress.get` reads up to 32 CHIM AI quests and
 `ai_quest.progress.advance` moves one. The progress is plugin data in the
 co-save; Skyrim quests, forms and the journal are never read or written. The
-server side is chevo
+server side is chim
 `managers/QuestEngine/QuestProgressRpc.php`.
 
 Both calls run on the game thread. The dispatcher refuses calls from an

@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\BglDAO;
-use Chevo\Core\Entities\Base\AbstractBglTask;
+use Chim\Core\DbManager\Dao\BglDAO;
+use Chim\Core\Entities\Base\AbstractBglTask;
 
 class BglTask extends AbstractBglTask
 {

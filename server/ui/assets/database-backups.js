@@ -1,13 +1,13 @@
 /**
  * Control Panel › Database: the database backups kept on this server.
  * GET /edit/database-backups answers {ready, reason, directory, schema_version, list_limit, backups:[{id, readable,
- * kind, created_at, label, schema_version, migration_count, chevo_build, bytes, sha256, request_logs_included,
+ * kind, created_at, label, schema_version, migration_count, chim_build, bytes, sha256, request_logs_included,
  * playthroughs, row_counts}]}. The read lists manifests only; opening the page never starts a backup.
  * POST the same path with {label, include_request_logs} makes one verified backup: 201 {backup}, 409 busy while another
  * runs, 503 not_ready when the backup folder is missing or not writable.
  * Each row can be downloaded (POST .../{id}/download-token, then a navigation to GET .../download/{token}), protected
  * or unprotected (POST .../{id}/protect {protected}) and deleted after a confirmation (POST .../{id}/delete {confirm: id};
- * 409 protected). A .chevo-backup file is uploaded in chunks: POST .../uploads {bytes} → {upload_id, chunk_bytes},
+ * 409 protected). A .chim-backup file is uploaded in chunks: POST .../uploads {bytes} → {upload_id, chunk_bytes},
  * POST .../uploads/{upload_id} {offset, data: base64} per chunk, then POST .../uploads/{upload_id}/finish {}, which
  * answers 201 {backup} or 422 {reason}. A failed upload is cancelled (POST .../uploads/{upload_id}/cancel {}).
  * Restore: POST .../{id}/restore-preview {} answers what restoring would do and a single-use token; the dialog asks for
@@ -22,7 +22,7 @@
  * Factory reset: POST .../reset/preview {include_logs} answers the rows per table it would delete, what stays and a
  * single-use token; the dialog asks for RESET and POST .../reset {preview_token, confirm} makes a verified safety
  * backup and then clears the game data, answering {total, safety_backup_id, message}.
- * Every JSON request sends X-Chevo-Request: database-backups with a JSON Content-Type, as the route's same-origin
+ * Every JSON request sends X-Chim-Request: database-backups with a JSON Content-Type, as the route's same-origin
  * check requires. One action runs at a time; each is followed by a fresh read so the list shows the server's state.
  */
 (() => {
@@ -90,7 +90,7 @@
         try {
             reply = await fetch(PATH + suffix, {
                 method: write ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
-                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 ...(write ? {body: JSON.stringify(body)} : {}),
             });
         } catch {
@@ -171,7 +171,7 @@
         if (backup.readable) {
             let blocked = null;
             if (!data.restore_ready) blocked = 'Restoring needs the database helper installed on this server.';
-            else if (isNewer(backup)) blocked = 'This backup is from a newer chevo than this server.';
+            else if (isNewer(backup)) blocked = 'This backup is from a newer chim than this server.';
             else if (activeJob()) blocked = 'Wait for the running job to finish.';
             cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-primary', disabled: busy || Boolean(blocked), title: blocked}));
             cell.append(button('Download', download));
@@ -261,7 +261,7 @@
             job.safety_backup_id ? el('div', {className: 'db-backup-muted', text: `Safety backup: ${job.safety_backup_id}`}) : null);
         const age = Date.now() - Date.parse(job.requested_at);
         if (job.state === 'pending' && age > 20000) {
-            box.append(el('div', {text: 'The helper has not picked this job up. Check that bin/chevo-dbadmin is installed with its sudoers rule (see examples/services/chevo-dbadmin.sudoers).'}));
+            box.append(el('div', {text: 'The helper has not picked this job up. Check that bin/chim-dbadmin is installed with its sudoers rule (see examples/services/chim-dbadmin.sudoers).'}));
             const cancel = el('button', {type: 'button', className: 'btn-base', disabled: busy, text: 'Withdraw job'});
             cancel.addEventListener('click', () => act(async () => {
                 await request({}, '/jobs/' + job.job_id + '/cancel');
@@ -277,7 +277,7 @@
         const section = el('section', {className: 'db-backup-section', 'aria-labelledby': 'db-kept-title'},
             el('h2', {id: 'db-kept-title', className: 'db-backup-heading', text: 'Previous databases kept after a restore'}));
         if (!data.restore_ready) {
-            section.append(el('p', {className: 'control-meta', text: 'Restoring needs the database helper (bin/chevo-dbadmin) installed as root with its sudoers rule and /etc/chevo/dbadmin.json. See examples/services/chevo-dbadmin.json and chevo-dbadmin.sudoers.'}));
+            section.append(el('p', {className: 'control-meta', text: 'Restoring needs the database helper (bin/chim-dbadmin) installed as root with its sudoers rule and /etc/chim/dbadmin.json. See examples/services/chim-dbadmin.json and chim-dbadmin.sudoers.'}));
         }
         if (kept.length === 0) {
             section.append(el('p', {className: 'empty-state', text: 'None.'}));
@@ -323,8 +323,8 @@
 
     const RELATION = {
         same: 'Its schema matches this server.',
-        older: count => `It is from an older chevo; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
-        newer: 'It is from a newer chevo than this server, so it cannot be restored here. Update chevo first.',
+        older: count => `It is from an older chim; ${count} migration${count === 1 ? '' : 's'} will bring it up to date after the restore.`,
+        newer: 'It is from a newer chim than this server, so it cannot be restored here. Update chim first.',
     };
     const previewRestore = backup => act(async () => {
         const value = await request({}, '/' + encodeURIComponent(backup.id) + '/restore-preview');
@@ -340,7 +340,7 @@
             el('p', {text: contents(backup)}),
             el('p', {text: relation}),
             el('ul', {},
-                el('li', {text: 'Everything in the current chevo database is replaced: playthroughs, NPCs, memories, events, profiles and settings.'}),
+                el('li', {text: 'Everything in the current chim database is replaced: playthroughs, NPCs, memories, events, profiles and settings.'}),
                 el('li', {text: 'A safety backup of the current database is made first, and the current database is kept until you delete it.'}),
                 el('li', {text: 'API keys, voice samples, the audio cache and the configuration file are not touched.'}),
                 el('li', {text: 'Stop playing first. Requests from the game fail for a few seconds while the database is switched.'})),
@@ -508,7 +508,7 @@
         const retired = report.schemas.filter(schema => schema.kind === 'retired');
         if (droppable.length > 0) {
             const total = droppable.reduce((sum, schema) => sum + schema.bytes, 0);
-            reportBox.append(el('p', {className: 'control-meta', text: `${droppable.length} leftover test schema${droppable.length === 1 ? '' : 's'} (${sizeText(total)}) from interrupted test runs: ${droppable.map(schema => schema.name).join(', ')}. They are not chevo data and are never in a backup.`}));
+            reportBox.append(el('p', {className: 'control-meta', text: `${droppable.length} leftover test schema${droppable.length === 1 ? '' : 's'} (${sizeText(total)}) from interrupted test runs: ${droppable.map(schema => schema.name).join(', ')}. They are not chim data and are never in a backup.`}));
         }
         if (retired.length > 0) {
             reportBox.append(el('p', {className: 'db-backup-muted', text: `Retired schemas kept by earlier updates (not offered for removal): ${retired.map(schema => schema.name).join(', ')}.`}));

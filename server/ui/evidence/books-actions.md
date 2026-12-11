@@ -37,7 +37,7 @@ Supported in-app browser against the isolated migrated PostgreSQL runtime:
   literally and created no script element. Close and Escape worked.
 - A missing catalog ID produced a clear error while retaining the read row.
 - At 390px the dialog was 348px wide at x=21 and document width stayed 390px.
-  Screenshot: `D:/build/chevo-web-roleplay-books/browser/text-dialog-390.jpg`.
+  Screenshot: `D:/build/chim-web-roleplay-books/browser/text-dialog-390.jpg`.
 - Browser error logs were empty. JavaScript syntax, PHP lint and diff checks
   passed. No provider, worker or gameplay operation ran; no data was deployed.
 

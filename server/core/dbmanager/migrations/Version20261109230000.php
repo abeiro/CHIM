@@ -3,7 +3,7 @@
 /** Stores the last load session used to reject stale automatic comments before generation. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

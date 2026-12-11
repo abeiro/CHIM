@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Drivers;
+namespace Chim\Drivers\Tts\Drivers;
 
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\TTSDriverSettings;
 use Closure;
 
 final class ImportedVoiceMap

@@ -54,6 +54,6 @@ Five pure/extracted groups passed:
 
 Fake database inputs and local session-array fixtures were used; no SQL, real
 session, audio, file/cache write or provider request ran. External
-`chevo-web-preview-filter-contract` retains three pinned hashes and
+`chim-web-preview-filter-contract` retains three pinned hashes and
 `pure-results.json`. Full provider/cleanup/stop behavior, heard-audio proof,
 independent review and native/browser acceptance remain open. No merge or deploy.

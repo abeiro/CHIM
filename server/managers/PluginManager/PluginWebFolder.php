@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginWebRequest;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginWebRequest;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
@@ -118,7 +118,7 @@ final class PluginWebFolder
     }
 
     /**
-     * Tells whether chevo runs the file as PHP rather than sending it.
+     * Tells whether chim runs the file as PHP rather than sending it.
      */
     public static function isPhp(string $file): bool
     {

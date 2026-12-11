@@ -13,18 +13,18 @@
  *         the reviewed number ("expected").
  *
  * Reads answer anyone, like the generic edit routes. A change needs
- * LocalAccess (403 forbidden), then SameOriginRequest with X-Chevo-Request:
+ * LocalAccess (403 forbidden), then SameOriginRequest with X-Chim-Request:
  * factions-edit (403 invalid_origin). Input is checked before the database is
  * used. See managers/FactionManager/README.md.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\FactionManager\FactionEditor;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\FactionManager\FactionEditor;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

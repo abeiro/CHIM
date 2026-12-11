@@ -14,7 +14,7 @@
  */
 declare(strict_types=1);
 
-use Chevo\Managers\ServerStatus\ServerStatus;
+use Chim\Managers\ServerStatus\ServerStatus;
 
 $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $allPassed = ServerStatus::allPassed($checks);

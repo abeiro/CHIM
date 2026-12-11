@@ -72,7 +72,7 @@ window.ChimGlobalConnectorTest = (() => {
         try {
             const response = await fetch(url, {
                 method: body ? 'POST' : 'GET', mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
-                headers: body ? {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER} : {Accept: 'application/json'},
+                headers: body ? {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER} : {Accept: 'application/json'},
                 ...(body ? {body: JSON.stringify(body)} : {}),
             });
             let data = null;
@@ -207,7 +207,7 @@ window.ChimGlobalConnectorTest = (() => {
                     routes = [];
                     stale = true;
                     say('');
-                    // A 401 or a 403 without chevo's fixed message comes from the web server's own access check.
+                    // A 401 or a 403 without chim's fixed message comes from the web server's own access check.
                     if (answer.status === 401 && !fixedError(answer.data)) showError('Sign in to the web server, then reload this page.');
                     else if (answer.status === 403) showError(fixedError(answer.data) || 'The server refused the request (HTTP 403).');
                     else showError((fixedError(answer.data) || (answer.status === 0 ? 'The saved routes could not be loaded.' : 'The server sent an unreadable route list.')) + ' Use Refresh to try again.');

@@ -9,12 +9,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
 use RuntimeException;
 
 final class AssistantAudio
@@ -103,6 +103,6 @@ final class AssistantAudio
      */
     private static function directory(): string
     {
-        return sys_get_temp_dir() . '/chevo-assistant-' . hash('sha256', __DIR__);
+        return sys_get_temp_dir() . '/chim-assistant-' . hash('sha256', __DIR__);
     }
 }

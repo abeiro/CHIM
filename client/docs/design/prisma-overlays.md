@@ -234,10 +234,10 @@ static bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t a
 ## Save rollback question
 
 When a load (or, rarely, a save made earlier than recorded events) rewinds at least
-`timeline.rollback_prompt_days` in-game days, chevo moves the discarded events and memories into a
+`timeline.rollback_prompt_days` in-game days, chim moves the discarded events and memories into a
 timeline branch and rewinds the live data before it answers `save/loaded` (or `save/created`). The
 answer then carries `rollback: {branch_id, status, from_gamets, to_gamets, days, events, memories,
-decision_path}` (chevo `managers/SaveState/README.md`). Nothing waits for the player: the question
+decision_path}` (chim `managers/SaveState/README.md`). Nothing waits for the player: the question
 only decides whether the archive is kept.
 
 `src/features/saves/RollbackPrompt` owns it. `SaveState` passes every 200 save answer to
@@ -296,7 +296,7 @@ The free-text Interact lives in the Interact chooser (`InteractView`, `interact.
    within `interact.max_range`, else the player as "Yourself"), the Item picker row (base form, extra-data
    fingerprint, amount) and the Magic picker row are captured on the game thread with the run's
    `LoadSession`. The snapshot is at most 24 KiB.
-3. **A server route.** `POST /api/v1/interact/plan` (chevo) answers with a normal Interact run.
+3. **A server route.** `POST /api/v1/interact/plan` (chim) answers with a normal Interact run.
 4. **A native executor per effect.** `InteractExecutors` runs each step once, on the captured reference
    only, and returns the evidence the receipt carries. See `plugin-actions.md`, "Free-text plans".
 

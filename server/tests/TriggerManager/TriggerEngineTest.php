@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\TriggerManager;
+namespace Chim\Tests\TriggerManager;
 
-use Chevo\Core\DbManager\Dao\TriggerDAO;
-use Chevo\Core\Entities\System\DirectorMoment;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\TriggerFire;
-use Chevo\Core\Entities\System\TriggerRule;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\TriggerManager\DirectorMoments;
-use Chevo\Managers\TriggerManager\TriggerEngine;
-use Chevo\Managers\TriggerManager\TriggerNarration;
-use Chevo\Managers\TriggerManager\TriggerRuleDefinition;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\Entities\System\DirectorMoment;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\TriggerFire;
+use Chim\Core\Entities\System\TriggerRule;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\TriggerManager\DirectorMoments;
+use Chim\Managers\TriggerManager\TriggerEngine;
+use Chim\Managers\TriggerManager\TriggerNarration;
+use Chim\Managers\TriggerManager\TriggerRuleDefinition;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 
@@ -42,7 +42,7 @@ final class TriggerEngineTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $insert = "INSERT INTO core_npc (canonical_name, metadata) VALUES (?, CAST('{\"active\": true}' AS jsonb)) RETURNING character_id";

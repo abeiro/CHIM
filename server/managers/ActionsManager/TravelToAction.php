@@ -18,12 +18,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 final class TravelToAction
 {

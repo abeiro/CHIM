@@ -46,7 +46,7 @@ and required fields. Switching tabs issues no reads or writes.
 
 ## Evidence and gates
 
-Controller artifacts: `artifacts/chevo-web-npc-editor-tabs` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-editor-tabs` in CHIM.
 
 - 49 full-client simulated DOM scenarios pass: the previous 36 list/filter/
   order/Favorite/pager cases plus 13 editor groups. They check all seven tabs,

@@ -8,7 +8,7 @@ exceptions below remain real.
 
 ## Source and ownership
 
-Reviewed chevo unstable `e4a350598254f4f858732bf36c45b585d7d877dd`.
+Reviewed chim unstable `e4a350598254f4f858732bf36c45b585d7d877dd`.
 The plugin accesses the server API and needs no table-name changes.
 Claude Opus 5.5 independently reviewed this plan (session
 `a1dcfdd4-90a7-494d-b8b0-591ed6b29084`).
@@ -195,7 +195,7 @@ edit API entity stays `server`.
 4. Start notify-server, the workers and Apache; check the status page.
 
 To roll back, stop the same processes, run
-`execute 'Chevo\Migrations\Version20261115090000' --down` with the new build
+`execute 'Chim\Migrations\Version20261115090000' --down` with the new build
 still in place (or restore the dump), then deploy the older build and start
 the processes. An older build must never run against `core_server`. Batches
 1 and 2 need no database step in either direction.

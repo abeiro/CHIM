@@ -5,7 +5,7 @@
  *
  * POST /api/v1/edit/playthrough/{playthrough_id}/relationships/{source_character_id}/build-preview
  * Body: {"event_limit"?: 25..400, "direction"?: string}. event_limit defaults to 200.
- * Same-origin JSON with X-Chevo-Request: npc-relationship-build, checked before the body is read.
+ * Same-origin JSON with X-Chim-Request: npc-relationship-build, checked before the body is read.
  *
  * The model is only relationship.evaluation.connector_id. Characters & World and the default
  * background connector are not used. The request is one JSON completion through the existing
@@ -21,16 +21,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Relationships;
+namespace Chim\Managers\Relationships;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\NpcRecentHistory;
-use Chevo\Workers\Relationships\RelationshipTextCompletion;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Workers\Relationships\RelationshipTextCompletion;
+use Chim\Workers\TextCompletion;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;

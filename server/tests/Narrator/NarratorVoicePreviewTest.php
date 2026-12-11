@@ -8,20 +8,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Narrator;
+namespace Chim\Tests\Narrator;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Managers\CharacterManager\VoicePreview;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\Narrator\NarratorAuthoring;
-use Chevo\Managers\Narrator\NarratorVoicePreview;
-use Chevo\Tests\Tts\Support\FakeTtsTransport;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Managers\CharacterManager\VoicePreview;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\Narrator\NarratorAuthoring;
+use Chim\Managers\Narrator\NarratorVoicePreview;
+use Chim\Tests\Tts\Support\FakeTtsTransport;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -327,21 +327,21 @@ final class NarratorVoicePreviewTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CHIM_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
         ];
         $loggedIn = [
-            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan',
+            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan',
             'REMOTE_USER' => 'alice', 'AUTH_TYPE' => 'Basic',
         ];
         $loggedInPage = $loggedIn + [
-            'HTTP_X_CHEVO_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
-            'HTTP_ORIGIN' => 'http://chevo.lan', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
+            'HTTP_X_CHIM_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
+            'HTTP_ORIGIN' => 'http://chim.lan', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
         ];
         $privatePage = [
-            'REMOTE_ADDR' => '10.0.0.8', 'HTTP_HOST' => 'chevo.lan',
-            'HTTP_X_CHEVO_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
-            'HTTP_ORIGIN' => 'http://chevo.lan', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
+            'REMOTE_ADDR' => '10.0.0.8', 'HTTP_HOST' => 'chim.lan',
+            'HTTP_X_CHIM_REQUEST' => NarratorVoicePreview::MARKER, 'CONTENT_TYPE' => 'application/json',
+            'HTTP_ORIGIN' => 'http://chim.lan', 'HTTP_SEC_FETCH_SITE' => 'same-origin',
             'HTTP_REMOTE_USER' => 'alice', 'HTTP_AUTH_TYPE' => 'Basic',
         ];
 
@@ -352,7 +352,7 @@ final class NarratorVoicePreviewTest extends TestCase
         $this->assertNull(NarratorVoicePreview::refusal($loggedIn + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal($local, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal($loggedIn, 'POST'));
-        $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_X_CHEVO_REQUEST' => 'narrators'] + $page, 'POST'));
+        $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_X_CHIM_REQUEST' => 'narrators'] + $page, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $loggedInPage, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_SEC_FETCH_SITE' => 'cross-site'] + $loggedInPage, 'POST'));
@@ -360,7 +360,7 @@ final class NarratorVoicePreviewTest extends TestCase
         $this->assertSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'GET'));
         $this->assertSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'POST'));
         $this->assertSame('forbidden', NarratorVoicePreview::refusal([
-            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chevo.lan', 'REMOTE_USER' => 'alice',
+            'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'alice',
         ], 'GET'));
         $this->assertSame('forbidden', NarratorVoicePreview::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
         foreach (NarratorVoicePreview::ERRORS as [$status, $message]) {

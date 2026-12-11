@@ -46,7 +46,7 @@ types without native producers remain incomplete.
   repository tests or dependencies; no backend changes in this component.
 
 Scratch probes/results live outside Git in
-`artifacts/chevo-web-adventure-calendar-ui/`.
+`artifacts/chim-web-adventure-calendar-ui/`.
 
 The UI worker remained unavailable within its reported quota window;
 implementation used the user's explicit fallback. No independent review is claimed.

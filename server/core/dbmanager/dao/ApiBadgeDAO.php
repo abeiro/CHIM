@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Base\AbstractApiBadge;
+use Chim\Core\Entities\Base\AbstractApiBadge;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
@@ -185,7 +185,7 @@ class ApiBadgeDAO
     }
 
     /**
-     * Returns CHEVO's own pdo_pgsql connection, the writer Core's guarded bind requires.
+     * Returns CHIM's own pdo_pgsql connection, the writer Core's guarded bind requires.
      */
     public static function nativeConnection(): \PDO
     {

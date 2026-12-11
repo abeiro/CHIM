@@ -56,7 +56,7 @@ Five donor-helper checks passed with fake history/database inputs:
 Narrator visibility was stubbed in this fixture; its actual filtering is not
 certified. No full preview/regen/appearance handler, real history read, provider,
 portrait read or NPC write ran. Eight pinned hashes, including callers and the
-out-of-UI save helper, are retained in external `chevo-web-ai-profile-contract`.
+out-of-UI save helper, are retained in external `chim-web-ai-profile-contract`.
 
 ## Native prerequisite
 

@@ -5,33 +5,33 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\OghmaCatalogState;
-use Chevo\Core\Entities\System\PhysicalObservation;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventInput;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\ContextManager\QuestObjectiveIngress;
-use Chevo\Managers\ContextManager\SpeechConfirmation;
-use Chevo\Managers\MemoryManager\MemoryManager;
-use Chevo\Managers\MemoryManager\MemoryManagerInterface;
-use Chevo\Managers\MemoryManager\MemoryRecallQuery;
-use Chevo\Managers\OghmaManager\OghmaManagerInterface;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\OghmaCatalogState;
+use Chim\Core\Entities\System\PhysicalObservation;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ContextManager\QuestObjectiveIngress;
+use Chim\Managers\ContextManager\SpeechConfirmation;
+use Chim\Managers\MemoryManager\MemoryManager;
+use Chim\Managers\MemoryManager\MemoryManagerInterface;
+use Chim\Managers\MemoryManager\MemoryRecallQuery;
+use Chim\Managers\OghmaManager\OghmaManagerInterface;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -74,7 +74,7 @@ final class ContextManagerTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]],

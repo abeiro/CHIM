@@ -1,9 +1,9 @@
 /*
-  chevo design tokens: the one place each shared value is defined.
-  Both shells load this file before chevo's own CSS (herika-shell.twig after the donor files, shell.twig first).
+  chim design tokens: the one place each shared value is defined.
+  Both shells load this file before chim's own CSS (herika-shell.twig after the donor files, shell.twig first).
   The 26 --chim-* values are the HerikaServer values, identical to ui/assets/herika/chim-theme.css:13-40.
   That donor copy stays untouched; because the values match, load order between the two does not matter.
-  Every other token names a value already in use in chevo CSS. Add no new colours here:
+  Every other token names a value already in use in chim CSS. Add no new colours here:
   replace a literal with a token only when the value is identical.
 */
 :root {
@@ -35,7 +35,7 @@
     --chim-control-lg: 44px;
     --chim-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 
-    /* Names for the most repeated colour literals in chevo CSS (same values, no new colours). */
+    /* Names for the most repeated colour literals in chim CSS (same values, no new colours). */
     --chim-line: #3a3a3a;
     --chim-line-strong: #4a4a4a;
     --chim-text-cool: #9fb1c9;

@@ -2,7 +2,7 @@
  * STT connector page additions (HerikaServer ui/stt_connectors.php and ui/tests/stt-test.php), loaded only on
  * /ui/configuration?tab=sttcfg after connectors.js. connectors.js owns the list, the saved record, its fields and Save;
  * this file only works on the form it renders:
- *   - provider settings per service: donor titles and help, the Deepgram model list, chevo-only limits as hints, and
+ *   - provider settings per service: donor titles and help, the Deepgram model list, chim-only limits as hints, and
  *     fields Local Whisper refuses hidden unless they hold a value (then they are flagged);
  *   - donor service switch: an endpoint left at the previous service's default follows the new service, and a chosen
  *     key is cleared when the endpoint changes (a key is never guessed from a label);
@@ -30,7 +30,7 @@
     const PARAKEET_URL = 'http://127.0.0.1:8022/v1/audio/transcriptions';
     const knownEndpoints = new Set([...Object.values(defaults), PARAKEET_URL]);
     const vocabularyHelp = 'Optional JSON list of names to spell correctly, e.g. ["Dragonborn", "Whiterun"]. The listener\'s name is added when a recording names one.';
-    // Donor conf_schema.json STT.<PROVIDER>: _title, field order and descriptions, mapped to chevo's metadata keys.
+    // Donor conf_schema.json STT.<PROVIDER>: _title, field order and descriptions, mapped to chim's metadata keys.
     const providers = {
         openai: {title: "OpenAI's Whisper", order: ['language', 'model', 'vocabulary'],
             help: {language: 'Language to detect for STT. Optional code such as en; blank lets Whisper detect it.', model: 'Required. The Whisper model, such as whisper-1.'},
@@ -315,7 +315,7 @@
     // Inline test (workbench Test tab) for the saved record, with the same Request / Result layout and status words as
     // the LLM, TTS and ITT tests. Nothing is sent until Run test (or Save and test after a successful save), and nothing
     // is retried automatically. Results stay while switching tabs; a save clears them, and leaving the page aborts the
-    // request. API details (connector-workbench.js) show the JSON sent to chevo and its parsed JSON answer.
+    // request. API details (connector-workbench.js) show the JSON sent to chim and its parsed JSON answer.
     const mountTest = (host, id) => {
         // The saved state may change through "Save and test", so these are read when the test runs.
         const saved = (name) => snapshot.get(name) ?? control(name)?.value ?? '';
@@ -380,7 +380,7 @@
             let answer = null;
             try {
                 response = await fetch(endpoint, {method: 'POST', cache: 'no-store', signal: controller.signal,
-                    headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': 'stt-test'},
+                    headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'stt-test'},
                     body: JSON.stringify(sent)});
                 answer = window.ChimApiDetails
                     ? await window.ChimApiDetails.readJson(response)

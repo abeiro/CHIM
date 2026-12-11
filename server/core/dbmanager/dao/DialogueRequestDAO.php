@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\DbManager\Types\PreciseDateTimeType;
-use Chevo\Core\Entities\Base\AbstractDialogueRequest;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Chim\Core\Entities\Base\AbstractDialogueRequest;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Type;
 use Doctrine\ORM\EntityManagerInterface;

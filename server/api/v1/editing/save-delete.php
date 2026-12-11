@@ -23,23 +23,23 @@
  *        or another backup runs); 422 confirm_mismatch; 503 not_ready (no writable backup folder).
  *
  * Checks run in this order, before any database work: LocalAccess and SameOriginRequest with
- * X-Chevo-Request: save-delete (403), then the path (404), the method (405 with Allow), and the query and body
+ * X-Chim-Request: save-delete (403), then the path (404), the method (405 with Allow), and the query and body
  * (400, or 413 over 1024 bytes). There is no HTTP DELETE.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\PlaythroughDeleteDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\SaveLabel;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\DatabaseBackups\BackupStore;
-use Chevo\Managers\DatabaseBackups\DatabaseBackupEditor;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
-use Chevo\Managers\PluginManager\PluginHost;
+use Chim\Core\DbManager\Dao\PlaythroughDeleteDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\SaveLabel;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\DatabaseBackups\BackupStore;
+use Chim\Managers\DatabaseBackups\DatabaseBackupEditor;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
+use Chim\Managers\PluginManager\PluginHost;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

@@ -15,21 +15,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Lib\Logger;
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
-use Chevo\Managers\PluginManager\Api\PluginContext;
+use Chim\Lib\Logger;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\PluginContext;
 
-use Chevo\Managers\PluginManager\Api\PluginRoute;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ApiResponse;
+use Chim\Managers\PluginManager\Api\PluginRoute;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
 
-use Chevo\Workers\WorkerInterface;
+use Chim\Workers\WorkerInterface;
 use Closure;
 use InvalidArgumentException;
 use LogicException;
@@ -82,7 +82,7 @@ final class PluginHost
      * Creates a host for a compiled registry; tests pass their own registry and failure counter.
      *
      * $contextFactory, when given, builds each plugin's PluginContext from its id and compiled registry entry
-     * instead of the database-backed HostContext; Chevo\Testing\PluginTestCase passes an in-memory one.
+     * instead of the database-backed HostContext; Chim\Testing\PluginTestCase passes an in-memory one.
      *
      * @param (Closure(string, array<string, mixed>): PluginContext)|null $contextFactory
      */
@@ -442,7 +442,7 @@ final class PluginHost
     /**
      * Returns the service another enabled plugin provides, loading it first, or null when it is off or has none.
      *
-     * $userId must list $providerId in "requires" or (API 1.14) "suggests". chevo loads required plugins first,
+     * $userId must list $providerId in "requires" or (API 1.14) "suggests". chim loads required plugins first,
      * so a required provider is enabled whenever the user is. A suggested one may be missing, switched off or outside
      * the suggested version range; the answer is then null.
      *
@@ -996,7 +996,7 @@ final class PluginHost
     }
 
     /**
-     * Refuses a hook called with the wrong method, which is a mistake in chevo itself.
+     * Refuses a hook called with the wrong method, which is a mistake in chim itself.
      *
      * @param list<string> $kinds
      * @throws InvalidArgumentException When the hook does not exist or has another kind.

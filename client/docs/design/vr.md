@@ -70,7 +70,7 @@ left controller on VR, and `target` unchanged on SE/AE. No other field of that o
 
 ## Server
 
-chevo needs no change. The server is told the same flags and objects on every runtime: `held_item` is still
+chim needs no change. The server is told the same flags and objects on every runtime: `held_item` is still
 `{rid, name}`, and the hand is only logged by the plugin.
 
 ## Not verified

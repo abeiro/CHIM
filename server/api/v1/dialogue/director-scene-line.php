@@ -11,21 +11,21 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\DirectorScenePlan;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DialogueActions;
-use Chevo\Managers\ActionsManager\DirectorSceneLine;
-use Chevo\Managers\ActionsManager\DirectorSceneScript;
-use Chevo\Managers\ActionsManager\RentRoomAction;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
+use Chim\Managers\ActionsManager\DirectorSceneScript;
+use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
 
 try {
     $body = RequestBody::read();

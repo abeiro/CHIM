@@ -5,22 +5,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\TurnActionSet;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Workers\WorkerInterface;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Lib\Logger;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\TurnActionSet;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Workers\WorkerInterface;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -89,7 +89,7 @@ final class HostRegistrar implements PluginRegistrar
      * The handler's lines replace the section on each turn; an empty list leaves it out. A handler that returns
      * anything but a list of strings fails like any other filter, and the turn keeps its other sections.
      *
-     * @throws InvalidArgumentException When the hook is not declared, or the name or anchor is not one chevo accepts.
+     * @throws InvalidArgumentException When the hook is not declared, or the name or anchor is not one chim accepts.
      */
     public function promptSection(string $name, callable $lines, string $after = 'character', int $priority = 100): void
     {

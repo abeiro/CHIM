@@ -24,16 +24,16 @@
  */
 declare(strict_types=1);
 
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\PluginManager\ActorOverrides;
-use Chevo\Managers\PluginManager\ActorStates;
-use Chevo\Core\DbManager\Dao\PluginGameDAO;
-use Chevo\Managers\PluginManager\Api\Payload\ActionCompletedPayload;
-use Chevo\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\GameBridge;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\PluginManager\ActorOverrides;
+use Chim\Managers\PluginManager\ActorStates;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Managers\PluginManager\Api\Payload\ActionCompletedPayload;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\GameBridge;
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -164,7 +164,7 @@ try {
             $ended = $row['kind'] === 'turn' && $row['session_id'] === $report['session_id']
                 && GameBridge::completeTurn($turnId, $status, $reason);
         } elseif ($event !== null && $speaker !== null && $status === TurnCompletedEvent::SKIPPED) {
-            // A RequestTurn the game refused before asking chevo has no row; it is stored as skipped, so only the owner
+            // A RequestTurn the game refused before asking chim has no row; it is stored as skipped, so only the owner
             // of its event type hears it, and a repeated report is ignored.
             $ended = GameBridge::skipRequestedTurn($match[1], $turnId, $report, $speaker, $event, $reason);
         } else {

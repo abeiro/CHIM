@@ -115,8 +115,8 @@ session ready when the frame arrives, and its payload's `session_id` decides. Se
 calls (`actor.inventory.get` with `{plugin, refid}` or `{rid}`) carry no session either; they read the
 game being played when they run and are refused with `not_in_game` if a load started meanwhile.
 
-Client and server must be updated together: this client needs a chevo server that requires and echoes
-`session_id` and the `npc.add` `request_id` (the chevo #38 change, which removed
+Client and server must be updated together: this client needs a chim server that requires and echoes
+`session_id` and the `npc.add` `request_id` (the chim #38 change, which removed
 `GET /api/v1/save/state`, `GET /api/v1/npc/receipt` and the guarded save and registration bodies).
 - New client with an older server: `dialogue.request` is refused with `409 origin_required` (the
   player is told to update both), and `npc.add.result` without `session_id` or `request_id` is
@@ -164,7 +164,7 @@ and forgotten on the server's Roleplay > Soulgaze page. With `Gestures=0` every 
 scene at once, as before.
 
 With a ready Skyrim SE/AE session, look toward a nearby CHIM NPC and hold the key (or press it once
-with `Gestures=0`). The client sends one JPEG from the foreground Skyrim window to the configured chevo
+with `Gestures=0`). The client sends one JPEG from the foreground Skyrim window to the configured chim
 vision connector. Skyrim's own interface (HUD, compass, crosshair, subtitles: what the console's
 `tm` toggles) is hidden for about a fifth of a second around the capture and comes back by itself;
 this applies to the Soulgaze key, the chat menu captures and the Use Soul Gaze action. If you had
@@ -244,7 +244,7 @@ would answer a typed line (the one under the crosshair, or else the nearest one)
 The plugin sends `dialogue/observe` with `input_mode: "book_summary"` and `book_summary.rid`, the
 book's runtime FormID; the server reads the text it stored when the book menu opened. The summary is
 heard while the book stays open. A refusal (no game ready, nobody near, a server that does not know
-the book) shows as a notification or in the chat log. Needs a chevo server with book summaries.
+the book) shows as a notification or in the chat log. Needs a chim server with book summaries.
 
 Not verified in game or against a live server.
 

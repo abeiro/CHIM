@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Decides which candidate acquaintances really know an NPC personally, with one saved chevo LLM connector.
+ * Decides which candidate acquaintances really know an NPC personally, with one saved chim LLM connector.
  *
- *   php prune_ties.php [--chevo=<chevo root>] --candidates=<candidates.jsonl> --out=<ties.jsonl> --connector=<id>
+ *   php prune_ties.php [--chim=<chim root>] --candidates=<candidates.jsonl> --out=<ties.jsonl> --connector=<id>
  *       [--model=<model id>] [--shard=<i>/<n>] [--only=<topic>[,<topic>...]]
  *
  * Offline build tooling, never run by the server. For every candidate article whose tie candidates include people who
@@ -16,21 +16,21 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\NullLlmRequestRecorder;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
 
-$options = getopt('', ['chevo:', 'candidates:', 'out:', 'connector:', 'model:', 'shard:', 'only:']);
+$options = getopt('', ['chim:', 'candidates:', 'out:', 'connector:', 'model:', 'shard:', 'only:']);
 foreach (['candidates', 'out', 'connector'] as $required) {
     if (!isset($options[$required])) {
         fwrite(STDERR, "Missing --{$required}.\n");
         exit(1);
     }
 }
-// By default the chevo checkout this script lives in; --chevo names another installation (its config and connectors).
-require rtrim($options['chevo'] ?? __DIR__ . '/../..', '/') . '/vendor/autoload.php';
+// By default the chim checkout this script lives in; --chim names another installation (its config and connectors).
+require rtrim($options['chim'] ?? __DIR__ . '/../..', '/') . '/vendor/autoload.php';
 Database::boot();
 
 const SYSTEM_PROMPT = <<<'TXT'

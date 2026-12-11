@@ -5,22 +5,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\SameOriginRequest;
+use Chim\Lib\SameOriginRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SameOriginRequestTest extends TestCase
 {
-    // A browser request from the UI page at http://localhost/chevo/ui/.
+    // A browser request from the UI page at http://localhost/chim/ui/.
     private const PAGE_REQUEST = [
         'HTTP_HOST' => 'localhost',
-        'HTTP_X_CHEVO_REQUEST' => 'voice-preview',
+        'HTTP_X_CHIM_REQUEST' => 'voice-preview',
         'CONTENT_TYPE' => 'application/json',
         'HTTP_SEC_FETCH_SITE' => 'same-origin',
         'HTTP_ORIGIN' => 'http://localhost',
-        'HTTP_REFERER' => 'http://localhost/chevo/ui/#entity/npc',
+        'HTTP_REFERER' => 'http://localhost/chim/ui/#entity/npc',
     ];
 
     /**
@@ -45,8 +45,8 @@ final class SameOriginRequestTest extends TestCase
             'origin and referer missing' => [['HTTP_ORIGIN' => null, 'HTTP_REFERER' => null], false],
             'cross-site fetch' => [['HTTP_SEC_FETCH_SITE' => 'cross-site'], false],
             'same-site fetch' => [['HTTP_SEC_FETCH_SITE' => 'same-site'], false],
-            'marker missing' => [['HTTP_X_CHEVO_REQUEST' => null], false],
-            'other marker' => [['HTTP_X_CHEVO_REQUEST' => 'other'], false],
+            'marker missing' => [['HTTP_X_CHIM_REQUEST' => null], false],
+            'other marker' => [['HTTP_X_CHIM_REQUEST' => 'other'], false],
             'form post' => [['CONTENT_TYPE' => 'text/plain'], false],
             'host missing' => [['HTTP_HOST' => null], false],
             'forwarded host is ignored' => [['HTTP_X_FORWARDED_HOST' => 'evil.example', 'HTTP_ORIGIN' => 'http://evil.example'], false],

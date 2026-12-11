@@ -3,7 +3,7 @@
 Background Life (BGL) lets chosen NPCs live their own day while the player is
 elsewhere. The server decides and stores; the plugin keeps a copy of the
 roster, watches the roster NPCs' AI packages and reads positions. The full plan
-is `managers/BglManager/PLAN.md` in the chevo repository, and the server API is
+is `managers/BglManager/PLAN.md` in the chim repository, and the server API is
 in `managers/BglManager/README.md` there. This is phase 1: observing only.
 
 ## Roster

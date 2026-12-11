@@ -181,8 +181,8 @@ namespace chim {
         static constexpr auto REASON_BLOCKED = "blocked";
         static constexpr auto REASON_DURATION_UNSET = "duration_unset";
         static constexpr auto REASON_NOT_STARTED = "not_started";
-        // Reasons of a plugin action step (namespace:action), the dialogue plugin-action labels chevo checks
-        // (contract chevo deviation 10). A plugin step is never applied and never carries evidence: the handler's
+        // Reasons of a plugin action step (namespace:action), the dialogue plugin-action labels chim checks
+        // (contract chim deviation 10). A plugin step is never applied and never carries evidence: the handler's
         // own success is unknown/plugin_succeeded, which alone satisfies a later step's requires.
         static constexpr auto REASON_PLUGIN_SUCCEEDED = "plugin_succeeded";
         static constexpr auto REASON_PLUGIN_FAILED = "plugin_failed";
@@ -212,9 +212,9 @@ namespace chim {
         static constexpr std::size_t MAX_PLUGIN_ACTIONS = 16;
         static constexpr std::size_t MAX_PLUGIN_ACTION_DESCRIPTION_BYTES = 240;
 
-        // The plan request's plugins array, chevo's shape: {id,description,targets:[living|dead|object],
+        // The plan request's plugins array, chim's shape: {id,description,targets:[living|dead|object],
         // item:optional|required|forbidden,min,max,whole,rev}, at most MAX_PLUGIN_ACTIONS, in the order given. A descriptor
-        // chevo would drop (bad id, reserved namespace, empty description, broken bounds, rev outside 1..2^31-1) is left out.
+        // chim would drop (bad id, reserved namespace, empty description, broken bounds, rev outside 1..2^31-1) is left out.
         static nlohmann::json pluginsJson(const std::vector<PluginAction>& argPluginActions);
 
         // True for a namespace:action id: [a-z][a-z0-9_]{0,30} on each side of one colon, namespace not chim or recipe.

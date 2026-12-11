@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Core\DbManager\Dao\InteractCompositionDAO;
-use Chevo\Managers\InteractManager\InteractCompositions;
+use Chim\Core\DbManager\Dao\InteractCompositionDAO;
+use Chim\Managers\InteractManager\InteractCompositions;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

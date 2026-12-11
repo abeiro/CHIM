@@ -9,14 +9,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Lib;
+namespace Chim\Lib;
 
 use DateTimeImmutable;
 use DateTimeZone;
 
 final class RuntimeLogRecord
 {
-    public const DIRECTORY = '/opt/chevo-runtime/log';
+    public const DIRECTORY = '/opt/chim-runtime/log';
 
     public const FILES = [
         'application' => 'php-errors.log',
@@ -101,7 +101,7 @@ final class RuntimeLogRecord
                 $entry = substr($entry, 0, -strlen($tag[0]));
             }
             $row = self::row($timestamp, $format, $level, $component, 'application.' . $level, $app[3],
-                self::after($entry, $app[0]) ?: 'Chevo recorded ' . self::levelLabel($level) . '.');
+                self::after($entry, $app[0]) ?: 'Chim recorded ' . self::levelLabel($level) . '.');
             if ($row !== null && $requestId !== null) {
                 $row['request_id'] = $requestId;
             }

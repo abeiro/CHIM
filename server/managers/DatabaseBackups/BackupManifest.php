@@ -4,12 +4,12 @@
  * The manifest.json written beside each database dump, format 1.
  *
  * It says what a backup holds without opening the dump: when and why it was made, the database and PostgreSQL server
- * version, the newest applied chevo migration, the build stamp, the dump's size and SHA-256, the playthroughs and a few
+ * version, the newest applied chim migration, the build stamp, the dump's size and SHA-256, the playthroughs and a few
  * row counts. A restore will compare schema_version with the running server before doing anything.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DatabaseBackups;
+namespace Chim\Managers\DatabaseBackups;
 
 final class BackupManifest
 {
@@ -30,7 +30,7 @@ final class BackupManifest
         if (!in_array($manifest['kind'] ?? null, BackupStore::KINDS, true) || !str_contains($id, '-' . $manifest['kind'] . '-')) {
             return false;
         }
-        foreach (['created_at', 'label', 'database', 'schema_version', 'chevo_build'] as $field) {
+        foreach (['created_at', 'label', 'database', 'schema_version', 'chim_build'] as $field) {
             if (!is_string($manifest[$field] ?? null)) {
                 return false;
             }
@@ -74,7 +74,7 @@ final class BackupManifest
             'label' => $manifest['label'],
             'schema_version' => $manifest['schema_version'],
             'migration_count' => $manifest['migration_count'],
-            'chevo_build' => $manifest['chevo_build'],
+            'chim_build' => $manifest['chim_build'],
             'bytes' => $manifest['bytes'],
             'sha256' => $manifest['sha256'],
             'request_logs_included' => $manifest['request_logs_included'],

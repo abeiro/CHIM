@@ -46,7 +46,7 @@ Notable boundaries retained by the classification:
 
 ## Verification and next evidence
 
-Controller artifacts: `artifacts/chevo-web-npc-candidate-classification` in CHIM.
+Controller artifacts: `artifacts/chim-web-npc-candidate-classification` in CHIM.
 The source-line, unique assignment, exact 114-row coverage and evidence-link
 checks pass. The reviewed classification does not execute donor handlers,
 replay donor data, prove native writes or validate browser/game behavior.

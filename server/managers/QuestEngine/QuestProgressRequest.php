@@ -22,9 +22,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Managers\OghmaManager\OghmaUpdateRules;
+use Chim\Managers\OghmaManager\OghmaUpdateRules;
 use InvalidArgumentException;
 use JsonException;
 

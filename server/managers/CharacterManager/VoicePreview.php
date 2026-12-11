@@ -55,26 +55,26 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Exception\TTSTimeoutException;
-use Chevo\Drivers\Tts\Http\TTSHttpTransportInterface;
-use Chevo\Drivers\Tts\NpcVoiceFallback;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\TTSProcessResult;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Exception\TTSTimeoutException;
+use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
+use Chim\Drivers\Tts\NpcVoiceFallback;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\TTSProcessResult;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
 use DomainException;
 use InvalidArgumentException;
 use JsonException;
@@ -82,7 +82,7 @@ use Throwable;
 
 final class VoicePreview
 {
-    // The value the page sends in X-Chevo-Request with every POST.
+    // The value the page sends in X-Chim-Request with every POST.
     public const MARKER = 'voice-preview';
     public const MAX_TEXT_CHARACTERS = 300;
     public const MAX_BODY_BYTES = 4096;

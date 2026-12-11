@@ -17,19 +17,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\PluginEvents;
+namespace Chim\Workers\PluginEvents;
 
-use Chevo\Core\Entities\System\PluginEvent;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\DeliveryOutcome;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\GameBridge;
-use Chevo\Lib\Logger;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\PluginEvent;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\DeliveryOutcome;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\GameBridge;
+use Chim\Lib\Logger;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

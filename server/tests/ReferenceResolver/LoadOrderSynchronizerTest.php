@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ReferenceResolver;
+namespace Chim\Tests\ReferenceResolver;
 
-use Chevo\Core\Entities\System\GameFile;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\ReferenceResolver\Support\ReferenceDatabase;
+use Chim\Core\Entities\System\GameFile;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\ReferenceResolver\Support\ReferenceDatabase;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;

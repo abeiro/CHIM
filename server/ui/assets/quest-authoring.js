@@ -116,7 +116,7 @@
         if (payload !== undefined) {
             options.method = 'POST';
             options.headers['Content-Type'] = 'application/json';
-            options.headers['X-Chevo-Request'] = REQUEST_HEADER;
+            options.headers['X-Chim-Request'] = REQUEST_HEADER;
             options.body = JSON.stringify(payload);
         }
         let response;

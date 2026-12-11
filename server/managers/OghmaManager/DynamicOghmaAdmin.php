@@ -14,19 +14,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\DbManager\Dao\OghmaArticleDAO;
-use Chevo\Core\DbManager\Dao\OghmaUpdateDAO;
-use Chevo\Core\DbManager\Dao\OghmaUpdateRuleDAO;
-use Chevo\Core\DbManager\Dao\QuestMilestoneDAO;
-use Chevo\Core\Entities\System\OghmaValues;
+use Chim\Core\DbManager\Dao\OghmaArticleDAO;
+use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
+use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
+use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+use Chim\Core\Entities\System\OghmaValues;
 use InvalidArgumentException;
 use OutOfBoundsException;
 
 final class DynamicOghmaAdmin
 {
-    public const EXPORT_FORMAT = 'chevo-oghma-update-rules';
+    public const EXPORT_FORMAT = 'chim-oghma-update-rules';
     public const MAX_IMPORT_RULES = 500;
     private const MAX_LIST = 200;
     // Where a rule comes from, as the library pages name it: shipped with the install, uploaded in a file, or written in the form.

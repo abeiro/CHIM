@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglPosition;
 use InvalidArgumentException;
 use JsonException;
 use stdClass;

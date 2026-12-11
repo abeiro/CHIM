@@ -52,7 +52,7 @@ outcomes. No owner message or live provider request has been sent.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-tts-provider-administration` in CHIM.
+Controller artifacts: `artifacts/chim-web-tts-provider-administration` in CHIM.
 Existing Inworld clone/refusal/list tests pass: six tests, 14 assertions with
 FakeTtsTransport. Tested driver/test hashes match this worktree. These prove
 existing backend behavior under fixtures, not new Studio endpoints or real

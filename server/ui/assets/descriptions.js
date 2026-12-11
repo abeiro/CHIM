@@ -411,7 +411,7 @@
         if (blocked()) return;
         const opener = event.currentTarget, input = root.querySelector('[data-desc-file]'), file = input.files?.[0];
         notice.textContent = '';
-        if (!file) { notice.textContent = 'Select a .csv (or chevo JSON) file to upload first.'; input.focus(); return; }
+        if (!file) { notice.textContent = 'Select a .csv (or chim JSON) file to upload first.'; input.focus(); return; }
         try {
             if (file.size > transfer.MAX_BYTES) throw new Error('Choose a file no larger than 4 MiB.');
             const decoded = transfer.decode(await file.arrayBuffer());

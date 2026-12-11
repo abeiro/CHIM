@@ -23,11 +23,11 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\QuestEngine\QuestProgress;
-use Chevo\Managers\QuestEngine\QuestProgressRequest;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\QuestEngine\QuestProgress;
+use Chim\Managers\QuestEngine\QuestProgressRequest;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);

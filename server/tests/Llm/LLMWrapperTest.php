@@ -5,24 +5,24 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm;
+namespace Chim\Tests\Llm;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractApiBadge;
-use Chevo\Drivers\Llm\Drivers\JevDecisionsDriver;
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\FirstTextTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\LLMFailover;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Response\DialogueResponseParser;
-use Chevo\Drivers\Llm\StreamHandle;
-use Chevo\Drivers\Llm\StreamResult;
-use Chevo\Tests\Llm\Support\FakeTransport;
-use Chevo\Tests\Llm\Support\TestLlmConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractApiBadge;
+use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\FirstTextTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\LLMFailover;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
+use Chim\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\StreamResult;
+use Chim\Tests\Llm\Support\FakeTransport;
+use Chim\Tests\Llm\Support\TestLlmConnector;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;

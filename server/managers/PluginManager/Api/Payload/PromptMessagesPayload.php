@@ -9,9 +9,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\Api\TurnKind;
 use InvalidArgumentException;
 
 final class PromptMessagesPayload

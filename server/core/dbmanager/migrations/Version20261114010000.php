@@ -3,7 +3,7 @@
 /** Adds the authored biography store without changing bundled biographies or NPCs. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

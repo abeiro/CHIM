@@ -1,7 +1,7 @@
 # Location export (Utilities window)
 
 Status: implemented 2026-11-09 (`features/locations/LocationExport`, `ui/UtilitiesView`). Not built or tested in game yet.
-Server side: `POST /api/v1/locations/batch` and `POST /api/v1/locations/upsert` in chevo
+Server side: `POST /api/v1/locations/batch` and `POST /api/v1/locations/upsert` in chim
 (`managers/LocationManager/README.md`, plan in `managers/LocationManager/PLAN.md`).
 
 ## Why
@@ -39,7 +39,7 @@ is built only from this export; nothing is imported from the old table.
 
 ## Automatic sync
 
-Status: implemented 2026-12-01. Not tested in game yet. Server side: `GET /api/v1/locations/sync-status` in chevo.
+Status: implemented 2026-12-01. Not tested in game yet. Server side: `GET /api/v1/locations/sync-status` in chim.
 
 1. Each load or new game sends the plugin manifest from SaveState's ready handler. Once the server accepted that
    manifest (200), `LocationExport::onManifestAccepted` asks `GET /api/v1/locations/sync-status`, at most once per

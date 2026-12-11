@@ -10,7 +10,7 @@ History links open the server's page here.
 ## Supported destinations
 
 `BrowserView::Page` is the allow-list. Each value maps to one fixed path below
-the configured HTTP base, as chevo routes it in `ui/public/index.php`:
+the configured HTTP base, as chim routes it in `ui/public/index.php`:
 
 | Page | Path | Opened from |
 | --- | --- | --- |
@@ -96,6 +96,6 @@ CHIM 4 window for each still needs:
 | background_life.html | Enrollment/scheduler, actual activity/letters producer, scoped history, actor tracking/map calibration, spawn/delivery acknowledgements and recovery. Rumors also need owned storage, game-clock expiry/rewind policy and guarded editing. |
 | debugger.html | Allowlisted byte-bounded redacted diagnostic reads and explicit timing provenance. The donor packaged page has no shipped caller; its Logs shortcut opens the remote control panel instead. |
 
-Current chevo documents these boundaries in `ui/evidence/adventure-diary-contract.md`,
+Current chim documents these boundaries in `ui/evidence/adventure-diary-contract.md`,
 `background-life-contract.md`, `quest-agent-contract.md` and `debug-view-api-contract.md`.
 The service browser does not modify the memory, diary or worker owners' systems.

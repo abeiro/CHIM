@@ -28,7 +28,7 @@ left the saved override unchanged. An independent profile API read confirmed
 the renamed label, original prompt and exact zero/blank/false metadata values.
 
 Browser error logs were empty. Screenshot:
-`D:/build/chevo-web-profile-save-refresh/browser/renamed-profile.jpg`.
+`D:/build/chim-web-profile-save-refresh/browser/renamed-profile.jpg`.
 
 ## Limits
 
@@ -52,7 +52,7 @@ need browser acceptance. The prior focused API/VM evidence remains separate.
   the original defaults, proving that applying did not save. Save All reported
   three changes saved. Restoring all three to Inherit also reported three saved.
 - Browser error logs were empty. Draft screenshot:
-  `D:/build/chevo-web-settings-transfer/browser/global-import-draft.jpg`.
+  `D:/build/chim-web-settings-transfer/browser/global-import-draft.jpg`.
 
 This proves explicit Inherit remapping and retained server-refusal state. A
 successful mapping to a configured supported provider connector remains untested.
@@ -81,7 +81,7 @@ list refresh and saved label/slot changes update those labels, with late older
 responses retired. Saving an off-page selected profile safely updates the header
 and cached saved record without assuming an active card exists in the sidebar.
 
-External evidence: `chevo-web-profile-sidebar-pages/` in the controller's CHIM
+External evidence: `chim-web-profile-sidebar-pages/` in the controller's CHIM
 artifacts. This follow-up has no real-browser acceptance claim:
 
 - 21 full settings/transfer/rules module DOM scenarios cover beyond-500 access,

@@ -80,7 +80,7 @@ marker and exception class. Source rollback refuses destructive table removal.
   content round trip, CAS and soft-delete/restore checks.
 - Existing edit/NPC suites passed: 71 tests, 538 assertions. Changed PHP files
   passed lint; no new tests or dependency changes were added to source.
-- Focused artifacts are under `D:/build/chevo-web-biography-store/` outside Git.
+- Focused artifacts are under `D:/build/chim-web-biography-store/` outside Git.
   Prior unrelated full-suite failures remain documented in response API evidence.
 - No UI/browser acceptance for this backend-only slice. No provider/game calls,
   production deployment, merge or release.
@@ -151,7 +151,7 @@ existing local NPC configuration access boundary.
   probe. Preserving that probe log outside the runtime log directory removed
   the extra failure on rerun. Final focused probes cover no-field outcomes,
   unsupported filters, deliberate empty values and the report ID ceiling.
-- Evidence is outside Git under `D:/build/chevo-web-biography-registration/`.
+- Evidence is outside Git under `D:/build/chim-web-biography-registration/`.
   No production deployment, provider call, real notification service or game test.
 
 ## Bundled catalog reads
@@ -202,7 +202,7 @@ about 61 KiB. These are local probe observations, not production-scale guarantee
   tables before switching only the isolated runtime configuration to the clone.
   Neither database nor this local configuration is part of the source change.
 - Evidence, the preserved fixture dump and clone verification remain outside
-  Git under `D:/build/chevo-web-biography-catalog/`. No production database,
+  Git under `D:/build/chim-web-biography-catalog/`. No production database,
   service configuration or deployment was changed.
 
 The catalog prerequisite adds no permission to overwrite bundled data or existing
@@ -255,7 +255,7 @@ leave without an unsaved-edit warning. There is no permanent deletion UI.
 - Desktop 1440x1000 and mobile 390x844 were visually inspected. The mobile
   document stayed 390px wide, with a one-column form. Browser console had no
   errors. JavaScript syntax, changed PHP lint and diff checks passed.
-- Artifacts are under `D:/build/chevo-web-biography-ui/` outside source. Browser
+- Artifacts are under `D:/build/chim-web-biography-ui/` outside source. Browser
   fixtures remain isolated and recoverable. No backend/schema change in this
   UI slice, production deployment, provider request or game acceptance.
 
@@ -266,7 +266,7 @@ existing knowledge page; direct per-tag article resolution is not claimed.
 ## Complete native transfer API
 
 `GET /api/v1/edit/biography-template/export` returns the native format
-`chevo-npc-biography-templates-1`, with complete saved undeleted authored
+`chim-npc-biography-templates-1`, with complete saved undeleted authored
 documents, not a filtered UI page. The payload retains names, explicit bindings,
 enabled state, every stored field, null versus empty, and goal IDs/text/status.
 It excludes local template IDs/revisions and the deleted recovery store. It
@@ -308,7 +308,7 @@ could serialize back as an empty list and silently lose the added field.
   correction has focused execution evidence but no new browser acceptance.
   Native download/import buttons and donor CSV workflow are still pending;
   API/export checks are not a claim that those controls exist.
-- Artifacts are outside Git under `D:/build/chevo-web-biography-transfers/`.
+- Artifacts are outside Git under `D:/build/chim-web-biography-transfers/`.
   No schema/dependency change, production deployment, game/provider call or merge.
 
 ## Biography transfer controls
@@ -525,7 +525,7 @@ this browser session; browser-downloaded JSON/CSV files worked through the
 same file chooser. Source syntax and diff checks passed. No product test files
 or dependencies were added. Screenshots were inspected in the browser tool;
 local snapshot metadata and roundtrip evidence are outside source under
-`D:/build/chevo-biography-browser-merged/`.
+`D:/build/chim-biography-browser-merged/`.
 
 The forced browser-close/reopen path while a mutation remains pending and
 screen-reader announcements were source-reviewed, not fault-injected. Network

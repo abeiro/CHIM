@@ -58,13 +58,13 @@ namespace chim {
         static constexpr auto ADD_PATH = "/api/v1/npc/add";
         static constexpr std::size_t MAX_NAME_LENGTH = 255;
         static constexpr std::size_t MAX_DETAIL_LENGTH = 128;
-        // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHEVO.
+        // npc.add fields for the NPC's voice (voice type editor ID and its rid). Names agreed with CHIM.
         static constexpr auto VOICE_FIELD = "voice_id";
         static constexpr auto VOICE_TYPE_FIELD = "voice_type_rid";
         static constexpr auto FACTIONS_FIELD = "factions";
-        // npc.add boolean: whether the actor is essential now. Name agreed with CHEVO (plugin API 1.15).
+        // npc.add boolean: whether the actor is essential now. Name agreed with CHIM (plugin API 1.15).
         static constexpr auto ESSENTIAL_FIELD = "is_essential";
-        // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHEVO.
+        // npc.add fields of an FF (run-time) actor's nearest base record from a plugin. Names agreed with CHIM.
         static constexpr auto TEMPLATE_RID_FIELD = "template_rid";
         static constexpr auto TEMPLATE_PLUGIN_FIELD = "template_plugin";
         // npc.add field sent when a registered NPC's display name changed (RealNames Extended renames

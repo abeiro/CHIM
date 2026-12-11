@@ -6,9 +6,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ScheduleManager;
+namespace Chim\Tests\ScheduleManager;
 
-use Chevo\Managers\ScheduleManager\ScheduleEditor;
+use Chim\Managers\ScheduleManager\ScheduleEditor;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -23,7 +23,7 @@ final class ScheduleEditorTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => ScheduleEditor::MARKER,
+            'HTTP_X_CHIM_REQUEST' => ScheduleEditor::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
@@ -34,7 +34,7 @@ final class ScheduleEditorTest extends TestCase
         $this->assertSame('invalid_origin', ScheduleEditor::refusal($local, 'POST'));
         $this->assertNull(ScheduleEditor::refusal($page, 'PUT'));
         $this->assertSame('invalid_origin', ScheduleEditor::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'PUT'));
-        $this->assertSame('invalid_origin', ScheduleEditor::refusal(['HTTP_X_CHEVO_REQUEST' => 'locations-edit'] + $page, 'POST'));
+        $this->assertSame('invalid_origin', ScheduleEditor::refusal(['HTTP_X_CHIM_REQUEST' => 'locations-edit'] + $page, 'POST'));
     }
 
     /**

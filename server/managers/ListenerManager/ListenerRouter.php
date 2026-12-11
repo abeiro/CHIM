@@ -18,9 +18,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ListenerManager;
+namespace Chim\Managers\ListenerManager;
 
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Closure;
 use InvalidArgumentException;
 

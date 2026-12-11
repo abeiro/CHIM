@@ -2,25 +2,25 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\SaveEvent;
-use Chevo\Managers\PluginManager\DeliveryOutcome;
-use Chevo\Managers\PluginManager\PluginFailures;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\PluginManager\PluginRegistry;
-use Chevo\Managers\PluginManager\ManifestReader;
-use Chevo\Tests\Plugins\Support\FixtureLog;
-use Chevo\Tests\Plugins\Support\MemoryEventQueue;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
+use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
+use Chim\Managers\PluginManager\DeliveryOutcome;
+use Chim\Managers\PluginManager\PluginFailures;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginRegistry;
+use Chim\Managers\PluginManager\ManifestReader;
+use Chim\Tests\Plugins\Support\FixtureLog;
+use Chim\Tests\Plugins\Support\MemoryEventQueue;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -41,7 +41,7 @@ final class DeferredEventsTest extends TestCase
         FixtureLog::reset();
         $this->failures = [];
         $this->queue = new MemoryEventQueue();
-        $this->registryFile = sys_get_temp_dir() . '/chevo-registry-' . bin2hex(random_bytes(4)) . '.php';
+        $this->registryFile = sys_get_temp_dir() . '/chim-registry-' . bin2hex(random_bytes(4)) . '.php';
     }
 
     protected function tearDown(): void
@@ -167,7 +167,7 @@ final class DeferredEventsTest extends TestCase
 
     public function testWorkerAndActionNamesAreChecked(): void
     {
-        $directory = sys_get_temp_dir() . '/chevo-plugin-' . bin2hex(random_bytes(4)) . '/bad-names';
+        $directory = sys_get_temp_dir() . '/chim-plugin-' . bin2hex(random_bytes(4)) . '/bad-names';
         mkdir($directory . '/src', 0777, true);
         file_put_contents($directory . '/plugin.json', json_encode([
             'id' => 'bad-names',

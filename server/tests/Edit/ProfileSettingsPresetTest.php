@@ -3,15 +3,15 @@
 /** Checks named profile settings presets: capture, guarded apply, overwrite, export and import. */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Edit;
+namespace Chim\Tests\Edit;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\Base\AbstractConfigSetting;
-use Chevo\Core\Entities\Base\AbstractProfile;
-use Chevo\Core\Entities\Base\AbstractProfileSettingsPreset;
-use Chevo\Core\Entities\System\ProfileSettingsPreset;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Core\Entities\Base\AbstractProfile;
+use Chim\Core\Entities\Base\AbstractProfileSettingsPreset;
+use Chim\Core\Entities\System\ProfileSettingsPreset;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;

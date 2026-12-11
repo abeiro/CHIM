@@ -3,10 +3,10 @@
 /** Manages a bounded queue of acknowledged relationship proof and one offer per load. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Dao;
+namespace Chim\Core\DbManager\Dao;
 
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\System\RelationshipCheckpointHistory;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\System\RelationshipCheckpointHistory;
 use Doctrine\DBAL\Connection;
 
 final readonly class RelationshipBatchDAO

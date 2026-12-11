@@ -14,23 +14,23 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Drivers;
+namespace Chim\Drivers\Tts\Drivers;
 
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Exception\TTSRequestException;
-use Chevo\Drivers\Tts\Exception\TTSTimeoutException;
-use Chevo\Drivers\Tts\Http\TTSHttpRequest;
-use Chevo\Drivers\Tts\Http\TTSHttpTransportInterface;
-use Chevo\Drivers\Tts\Storage\AudioCacheInterface;
-use Chevo\Drivers\Tts\TTSDriverInterface;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSJob;
-use Chevo\Drivers\Tts\TTSJobState;
-use Chevo\Drivers\Tts\TTSProcessResult;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Exception\TTSRequestException;
+use Chim\Drivers\Tts\Exception\TTSTimeoutException;
+use Chim\Drivers\Tts\Http\TTSHttpRequest;
+use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
+use Chim\Drivers\Tts\Storage\AudioCacheInterface;
+use Chim\Drivers\Tts\TTSDriverInterface;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSJob;
+use Chim\Drivers\Tts\TTSJobState;
+use Chim\Drivers\Tts\TTSProcessResult;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Lib\Logger;
 use JsonException;
 
 abstract class AbstractHttpTtsDriver implements TTSDriverInterface

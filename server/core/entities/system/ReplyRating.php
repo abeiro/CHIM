@@ -8,10 +8,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ReplyRatingDAO;
-use Chevo\Core\Entities\Base\AbstractReplyRating;
+use Chim\Core\DbManager\Dao\ReplyRatingDAO;
+use Chim\Core\Entities\Base\AbstractReplyRating;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

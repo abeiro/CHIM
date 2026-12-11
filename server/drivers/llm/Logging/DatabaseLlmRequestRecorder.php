@@ -8,14 +8,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Logging;
+namespace Chim\Drivers\Llm\Logging;
 
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\StreamHandle;
-use Chevo\Drivers\Llm\StreamState;
-use Chevo\Lib\Logger;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\StreamState;
+use Chim\Lib\Logger;
 use Throwable;
 
 final class DatabaseLlmRequestRecorder implements LlmRequestRecorder

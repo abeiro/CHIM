@@ -3,7 +3,7 @@
 /** Adds the named global settings preset store; existing global, profile and NPC settings are not changed. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

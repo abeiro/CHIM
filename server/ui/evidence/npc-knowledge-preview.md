@@ -34,7 +34,7 @@ Validation:
   after CRLF normalization; raw hashes and that distinction are retained.
 - 49 existing NPC DOM scenarios, JavaScript syntax and diff checks passed.
 
-External evidence is in `chevo-web-npc-knowledge-preview`. No NPC/catalog writes,
+External evidence is in `chim-web-npc-knowledge-preview`. No NPC/catalog writes,
 provider, game, deployment or merge occurred. The authorized Codex fallback was
 used while the UI worker remained unavailable. Real-browser visual/responsive
 acceptance and independent review remain open; simulated DOM/HTTP is not that

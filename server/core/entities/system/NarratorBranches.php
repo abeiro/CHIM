@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NarratorDAO;
-use Chevo\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\NarratorDAO;
+use Chim\Core\DbManager\Database;
 
 final class NarratorBranches
 {

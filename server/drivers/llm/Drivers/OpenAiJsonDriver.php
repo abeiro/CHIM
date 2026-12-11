@@ -5,25 +5,25 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Llm\Drivers;
+namespace Chim\Drivers\Llm\Drivers;
 
-use Chevo\Drivers\Llm\DriverSettings;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\Exception\DriverRequestException;
-use Chevo\Drivers\Llm\Exception\DriverTimeoutException;
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\Http\HttpRequest;
-use Chevo\Drivers\Llm\Http\HttpTransportInterface;
-use Chevo\Drivers\Llm\LLMDriverInterface;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMResponse;
-use Chevo\Drivers\Llm\Logging\PrivateReplyAudit;
-use Chevo\Drivers\Llm\Response\ParserUpdate;
-use Chevo\Drivers\Llm\StreamHandle;
-use Chevo\Drivers\Llm\StreamResult;
-use Chevo\Drivers\Llm\StreamState;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Llm\DriverSettings;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\Exception\DriverTimeoutException;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Http\HttpRequest;
+use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\LLMDriverInterface;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMResponse;
+use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Drivers\Llm\Response\ParserUpdate;
+use Chim\Drivers\Llm\StreamHandle;
+use Chim\Drivers\Llm\StreamResult;
+use Chim\Drivers\Llm\StreamState;
+use Chim\Lib\Logger;
 use JsonException;
 
 class OpenAiJsonDriver implements LLMDriverInterface

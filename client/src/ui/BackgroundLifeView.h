@@ -20,7 +20,7 @@ namespace chim {
         // background_life.js sets window.chim4BglVersion; a page that answers another version is never shown.
         static constexpr auto PAGE_VERSION = "8";
         static constexpr auto ROSTER_PATH = "/api/v1/bgl/game-roster";
-        // The maps the server's registry offers (chevo GET /bgl/maps); without it the page shows Skyrim only.
+        // The maps the server's registry offers (chim GET /bgl/maps); without it the page shows Skyrim only.
         static constexpr auto MAPS_PATH = "/api/v1/bgl/maps";
         static constexpr std::size_t MAX_MAPS = 32;
         static constexpr auto RULES_PATH = "/api/v1/bgl/npc-rules";

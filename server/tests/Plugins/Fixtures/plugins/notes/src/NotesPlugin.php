@@ -7,14 +7,14 @@ declare(strict_types=1);
 
 namespace ExtFixtures\Notes;
 
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\PluginRoute;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ApiResponse;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
-use Chevo\Tests\Plugins\Support\FixtureLog;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\PluginRoute;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
+use Chim\Tests\Plugins\Support\FixtureLog;
 
 final class NotesPlugin implements PluginInterface
 {

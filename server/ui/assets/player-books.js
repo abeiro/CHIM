@@ -2,7 +2,7 @@
  * Books read: the book.read events of the playthrough the Player page shows, newest game time first, with each
  * book's current text from the shared catalog. This replaces the retired Roleplay > Books tab.
  *
- * app.js calls window.ChevoPlayerBooks.mount(container, { playthroughId, apiBase }) for the playthrough it shows
+ * app.js calls window.ChimPlayerBooks.mount(container, { playthroughId, apiBase }) for the playthrough it shows
  * and unmount() when it leaves the record. Reads are GET `${apiBase}/context-event` (filtered to the playthrough and
  * book.read) and GET `${apiBase}/book/<id>` when a book is opened. Read-only; every reply is checked against the
  * playthrough before it is shown, and recorded or catalog text is only ever set as textContent.
@@ -180,5 +180,5 @@
     };
 
     window.addEventListener('pagehide', unmount);
-    window.ChevoPlayerBooks = {mount, unmount};
+    window.ChimPlayerBooks = {mount, unmount};
 })();

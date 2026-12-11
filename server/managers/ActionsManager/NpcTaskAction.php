@@ -23,12 +23,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SoftFailure;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\SoftFailure;
 use Throwable;
 
 final class NpcTaskAction

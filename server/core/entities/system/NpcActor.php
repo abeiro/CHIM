@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcActorDAO;
-use Chevo\Core\Entities\Base\AbstractNpcActor;
+use Chim\Core\DbManager\Dao\NpcActorDAO;
+use Chim\Core\Entities\Base\AbstractNpcActor;
 
 class NpcActor extends AbstractNpcActor
 {

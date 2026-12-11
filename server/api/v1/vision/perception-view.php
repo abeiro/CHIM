@@ -15,12 +15,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\VisionManager\NpcPerception;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\VisionManager\NpcPerception;
 
 $uuid = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 $playthroughId = $_SERVER['HTTP_X_CHIM_PLAYTHROUGH_ID'] ?? null;

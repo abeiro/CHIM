@@ -12,20 +12,20 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Drivers\Itt\SceneDescription;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
-use Chevo\Managers\VisionManager\BackgroundFrame;
-use Chevo\Managers\VisionManager\BackgroundVision;
-use Chevo\Managers\VisionManager\Gallery;
-use Chevo\Managers\VisionManager\ManualVision;
-use Chevo\Core\DbManager\Dao\SoulgazeImageDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Drivers\Itt\SceneDescription;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\VisionManager\BackgroundFrame;
+use Chim\Managers\VisionManager\BackgroundVision;
+use Chim\Managers\VisionManager\Gallery;
+use Chim\Managers\VisionManager\ManualVision;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 
 if ($mode !== BackgroundFrame::MODE && $mode !== ManualVision::MODE) {
     throw new InvalidArgumentException('The vision mode is not known.');

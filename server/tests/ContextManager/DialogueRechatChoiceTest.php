@@ -9,15 +9,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ContextManager;
+namespace Chim\Tests\ContextManager;
 
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\ContextManager\DialogueRechatChoice;
-use Chevo\Managers\ContextManager\PlaybackStatus;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\Npc;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\DialogueRechatChoice;
+use Chim\Managers\ContextManager\PlaybackStatus;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -46,7 +46,7 @@ final class DialogueRechatChoiceTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         (new LoadOrderSynchronizer())->synchronize(
             [['name' => 'Skyrim.esm', 'compile_index' => 0]],

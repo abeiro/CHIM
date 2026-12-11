@@ -23,7 +23,7 @@
  * no plugin filter sees the sources, the entries or the answer. Every
  * route needs a strictly local request (LocalAccess without the web server
  * login a remote user may carry) and a page of this server
- * (SameOriginRequest with X-Chevo-Request: player-diary), and declares a body
+ * (SameOriginRequest with X-Chim-Request: player-diary), and declares a body
  * of at most 512 bytes; this is checked before the database is opened.
  * Closing the page does not stop a running request: the server finishes it
  * and frees the lock. Refusals and failures answer {"error", "code"} with
@@ -43,12 +43,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\Diary\PlayerDiaries;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\Diary\PlayerDiaries;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

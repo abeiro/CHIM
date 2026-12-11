@@ -43,7 +43,7 @@
 </div>
 {% else %}{{ parent() }}{% endif %}
 {% endblock %}
-{# chevo's reviewed transfer page has no toast; the donor did these transfers from the Batch Upload and Database Management cards in one POST. #}
+{# chim's reviewed transfer page has no toast; the donor did these transfers from the Batch Upload and Database Management cards in one POST. #}
 {% block library_toast %}{% if not knowledge_authored_page %}{{ parent() }}{% endif %}{% endblock %}
 {% block library_title %}{{ oghma_title }}{% endblock %}
 {% block library_intro %}{% if knowledge_gameplay_page %}What play itself teaches NPCs: who knows whom, what witnesses saw and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}Facts a playthrough learns as quests end: watched quest stages append text and knowledge tags to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change.{% else %}Manage lore that NPCs can use in conversation{% endif %}{% endblock %}
@@ -80,7 +80,7 @@
                 <button type="button" class="action-button upload-csv" data-authored-import disabled>Review Import / Recovery</button>
                 <button type="button" class="action-button download-csv" data-authored-export>Export Complete Native JSON</button>
             </div>
-            <p>Native import accepts chevo-oghma-custom version 1 JSON, up to 5,000 rows and 16 MiB. Imported entries are listed as <strong>Custom</strong>. Differing saved rows are never overwritten.</p>
+            <p>Native import accepts chim-oghma-custom version 1 JSON, up to 5,000 rows and 16 MiB. Imported entries are listed as <strong>Custom</strong>. Differing saved rows are never overwritten.</p>
             <details class="header-note" id="legacy">
                 <summary>Convert a legacy Oghma CSV or JSON file</summary>
                 <p>Review legacy JSON or named-column CSV without changing saved data. Compatible appended text and added knowledge tags can become native additions. Rewrites, unknown topics and metadata changes stay in a separate review file.</p>

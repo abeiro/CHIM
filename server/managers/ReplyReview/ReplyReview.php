@@ -11,22 +11,22 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ReplyReview;
+namespace Chim\Managers\ReplyReview;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\DbManager\Editor\EditError;
-use Chevo\Core\Entities\System\DialogueResponses;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Core\Entities\System\ReplyRating;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\CapturingLlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\LlmRequestReplayer;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\DialogueResponses;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Core\Entities\System\ReplyRating;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\CapturingLlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\LlmRequestReplayer;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -35,7 +35,7 @@ use RuntimeException;
 
 final class ReplyReview
 {
-    // Value of the X-Chevo-Request header the page sends with every change.
+    // Value of the X-Chim-Request header the page sends with every change.
     public const MARKER = 'reply-review';
     public const MAX_REPLAYS = 12;
     public const SUMMARY_PERIODS = [1, 7, 30, 90];

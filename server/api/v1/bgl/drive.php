@@ -9,7 +9,7 @@
  * release. Both call the game at once (BglDrive::command()).
  *
  * Answered only for a page of this server (SameOriginRequest,
- * X-Chevo-Request: bgl-drive). Like the other Background Life APIs it needs
+ * X-Chim-Request: bgl-drive). Like the other Background Life APIs it needs
  * no login.
  *
  *   200  {"type": "bgl.drive.done", "done": "resent"|"released", "state": {...}|null}
@@ -21,15 +21,15 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcException;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcException;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

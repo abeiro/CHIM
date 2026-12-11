@@ -24,8 +24,8 @@ The reply format is defined by `drivers/llm/Response/TypedChoiceParser.php`.
 ## Asking a question
 
 ```php
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\TypedChoice;
 
 $result = TypedChoice::forConnector($fastConnectorId, $recorder)->choose(new ChoiceQuestion(
     purpose: 'speaker',

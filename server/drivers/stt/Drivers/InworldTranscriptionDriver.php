@@ -11,14 +11,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt\Drivers;
+namespace Chim\Drivers\Stt\Drivers;
 
-use Chevo\Drivers\Stt\Exception\STTConfigurationException;
-use Chevo\Drivers\Stt\Exception\STTException;
-use Chevo\Drivers\Stt\SpeechWav;
-use Chevo\Drivers\Stt\STTDriverInterface;
-use Chevo\Drivers\Stt\STTWrapper;
-use Chevo\Lib\Logger;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Stt\Exception\STTException;
+use Chim\Drivers\Stt\SpeechWav;
+use Chim\Drivers\Stt\STTDriverInterface;
+use Chim\Drivers\Stt\STTWrapper;
+use Chim\Lib\Logger;
 use stdClass;
 
 final class InworldTranscriptionDriver implements STTDriverInterface

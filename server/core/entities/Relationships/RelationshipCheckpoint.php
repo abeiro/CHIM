@@ -3,7 +3,7 @@
 /** Holds the validated version-one payload for a relationship checkpoint. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Relationships;
+namespace Chim\Core\Entities\Relationships;
 
 use InvalidArgumentException;
 use stdClass;

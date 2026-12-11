@@ -3,7 +3,7 @@
 /** Adds current relationship load qualification and short-lived delivered segment proofs. */
 declare(strict_types=1);
 
-namespace Chevo\Migrations;
+namespace Chim\Migrations;
 
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;

@@ -76,8 +76,8 @@ opens another entity.
 
 The pilot shell loads the HerikaServer stylesheets copied under
 `assets/herika/` (see its `PROVENANCE.md`); they paint the dark surfaces,
-headers and controls. Of those files only `shell-pilot.css` is chevo's own, so
-shared chevo rules go there and page stylesheets keep their own layout.
+headers and controls. Of those files only `shell-pilot.css` is chim's own, so
+shared chim rules go there and page stylesheets keep their own layout.
 
 `chim-shell.css` and `app.css` belong to `shell.twig`. `chim-shell.css` owns
 its dark presentation: the donor `--chim-*` colour tokens, the `#171717` page
@@ -138,11 +138,11 @@ scroll sideways on a phone.
 
 This slice makes no provider requests and changes no database schema or API.
 It must also work below an installation prefix, e.g.
-`/chevo/ui/configuration?tab=npc#entity/npc/1`.
+`/chim/ui/configuration?tab=npc#entity/npc/1`.
 
 This directory contains the Slim/Twig configuration UI for CHIM Evolution.
 The UI is available at `/ui/` below the application path, for example
-`http://localhost/chevo/ui/`.
+`http://localhost/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Settings are Global first: every ordinary setting is edited once, as Global,
@@ -179,7 +179,7 @@ the server's reason under it, when the global switch is off, Dynamic Profile
 is 0, the profile is locked, the NPC is inactive or has no actor, no model is
 chosen or no fields are picked. **Revert last update**
 (`.../biography/dynamic/revert`) asks for confirmation and sends the revision
-it read. Both send `X-Chevo-Request: biography-refresh`. Under the values,
+it read. Both send `X-Chim-Request: biography-refresh`. Under the values,
 **Prompts of the last update** lists a "View prompt" disclosure per call (each
 field asked, and the recent developments); opening one reads
 `.../biography/dynamic/prompts` once and shows the system and user messages
@@ -489,14 +489,14 @@ setting refreshes its connector summary without discarding other setting drafts.
   connector only when Audition is pressed. The audition uses the connector's
   own voice mapping for the voice ID, or the sample when the connector uses
   samples; it is not guaranteed to sound like the sample. Writes send
-  `X-Chevo-Request: tts-studio`. A library read still pending when an upload
+  `X-Chim-Request: tts-studio`. A library read still pending when an upload
   starts is dropped, and Reload during an upload waits for it, so the list
   never shows a sample from before the write; the library is loaded again
   once the upload settles. There is no cloning, bulk upload, delete or
   settings editing here.
 
 The UI derives the API path from the current application path, so it remains
-compatible with installations hosted below `/chevo/` or another path prefix.
+compatible with installations hosted below `/chim/` or another path prefix.
 
 ## Local development
 
@@ -518,7 +518,7 @@ Then open `http://127.0.0.1:8098/ui/`.
 ## Voice preview
 
 `assets/voice-preview.js` (with `assets/voice-preview.css`) adds a Voice preview
-panel to an NPC record: `window.ChevoVoicePreview.mount(container, {apiRoot,
+panel to an NPC record: `window.ChimVoicePreview.mount(container, {apiRoot,
 characterId, voiceFilterControl})`, and `unmount()` when the record is left. It shows the NPC's saved
 connector, voice and sample status from `GET /api/v1/tts/voice-preview`, and
 speaks a line of up to 300 characters only when Preview is pressed; each press
@@ -593,7 +593,7 @@ create sends a `request_id` that an exact retry repeats.
 
 Delivery: when Skyrim has reported a checkpoint for the playthrough, the
 "Send to the last checkpoint Skyrim reported" checkbox is ticked when the
-editor opens, so Save targets it; unticking keeps a chevo draft, which
+editor opens, so Save targets it; unticking keeps a chim draft, which
 "Send draft to last checkpoint…" can send later, and a draft applied on
 another branch offers "Reapply to last checkpoint…". With no checkpoint
 reported yet, a save applies the next time a save of that playthrough loads
@@ -761,11 +761,11 @@ page is read-only: Edit/Delete/Sync need separate native contracts. See
 
 Background Life lists the NPCs on the Background Life roster of the active
 playthrough: their modes, where and when they were last seen, their last run
-and a Run now button (`POST /api/v1/bgl/run`, `X-Chevo-Request: bgl-run`);
+and a Run now button (`POST /api/v1/bgl/run`, `X-Chim-Request: bgl-run`);
 a driven NPC also gets Re-send and Release (`POST /api/v1/bgl/drive`,
-`X-Chevo-Request: bgl-drive`). Every NPC has an Inception form that plants a
+`X-Chim-Request: bgl-drive`). Every NPC has an Inception form that plants a
 thought its next run follows and queues that run (`POST /api/v1/bgl/inception`,
-`X-Chevo-Request: bgl-inception`); the planted thought shows under it until a
+`X-Chim-Request: bgl-inception`); the planted thought shows under it until a
 run uses it.
 Below it, the journal shows their thoughts, diary entries and letters, newest
 first; a click on a name filters it. Data comes from `GET /api/v1/bgl/journal`.
@@ -789,7 +789,7 @@ and 4 MiB without partial results. See [evidence and limits](evidence/descriptio
 ### Animations
 
 Configuration → Animations lists shipped Skyrim gestures. Search and category
-filters apply together. The Enabled switch controls whether chevo can offer the
+filters apply together. The Enabled switch controls whether chim can offer the
 category and select that variant. Record details identify the idle CHIM asks
 Skyrim to play.
 
@@ -821,7 +821,7 @@ id, such as `rumor-desk`) and case-sensitive action ID (such as `TellSecret`):
   enabled, label, description, summary and each typed value the provider
   declares (boolean, integer or string, with the server's bounds). Writes use
   `PUT /edit/action-metadata/{owner}/{id}` or `…/reset` with
-  `expected_revision` and `X-Chevo-Request: action-metadata`, as for built-ins;
+  `expected_revision` and `X-Chim-Request: action-metadata`, as for built-ins;
 - a saved row the list reports under `unowned` (`missing_owner`) shows a
   read-only notice with its revision: no accepted provider owns it in that
   server process, so it is not applied and cannot be edited or reset here;
@@ -850,7 +850,7 @@ Global Settings. NPC, profile and narrator wording uses its own editor.
 The revisioned wording API is at `api_root_path` + `/prompt-templates`.
 Saved first-meeting additions retain their original scope until edited or
 reset. A subpath install serves the page at
-`/chevo/ui/configuration?tab=prompts` and the API at `/chevo/api/v1/prompt-templates`.
+`/chim/ui/configuration?tab=prompts` and the API at `/chim/api/v1/prompt-templates`.
 
 ### Locations
 
@@ -864,7 +864,7 @@ place's name and radius through `api_base_path` + `/locations`, which
 route (see [LocationManager](../managers/LocationManager/README.md#location-editor-api)).
 At the document root the page is `/ui/configuration?tab=locations` and calls
 `/api/v1/edit/locations`; under a subpath install it is
-`/chevo/ui/configuration?tab=locations` and calls `/chevo/api/v1/edit/locations`.
+`/chim/ui/configuration?tab=locations` and calls `/chim/api/v1/edit/locations`.
 
 ### Triggers
 

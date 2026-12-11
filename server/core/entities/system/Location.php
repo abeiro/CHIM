@@ -10,10 +10,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\LocationDAO;
-use Chevo\Core\Entities\Base\AbstractLocation;
+use Chim\Core\DbManager\Dao\LocationDAO;
+use Chim\Core\Entities\Base\AbstractLocation;
 use DateTimeImmutable;
 
 class Location extends AbstractLocation

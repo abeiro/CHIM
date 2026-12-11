@@ -9,15 +9,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api;
+namespace Chim\Managers\PluginManager\Api;
 
 interface TtsService
 {
     /**
-     * Voices one line and returns its audio file in chevo's dialogue audio cache, or null when no voice could be made.
+     * Voices one line and returns its audio file in chim's dialogue audio cache, or null when no voice could be made.
      *
      * $speaker is a character id or GameService::NARRATOR (the shipped narrator's voice). $text is 1 to 500
-     * characters. file is the cache file name the game fetches, as in dialogue results; path is where chevo keeps it.
+     * characters. file is the cache file name the game fetches, as in dialogue results; path is where chim keeps it.
      *
      * @return array{file: string, path: string, bytes: int}|null
      * @throws \InvalidArgumentException When the speaker or the text is not acceptable.

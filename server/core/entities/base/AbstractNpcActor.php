@@ -16,11 +16,11 @@
  * Links are runtime state: loading a save never rewinds them, and npc.add
  * corrects them when the actors appear. Migration Version20261106120000
  * archives the retired assignment_id and assignment_revision values in
- * chevo_retired_20261106 and drops the columns.
+ * chim_retired_20261106 and drops the columns.
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
 use Doctrine\ORM\Mapping as ORM;
 

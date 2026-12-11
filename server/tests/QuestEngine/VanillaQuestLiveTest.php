@@ -7,13 +7,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\QuestEngine;
+namespace Chim\Tests\QuestEngine;
 
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\QuestEngine\VanillaQuestDecision;
-use Chevo\Managers\QuestEngine\VanillaQuestDecisionRequest;
-use Chevo\Managers\QuestEngine\VanillaQuestRules;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\QuestEngine\VanillaQuestDecision;
+use Chim\Managers\QuestEngine\VanillaQuestDecisionRequest;
+use Chim\Managers\QuestEngine\VanillaQuestRules;
 use PHPUnit\Framework\TestCase;
 
 final class VanillaQuestLiveTest extends TestCase

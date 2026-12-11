@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\GameFileDAO;
-use Chevo\Core\Entities\Base\AbstractGameFile;
+use Chim\Core\DbManager\Dao\GameFileDAO;
+use Chim\Core\Entities\Base\AbstractGameFile;
 use DateTimeImmutable;
 
 class GameFile extends AbstractGameFile

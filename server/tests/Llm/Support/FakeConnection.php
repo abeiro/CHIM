@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Llm\Support;
+namespace Chim\Tests\Llm\Support;
 
-use Chevo\Drivers\Llm\Http\HttpConnectionInterface;
+use Chim\Drivers\Llm\Http\HttpConnectionInterface;
 
 final class FakeConnection implements HttpConnectionInterface
 {

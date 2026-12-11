@@ -31,16 +31,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Core\DbManager\Dao\NarratorAuthoredDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BookManager\NarratorBookSequence;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Core\DbManager\Dao\NarratorAuthoredDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Profile;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BookManager\NarratorBookSequence;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;

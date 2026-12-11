@@ -13,15 +13,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\QuestAssets;
+namespace Chim\Workers\QuestAssets;
 
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameRpcException;
-use Chevo\Managers\QuestEngine\QuestAssetSync;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\QuestEngine\QuestAssetSync;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 
 final class QuestAssetsWorker implements WorkerInterface
 {

@@ -7,13 +7,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\CastKnownSpellAction;
-use Chevo\Managers\ActionsManager\CastSpellOffer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\CastKnownSpellAction;
+use Chim\Managers\ActionsManager\CastSpellOffer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use PHPUnit\Framework\TestCase;
 
 final class CastKnownSpellActionTest extends TestCase

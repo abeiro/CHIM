@@ -7,7 +7,7 @@ write-only shared-key management, not complete legacy parity.
 ## Validation
 
 - Changed PHP files passed lint. Both new JavaScript clients passed syntax checks.
-- Fifteen HTTP checks passed: five dedicated pages at root, `/chevo`, and
+- Fifteen HTTP checks passed: five dedicated pages at root, `/chim`, and
   `/review/nested`. The generic editor client was not loaded on these pages.
 - TTS Studio's existing mount and API-root attributes rendered inside the
   shared shell at those same three prefixes. Its upload, replacement, audition

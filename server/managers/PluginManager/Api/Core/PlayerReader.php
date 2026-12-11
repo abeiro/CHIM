@@ -3,7 +3,7 @@
 /**
  * core()->player(): reads the player's character for a plugin.
  *
- * The player has no chevo character id: core never registers the player as an
+ * The player has no chim character id: core never registers the player as an
  * NPC. CoreService::PLAYER stands for the player where a core() helper takes a
  * character. Name, race and level are what the game's last save or load
  * reported for the active playthrough. Sex and visible gear are never stored:
@@ -12,10 +12,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\PlayerName;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\PlayerName;
 
 final class PlayerReader
 {

@@ -10,11 +10,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\ActionReceiptDAO;
-use Chevo\Core\Entities\Base\AbstractActionReceipt;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Core\DbManager\Dao\ActionReceiptDAO;
+use Chim\Core\Entities\Base\AbstractActionReceipt;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
 use DateTimeImmutable;
 
 class ActionReceipt extends AbstractActionReceipt

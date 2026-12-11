@@ -48,7 +48,7 @@ recovery and unknown outcomes before controls can be built.
 
 ## Evidence and limits
 
-Controller artifacts: `artifacts/chevo-web-retention-contract` in CHIM.
+Controller artifacts: `artifacts/chim-web-retention-contract` in CHIM.
 Six GET-only root/nested checks confirm read-only timeline edit operations and
 absence of retention/backup/archive entities and the retention route. No
 private values are retained. Donor browser, API, library and worker were

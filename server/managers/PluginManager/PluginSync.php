@@ -5,11 +5,11 @@
  *
  * chim.dll lists the plugin folders the game has, each with the hash of
  * its file list. sync() decides each plugin's state and names the folders
- * chevo needs (full sync: a mod plugin missing from the list is switched
+ * chim needs (full sync: a mod plugin missing from the list is switched
  * off). For each needed folder the game sends its file list, then the files
- * chevo lacks in 1 MiB chunks, then asks for the install. Partial uploads
+ * chim lacks in 1 MiB chunks, then asks for the install. Partial uploads
  * live in <store>/.incoming/<id>-<folder hash>/ and finished copies in
- * <store>/<id>/<folder hash>/, outside chevo's code tree.
+ * <store>/<id>/<folder hash>/, outside chim's code tree.
  *
  * The file list is what the game generates: one "<sha256>  <path>" line per
  * file, sorted by path in byte order, LF line ends. Its SHA-256 is the folder
@@ -28,10 +28,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\Entities\System\Plugin;
-use Chevo\Managers\PluginManager\Api\PluginApi;
+use Chim\Core\Entities\System\Plugin;
+use Chim\Managers\PluginManager\Api\PluginApi;
 use DateTimeImmutable;
 use DateTimeZone;
 use FilesystemIterator;
@@ -68,7 +68,7 @@ final class PluginSync
     }
 
     /**
-     * Answers a sync request: the state of every listed plugin, the folders chevo needs, and the enabled settings
+     * Answers a sync request: the state of every listed plugin, the folders chim needs, and the enabled settings
      * without their secrets.
      *
      * @param array<string, mixed> $request The decoded "plugins.sync" body.
@@ -183,7 +183,7 @@ final class PluginSync
     /**
      * Receives the file list or one chunk of one file of a needed folder.
      *
-     * The file list comes first, at offset 0 in one request: chevo checks it
+     * The file list comes first, at offset 0 in one request: chim checks it
      * against the folder hash, copies the files the active copy already has
      * with the same hash, and answers with the files still needed. A file
      * chunk must start where the received part ends; a file is complete when
@@ -511,7 +511,7 @@ final class PluginSync
             }
             $size = $entry['size'] ?? 0;
             if ($error === null && (!is_int($size) || $size > self::MAX_FOLDER_BYTES)) {
-                // Over the folder limit is the game's too_large; chevo reports it the same way.
+                // Over the folder limit is the game's too_large; chim reports it the same way.
                 $error = 'too_large';
             }
             $listed[$id] = [

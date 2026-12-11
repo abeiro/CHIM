@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ComeCloserIssuedDAO;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ActionsManager\ComeCloserAction;
-use Chevo\Tests\SaveState\Support\PostgresTestSchema;
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ActionsManager\ComeCloserAction;
+use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 
@@ -33,7 +33,7 @@ final class ComeCloserIssuedTest extends TestCase
     {
         $this->schema = PostgresTestSchema::create();
         if ($this->schema === null) {
-            $this->markTestSkipped('PostgreSQL test database (CHEVO_TEST_DATABASE_URL) is not available.');
+            $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $this->connection = $this->schema->connection;
         $npc = fn (string $name): int => (int) $this->connection->fetchOne(

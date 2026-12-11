@@ -7,19 +7,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\ActionsManager;
+namespace Chim\Tests\ActionsManager;
 
-use Chevo\Managers\ActionsManager\ActionGroups;
-use Chevo\Managers\ActionsManager\ActionMetadata;
-use Chevo\Managers\ActionsManager\ActionOfferCapture;
-use Chevo\Managers\ActionsManager\ActionOfferPreview;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\GiveGoldToAction;
-use Chevo\Managers\ActionsManager\GiveItemToAction;
-use Chevo\Managers\ActionsManager\HireCarriageAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\TakeGoldFromPlayerAction;
+use Chim\Managers\ActionsManager\ActionGroups;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ActionOfferCapture;
+use Chim\Managers\ActionsManager\ActionOfferPreview;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GiveGoldToAction;
+use Chim\Managers\ActionsManager\GiveItemToAction;
+use Chim\Managers\ActionsManager\HireCarriageAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
 use PHPUnit\Framework\TestCase;
 
 final class ActionOfferPreviewTest extends TestCase

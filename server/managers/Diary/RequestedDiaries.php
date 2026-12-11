@@ -16,21 +16,21 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Diary;
+namespace Chim\Managers\Diary;
 
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RequestedDiary;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Llm\Exception\DriverException;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\LlmRequestRecorder;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RequestedDiary;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Llm\Exception\DriverException;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Lib\Logger;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\WorldManager\WorldManager;
 use Closure;
 use DomainException;
 use InvalidArgumentException;
@@ -38,7 +38,7 @@ use RuntimeException;
 
 final class RequestedDiaries
 {
-    // Value of the X-Chevo-Request header the page sends with every request.
+    // Value of the X-Chim-Request header the page sends with every request.
     public const MARKER = 'requested-diary';
     public const PURPOSE = 'requested_diary';
     public const DEFAULT_READ_ENTRIES = 10;

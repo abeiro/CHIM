@@ -59,7 +59,7 @@ remaining page, with at most one reposition retry if concurrent changes shrink
 the store again. Empty stores reset navigation. Closed/replaced dialogs ignore
 late pages; disposal also stops further initial profile-choice reads.
 
-External evidence under `chevo-web-profile-rule-pages/` in the controller's CHIM
+External evidence under `chim-web-profile-rule-pages/` in the controller's CHIM
 artifacts:
 
 - 18 full-module DOM scenarios cover beyond-500 reachability, exact detail IDs,
@@ -74,7 +74,7 @@ artifacts:
   rule data. The shared browser fixture remains unchanged. The schema is dropped
   in cleanup. The 15 page reads took about 20 ms in this fixture, not a production
   capacity benchmark.
-- 15 read-only HTTP route/asset/page checks pass at root, `/chevo` and nested
+- 15 read-only HTTP route/asset/page checks pass at root, `/chim` and nested
   mounts. JavaScript syntax and diff checks pass. No new test files, dependencies,
   schema, registration workers or API behavior are committed.
 
@@ -106,7 +106,7 @@ late replies. Pending writes and deleted-rule recovery lock choice navigation.
 One removed-last-page reposition is allowed. There is no API/schema, registration
 or existing-NPC reassignment change, and no new dependency or test file.
 
-External evidence: `artifacts/chevo-web-rule-profile-picker-pages` in CHIM.
+External evidence: `artifacts/chim-web-rule-profile-picker-pages` in CHIM.
 Twenty-five full-module DOM scenarios pass: the existing 18 rule-list/save/delete/
 recovery scenarios plus seven picker scenarios using 701 profiles. Coverage
 includes off-page selection, literal labels, complete navigation, draft retention,
@@ -123,4 +123,4 @@ The later NPC assigned-profile filter found that native profile labels may be
 null. Both choice pickers now accept that valid shape and display Profile #ID
 instead of refusing the whole page. The 25-scenario Rules regression passes
 with a null label among 701 choices; see `npc-actions.md` and controller
-`artifacts/chevo-web-npc-profile-filter/rules-regression-dom.json`.
+`artifacts/chim-web-npc-profile-filter/rules-regression-dom.json`.

@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins\Support;
+namespace Chim\Tests\Plugins\Support;
 
-use Chevo\Managers\PluginManager\PluginEventQueue;
+use Chim\Managers\PluginManager\PluginEventQueue;
 
 final class MemoryEventQueue implements PluginEventQueue
 {

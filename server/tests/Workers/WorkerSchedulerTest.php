@@ -5,12 +5,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Workers\Supervisor\WorkerScheduler;
-use Chevo\Workers\Supervisor\WorkerSupervisor;
-use Chevo\Workers\Supervisor\WorkerWake;
-use Chevo\Workers\WorkerReport;
+use Chim\Workers\Supervisor\WorkerScheduler;
+use Chim\Workers\Supervisor\WorkerSupervisor;
+use Chim\Workers\Supervisor\WorkerWake;
+use Chim\Workers\WorkerReport;
 use PHPUnit\Framework\TestCase;
 
 final class WorkerSchedulerTest extends TestCase
@@ -112,7 +112,7 @@ final class WorkerSchedulerTest extends TestCase
         $scheduler->record('middle-term', WorkerReport::IDLE, 0, 40.0);
         $this->assertSame(70.0, $scheduler->dueAt('middle-term'));
 
-        $directory = sys_get_temp_dir() . '/chevo-wake-test-' . bin2hex(random_bytes(4));
+        $directory = sys_get_temp_dir() . '/chim-wake-test-' . bin2hex(random_bytes(4));
         $wake = new WorkerWake($directory);
         $this->assertFalse($wake->consume('middle-term'));
         $this->assertTrue($wake->signal('middle-term'));

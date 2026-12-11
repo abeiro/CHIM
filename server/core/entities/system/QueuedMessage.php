@@ -8,12 +8,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\QueuedMessageDAO;
-use Chevo\Core\Entities\Base\AbstractQueuedMessage;
-use Chevo\Managers\MessageHandler\Message\MessageStateException;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Core\DbManager\Dao\QueuedMessageDAO;
+use Chim\Core\Entities\Base\AbstractQueuedMessage;
+use Chim\Managers\MessageHandler\Message\MessageStateException;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
 use DateTimeImmutable;
 
 class QueuedMessage extends AbstractQueuedMessage

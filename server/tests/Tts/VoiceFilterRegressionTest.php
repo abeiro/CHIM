@@ -5,14 +5,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Audio\VoiceFilter;
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSJobState;
-use Chevo\Drivers\Tts\TTSProcessResult;
-use Chevo\Tests\Tts\Support\TemporaryDirectory;
+use Chim\Drivers\Tts\Audio\VoiceFilter;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSJobState;
+use Chim\Drivers\Tts\TTSProcessResult;
+use Chim\Tests\Tts\Support\TemporaryDirectory;
 use PHPUnit\Framework\TestCase;
 
 final class VoiceFilterRegressionTest extends TestCase

@@ -18,10 +18,10 @@ complete dynamic-profile, diary, translation or other field mapping.
 | `FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC` | No independent native switch with this name. MiniMe availability and configured embedding dimensions govern native embedding work; memory search still supports full text. Donor source includes this flag in embedding paths despite a stale sample-config comment saying it is nonfunctional. |
 | `FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL` | Donor queue construction multiplies its value by 100,000 to obtain the game-time bucket. Native `memory.window.gamets` already stores that scale. Direct copying uses the wrong units and may be rejected by the native range; unit conversion alone does not establish identical window construction. |
 | `PLAYER_WORST_MEMORY_GAME_DAYS` | Declared donor lifespan control; no corresponding native expiry setting is established. Declaration is not proof of an active pinned donor expiry consumer. Do not map it to memory window length, recall limit or summary retention. |
-| `SHORT_TERM_MEMORY_IN_COMPACT_CHAT` | Donor gates inclusion in Compact Chat, default true. Chevo uses `memory.compact_scene_history` with the same default and resolves the answering NPC through NPC, profile, NPC Defaults and Global. |
+| `SHORT_TERM_MEMORY_IN_COMPACT_CHAT` | Donor gates inclusion in Compact Chat, default true. Chim uses `memory.compact_scene_history` with the same default and resolves the answering NPC through NPC, profile, NPC Defaults and Global. |
 | `NEVER_CLEAR_RELATIONSHIP_DATA` | Donor `NpcMaster::restoreNPC()` reads this save-restoration policy. Native directed relationship state and load handling have separate ownership; this is not a memory recall or summary-retention switch. |
 | `MIDDLE_TERM_MEMORY_ENABLED` | Purpose-level counterpart is `memory.middle_term.enabled`, default true, global/profile/NPC scope. Native worker resolves the effective NPC/profile setting and needs a configured global summary connector. Matching names do not certify equivalent generation or storage. |
-| `SHORT_TERM_MEMORY_ENABLED` | Donor enables scene summaries between the middle-term high-water mark and current history. Chevo exposes scoped control of those summaries in Compact Chat through `memory.compact_scene_history`. |
+| `SHORT_TERM_MEMORY_ENABLED` | Donor enables scene summaries between the middle-term high-water mark and current history. Chim exposes scoped control of those summaries in Compact Chat through `memory.compact_scene_history`. |
 | `SHORT_TERM_MEMORY_MAX` | Donor caps that scene-summary list, default 10. Native `memory.recall.limit`, default 3, caps search results for a different selection path. Do not substitute one cap for the other. |
 | `CORE_CONNECTOR_SUMMARY` | Native `memory.summary.llm_connector_id` selects the context-to-memory worker connector globally; 0 means none. A donor ID is not a portable assignment and must be explicitly mapped. |
 | `CORE_CONNECTOR_SUMMARY_ENABLED` | Native `memory.summary.enabled` (global, default true) pauses new summaries and keeps the selected connector. Connector `0` also leaves the worker idle. |
@@ -64,7 +64,7 @@ The five existing Profiles simulated-DOM regression groups also passed.
 The existing ContextWindows suite passed six tests and six assertions against
 current source; no worker execution or provider was involved. JavaScript syntax
 and whitespace checks passed. Controller evidence is under
-`chevo-web-memory-setting-semantics`, outside Git.
+`chim-web-memory-setting-semantics`, outside Git.
 
 Browser layout, keyboard and visual acceptance, independent review, real memory
 generation/recall and donor-to-native transfer remain unverified. Codex fallback

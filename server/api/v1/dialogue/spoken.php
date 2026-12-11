@@ -9,30 +9,30 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\ContextManager\CombatBarkDialogue;
-use Chevo\Managers\ContextManager\NpcGreetingDialogue;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Managers\ContextManager\DialogueRechatChoice;
-use Chevo\Managers\ContextManager\PlaybackStatus;
-use Chevo\Managers\ContextManager\PlayerPresentationReceipt;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\ContextManager\DialogueSpokenHandler;
-use Chevo\Managers\ListenerManager\InlineNarrationReceipt;
-use Chevo\Managers\ContextManager\DialogueSpokenResult;
-use Chevo\Managers\MessageHandler\Message\MessageStatus;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Lib\DiagnosticEvents;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\QuestEngine\QuestDialogueOrigin;
-use Chevo\Managers\QuestEngine\QuestEvidence;
-use Chevo\Managers\QuestEngine\QuestProgression;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\ContextManager\CombatBarkDialogue;
+use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\DialogueRechatChoice;
+use Chim\Managers\ContextManager\PlaybackStatus;
+use Chim\Managers\ContextManager\PlayerPresentationReceipt;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\ContextManager\DialogueSpokenHandler;
+use Chim\Managers\ListenerManager\InlineNarrationReceipt;
+use Chim\Managers\ContextManager\DialogueSpokenResult;
+use Chim\Managers\MessageHandler\Message\MessageStatus;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Managers\QuestEngine\QuestDialogueOrigin;
+use Chim\Managers\QuestEngine\QuestEvidence;
+use Chim\Managers\QuestEngine\QuestProgression;
 
-use Chevo\Workers\Relationships\RelationshipReceiptAdmission;
+use Chim\Workers\Relationships\RelationshipReceiptAdmission;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -43,7 +43,7 @@ try {
     }
     $input = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
     // Every later application log line of this request carries the game's request ID.
-    \Chevo\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
+    \Chim\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
     $receipt = DialogueSpokenHandler::validate($input);
     $completionReport = array_key_exists(DialogueRechatChoice::FIELD, $input);
 
@@ -336,7 +336,7 @@ function npcQuestProgression(): ?QuestProgression
 
         return $quests->allows(false) ? $quests : null;
     } catch (Throwable $exception) {
-        \Chevo\Lib\SoftFailure::log('DialogueSpokenApi', 'Checking quest progression', $exception);
+        \Chim\Lib\SoftFailure::log('DialogueSpokenApi', 'Checking quest progression', $exception);
         return null;
     }
 }

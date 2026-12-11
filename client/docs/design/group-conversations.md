@@ -101,4 +101,4 @@ a member absent then does not, and a cancelled follow-up stays out after a late 
 Not verified: the native gates themselves (reconnect fence, a removed and re-chosen member, a queued
 follow-up skipped at start) have no native test harness and were reviewed and built only; selecting in
 the in-game chat, live hearing samples and a real server exchange need in-game acceptance. Requires the
-paired chevo change for the server to narrow its choice.
+paired chim change for the server to narrow its choice.

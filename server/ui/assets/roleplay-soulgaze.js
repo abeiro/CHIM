@@ -3,7 +3,7 @@
  *
  * Reads GET {apiBase}/playthrough/{id}/looks and GET {apiRoot}/vision/policy. Writes with
  * PUT {apiBase}/playthrough/{id}/looks/{kind}/{subject_id} {"authored", "locked", "expected"} and
- * DELETE on the same path (forget the described text), both as same-origin JSON with X-Chevo-Request: vision-looks.
+ * DELETE on the same path (forget the described text), both as same-origin JSON with X-Chim-Request: vision-looks.
  * The playthrough is ?playthrough= when given, else the active one. A 409 means the look changed since it was read:
  * the list reloads and the edit stays in the box.
  */
@@ -35,7 +35,7 @@
         var options = {method: method, cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}};
         if (method !== 'GET') {
             options.headers['Content-Type'] = 'application/json';
-            options.headers['X-Chevo-Request'] = MARKER;
+            options.headers['X-Chim-Request'] = MARKER;
             options.body = JSON.stringify(body || {});
         }
         return fetch(path, options).then(function (response) {

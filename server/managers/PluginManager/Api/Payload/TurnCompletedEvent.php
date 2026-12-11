@@ -5,7 +5,7 @@
  *
  * Every turn the plugin started (game()->startTurn(), a followUp() after an action) and every turn the game asked
  * for it (CHIM_API.RequestTurn) ends here with its turn id. Only the plugin that owns the turn receives it.
- * status is spoken (chevo wrote the line and handed it to the game), skipped (no line: a busy moment, a muted NPC,
+ * status is spoken (chim wrote the line and handed it to the game), skipped (no line: a busy moment, a muted NPC,
  * the plugin's own skip(), or the game refused it before asking; reason says which), failed (a line was due but
  * none was written, or the game reports it never played) or expired (the game never asked for it in time, or the
  * load changed). A turn cancelled by a newer player line or a cell change ends as failed with the reason cancelled
@@ -13,9 +13,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
-use Chevo\Managers\PluginManager\Api\DeferredEvent;
+use Chim\Managers\PluginManager\Api\DeferredEvent;
 use InvalidArgumentException;
 
 final class TurnCompletedEvent implements DeferredEvent
@@ -37,7 +37,7 @@ final class TurnCompletedEvent implements DeferredEvent
      * @param string|null $eventType The event type of a turn the game asked for (plugin.<id>.<name>); null for the others.
      * @param string $status One of STATUSES.
      * @param string|null $reason A short reason code, such as busy, cancelled or the plugin's own skip reason.
-     * @param string $recordedAt When chevo recorded the end, UTC ISO 8601.
+     * @param string $recordedAt When chim recorded the end, UTC ISO 8601.
      */
     public function __construct(
         public readonly string $playthroughId,

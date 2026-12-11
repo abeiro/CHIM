@@ -1,5 +1,5 @@
-# Builds the Shrine Blessings mod: checks the server half with chevo's "pack" in WSL, then copies the mod into an MO2 mod folder.
-# Usage: .\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings" [-Distro DwemerAI4Skyrim3] [-Chevo /opt/chevo]
+# Builds the Shrine Blessings mod: checks the server half with chim's "pack" in WSL, then copies the mod into an MO2 mod folder.
+# Usage: .\build.ps1 -ModFolder "<MO2 folder>\mods\Shrine Blessings" [-Distro DwemerAI4Skyrim3] [-Chim /opt/chim]
 #          [-Compile -CompilerPath "<Skyrim>\Papyrus Compiler\PapyrusCompiler.exe" -ImportDirs "<CHIM_API.psc folder>;<Skyrim>\Data\Source\Scripts"]
 #          [-Zip "shrine-blessings.zip"]
 # -Compile compiles Scripts\Source\*.psc into Scripts\ with the Creation Kit's PapyrusCompiler. -ImportDirs lists the
@@ -9,7 +9,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$ModFolder,
     [string]$Distro = 'DwemerAI4Skyrim3',
-    [string]$Chevo = '/opt/chevo',
+    [string]$Chim = '/opt/chim',
     [switch]$Compile,
     [string]$CompilerPath = '',
     [string]$ImportDirs = '',
@@ -21,7 +21,7 @@ $server = Join-Path $root 'CHIM/Plugins/shrine-blessings'
 
 # pack reads the folder the way the game will, checks every PHP file with php -l and prints its folder hash; a problem stops the build.
 $wslPath = (& wsl.exe -d $Distro -- wslpath -a ($server -replace '\\', '/')).Trim()
-& wsl.exe -d $Distro -- php "$Chevo/bin/plugins.php" pack $wslPath
+& wsl.exe -d $Distro -- php "$Chim/bin/plugins.php" pack $wslPath
 if ($LASTEXITCODE -ne 0) { throw "pack refused CHIM/Plugins/shrine-blessings" }
 
 if ($Compile) {

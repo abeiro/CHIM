@@ -14,14 +14,14 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\PromptManager\PromptManager;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PromptManager\PromptManager;
 
 require __DIR__ . '/../vendor/autoload.php';
 

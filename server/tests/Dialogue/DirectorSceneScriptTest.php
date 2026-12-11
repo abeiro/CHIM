@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\ActionsManager\ActionDeclaration;
-use Chevo\Managers\ActionsManager\ActionReceipt;
-use Chevo\Managers\ActionsManager\ActionRegistry;
-use Chevo\Managers\ActionsManager\CompanionOrders;
-use Chevo\Managers\ActionsManager\DirectorSceneCatalog;
-use Chevo\Managers\ActionsManager\DirectorSceneScript;
-use Chevo\Managers\ActionsManager\ConfirmedTrading;
-use Chevo\Managers\ActionsManager\FollowActorAction;
-use Chevo\Managers\ActionsManager\InspectAction;
-use Chevo\Managers\ActionsManager\RentRoomAction;
-use Chevo\Managers\ActionsManager\SheatheWeaponAction;
-use Chevo\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\ActionsManager\ActionDeclaration;
+use Chim\Managers\ActionsManager\ActionReceipt;
+use Chim\Managers\ActionsManager\ActionRegistry;
+use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneScript;
+use Chim\Managers\ActionsManager\ConfirmedTrading;
+use Chim\Managers\ActionsManager\FollowActorAction;
+use Chim\Managers\ActionsManager\InspectAction;
+use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\DecisionManager\TypedChoice;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -165,7 +165,7 @@ final class DirectorSceneScriptTest extends TestCase
             ),
         );
         $this->assertSame(
-            \Chevo\Managers\PluginManager\Api\ActionContract::EXECUTION_SERVER,
+            \Chim\Managers\PluginManager\Api\ActionContract::EXECUTION_SERVER,
             DirectorSceneCatalog::refusedExecution(),
         );
     }

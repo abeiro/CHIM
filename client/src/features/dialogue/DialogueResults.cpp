@@ -1,4 +1,4 @@
-// Dialogue results. See DialogueResults.h. Field names follow CHEVO's dialogue.result
+// Dialogue results. See DialogueResults.h. Field names follow CHIM's dialogue.result
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
@@ -601,7 +601,7 @@ namespace chim {
                 [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
         }
 
-        // Called only while holding rechatMutex. A plugin may send the player's line to another present NPC (chevo
+        // Called only while holding rechatMutex. A plugin may send the player's line to another present NPC (chim
         // withListener), so the root reply of the exchange comes from that NPC instead of the one addressed. When it
         // belongs to this exchange and the speaker hears it as the same character, the speaker becomes the responder,
         // and the reply is tracked like any root.

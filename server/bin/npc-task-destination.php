@@ -3,9 +3,9 @@
 /** Runs a single destination task tick for an authorized integration check. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\GameRpc\ScheduleBroker;
-use Chevo\Managers\NpcTaskManager\DestinationTask;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\NpcTaskManager\DestinationTask;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);

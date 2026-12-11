@@ -10,11 +10,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcScheduleDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNpcSchedule;
+use Chim\Core\DbManager\Dao\NpcScheduleDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNpcSchedule;
 
 class NpcSchedule extends AbstractNpcSchedule
 {

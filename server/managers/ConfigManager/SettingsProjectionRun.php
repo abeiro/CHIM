@@ -6,11 +6,11 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\ConfigManager;
+namespace Chim\Managers\ConfigManager;
 
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\CharacterManager\NpcVoice;
 
 final class SettingsProjectionRun
 {

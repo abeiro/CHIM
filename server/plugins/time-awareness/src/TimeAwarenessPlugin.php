@@ -17,15 +17,15 @@
  */
 declare(strict_types=1);
 
-namespace Chim\TimeAwareness;
+namespace TimeAwareness;
 
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
-use Chevo\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\TurnKind;
 
 final class TimeAwarenessPlugin implements PluginInterface
 {

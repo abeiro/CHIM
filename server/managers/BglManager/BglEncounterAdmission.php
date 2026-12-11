@@ -17,13 +17,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\BglManager;
+namespace Chim\Managers\BglManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\LocationManager\LocationPlaceInput;
-use Chevo\Managers\Narrator\NarratorAuthoring;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\LocationManager\LocationPlaceInput;
+use Chim\Managers\Narrator\NarratorAuthoring;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 
 final class BglEncounterAdmission

@@ -9,7 +9,7 @@
  * second request while one is pending returns the pending task.
  *
  * Answered only for a page of this server (SameOriginRequest,
- * X-Chevo-Request: bgl-run), so another web site cannot queue runs. Like the
+ * X-Chim-Request: bgl-run), so another web site cannot queue runs. Like the
  * edit API it needs no login: a run costs at most one LLM call, within
  * bgl.budget.calls_per_hour.
  *
@@ -21,12 +21,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BglManager\BglManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglManager;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

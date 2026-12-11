@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run chevo's managed update lifecycle on a DwemerDistro Linux host."""
+"""Run chim's managed update lifecycle on a DwemerDistro Linux host."""
 
 import hashlib
 from http.client import HTTPConnection, HTTPException
@@ -16,10 +16,10 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-UNIT = re.compile(r"chevo(?:-[a-z0-9-]+)?")
-DATABASE = re.compile(r"chevo(?:_[a-z0-9]+){0,6}")
+UNIT = re.compile(r"chim(?:-[a-z0-9-]+)?")
+DATABASE = re.compile(r"chim(?:_[a-z0-9]+){0,6}")
 SYSV_INIT = Path("/etc/init.d")
-DIAGNOSTIC_DIRECTORY = Path("/var/log/chevo-diagnostics")
+DIAGNOSTIC_DIRECTORY = Path("/var/log/chim-diagnostics")
 BACKUP_ID = re.compile(r"\d{8}T\d{6}Z-(manual|scheduled|uploaded|pre-restore|pre-reset|pre-update)-[0-9a-f]{8}")
 COUNTED_TABLES = ("core_playthrough", "core_npc", "core_memory", "core_context_event", "core_npc_diary",
                   "core_llm_request_log")
@@ -85,14 +85,14 @@ class Lifecycle:
         self.health = urlsplit(settings["health_url"])
         units = (self.ingress, *self.writers)
         if self.ingress in self.writers or any(not UNIT.fullmatch(unit) for unit in units):
-            raise ValueError("Configure chevo-only services with distinct public ingress")
+            raise ValueError("Configure chim-only services with distinct public ingress")
         if (
             not DATABASE.fullmatch(self.database) or len(self.database) > 48
             or not Path(self.socket).is_absolute() or not Path(self.socket).is_dir()
             or type(self.port) is not int or not 1 <= self.port <= 65535
             or account.pw_uid == 0 or self.runtime_user == "postgres"
         ):
-            raise ValueError("Configure a dedicated local chevo database and nonprivileged runtime account")
+            raise ValueError("Configure a dedicated local chim database and nonprivileged runtime account")
         if (self.health.scheme != "http" or self.health.hostname not in ("127.0.0.1", "::1")
                 or self.health.username or self.health.password or self.health.query or self.health.fragment):
             raise ValueError("Configure an HTTP health URL on the loopback app listener")
@@ -111,7 +111,7 @@ class Lifecycle:
         self.restored = snapshot / "restored.json"
         self.restoring = snapshot / "restoring.json"
         self.verified = snapshot / "verified.json"
-        self.quarantine = "chevo_before_restore_" + hashlib.sha256(
+        self.quarantine = "chim_before_restore_" + hashlib.sha256(
             str(snapshot).encode()
         ).hexdigest()[:24]
         self.clean_env = {"PATH": os.environ["PATH"], "LANG": "C", "PGCONNECT_TIMEOUT": "5"}
@@ -144,7 +144,7 @@ class Lifecycle:
         )
 
     def prove_database(self, release):
-        """Confirm PHP and the admin socket point to the same chevo database."""
+        """Confirm PHP and the admin socket point to the same chim database."""
         expected = self.sql(
             "SELECT oid::text || ':' || extract(epoch from pg_postmaster_start_time())::text "
             f"FROM pg_database WHERE datname = '{self.database}'"
@@ -175,7 +175,7 @@ class Lifecycle:
             finally:
                 os.close(fd)
         except (OSError, ValueError):
-            print("chevo diagnostic journal is unavailable. Check the managed log directory.", file=sys.stderr)
+            print("chim diagnostic journal is unavailable. Check the managed log directory.", file=sys.stderr)
 
     def prepare(self):
         """Attach persistent files before installing the candidate's locked dependencies."""
@@ -263,7 +263,7 @@ class Lifecycle:
                 return "inactive"
             if result.returncode in (1, 2) and (SYSV_INIT / unit).is_file():
                 return "failed"
-            raise ValueError(f"Unknown status for chevo service {unit}: {result.returncode}")
+            raise ValueError(f"Unknown status for chim service {unit}: {result.returncode}")
         properties = command("systemctl", "show", "--property=LoadState,ActiveState",
                              unit + ".service", capture=True)
         values = dict(line.split("=", 1) for line in properties.splitlines())
@@ -272,7 +272,7 @@ class Lifecycle:
         return values["ActiveState"]
 
     def set_services(self, action, *units):
-        """Apply an action only to the configured chevo services."""
+        """Apply an action only to the configured chim services."""
         if self.manager == "systemd":
             command("systemctl", action, *(unit + ".service" for unit in units))
         else:
@@ -290,7 +290,7 @@ class Lifecycle:
             "AND backend_type = 'client backend'"
         ) != "0":
             if time.monotonic() >= deadline:
-                raise ValueError("The chevo database still has connected sessions")
+                raise ValueError("The chim database still has connected sessions")
             time.sleep(0.25)
 
     def stop(self):
@@ -307,7 +307,7 @@ class Lifecycle:
         self.prove_database(self.previous)
         oid = self.database_oid(self.database)
         if not oid:
-            raise ValueError("Dedicated chevo database is missing")
+            raise ValueError("Dedicated chim database is missing")
         if self.metadata.exists():
             raise ValueError("This update already has a completed database backup")
         draft = self.archive.with_suffix(".tmp")
@@ -425,7 +425,7 @@ class Lifecycle:
             "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "label": f"Before updating to {target}"[:80], "database": self.database,
             "server_version": int(query("SHOW server_version_num")), "schema_version": latest,
-            "migration_count": int(total), "chevo_build": str(build), "bytes": size, "sha256": digest,
+            "migration_count": int(total), "chim_build": str(build), "bytes": size, "sha256": digest,
             "verified": True, "request_logs_included": True, "playthroughs": playthroughs, "row_counts": counts,
         }
 
@@ -494,17 +494,17 @@ class Lifecycle:
             self.as_runtime(
                 "php", "-r",
                 r'require $argv[1]; try {'
-                r' $applied = Chevo\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
-                r' printf("Applied %d chevo migrations.\n", count($applied));'
+                r' $applied = Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations();'
+                r' printf("Applied %d chim migrations.\n", count($applied));'
                 r' } catch (Throwable $error) {'
-                r' fwrite(STDERR, "Chevo migrations failed (" . $error::class . ").\n"); exit(1); }',
+                r' fwrite(STDERR, "Chim migrations failed (" . $error::class . ").\n"); exit(1); }',
                 str(self.candidate / "managers/ServerStatus/ServerStatus.php"),
             )
             return
         self.as_runtime("sh", "-c", 'cd "$1" && exec php vendor/bin/doctrine-migrations '
                         'migrate --configuration=core/dbmanager/migrations.php '
                         '--db-configuration=core/dbmanager/migrations-db.php --no-interaction',
-                        "chevo-migrate", str(self.candidate))
+                        "chim-migrate", str(self.candidate))
 
     def restore(self):
         """Restore an exact replacement while retaining the migrated database for recovery."""
@@ -532,7 +532,7 @@ class Lifecycle:
                   or json.loads(self.restoring.read_text(encoding="utf-8"))["original_oid"] != saved):
                 raise ValueError(f"Unknown restore state. Keep writers stopped and inspect {self.quarantine}")
             elif current:
-                incomplete = "chevo_partial_restore_" + secrets.token_hex(10)
+                incomplete = "chim_partial_restore_" + secrets.token_hex(10)
                 self.sql(f'ALTER DATABASE "{self.database}" RENAME TO "{incomplete}"')
                 print(f"Preserved unverified replacement database as {incomplete}", flush=True)
             self.pg("pg_restore", "postgres", "--create", "--exit-on-error", stdin=stream)
@@ -576,7 +576,7 @@ class Lifecycle:
         self.prove_database(self.expected)
         desired = json.loads(self.as_runtime(
             "php", "-d", "display_errors=0", "-r",
-            r'require $argv[1]; echo json_encode(Chevo\Lib\ServerBuild::healthFields());',
+            r'require $argv[1]; echo json_encode(Chim\Lib\ServerBuild::healthFields());',
             str(self.expected / "lib/ServerBuild.php"), capture=True,
         ))["server"]
         deadline = time.monotonic() + 35
@@ -605,17 +605,17 @@ class Lifecycle:
             raise ValueError("The active release and its private services must be verified before resume")
         self.set_services("start", self.ingress)
         if self.service_state(self.ingress) != "active":
-            raise ValueError("Public chevo ingress did not start")
+            raise ValueError("Public chim ingress did not start")
 
 
 def main():
     """Validate the operator-owned settings and execute one updater phase."""
     if len(sys.argv) != 7 or os.geteuid() != 0:
-        raise ValueError("Run the lifecycle as root through the managed chevo updater")
+        raise ValueError("Run the lifecycle as root through the managed chim updater")
     action, *paths = sys.argv[1:]
     if action not in ("prepare", "stop", "backup", "migrate", "start", "verify", "resume", "restore"):
         raise ValueError("Unknown lifecycle action")
-    configuration = Path(os.environ.get("CHEVO_LIFECYCLE_CONFIG", "/etc/chevo/lifecycle.json"))
+    configuration = Path(os.environ.get("CHIM_LIFECYCLE_CONFIG", "/etc/chim/lifecycle.json"))
     with configuration.open(encoding="utf-8") as stream:
         metadata = os.fstat(stream.fileno())
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
@@ -629,4 +629,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"chevo lifecycle failed: {error}")
+        sys.exit(f"chim lifecycle failed: {error}")

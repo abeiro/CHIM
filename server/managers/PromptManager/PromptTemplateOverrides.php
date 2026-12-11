@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PromptManager;
+namespace Chim\Managers\PromptManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
 use Closure;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;

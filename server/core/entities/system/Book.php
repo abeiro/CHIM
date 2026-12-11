@@ -7,10 +7,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\BookDAO;
-use Chevo\Core\Entities\Base\AbstractBook;
+use Chim\Core\DbManager\Dao\BookDAO;
+use Chim\Core\Entities\Base\AbstractBook;
 use DateTimeImmutable;
 
 class Book extends AbstractBook

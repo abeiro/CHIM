@@ -28,9 +28,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

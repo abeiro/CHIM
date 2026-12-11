@@ -3,7 +3,7 @@
 /** Keeps the template revision used for one newly created NPC outside save history. */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\Base;
+namespace Chim\Core\Entities\Base;
 
 use Doctrine\ORM\Mapping as ORM;
 

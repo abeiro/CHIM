@@ -20,9 +20,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\FactionManager;
+namespace Chim\Managers\FactionManager;
 
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
 use RuntimeException;
 
 final class FactionCatalog

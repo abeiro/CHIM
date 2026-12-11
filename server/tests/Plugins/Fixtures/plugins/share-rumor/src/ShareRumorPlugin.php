@@ -10,14 +10,14 @@ declare(strict_types=1);
 
 namespace ExtFixtures\ShareRumor;
 
-use Chevo\Managers\PluginManager\Api\ActionArgument;
-use Chevo\Managers\PluginManager\Api\ActionCall;
-use Chevo\Managers\PluginManager\Api\ActionContract;
-use Chevo\Managers\PluginManager\Api\ActionOutcome;
-use Chevo\Managers\PluginManager\Api\ActionProvider;
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\ActionArgument;
+use Chim\Managers\PluginManager\Api\ActionCall;
+use Chim\Managers\PluginManager\Api\ActionContract;
+use Chim\Managers\PluginManager\Api\ActionOutcome;
+use Chim\Managers\PluginManager\Api\ActionProvider;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 
 final class ShareRumorPlugin implements PluginInterface
 {

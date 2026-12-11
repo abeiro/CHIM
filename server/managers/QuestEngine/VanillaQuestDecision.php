@@ -33,19 +33,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\QuestEngine;
+namespace Chim\Managers\QuestEngine;
 
-use Chevo\Core\Entities\System\ConfigSetting;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\VanillaQuestDecisionLog;
-use Chevo\Lib\Logger;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\DialogueEventRecorder;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\DecisionManager\ChoiceResult;
-use Chevo\Managers\DecisionManager\TypedChoice;
-use Chevo\Managers\ListenerManager\InlineNarrationReceipt;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\VanillaQuestDecisionLog;
+use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\ListenerManager\InlineNarrationReceipt;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Closure;
 use Throwable;
 
@@ -379,7 +379,7 @@ final class VanillaQuestDecision
      */
     public static function actionId(string $playthroughId, int $messageId, string $infoKey): string
     {
-        $hash = sha1("chevo.vanilla_quest.run\n{$playthroughId}\n{$messageId}\n" . strtolower($infoKey));
+        $hash = sha1("chim.vanilla_quest.run\n{$playthroughId}\n{$messageId}\n" . strtolower($infoKey));
         // Shaped as a name-based (version 5, RFC 4122 variant) UUID.
         $hash[12] = '5';
         $hash[16] = dechex(8 | (hexdec($hash[16]) & 3));

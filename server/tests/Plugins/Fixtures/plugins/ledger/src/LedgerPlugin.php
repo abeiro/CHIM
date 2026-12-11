@@ -7,11 +7,11 @@ declare(strict_types=1);
 
 namespace ExtFixtures\Ledger;
 
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
-use Chevo\Managers\PluginManager\Api\InstallablePlugin;
-use Chevo\Tests\Plugins\Support\FixtureLog;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\InstallablePlugin;
+use Chim\Tests\Plugins\Support\FixtureLog;
 
 final class LedgerPlugin implements PluginInterface, InstallablePlugin
 {

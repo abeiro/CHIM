@@ -11,12 +11,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\AssistantManager;
+namespace Chim\Managers\AssistantManager;
 
-use Chevo\Core\Entities\System\AssistantStore;
-use Chevo\Lib\Logger;
-use Chevo\Lib\LogRedactor;
-use Chevo\Workers\TextCompletion;
+use Chim\Core\Entities\System\AssistantStore;
+use Chim\Lib\Logger;
+use Chim\Lib\LogRedactor;
+use Chim\Workers\TextCompletion;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
@@ -328,7 +328,7 @@ Rules:
 - You cannot change anything yourself. When the user asks for a change you may propose (a setting, a restart, a start or stop, an update), reply with {"propose": ...}, never with an answer saying it is done. The change happens only if the user approves the card, and the result is shown to them then.
 - Propose at most one change per reply and only when the user asked for it or clearly needs it.
 - Credentials are shown as [redacted]. Never ask for keys or passwords.
-- Only name pages that exist (use chevo_pages when unsure). If you do not know, say so.
+- Only name pages that exist (use chim_pages when unsure). If you do not know, say so.
 PROMPT;
     }
 

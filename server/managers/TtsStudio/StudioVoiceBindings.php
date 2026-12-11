@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Core\DbManager\Dao\ConfigSettingDAO;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\TTSWrapper;
+use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\TTSWrapper;
 use Doctrine\DBAL\Exception;
 use DomainException;
 use LogicException;

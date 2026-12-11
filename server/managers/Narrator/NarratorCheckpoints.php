@@ -121,33 +121,33 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Core\DbManager\Dao\NarratorAuthoredDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\Book;
-use Chevo\Core\Entities\System\CombatBark;
-use Chevo\Core\Entities\System\NarratorBranches;
-use Chevo\Core\Entities\System\NarratorWelcome;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\Profile;
-use Chevo\Core\Entities\System\QueuedMessage;
-use Chevo\Managers\BookManager\BookSummary;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\BookManager\NarratorBookSequence;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\SmartWaitScene;
-use Chevo\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
-use Chevo\Managers\PluginManager\Api\TurnKind;
-use Chevo\Managers\PluginManager\DialogueTurnHooks;
-use Chevo\Managers\MessageHandler\Message\MessageRequest;
-use Chevo\Managers\OghmaManager\OghmaNarratorKnowledge;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\TriggerManager\TriggerNarration;
-use Chevo\Managers\PluginManager\GameBridge;
-use Chevo\Managers\PluginManager\UnpromptedSpeech;
+use Chim\Core\DbManager\Dao\NarratorAuthoredDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\Book;
+use Chim\Core\Entities\System\CombatBark;
+use Chim\Core\Entities\System\NarratorBranches;
+use Chim\Core\Entities\System\NarratorWelcome;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\QueuedMessage;
+use Chim\Managers\BookManager\BookSummary;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\BookManager\NarratorBookSequence;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\SmartWaitScene;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\TurnKind;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\TriggerManager\TriggerNarration;
+use Chim\Managers\PluginManager\GameBridge;
+use Chim\Managers\PluginManager\UnpromptedSpeech;
 use DateTimeImmutable;
 use DomainException;
 use InvalidArgumentException;
@@ -518,7 +518,7 @@ final class NarratorCheckpoints
                         return ['skip' => 'combat_bark'];
                     }
                 } catch (\Throwable $failure) {
-                    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'Narrator', 'Trigger busy check failed: ' . $failure::class);
+                    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Trigger busy check failed: ' . $failure::class);
                     return ['skip' => 'gate_unavailable'];
                 }
             }
@@ -599,7 +599,7 @@ final class NarratorCheckpoints
                         return [];
                     });
                 } catch (\Throwable $release) {
-                    \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'Narrator', ($welcome ? 'Welcome' : ($prepared['summary'] !== null ? 'Book summary' : 'Book'))
+                    \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', ($welcome ? 'Welcome' : ($prepared['summary'] !== null ? 'Book summary' : 'Book'))
                         . ' reservation kept: ' . $release::class);
                 }
             }
@@ -609,7 +609,7 @@ final class NarratorCheckpoints
         try {
             NarratorAudio::prepare($answer['token'], $prepared['settings'], $answer['reply']);
         } catch (\Throwable $failure) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'Narrator', 'Reply sent without audio: ' . $failure::class);
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Reply sent without audio: ' . $failure::class);
         }
 
         return $answer;
@@ -771,7 +771,7 @@ final class NarratorCheckpoints
         try {
             NarratorAudio::prepare($token, $prepared['settings'], $text);
         } catch (\Throwable $failure) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'Narrator', 'Reply sent without audio: ' . $failure::class);
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Reply sent without audio: ' . $failure::class);
         }
 
         return ['token' => $token];
@@ -827,7 +827,7 @@ final class NarratorCheckpoints
         try {
             $articles = OghmaNarratorKnowledge::knowledgeFor($tags, $settings['profile_id'], $scene['name'] ?? null, $line);
         } catch (\Throwable $failure) {
-            \Chevo\Lib\Logger::log(\Chevo\Lib\Logger::ERROR, 'Narrator', 'Reply sent without knowledge: ' . $failure::class);
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'Narrator', 'Reply sent without knowledge: ' . $failure::class);
             return [];
         }
 

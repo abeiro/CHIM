@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BookManager;
+namespace Chim\Tests\BookManager;
 
-use Chevo\Managers\BookManager\BookReadInput;
-use Chevo\Managers\BookManager\CompanionReading;
+use Chim\Managers\BookManager\BookReadInput;
+use Chim\Managers\BookManager\CompanionReading;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

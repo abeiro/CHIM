@@ -39,28 +39,28 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Workers\DynamicBiography;
+namespace Chim\Workers\DynamicBiography;
 
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\NpcDynamicBiography;
-use Chevo\Core\Entities\System\NpcProfileValues;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Core\Entities\System\WorkerUnit;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PlayerName;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueContextRequest;
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Managers\WorldManager\WorldManager;
-use Chevo\Workers\LlmTextCompletion;
-use Chevo\Workers\TextCompletion;
-use Chevo\Workers\WorkerInterface;
-use Chevo\Workers\WorkerLimits;
-use Chevo\Workers\WorkerReport;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\NpcDynamicBiography;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\WorldManager\WorldManager;
+use Chim\Workers\LlmTextCompletion;
+use Chim\Workers\TextCompletion;
+use Chim\Workers\WorkerInterface;
+use Chim\Workers\WorkerLimits;
+use Chim\Workers\WorkerReport;
 use RuntimeException;
 use Throwable;
 

@@ -5,19 +5,19 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Dao\ContextEventDAO;
-use Chevo\Core\DbManager\Dao\NpcDAO;
-use Chevo\Core\DbManager\Dao\NpcTaskDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\NpcActor;
-use Chevo\Managers\CharacterManager\ActorIdentity;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\DbManager\Dao\ContextEventDAO;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Dao\NpcTaskDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Managers\CharacterManager\ActorIdentity;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use InvalidArgumentException;
 
 final class NpcReader
@@ -40,7 +40,7 @@ final class NpcReader
      * API 1.8 adds the authored profile texts personality, occupation and skills ('' when none is stored), plugin
      * and basePlugin (the plugin of the placed reference and of the NPC's base record, the mod it comes from; null
      * when the game never sent them), tasks (the open reminder tasks the NPC holds in the active playthrough, oldest
-     * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chevo stores no
+     * first) and relationshipToPlayer ({affinity, type} from relationship()->get(), or null). chim stores no
      * relationship tier label and no in-game AI package task, so neither is given.
      *
      * API 1.12 adds isChild: true when the race the game sent at registration is a child race (its editor ID holds

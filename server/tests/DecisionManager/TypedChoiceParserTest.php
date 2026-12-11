@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\DecisionManager;
+namespace Chim\Tests\DecisionManager;
 
-use Chevo\Drivers\Llm\Exception\ResponseParseException;
-use Chevo\Drivers\Llm\Response\TypedChoiceParser;
+use Chim\Drivers\Llm\Exception\ResponseParseException;
+use Chim\Drivers\Llm\Response\TypedChoiceParser;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

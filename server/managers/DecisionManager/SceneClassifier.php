@@ -16,14 +16,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\DecisionManager;
+namespace Chim\Managers\DecisionManager;
 
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\ContextEventType;
-use Chevo\Managers\ContextManager\DialogueContext;
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Managers\ContextManager\DialogueStatus;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Managers\ContextManager\DialogueStatus;
 use Closure;
 
 final class SceneClassifier

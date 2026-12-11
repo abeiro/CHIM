@@ -10,12 +10,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Base\AbstractNpcScheduleOccurrence;
-use Chevo\Managers\WorldManager\WorldManager;
+use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Base\AbstractNpcScheduleOccurrence;
+use Chim\Managers\WorldManager\WorldManager;
 
 class NpcScheduleOccurrence extends AbstractNpcScheduleOccurrence
 {

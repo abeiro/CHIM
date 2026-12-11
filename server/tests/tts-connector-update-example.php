@@ -11,8 +11,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\TtsConnector;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\TtsConnector;
 
 require __DIR__ . '/../vendor/autoload.php';
 

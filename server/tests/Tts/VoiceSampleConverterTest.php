@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Drivers\Tts\Audio\VoiceSampleConverter;
-use Chevo\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
+use Chim\Drivers\Tts\Exception\TTSFileException;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

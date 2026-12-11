@@ -3,7 +3,7 @@
 These scripts build the bundled `npcs` Oghma supplement
 (`resources/oghma/npcs/skyrim-vanilla-v1/`), an article for every named NPC. They run offline on a developer
 machine; the server never runs them. See "NPC articles" in `managers/OghmaManager/README.md` for what the package
-holds and how chevo imports it.
+holds and how chim imports it.
 
 ## Steps
 
@@ -38,7 +38,7 @@ holds and how chevo imports it.
    - its tie candidates (the people who may know it personally, each with why);
    - each NPC's reader tags (its holds and faction tags).
 
-   `location_holds.tsv` maps a location name to its hold. It is read from chevo's location catalog, so places
+   `location_holds.tsv` maps a location name to its hold. It is read from chim's location catalog, so places
    outside towns (strongholds, mines, forts, Solstheim) get their hold.
 
    Output: `candidates.jsonl`, `bind_only.jsonl`, `reader_tags.json` and `excluded.tsv` (every dropped name, with
@@ -50,7 +50,7 @@ holds and how chevo imports it.
    php generate.php --candidates=candidates.jsonl --out=articles-0.jsonl --connector=<id> [--shard=0/4]
    ```
 
-   It runs in a chevo installation and calls one saved LLM connector through `LLMWrapper`, so the key stays in chevo.
+   It runs in a chim installation and calls one saved LLM connector through `LLMWrapper`, so the key stays in chim.
    The model sees only the candidate's facts and the short stock-biography hints. Each reply must:
    - be `{"basic", "advanced"}`;
    - fit the length limits;
@@ -86,7 +86,7 @@ holds and how chevo imports it.
        data/npc_biographies.sql resources/oghma/npcs/skyrim-vanilla-v1 review.md <model>
    ```
 
-   It writes `articles.json`, `subjects.json` and `manifest.json` with checksums matching the chevo importer. Text is
+   It writes `articles.json`, `subjects.json` and `manifest.json` with checksums matching the chim importer. Text is
    refused if it repeats twelve or more words in a row from the stock biographies or the supplied catalog. Basic text
    that sounds like a later event ("was killed", "Thane") is flagged in `review.md` for a person to check.
 

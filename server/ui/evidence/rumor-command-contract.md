@@ -36,7 +36,7 @@ Four pure/extracted PHP groups passed:
   make an entry current again.
 
 These do not execute database queries or prove the downstream gameplay consumer.
-External `chevo-web-rumor-command-contract` retains three pinned source hashes
+External `chim-web-rumor-command-contract` retains three pinned source hashes
 and `pure-results.json`. No configured database connection, credentials, runtime
 records, provider or game operation was used.
 

@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace Chevo\Tests\Plugins;
+namespace Chim\Tests\Plugins;
 
-use Chevo\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chevo\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
-use Chevo\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
-use Chevo\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
-use Chevo\Managers\PluginManager\Api\Payload\TtsTextPayload;
+use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
+use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
+use Chim\Managers\PluginManager\Api\Payload\TtsTextPayload;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Checks that hook values refuse changes that would break chevo.
+ * Checks that hook values refuse changes that would break chim.
  */
 final class PayloadTest extends TestCase
 {

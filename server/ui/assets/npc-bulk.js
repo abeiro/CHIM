@@ -37,7 +37,7 @@
         try {
             response = await fetch(view.apiBase + path, {
                 method: 'POST', cache: 'no-store',
-                headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chevo-Request': MARKER},
+                headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': MARKER},
                 body: JSON.stringify(body),
             });
             result = await response.json().catch(() => null);

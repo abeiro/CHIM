@@ -7,12 +7,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\Relationships\RelationshipState;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Workers\Relationships\RelationshipEvaluator;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\Relationships\RelationshipState;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Workers\Relationships\RelationshipEvaluator;
 use InvalidArgumentException;
 use JsonException;
 use PHPUnit\Framework\TestCase;

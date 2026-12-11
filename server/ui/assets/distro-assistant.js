@@ -1,7 +1,7 @@
 /*
   Distro assistant widget (components/distro-assistant.twig): the bubble, the chat panel, proposal cards and settings.
 
-  Talks only to /api/v1/assistant/* (LocalAccess + same-origin; POSTs carry X-Chevo-Request: assistant). Text from
+  Talks only to /api/v1/assistant/* (LocalAccess + same-origin; POSTs carry X-Chim-Request: assistant). Text from
   the server is always set with textContent, never as HTML. The open conversation id is remembered per browser in
   localStorage as a convenience; the history itself is on the server. While a turn or an approved change runs, the
   panel polls; nothing polls while the panel is closed except a slow status check for the pending-change dot.
@@ -116,7 +116,7 @@
         var options = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
         if (method === 'POST') {
             options.headers['Content-Type'] = 'application/json';
-            options.headers['X-Chevo-Request'] = 'assistant';
+            options.headers['X-Chim-Request'] = 'assistant';
             options.body = JSON.stringify(body || {});
         }
         return fetch(API + path, options).then(function (response) {

@@ -23,20 +23,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Core\DbManager\Dao\TtsConnectorDAO;
-use Chevo\Core\Entities\Base\AbstractTtsConnector;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceSampleConverter;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\Storage\VoiceSampleConflictException;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\TtsConnectorDAO;
+use Chim\Core\Entities\Base\AbstractTtsConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
 use Closure;
 use DomainException;
 use InvalidArgumentException;
@@ -44,7 +44,7 @@ use JsonException;
 
 final class TtsStudio
 {
-    // The value the page sends in X-Chevo-Request with every POST.
+    // The value the page sends in X-Chim-Request with every POST.
     public const MARKER = 'tts-studio';
     public const MAX_TEXT_CHARACTERS = 300;
     public const MAX_AUDITION_BODY_BYTES = 4096;

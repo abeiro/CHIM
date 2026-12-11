@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace ExtFixtures\Omens;
 
-use Chevo\Managers\PluginManager\Api\PluginInterface;
-use Chevo\Managers\PluginManager\Api\PluginRegistrar;
+use Chim\Managers\PluginManager\Api\PluginInterface;
+use Chim\Managers\PluginManager\Api\PluginRegistrar;
 
 final class OmensPlugin implements PluginInterface
 {

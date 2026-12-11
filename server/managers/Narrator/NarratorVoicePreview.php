@@ -11,17 +11,17 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Core\DbManager\Dao\NarratorAuthoredDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Audio\VoiceFilterCatalog;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\CharacterManager\NpcVoice;
-use Chevo\Managers\CharacterManager\VoicePreview;
+use Chim\Core\DbManager\Dao\NarratorAuthoredDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\CharacterManager\NpcVoice;
+use Chim\Managers\CharacterManager\VoicePreview;
 use DomainException;
 use JsonException;
 

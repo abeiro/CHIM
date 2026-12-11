@@ -27,26 +27,26 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\SaveState;
+namespace Chim\Managers\SaveState;
 
-use Chevo\Core\DbManager\Dao\CompanionReadingDAO;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\DirectorSceneNote;
-use Chevo\Core\Entities\System\DirectorScenePlan;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Managers\ContextManager\CombatBarkDialogue;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\DialogueRechat;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Core\DbManager\Dao\PlaythroughDAO;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\ConfigManager\ConfigManager;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
-use Chevo\Managers\PluginManager\Api\Payload\SaveEvent;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Dao\CompanionReadingDAO;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\DirectorSceneNote;
+use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Managers\ContextManager\CombatBarkDialogue;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
+use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

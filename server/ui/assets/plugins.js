@@ -26,7 +26,7 @@ ChimUi.page('plugins', ctx => {
     let releases = {};
     const TOPICS = {chim4:'chim4-plugin',chim:'chim-plugin'};
     // The list this viewer picked last, remembered in this browser only; CHIM 4 by default.
-    const TOPIC_KEY = 'chevo.serverPlugins.topic';
+    const TOPIC_KEY = 'chim.serverPlugins.topic';
     let topic = 'chim4';
     try { if (TOPICS[localStorage.getItem(TOPIC_KEY)]) topic = localStorage.getItem(TOPIC_KEY); } catch { /* storage unavailable */ }
     ctx.guard(() => busy);

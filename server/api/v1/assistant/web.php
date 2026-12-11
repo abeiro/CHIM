@@ -5,7 +5,7 @@
  *
  * Answered before the plugin host is built, so no plugin sees questions, answers or proposals.
  * Every method needs LocalAccess (a web-server-authenticated user, or a direct loopback browser);
- * every POST also needs SameOriginRequest with X-Chevo-Request: assistant and a JSON body of at most
+ * every POST also needs SameOriginRequest with X-Chim-Request: assistant and a JSON body of at most
  * MAX_BODY bytes, all checked before the database opens. A turn or an approved change answers 202 at
  * once and finishes after the response; the widget polls. Errors are fixed codes; bodies are never logged.
  *
@@ -23,19 +23,19 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\AssistantStore;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\AssistantManager\AssistantProposals;
-use Chevo\Managers\AssistantManager\AssistantRunner;
-use Chevo\Managers\AssistantManager\AssistantSettings;
-use Chevo\Managers\AssistantManager\CoreOperations;
-use Chevo\Managers\AssistantManager\DistroCli;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\AssistantStore;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\AssistantManager\AssistantProposals;
+use Chim\Managers\AssistantManager\AssistantRunner;
+use Chim\Managers\AssistantManager\AssistantSettings;
+use Chim\Managers\AssistantManager\CoreOperations;
+use Chim\Managers\AssistantManager\DistroCli;
 
 const ASSISTANT_WEB_MAX_BODY = 16384;
 const ASSISTANT_UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';

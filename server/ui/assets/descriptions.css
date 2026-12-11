@@ -1,8 +1,8 @@
 /* Descriptions: the inline <style> of HerikaServer 47eaae92 ui/description_upload.php (MIT, see herika/LICENSE-HerikaServer),
    scoped to .descriptions-page because the page shares one document with the hub instead of living in an iframe.
    The donor `main` rule is the .herika-embed-main box. main.css, chim-theme.css and the MagicCards face come from the shell.
-   Marked "chevo:" where CHIM 4 adds or changes something. */
-/* chevo: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
+   Marked "chim:" where CHIM 4 adds or changes something. */
+/* chim: the page head, the Batch Upload / Database Management cards and the database heading are the shared library
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css); this file styles what is inside them. */
 .descriptions-page label { display: block; margin-top: 15px; margin-bottom: 5px; color: rgb(242, 124, 17); font-weight: bold; }
 .descriptions-page input[type="text"],
@@ -86,7 +86,7 @@ dialog.desc-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 
 dialog.desc-modal .desc-review-pages { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 dialog.desc-modal [hidden] { display: none !important; }
 
-/* chevo: on a phone the six columns stay within the frame; compact cells keep each row's Edit button whole and focusable. */
+/* chim: on a phone the six columns stay within the frame; compact cells keep each row's Edit button whole and focusable. */
 @media (max-width: 600px) {
     .descriptions-page .table-container th:nth-child(1), .descriptions-page .table-container td:nth-child(1) { width: 17%; }
     .descriptions-page .table-container th:nth-child(2), .descriptions-page .table-container td:nth-child(2) { width: 17%; }

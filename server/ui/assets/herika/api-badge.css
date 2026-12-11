@@ -1,6 +1,6 @@
-/* HerikaServer 47eaae92 ui/core/api_badge.php inline <style>, verbatim except the two lines marked 'chevo pilot'. MIT, see LICENSE-HerikaServer. */
+/* HerikaServer 47eaae92 ui/core/api_badge.php inline <style>, verbatim except the two lines marked 'chim pilot'. MIT, see LICENSE-HerikaServer. */
     /* Match oghma_upload page layout and colors */
-    /* chevo pilot: the donor page's own <main> is the .herika-embed-main box inside the hub embed. */
+    /* chim pilot: the donor page's own <main> is the .herika-embed-main box inside the hub embed. */
     .herika-embed-main {
         /* Compact responsive gutter instead of a fixed 10% on every viewport. */
         padding: 10px clamp(10px, 2.5vw, 34px) 24px;

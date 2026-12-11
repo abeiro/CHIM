@@ -378,7 +378,7 @@ namespace chim {
 
     void BglMapTiles::onUploadAnswered(std::uint64_t argRun, int argStatus, bool argConnected, bool argWithdrawn, bool argUnknownMap,
         std::size_t argStored, std::size_t argUnchanged, std::size_t argRefused, const std::string& argError) {
-        // An older chevo without the endpoint ends the upload until the next load; a worldspace the server has no map
+        // An older chim without the endpoint ends the upload until the next load; a worldspace the server has no map
         // for drops only that worldspace's tiles; other failures are logged once.
         if (argRun != uploadRun) {
             return;

@@ -6,7 +6,7 @@
  *   Home (home.twig)    a compact card: the first few quests with their first objective, and a link to the rest.
  *   Player (app.js)     the full list: every tracked quest, all its objectives, its quest ID and plugin.
  *
- * window.ChevoActiveQuests.mount(container, options) draws into the container and returns nothing;
+ * window.ChimActiveQuests.mount(container, options) draws into the container and returns nothing;
  * unmount() stops a read in flight and empties the last container. Options:
  *   apiRoot      required: the API root (data-api-root)
  *   uiBase       the UI base path, for links
@@ -285,5 +285,5 @@
     });
     window.addEventListener('pageshow', event => { if (event.persisted && current) load(current); });
 
-    window.ChevoActiveQuests = {mount, unmount};
+    window.ChimActiveQuests = {mount, unmount};
 })();

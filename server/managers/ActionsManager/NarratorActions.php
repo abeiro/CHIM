@@ -21,13 +21,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ActionsManager;
+namespace Chim\Managers\ActionsManager;
 
-use Chevo\Core\DbManager\Dao\ActionMetadataDAO;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Lib\Logger;
-use Chevo\Managers\DecisionManager\ChoiceQuestion;
-use Chevo\Managers\MessageHandler\MessageHandler;
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Core\Entities\System\Location;
+use Chim\Lib\Logger;
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\MessageHandler\MessageHandler;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;

@@ -9,10 +9,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\DirectorScenePlanDAO;
-use Chevo\Core\Entities\Base\AbstractDirectorScenePlan;
+use Chim\Core\DbManager\Dao\DirectorScenePlanDAO;
+use Chim\Core\Entities\Base\AbstractDirectorScenePlan;
 
 class DirectorScenePlan extends AbstractDirectorScenePlan
 {

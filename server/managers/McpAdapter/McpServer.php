@@ -12,9 +12,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\McpAdapter;
+namespace Chim\Managers\McpAdapter;
 
-use Chevo\Lib\Logger;
+use Chim\Lib\Logger;
 use JsonException;
 use stdClass;
 use Throwable;

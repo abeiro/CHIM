@@ -49,7 +49,7 @@ requests and ignores late replies. Browser behavior is still an acceptance gate.
 
 ## Verification
 
-External controller artifacts: `artifacts/chevo-web-pronunciation-editor` in CHIM.
+External controller artifacts: `artifacts/chim-web-pronunciation-editor` in CHIM.
 
 - 18 simulated DOM groups cover initial bounded reads, all 48 built-ins, local
   filters, copy/edit/enable/remove, guarded independent saves and inheritance,

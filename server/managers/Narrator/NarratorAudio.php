@@ -3,13 +3,13 @@
 /** Keeps rendered narrator audio outside the public dialogue cache. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Managers\CharacterManager\NpcVoice;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Managers\CharacterManager\NpcVoice;
 use RuntimeException;
 
 final class NarratorAudio
@@ -85,6 +85,6 @@ final class NarratorAudio
 
     private static function directory(): string
     {
-        return sys_get_temp_dir() . '/chevo-narrator-' . hash('sha256', __DIR__);
+        return sys_get_temp_dir() . '/chim-narrator-' . hash('sha256', __DIR__);
     }
 }

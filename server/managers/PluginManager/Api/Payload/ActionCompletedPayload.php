@@ -5,7 +5,7 @@
  *
  * It runs only for the plugin that owns the action, inside the game's
  * result request. followUp() makes the acting NPC say one line about the
- * result, written from the instruction, as a plugin turn. chevo ignores
+ * result, written from the instruction, as a plugin turn. chim ignores
  * it unless the status is succeeded or failed, so a cancelled action stays silent.
  *
  * Since API 1.8 an action may report more than one result, for example a
@@ -14,7 +14,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Payload;
+namespace Chim\Managers\PluginManager\Api\Payload;
 
 use InvalidArgumentException;
 
@@ -25,7 +25,7 @@ final class ActionCompletedPayload
     public const MAX_WORDS = 60;
 
     /**
-     * @param string $requestId The id runAction() returned, or the one chevo gave an action chosen in dialogue.
+     * @param string $requestId The id runAction() returned, or the one chim gave an action chosen in dialogue.
      * @param string $action The wire name, for example GrantBlessing.
      * @param int|null $actorCharacterId The NPC that acted, when it is registered.
      * @param string $status One of STATUSES.

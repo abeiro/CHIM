@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Stt\Exception;
+namespace Chim\Drivers\Stt\Exception;
 
 class STTConfigurationException extends STTException
 {

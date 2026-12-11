@@ -8,8 +8,8 @@
  * revision. Leaving the page aborts any request still waiting.
  *
  * Same Request / Result layout and status words as the TTS, STT and ITT tests. Server and provider text is only ever
- * set as plain text. After Run test, API details (connector-workbench.js) show the JSON sent to chevo, chevo's status
- * and JSON answer, and, apart from that, the provider request and bounded answer chevo reports in its "diagnostic"
+ * set as plain text. After Run test, API details (connector-workbench.js) show the JSON sent to chim, chim's status
+ * and JSON answer, and, apart from that, the provider request and bounded answer chim reports in its "diagnostic"
  * member. The automatic availability check is not shown there.
  */
 window.ChimLlmConnectorTest = (() => {
@@ -76,7 +76,7 @@ window.ChimLlmConnectorTest = (() => {
         const request = async (url, signal, body) => {
             const response = await fetch(url, {
                 method:body ? 'POST' : 'GET', mode:'same-origin', credentials:'same-origin', cache:'no-store', redirect:'error',
-                headers:body ? {Accept:'application/json', 'Content-Type':'application/json', 'X-Chevo-Request':'connector-test'} : {Accept:'application/json'},
+                headers:body ? {Accept:'application/json', 'Content-Type':'application/json', 'X-Chim-Request':'connector-test'} : {Accept:'application/json'},
                 signal:AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(body ? 30000 : 15000)]),
                 ...(body ? {body:JSON.stringify(body)} : {}),
             });
@@ -96,9 +96,9 @@ window.ChimLlmConnectorTest = (() => {
                 exchange.omit = 'diagnostic';
                 const valid = isRecord(diagnostic) && ['request', 'response'].every((name) => diagnostic[name] == null || isRecord(diagnostic[name]));
                 if (valid) exchange.provider = {request:diagnostic.request ?? null, response:diagnostic.response ?? null};
-                else exchange.providerNote = 'chevo reported provider data in an unexpected shape, so it is not shown.';
+                else exchange.providerNote = 'chim reported provider data in an unexpected shape, so it is not shown.';
             } else if (status === 200 && body?.provider_tested === true) {
-                exchange.providerNote = 'chevo did not report the provider request or answer for this run.';
+                exchange.providerNote = 'chim did not report the provider request or answer for this run.';
             } else if (status === 200 || (status >= 400 && status < 500)) {
                 exchange.providerNote = 'Nothing was sent to the provider.';
             }

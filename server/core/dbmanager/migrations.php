@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 return [
     'migrations_paths' => [
-        'Chevo\Migrations' => __DIR__ . '/migrations',
+        'Chim\Migrations' => __DIR__ . '/migrations',
     ],
     'all_or_nothing' => true,
     'transactional' => true,

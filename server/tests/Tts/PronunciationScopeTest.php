@@ -5,11 +5,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Tts;
+namespace Chim\Tests\Tts;
 
-use Chevo\Core\Entities\System\PronunciationPreview;
-use Chevo\Lib\PronunciationDictionary;
-use Chevo\Lib\PronunciationScope;
+use Chim\Core\Entities\System\PronunciationPreview;
+use Chim\Lib\PronunciationDictionary;
+use Chim\Lib\PronunciationScope;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

@@ -6,9 +6,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\LocationManager;
+namespace Chim\Tests\LocationManager;
 
-use Chevo\Managers\LocationManager\LocationEditor;
+use Chim\Managers\LocationManager\LocationEditor;
 use PHPUnit\Framework\TestCase;
 
 final class LocationEditorAccessTest extends TestCase
@@ -30,7 +30,7 @@ final class LocationEditorAccessTest extends TestCase
     {
         $local = ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost:8081'];
         $page = $local + [
-            'HTTP_X_CHEVO_REQUEST' => LocationEditor::MARKER,
+            'HTTP_X_CHIM_REQUEST' => LocationEditor::MARKER,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ORIGIN' => 'http://localhost:8081',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',

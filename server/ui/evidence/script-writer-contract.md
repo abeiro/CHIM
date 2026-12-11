@@ -39,6 +39,6 @@ plan for script storage/schema/revisions, model route and generation validation,
 session/recipient binding, audio/action scheduling, cancellation, delivery and
 recovery. No shell runner or arbitrary action submission is added by this audit.
 
-External evidence: `chevo-web-script-writer-contract/source-results.json` and
+External evidence: `chim-web-script-writer-contract/source-results.json` and
 `loop-results.json`. Browser, provider, game and independent-review acceptance
 remain open. This evidence does not establish whole-port parity.

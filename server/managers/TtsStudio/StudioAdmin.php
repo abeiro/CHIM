@@ -16,33 +16,33 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\TtsStudio;
+namespace Chim\Managers\TtsStudio;
 
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Drivers\Tts\Drivers\CartesiaDriver;
-use Chevo\Drivers\Tts\Drivers\ChatterboxDriver;
-use Chevo\Drivers\Tts\Drivers\HiggsTtsDriver;
-use Chevo\Drivers\Tts\Drivers\InworldDriver;
-use Chevo\Drivers\Tts\Drivers\KokoroDriver;
-use Chevo\Drivers\Tts\Drivers\OmniVoiceDriver;
-use Chevo\Drivers\Tts\Drivers\PiperTtsDriver;
-use Chevo\Drivers\Tts\Drivers\PocketTtsDriver;
-use Chevo\Drivers\Tts\Drivers\XttsFastApiDriver;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Tts\Exception\TTSException;
-use Chevo\Drivers\Tts\Exception\TTSTimeoutException;
-use Chevo\Drivers\Tts\Http\CurlTtsTransport;
-use Chevo\Drivers\Tts\Http\TTSHttpTransportInterface;
-use Chevo\Drivers\Tts\Storage\AudioCache;
-use Chevo\Drivers\Tts\Storage\AudioCacheInterface;
-use Chevo\Drivers\Tts\Storage\VoiceSampleCache;
-use Chevo\Drivers\Tts\TTSDriverInterface;
-use Chevo\Drivers\Tts\TTSDriverSettings;
-use Chevo\Drivers\Tts\TTSRequest;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Lib\Logger;
-use Chevo\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Drivers\Tts\Drivers\CartesiaDriver;
+use Chim\Drivers\Tts\Drivers\ChatterboxDriver;
+use Chim\Drivers\Tts\Drivers\HiggsTtsDriver;
+use Chim\Drivers\Tts\Drivers\InworldDriver;
+use Chim\Drivers\Tts\Drivers\KokoroDriver;
+use Chim\Drivers\Tts\Drivers\OmniVoiceDriver;
+use Chim\Drivers\Tts\Drivers\PiperTtsDriver;
+use Chim\Drivers\Tts\Drivers\PocketTtsDriver;
+use Chim\Drivers\Tts\Drivers\XttsFastApiDriver;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Tts\Exception\TTSException;
+use Chim\Drivers\Tts\Exception\TTSTimeoutException;
+use Chim\Drivers\Tts\Http\CurlTtsTransport;
+use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
+use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\Storage\AudioCacheInterface;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\TTSDriverInterface;
+use Chim\Drivers\Tts\TTSDriverSettings;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Lib\Logger;
+use Chim\Lib\SharedKeyUnavailableException;
 use Closure;
 use DomainException;
 use InvalidArgumentException;
@@ -91,7 +91,7 @@ final class StudioAdmin
         $this->fallbacks = new StudioFallbackOverrides($state);
         $this->transport = $transport ?? new CurlTtsTransport();
         $this->exchange = new StudioExchange($this->transport);
-        $this->audioCache = $audioCache ?? new AudioCache(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'chevo-tts-studio');
+        $this->audioCache = $audioCache ?? new AudioCache(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'chim-tts-studio');
         $this->state = $state;
     }
 
@@ -1528,7 +1528,7 @@ final class StudioAdmin
      */
     private function multipart(array $fields, array $file): array
     {
-        $boundary = '----ChevoStudio' . bin2hex(random_bytes(8));
+        $boundary = '----ChimStudio' . bin2hex(random_bytes(8));
         $eol = "\r\n";
         $body = '';
         foreach ($fields as $name => $value) {

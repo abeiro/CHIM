@@ -3,10 +3,10 @@
 /** Serves the Control Panel's read-only totals for one UTC day or week. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\LlmRequestLog;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\LlmRequestLog;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
 
 /** Checks access and the requested calendar window before opening the database. */
 function handleCostBreakdownRead(string $method, array $key): void

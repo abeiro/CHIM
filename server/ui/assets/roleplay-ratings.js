@@ -4,9 +4,9 @@
     No answer is delivered to the game. */
 (() => {
     'use strict';
-    if (window.ChimEditorRedirecting || !window.ChevoRoleplayActivity) return;
+    if (window.ChimEditorRedirecting || !window.ChimRoleplayActivity) return;
     const root = document.querySelector('.roleplay-page');
-    const {api, escape, openDetail, signal} = window.ChevoRoleplayActivity;
+    const {api, escape, openDetail, signal} = window.ChimRoleplayActivity;
     const MARKER = 'reply-review';
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const score = value => Number.isInteger(value) && value >= 1 && value <= 5;
@@ -23,7 +23,7 @@
         try {
             response = await fetch(root.dataset.apiBase + path, {
                 method, cache:'no-store', signal, body:JSON.stringify(body),
-                headers:{'Content-Type':'application/json', Accept:'application/json', 'X-Chevo-Request':MARKER}
+                headers:{'Content-Type':'application/json', Accept:'application/json', 'X-Chim-Request':MARKER}
             });
             data = await response.json().catch(error => { if (signal.aborted) throw error; return null; });
         } catch (error) {
@@ -336,5 +336,5 @@
         } catch (error) { view.fail(error); }
     };
 
-    window.ChevoReplyRatings = {openCompare, openExplain, openInsight, openRate, openSummary, stars};
+    window.ChimReplyRatings = {openCompare, openExplain, openInsight, openRate, openSummary, stars};
 })();

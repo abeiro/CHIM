@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Lib;
+namespace Chim\Tests\Lib;
 
-use Chevo\Lib\PlayerName;
+use Chim\Lib\PlayerName;
 use PHPUnit\Framework\TestCase;
 
 final class PlayerNameTest extends TestCase

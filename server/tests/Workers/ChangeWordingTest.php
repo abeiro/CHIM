@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Workers;
+namespace Chim\Tests\Workers;
 
-use Chevo\Workers\DynamicBiography\ChangeWording;
+use Chim\Workers\DynamicBiography\ChangeWording;
 use PHPUnit\Framework\TestCase;
 
 final class ChangeWordingTest extends TestCase

@@ -6,9 +6,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\Dialogue;
+namespace Chim\Tests\Dialogue;
 
-use Chevo\Managers\CharacterManager\PlayerGhostwrite;
+use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

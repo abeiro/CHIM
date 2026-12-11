@@ -19,7 +19,7 @@ The parent MonoRepo/AGENTS.md applies. These instructions add the user's reposit
 
 ## Scope and existing gaps
 
-The supplied coding_standards.txt is retained verbatim in both ChimServer and CHIM_4. Keep their copies synchronized when the user changes the standards.
+The supplied coding standards are kept in both `client/coding_standards.txt` and `server/coding-standards.txt`. Keep both copies synchronized when the user changes the standards.
 
 Keep external/API-required identifiers and wire formats stable. The suggested folder layout is guidance, not an instruction to move files automatically. Avoid mass formatting or architectural rewrites during unrelated feature work. Address existing gaps in focused changes and report deviations explicitly; the user has already selected these standards for new work.
 

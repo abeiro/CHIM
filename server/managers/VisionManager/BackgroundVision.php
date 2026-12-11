@@ -13,13 +13,13 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\VisionManager;
+namespace Chim\Managers\VisionManager;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\VisionDescription;
-use Chevo\Managers\CharacterManager\NpcVision;
-use Chevo\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Managers\CharacterManager\NpcVision;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;

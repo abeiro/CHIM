@@ -14,8 +14,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\ContextManager\CombatBarkDialogue;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ContextManager\CombatBarkDialogue;
 
 if (($route ?? 'dialogue/request') !== 'dialogue/request' || ($privateCombatBark ?? true) !== true
     || strlen($body) > CombatBarkDialogue::MAX_BODY_BYTES) {

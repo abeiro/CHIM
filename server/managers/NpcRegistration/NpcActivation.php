@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\NpcRegistration;
+namespace Chim\Managers\NpcRegistration;
 
 enum NpcActivation: string
 {

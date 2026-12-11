@@ -5,10 +5,10 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Core\Entities\System;
+namespace Chim\Core\Entities\System;
 
-use Chevo\Core\DbManager\Dao\WorkerUnitDAO;
-use Chevo\Core\Entities\Base\AbstractWorkerUnit;
+use Chim\Core\DbManager\Dao\WorkerUnitDAO;
+use Chim\Core\Entities\Base\AbstractWorkerUnit;
 
 class WorkerUnit extends AbstractWorkerUnit
 {

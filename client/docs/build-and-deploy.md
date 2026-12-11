@@ -12,11 +12,11 @@ Use the vcpkg bundled with Visual Studio. An older standalone vcpkg that is not 
 
 ## Configure (once per build folder)
 
-Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib and nlohmann/json, and has vcpkg build spdlog, fmt and rapidcsv, so it takes a few minutes.
+Run these commands from `client/`. Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib and nlohmann/json, and has vcpkg build spdlog, fmt and rapidcsv, so it takes a few minutes.
 
 ```bat
 set VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg
-cmake -S . -B ..\build -G "Visual Studio 17 2022" -A x64 ^
+cmake -S . -B ..\..\build -G "Visual Studio 17 2022" -A x64 ^
   -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
   -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
 ```
@@ -24,18 +24,18 @@ cmake -S . -B ..\build -G "Visual Studio 17 2022" -A x64 ^
 ## Build
 
 ```bat
-cmake --build ..\build --config Release
+cmake --build ..\..\build --config Release
 ```
 
-Outputs `..\build\Release\chim.dll`. After code changes, only this command is needed; CMake re-runs the configure step by itself when `CMakeLists.txt` changes.
+Outputs `..\..\build\Release\chim.dll`. After code changes, only this command is needed; CMake re-runs the configure step by itself when `CMakeLists.txt` changes.
 
 ## Deploy
 
 ```bat
-cmake --build ..\build --config Release --target deploy
+cmake --build ..\..\build --config Release --target deploy
 ```
 
-This builds `chim.dll` if needed and fills `..\build\deploy` with the mod layout. The folder mirrors Skyrim's `Data` folder, as an MO2 mod does, so it has no `Data` folder of its own:
+This builds `chim.dll` if needed and fills `..\..\build\deploy` with the mod layout. The folder mirrors Skyrim's `Data` folder, as an MO2 mod does, so it has no `Data` folder of its own:
 
 ```
 CHIM.esp                    generated with the companion order records from the base CHIM.esp
@@ -68,7 +68,7 @@ A folder that is not cleared keeps its own `SKSE/Plugins/chim.ini`: when that fi
 
 ## Papyrus scripts
 
-Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `deploy` depends on, into `..\build\papyrus`. The deploy step copies the `.pex` files to `Scripts` and the sources to `Source/Scripts`. The compiler comes from the Creation Kit; these cache variables point at it and default to a Steam install:
+Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `deploy` depends on, into `..\..\build\papyrus`. The deploy step copies the `.pex` files to `Scripts` and the sources to `Source/Scripts`. The compiler comes from the Creation Kit; these cache variables point at it and default to a Steam install:
 
 | Variable | Default |
 | --- | --- |
@@ -82,8 +82,8 @@ Every `.psc` in `papyrus/Source` is compiled by the `papyrus` target, which `dep
 Before the compiler runs, the `papyrus` target checks the import folders in the order the compiler searches them. When the first `SKI_ConfigBase.psc` it finds is the SDK copy, or no folder has one, the build stops without compiling, lists each folder and what it holds, and prints the `CHIM_PAPYRUS_IMPORT_DIRS` value to use. When the default folders of the game install hold only the SDK copy, put the folder with the full sources first and keep the default folders after it, then build the target again:
 
 ```bat
-cmake -S . -B ..\build "-DCHIM_PAPYRUS_IMPORT_DIRS=<full sources folder>;<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts"
-cmake --build ..\build --config Release --target papyrus
+cmake -S . -B ..\..\build "-DCHIM_PAPYRUS_IMPORT_DIRS=<full sources folder>;<CHIM_SKYRIM_DIR>/Data/Scripts/Source;<CHIM_SKYRIM_DIR>/Data/Source/Scripts"
+cmake --build ..\..\build --config Release --target papyrus
 ```
 
 The check never reorders the folders, because that would also change where every other imported script comes from.

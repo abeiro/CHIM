@@ -5,7 +5,7 @@ contract: reused IDs are detected by **name** (not template), `reference_type` s
 the playthrough ID is the one SaveState already keeps. It extends the ReferenceResolver and
 NpcRegistration contracts.
 
-Implemented on 2026-11-05 on both sides. The server contract is CHEVO's
+Implemented on 2026-11-05 on both sides. The server contract is CHIM's
 `managers/NpcRegistration/README.md` ("Runtime (`FF`) actors"). The server database holds a single
 playthrough, so an `FF` actor is identified by its rid alone (stored in `core_npc_actor` with an
 empty plugin) and `playthrough_id` is not needed.

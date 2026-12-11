@@ -3,10 +3,10 @@
 /** Reads server-authored relationship provenance frozen into a published NPC message. */
 declare(strict_types=1);
 
-namespace Chevo\Workers\Relationships;
+namespace Chim\Workers\Relationships;
 
-use Chevo\Core\Entities\Relationships\RelationshipLoadRequest;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipLoadRequest;
+use Chim\Core\Entities\Relationships\RelationshipPair;
 use InvalidArgumentException;
 
 final readonly class RelationshipPublishedOrigin

@@ -84,6 +84,6 @@ plugin hook and before the generic edit route:
 | `DELETE /api/v1/edit/trigger-rules/{id}` | deletes the rule and its fires: `204`, `404 unknown_rule` |
 
 A bad rule is `400` with a message the editor shows. Changes need local access
-(`403 forbidden`) and the `X-Chevo-Request: trigger-rules-edit` marker
+(`403 forbidden`) and the `X-Chim-Request: trigger-rules-edit` marker
 (`403 invalid_origin`), as on the Factions editor. The UI page is
 Configuration → World & Behavior → Triggers (`ui/templates/triggers.twig`).

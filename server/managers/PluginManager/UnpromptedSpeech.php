@@ -18,12 +18,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\UnpromptedDecisionPayload;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\UnpromptedDecisionPayload;
 
 final class UnpromptedSpeech
 {

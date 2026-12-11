@@ -17,11 +17,11 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\CharacterManager\ConditionObservation;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\WorldManager\LocationObservation;
+use Chim\Managers\CharacterManager\ConditionObservation;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\WorldManager\LocationObservation;
 use InvalidArgumentException;
 use JsonException;
 use stdClass;

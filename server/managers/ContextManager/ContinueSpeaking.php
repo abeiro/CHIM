@@ -15,9 +15,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Lib\PlayerName;
+use Chim\Lib\PlayerName;
 use InvalidArgumentException;
 
 final class ContinueSpeaking

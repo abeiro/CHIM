@@ -4,21 +4,21 @@
  * Checks the playthrough-copy routes of /api/v1/edit/playthrough-copies, apart from HTTP.
  *
  * Every method, including GET, must be machine-local and carry same-origin JSON
- * with X-Chevo-Request: playthrough-copies. The client names a playthrough and a
+ * with X-Chim-Request: playthrough-copies. The client names a playthrough and a
  * short label, or the ids of copies to clean up. The runtime document stays on
  * the server. Cleanup moves named archives, including a copy of the active
  * playthrough, and does not delete that playthrough.
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PlaythroughCopies;
+namespace Chim\Managers\PlaythroughCopies;
 
-use Chevo\Core\DbManager\Dao\PlaythroughCopyDAO;
-use Chevo\Lib\LocalAccess;
-use Chevo\Managers\PluginManager\Api\Hooks;
-use Chevo\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
-use Chevo\Managers\PluginManager\PluginHost;
-use Chevo\Lib\SameOriginRequest;
+use Chim\Core\DbManager\Dao\PlaythroughCopyDAO;
+use Chim\Lib\LocalAccess;
+use Chim\Managers\PluginManager\Api\Hooks;
+use Chim\Managers\PluginManager\Api\Payload\PlaythroughCopiedEvent;
+use Chim\Managers\PluginManager\PluginHost;
+use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 use LogicException;
 

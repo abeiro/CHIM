@@ -52,7 +52,7 @@ These are separate from profile-version History; see
 
 ## Filter verification
 
-External controller evidence: `artifacts/chevo-web-npc-list-filters` in CHIM.
+External controller evidence: `artifacts/chim-web-npc-list-filters` in CHIM.
 
 - Seven full-`app.js` DOM scenarios cover combinations, exact request predicates,
   totals/empty results, bookmarked second pages, Previous/Next, card/Create
@@ -93,7 +93,7 @@ Duplicate requests are suppressed; replies for a replaced page are ignored.
 One removed-last-page reposition is allowed. No profile catalog is read merely
 to render, search or page NPCs while the chooser remains closed.
 
-External evidence: `artifacts/chevo-web-npc-profile-filter` in CHIM.
+External evidence: `artifacts/chim-web-npc-profile-filter` in CHIM.
 Thirteen full-app DOM scenarios pass, including the previous seven flag cases,
 all 701 profile choices, off-page selection, nullable labels, lazy reads,
 later-page choice, profile/flag/search navigation, malformed links, incomplete
@@ -124,7 +124,7 @@ List/card/Create URLs preserve it for reload and Cancel. The chosen button regai
 focus after its own render; superseded responses cannot repaint or steal focus.
 Actual browser Back/keyboard/layout acceptance remains open.
 
-External evidence: `artifacts/chevo-web-npc-alphabet` in CHIM.
+External evidence: `artifacts/chim-web-npc-alphabet` in CHIM.
 
 - 49 PostgreSQL/SQLite checks over 10009 fixture NPCs cover every letter,
   mixed case, exact leading character, All with non-letter/non-Latin names,
@@ -171,7 +171,7 @@ change any profile. Decimal update times remain database values for sorting;
 the browser never rounds them or reorders the returned page. No schema, writer,
 registration, worker, provider or native-game changes.
 
-Controller evidence: `artifacts/chevo-web-npc-donor-order` in CHIM.
+Controller evidence: `artifacts/chim-web-npc-donor-order` in CHIM.
 Twenty-one PostgreSQL/SQLite checks compare all 10010 identities across 51 pages
 to the complete native-column donor order, including duplicate names, exact-case
 literal-name preference, numeric favorite priority, null/zero ties and adjacent

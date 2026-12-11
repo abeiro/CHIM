@@ -3,8 +3,8 @@
 /** Reads or sets the installation's MCP access from a local administrator shell. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\McpAdapter\McpPolicy;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\McpAdapter\McpPolicy;
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

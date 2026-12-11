@@ -5,16 +5,16 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager\Api\Core;
+namespace Chim\Managers\PluginManager\Api\Core;
 
-use Chevo\Core\DbManager\Dao\RelationshipCheckpointDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\Relationships\RelationshipPair;
-use Chevo\Core\Entities\Relationships\RelationshipProposal;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Core\Entities\System\RelationshipConfig;
-use Chevo\Core\Entities\System\RelationshipSession;
-use Chevo\Lib\Logger;
+use Chim\Core\DbManager\Dao\RelationshipCheckpointDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\Relationships\RelationshipPair;
+use Chim\Core\Entities\Relationships\RelationshipProposal;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Core\Entities\System\RelationshipConfig;
+use Chim\Core\Entities\System\RelationshipSession;
+use Chim\Lib\Logger;
 use InvalidArgumentException;
 
 final class RelationshipWriter

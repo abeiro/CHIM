@@ -21,12 +21,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\ContextManager;
+namespace Chim\Managers\ContextManager;
 
-use Chevo\Managers\CharacterManager\SkillObservation;
-use Chevo\Managers\PromptManager\PromptContextSelection;
-use Chevo\Managers\PromptManager\PromptManager;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\PromptManager\PromptContextSelection;
+use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 
 final class DialogueTargetEquipment {
     public const FIELD = 'dialogue_target_equipment';

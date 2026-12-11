@@ -28,9 +28,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\OghmaManager;
+namespace Chim\Managers\OghmaManager;
 
-use Chevo\Core\Entities\System\OghmaValues;
+use Chim\Core\Entities\System\OghmaValues;
 
 final class OghmaRules
 {

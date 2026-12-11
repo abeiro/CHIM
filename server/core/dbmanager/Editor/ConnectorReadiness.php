@@ -3,22 +3,22 @@
 /** Reports saved connector configuration without requesting text, speech or images. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
-use Chevo\Core\Entities\System\ApiBadge;
-use Chevo\Core\Entities\System\ApiKeyPolicy;
-use Chevo\Core\Entities\System\LlmConnector;
-use Chevo\Lib\SharedKeyUnavailableException;
-use Chevo\Core\Entities\System\TtsConnector;
-use Chevo\Core\Entities\System\SttConnector;
-use Chevo\Core\Entities\System\IttConnector;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Exception\DriverConfigurationException;
-use Chevo\Drivers\Tts\TTSWrapper;
-use Chevo\Drivers\Tts\Exception\TTSConfigurationException;
-use Chevo\Drivers\Stt\STTWrapper;
-use Chevo\Drivers\Stt\Exception\STTConfigurationException;
-use Chevo\Drivers\Itt\SceneDescription;
+use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\ApiKeyPolicy;
+use Chim\Core\Entities\System\LlmConnector;
+use Chim\Lib\SharedKeyUnavailableException;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Core\Entities\System\SttConnector;
+use Chim\Core\Entities\System\IttConnector;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Exception\DriverConfigurationException;
+use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Drivers\Tts\Exception\TTSConfigurationException;
+use Chim\Drivers\Stt\STTWrapper;
+use Chim\Drivers\Stt\Exception\STTConfigurationException;
+use Chim\Drivers\Itt\SceneDescription;
 use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 

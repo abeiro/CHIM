@@ -10,15 +10,15 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\CharacterManager;
+namespace Chim\Managers\CharacterManager;
 
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Lib\Logger;
-use Chevo\Lib\PronunciationDictionary;
-use Chevo\Lib\PronunciationScope;
-use Chevo\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chevo\Managers\ReferenceResolver\ReferenceResolution;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Npc;
+use Chim\Lib\Logger;
+use Chim\Lib\PronunciationDictionary;
+use Chim\Lib\PronunciationScope;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\ReferenceResolution;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Throwable;
 
 final class PronunciationSpeaker

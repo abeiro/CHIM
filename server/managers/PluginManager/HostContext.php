@@ -5,20 +5,20 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\PluginManager;
+namespace Chim\Managers\PluginManager;
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\PluginData;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Managers\PluginManager\Api\Core\CoreService;
-use Chevo\Managers\PluginManager\Api\PluginContext;
-use Chevo\Managers\PluginManager\Api\PluginDatabase;
-use Chevo\Managers\PluginManager\Api\PluginStore;
-use Chevo\Managers\PluginManager\Api\GameService;
-use Chevo\Managers\PluginManager\Api\LlmService;
-use Chevo\Managers\PluginManager\Api\TtsService;
-use Chevo\Workers\Supervisor\WorkerWake;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\PluginData;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\Api\Core\CoreService;
+use Chim\Managers\PluginManager\Api\PluginContext;
+use Chim\Managers\PluginManager\Api\PluginDatabase;
+use Chim\Managers\PluginManager\Api\PluginStore;
+use Chim\Managers\PluginManager\Api\GameService;
+use Chim\Managers\PluginManager\Api\LlmService;
+use Chim\Managers\PluginManager\Api\TtsService;
+use Chim\Workers\Supervisor\WorkerWake;
 use Closure;
 use InvalidArgumentException;
 
@@ -179,7 +179,7 @@ final class HostContext implements PluginContext
     }
 
     /**
-     * Returns the helpers that read and write chevo's own data.
+     * Returns the helpers that read and write chim's own data.
      */
     public function core(): CoreService
     {

@@ -1,7 +1,7 @@
 # Layout and plugin.json
 
 What the mod holds, what the plugin folder holds, and every field of `plugin.json`. The
-machine-readable form is [plugin.schema.json](plugin.schema.json). chevo's manifest reader is the final
+machine-readable form is [plugin.schema.json](plugin.schema.json). chim's manifest reader is the final
 judge: `pack` runs it.
 
 ## The mod
@@ -31,7 +31,7 @@ my-mod/
   web/               the plugin's page and its files, served at /ui/plugin/<id>/web/
   assets/            images and content files, served read-only at /ui/plugin/<id>/assets/
   vendor/            optional Composer packages, mapped in "autoload"
-  README.md          optional; chevo's admin API returns it
+  README.md          optional; chim's admin API returns it
 ```
 
 - Any other file or folder is allowed and uploaded with the rest. PHP may read it through `__DIR__`.
@@ -93,7 +93,7 @@ view is where the user sees it. A patch for someone else's plugin should be its 
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/docs/plugins/plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "id": "my-mod",
   "name": "My Mod",
   "version": "1.0.0",
@@ -116,7 +116,7 @@ General rules:
 
 | Field | Required | Rule |
 |---|---|---|
-| `$schema` | no | Ignored by chevo. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
+| `$schema` | no | Ignored by chim. Lets editors find the schema ([author-kit.md](author-kit.md#schema-in-your-editor)). |
 | `id` | yes | Lowercase letters and digits in words joined by single hyphens, starting with a letter, at most 64 characters. Equals the folder name. `skse`, `sync`, `upload`, `scan`, `catalog` and `releases` are reserved. |
 | `name` | yes | 1 to 100 characters. Shown on Server Plugins and in HUD lines. |
 | `version` | yes | SemVer, such as `1.2.0`. |
@@ -128,7 +128,7 @@ General rules:
 | `api` | yes | A version range of plugin API versions, such as `^2.0`. |
 | `php` | no | A version range of the server's PHP version. |
 | `entry` | yes | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. |
-| `autoload` | yes | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chevo\` is reserved. Folders must exist in the plugin. |
+| `autoload` | yes | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
 | `hooks` | no | Every hook the entry class uses ([server-api.md](server-api.md#hooks)). |
 | `requires`, `suggests`, `conflicts` | no | [Below](#requires-suggests-and-conflicts). |
 | `settings` | no | [Below](#settings). |
@@ -158,7 +158,7 @@ with `||`.
 List every hook the entry class registers, and only those:
 
 - A hook the code uses but the manifest leaves out stops the plugin when it loads.
-- A hook listed but never used makes chevo prepare its value for nothing. `pack` and `link` warn.
+- A hook listed but never used makes chim prepare its value for nothing. `pack` and `link` warn.
 - `promptSection()` and `action()` use `dialogue.context.sections`.
 
 ### requires, suggests and conflicts
@@ -186,7 +186,7 @@ Each key is a setting name, lowercase snake_case, at most 64 characters.
 | `label`, `description` | Shown in the settings form. |
 | `options` | For `enum`: the allowed values. |
 
-Users change settings on the plugin's page, in chevo's settings form
+Users change settings on the plugin's page, in chim's settings form
 ([server-api.md](server-api.md#pages)). PHP reads them with `$context->setting($name)`. The game reads
 them with `CHIM_API.GetPluginSetting`.
 
@@ -219,7 +219,7 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | `visible_to_npcs` | Default `true`. |
 | `lifetime_hours` | Above 0, at most 744. |
 
-chevo adds a boolean setting `include_<name>` (on by default) for each type: the user's switch for
+chim adds a boolean setting `include_<name>` (on by default) for each type: the user's switch for
 showing it in prompts. Declare it yourself only to change its label; it must stay a boolean.
 
 ### actions
@@ -266,13 +266,13 @@ The plugin's one page. Server Plugins opens it with **Open**.
 | `title` | Required, 1 to 60 characters. |
 | `url` | A file or folder in `web/`, such as `web/index.php`. Default `web/` (its index file). |
 | `icon` | One emoji. Default 🧩. |
-| `frame` | `shell` (default): inside chevo's page shell, under its page head. `none`: your page is the whole document. |
+| `frame` | `shell` (default): inside chim's page shell, under its page head. `none`: your page is the whole document. |
 
 How to write the page: [server-api.md](server-api.md#pages).
 
 ### content
 
-Data files under `assets/` that chevo uses while the plugin is enabled. No PHP needed.
+Data files under `assets/` that chim uses while the plugin is enabled. No PHP needed.
 
 ```json
 "content": {"lore": "assets/lore.json", "bios": "assets/bios.json"}

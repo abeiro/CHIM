@@ -5,33 +5,33 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Tests\BglManager;
+namespace Chim\Tests\BglManager;
 
-use Chevo\Core\Entities\System\BglHistory;
-use Chevo\Core\Entities\System\BglMerchant;
-use Chevo\Core\Entities\System\BglLedger;
-use Chevo\Core\Entities\System\BglRun;
-use Chevo\Core\Entities\System\BglPosition;
-use Chevo\Core\Entities\System\BglTask;
-use Chevo\Core\Entities\System\ContextEvent;
-use Chevo\Core\Entities\System\Npc;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\BglManager\BglConversation;
-use Chevo\Managers\BglManager\BglDrive;
-use Chevo\Managers\BglManager\BglNeeds;
-use Chevo\Managers\BglManager\BglEconomy;
-use Chevo\Managers\BglManager\BglMerchants;
-use Chevo\Managers\BglManager\BglGameState;
-use Chevo\Managers\BglManager\BglManager;
-use Chevo\Managers\BglManager\BglPositionResolver;
-use Chevo\Managers\GameRpc\GameCallFailedException;
-use Chevo\Managers\GameRpc\GameTimeoutException;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Tests\Workers\Support\FakeTextCompletion;
-use Chevo\Tests\Workers\Support\WorkerDatabase;
-use Chevo\Workers\BglLife\BglLifeWorker;
-use Chevo\Workers\BglTrack\BglTrackWorker;
-use Chevo\Workers\WorkerLimits;
+use Chim\Core\Entities\System\BglHistory;
+use Chim\Core\Entities\System\BglMerchant;
+use Chim\Core\Entities\System\BglLedger;
+use Chim\Core\Entities\System\BglRun;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\BglTask;
+use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\BglManager\BglConversation;
+use Chim\Managers\BglManager\BglDrive;
+use Chim\Managers\BglManager\BglNeeds;
+use Chim\Managers\BglManager\BglEconomy;
+use Chim\Managers\BglManager\BglMerchants;
+use Chim\Managers\BglManager\BglGameState;
+use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\GameRpc\GameCallFailedException;
+use Chim\Managers\GameRpc\GameTimeoutException;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Tests\Workers\Support\FakeTextCompletion;
+use Chim\Tests\Workers\Support\WorkerDatabase;
+use Chim\Workers\BglLife\BglLifeWorker;
+use Chim\Workers\BglTrack\BglTrackWorker;
+use Chim\Workers\WorkerLimits;
 use Closure;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
@@ -1318,9 +1318,9 @@ final class BglDriveTest extends TestCase
 
     public function testReturnHomeResolverRejectsModelSuppliedDestinations(): void
     {
-        $action = \Chevo\Managers\ActionsManager\ReturnBackHomeAction::ACTION;
+        $action = \Chim\Managers\ActionsManager\ReturnBackHomeAction::ACTION;
         $offered = [$action => ['name' => $action]];
-        $resolve = static fn (array $answer): array => \Chevo\Managers\ActionsManager\ActionResolver::fieldsFor($answer, $offered, [], []);
+        $resolve = static fn (array $answer): array => \Chim\Managers\ActionsManager\ActionResolver::fieldsFor($answer, $offered, [], []);
         self::assertSame(['action' => $action], $resolve(['action' => $action, 'target' => '']));
         self::assertSame(['action' => ''], $resolve(['action' => $action, 'target' => 'Whiterun']));
         self::assertSame(['action' => ''], $resolve(['action' => $action, 'fee' => 0]));
@@ -1351,20 +1351,20 @@ final class BglDriveTest extends TestCase
     public function testReturnHomeDialogueRequiresActorConsentAndKnownHome(): void
     {
         $lydia = $this->npcs['Lydia'];
-        $isAvailable = static fn (?int $place): bool => \Chevo\Managers\ActionsManager\ReturnBackHomeAction::available(self::PLAYTHROUGH, $lydia, $place);
+        $isAvailable = static fn (?int $place): bool => \Chim\Managers\ActionsManager\ReturnBackHomeAction::available(self::PLAYTHROUGH, $lydia, $place);
         $this->setNpc($lydia, ['bgl.home' => 'Whiterun']);
-        \Chevo\Core\DbManager\Database::getEntityManager()->clear();
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertFalse($isAvailable(self::RIVERWOOD));
         $this->setNpc($lydia, ['bgl.dialogue_return_home' => true]);
-        \Chevo\Core\DbManager\Database::getEntityManager()->clear();
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertTrue($isAvailable(self::RIVERWOOD));
         self::assertFalse($isAvailable(self::DRAGONSREACH));
         self::assertFalse($isAvailable(null));
         $this->setNpc($lydia, ['bgl.control' => 'observe']);
-        \Chevo\Core\DbManager\Database::getEntityManager()->clear();
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertFalse($isAvailable(self::RIVERWOOD));
         $this->setNpc($lydia, ['bgl.control' => 'drive', 'bgl.enabled' => false]);
-        \Chevo\Core\DbManager\Database::getEntityManager()->clear();
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
         self::assertFalse($isAvailable(self::RIVERWOOD));
     }
 
@@ -1374,7 +1374,7 @@ final class BglDriveTest extends TestCase
         $now = 10000000;
         $row = ['playthrough_id' => self::PLAYTHROUGH, 'character_id' => $lydia, 'gamets' => $now,
             'action' => 'travel', 'args' => ['return_home' => true], 'reason' => null, 'status' => BglHistory::PROPOSED];
-        $holding = static fn (int $at): bool => \Chevo\Managers\ActionsManager\ReturnBackHomeAction::coolingDown(self::PLAYTHROUGH, $lydia, $at);
+        $holding = static fn (int $at): bool => \Chim\Managers\ActionsManager\ReturnBackHomeAction::coolingDown(self::PLAYTHROUGH, $lydia, $at);
         BglHistory::insert($row);
         self::assertFalse($holding($now));
         $row['args']['dialogue'] = ['request_id' => 'original'];
@@ -1393,7 +1393,7 @@ final class BglDriveTest extends TestCase
             ['message_id' => $id, 'reason' => $reason, 'speech_confirmation' => 'confirmed', 'playback_session_id' => 'original-load'],
             $request, $chain, new DateTimeImmutable()
         );
-        $played = static fn (int $id): string => \Chevo\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $request, $chain, $id, 'original-load');
+        $played = static fn (int $id): string => \Chim\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $request, $chain, $id, 'original-load');
         $create(9901, 'pending', 'played');
         $create(9902, 'spoken', 'interrupted');
         $create(9903, 'cancelled', 'skipped');
@@ -1402,8 +1402,8 @@ final class BglDriveTest extends TestCase
         self::assertSame('cancelled', $played(9902));
         self::assertSame('cancelled', $played(9903));
         self::assertSame('played', $played(9904));
-        self::assertSame('pending', \Chevo\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $chain, $request, 9904, 'original-load'));
-        self::assertSame('cancelled', \Chevo\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $request, $chain, 9904, 'different-load'));
+        self::assertSame('pending', \Chim\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $chain, $request, 9904, 'original-load'));
+        self::assertSame('cancelled', \Chim\Core\DbManager\Dao\ContextEventDAO::dialoguePlayback(self::PLAYTHROUGH, $request, $chain, 9904, 'different-load'));
     }
 
     /**

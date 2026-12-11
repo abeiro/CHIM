@@ -3,15 +3,15 @@
 /** Produces one private narrator reply from an exact branch and authored definition. */
 declare(strict_types=1);
 
-namespace Chevo\Managers\Narrator;
+namespace Chim\Managers\Narrator;
 
-use Chevo\Managers\PromptManager\PromptWording;
-use Chevo\Drivers\Llm\LLMRequest;
-use Chevo\Drivers\Llm\LLMWrapper;
-use Chevo\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
-use Chevo\Managers\CharacterManager\NpcDialogueModel;
-use Chevo\Managers\ContextManager\SmartWaitScene;
-use Chevo\Managers\PluginManager\DialogueTurnHooks;
+use Chim\Managers\PromptManager\PromptWording;
+use Chim\Drivers\Llm\LLMRequest;
+use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
+use Chim\Managers\ContextManager\SmartWaitScene;
+use Chim\Managers\PluginManager\DialogueTurnHooks;
 use RuntimeException;
 
 final class NarratorReply

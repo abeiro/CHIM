@@ -38,8 +38,8 @@
  */
 declare(strict_types=1);
 
-use Chevo\Lib\RequestBody;
-use Chevo\Managers\Narrator\LocalNarrationBroker;
+use Chim\Lib\RequestBody;
+use Chim\Managers\Narrator\LocalNarrationBroker;
 
 $answer = static function (int $status, array $body): void {
     http_response_code($status);
@@ -59,7 +59,7 @@ $actions = [
     'status' => ['operation'],
     'close' => [],
 ];
-$cookie = 'chevo_narration';
+$cookie = 'chim_narration';
 $headers = [];
 foreach ($_SERVER as $name => $value) {
     if (is_string($name) && str_starts_with($name, 'HTTP_') && is_string($value)) {

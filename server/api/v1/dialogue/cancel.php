@@ -9,20 +9,20 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Dao\NpcGreetingDAO;
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\DialogueRequest;
-use Chevo\Core\Entities\System\DirectorScenePlan;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Managers\BookManager\CompanionReading;
-use Chevo\Managers\ContextManager\CombatBarkDialogue;
-use Chevo\Managers\ContextManager\ContextManager;
-use Chevo\Managers\ContextManager\NpcGreetingDialogue;
-use Chevo\Managers\ContextManager\DialogueCancelHandler;
-use Chevo\Managers\ContextManager\DialogueCancelResult;
-use Chevo\Managers\MessageHandler\MessageHandler;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
+use Chim\Core\DbManager\Dao\NpcGreetingDAO;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\DialogueRequest;
+use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\BookManager\CompanionReading;
+use Chim\Managers\ContextManager\CombatBarkDialogue;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\DialogueCancelHandler;
+use Chim\Managers\ContextManager\DialogueCancelResult;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -33,7 +33,7 @@ try {
     }
     $input = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
     // Every later application log line of this request carries the game's request ID.
-    \Chevo\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
+    \Chim\Lib\Logger::setRequestId(is_array($input) && is_string($input['request_id'] ?? null) ? $input['request_id'] : null);
     $cancel = DialogueCancelHandler::validate($input);
     // A greeting cancel names one chain and the ready session. Any other value of its flag, or another only-flag, is refused.
     if (array_key_exists(NpcGreetingDialogue::CANCEL_FLAG, $input)) {

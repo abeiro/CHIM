@@ -27,9 +27,9 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\InteractManager;
+namespace Chim\Managers\InteractManager;
 
-use Chevo\Lib\Logger;
+use Chim\Lib\Logger;
 
 final class InteractPlugins
 {

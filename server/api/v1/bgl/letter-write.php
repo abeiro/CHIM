@@ -12,7 +12,7 @@
  *
  * api/index.php requires this script before the plugin host is built, so no plugin sees the letter.
  * The query, the method, the same-origin marker and the body size are refused before the database is
- * opened. Requires local access and X-Chevo-Request: bgl-letter-write from a page of this server.
+ * opened. Requires local access and X-Chim-Request: bgl-letter-write from a page of this server.
  *
  *   201  {"type": "bgl.letter.written", "playthrough_id", "character_id", "letter_id", "title", "fee", "delay_hours"}
  *   400  a query string, a malformed body, an empty or too long letter, or a bad in_reply_to
@@ -24,15 +24,15 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\LocalAccess;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BglManager\BglLetters;
-use Chevo\Workers\BglLetters\BglLettersWorker;
-use Chevo\Workers\Supervisor\WorkerWake;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\LocalAccess;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglLetters;
+use Chim\Workers\BglLetters\BglLettersWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 

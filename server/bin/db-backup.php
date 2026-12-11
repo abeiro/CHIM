@@ -8,17 +8,17 @@
  * Run it as the web server account so the files belong to the same owner as the ones the page makes.
  * --scheduled marks the backup as scheduled and then keeps only the newest "database_backup_keep_scheduled"
  * (config/config.inc.php, default 7) scheduled backups. Manual backups are never deleted. Older backups are pruned only
- * after the new one is verified. --pre-restore is the safety backup bin/chevo-dbadmin makes before a restore; only
+ * after the new one is verified. --pre-restore is the safety backup bin/chim-dbadmin makes before a restore; only
  * the newest "database_backup_keep_safety" (default 5) of those are kept. Prints the result as JSON; exits 0 on
- * success, 2 when another backup is running and 1 on any other failure. See examples/services/chevo-db-backup.cron.
+ * success, 2 when another backup is running and 1 on any other failure. See examples/services/chim-db-backup.cron.
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Lib\Logger;
-use Chevo\Managers\DatabaseBackups\BackupBusy;
-use Chevo\Managers\DatabaseBackups\BackupRunner;
-use Chevo\Managers\DatabaseBackups\BackupStore;
+use Chim\Core\DbManager\Database;
+use Chim\Lib\Logger;
+use Chim\Managers\DatabaseBackups\BackupBusy;
+use Chim\Managers\DatabaseBackups\BackupRunner;
+use Chim\Managers\DatabaseBackups\BackupStore;
 
 require __DIR__ . '/../vendor/autoload.php';
 

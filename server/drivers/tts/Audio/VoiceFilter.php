@@ -20,12 +20,12 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Drivers\Tts\Audio;
+namespace Chim\Drivers\Tts\Audio;
 
-use Chevo\Drivers\Tts\Exception\TTSFileException;
-use Chevo\Drivers\Tts\Storage\AudioCacheInterface;
-use Chevo\Drivers\Tts\TTSJobState;
-use Chevo\Drivers\Tts\TTSProcessResult;
+use Chim\Drivers\Tts\Exception\TTSFileException;
+use Chim\Drivers\Tts\Storage\AudioCacheInterface;
+use Chim\Drivers\Tts\TTSJobState;
+use Chim\Drivers\Tts\TTSProcessResult;
 use InvalidArgumentException;
 use UnexpectedValueException;
 

@@ -17,14 +17,14 @@
  */
 declare(strict_types=1);
 
-namespace Chevo\Managers\FactionManager;
+namespace Chim\Managers\FactionManager;
 
-use Chevo\Core\Entities\System\Faction;
-use Chevo\Core\Entities\System\Location;
-use Chevo\Managers\LocationManager\LocationManager;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
-use Chevo\Managers\ReferenceResolver\RuntimeId;
-use Chevo\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Core\Entities\System\Faction;
+use Chim\Core\Entities\System\Location;
+use Chim\Managers\LocationManager\LocationManager;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use DateTimeImmutable;
 use InvalidArgumentException;
 

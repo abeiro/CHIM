@@ -62,7 +62,7 @@ still count in the connector-deletion guards.
 
 ## Verification and limits
 
-Controller artifacts: `artifacts/chevo-web-settings-native-crosswalk/` outside Git.
+Controller artifacts: `artifacts/chim-web-settings-native-crosswalk/` outside Git.
 
 - 99 exact legacy-name checks plus 52 canonical positive controls; 52 native
   definitions and the 16-field profile description generated without application

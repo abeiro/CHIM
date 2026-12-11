@@ -3,9 +3,9 @@
 /** Runs one explicit NPC schedule tick for an authorized integration check. */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Managers\GameRpc\ScheduleBroker;
-use Chevo\Managers\ScheduleManager\ScheduleWorker;
+use Chim\Core\DbManager\Database;
+use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\ScheduleManager\ScheduleWorker;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);

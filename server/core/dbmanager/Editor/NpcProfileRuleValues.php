@@ -3,10 +3,10 @@
 /** Validates the fields and combined matchers of an automatic NPC profile rule. */
 declare(strict_types=1);
 
-namespace Chevo\Core\DbManager\Editor;
+namespace Chim\Core\DbManager\Editor;
 
-use Chevo\Core\DbManager\Dao\NpcProfileRuleDAO;
-use Chevo\Managers\ReferenceResolver\LoadOrderSynchronizer;
+use Chim\Core\DbManager\Dao\NpcProfileRuleDAO;
+use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 
@@ -94,7 +94,7 @@ final class NpcProfileRuleValues
     public static function checkCreateCapacity(Connection $connection): void
     {
         if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
-            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chevo.npc-profile-rule'), 0)");
+            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtext('chim.npc-profile-rule'), 0)");
         }
         if ((int) $connection->fetchOne('SELECT COUNT(*) FROM core_npc_profile_rule') >= NpcProfileRuleDAO::MAX_RULES) {
             throw EditError::conflict('The limit is ' . NpcProfileRuleDAO::MAX_RULES . ' NPC profile rules. Delete a rule before adding another.');

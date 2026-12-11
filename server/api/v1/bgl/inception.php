@@ -9,7 +9,7 @@
  * and its action (when its economy or drive mode offers one) follow it.
  *
  * Answered only for a page of this server (SameOriginRequest,
- * X-Chevo-Request: bgl-inception), so another web site cannot plant thoughts.
+ * X-Chim-Request: bgl-inception), so another web site cannot plant thoughts.
  * Like Run now it needs no login: a run costs at most one LLM call, within
  * bgl.budget.calls_per_hour.
  *
@@ -21,12 +21,12 @@
  */
 declare(strict_types=1);
 
-use Chevo\Core\DbManager\Database;
-use Chevo\Core\Entities\System\Playthrough;
-use Chevo\Lib\Logger;
-use Chevo\Lib\RequestBody;
-use Chevo\Lib\SameOriginRequest;
-use Chevo\Managers\BglManager\BglManager;
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\BglManager\BglManager;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
