@@ -1,6 +1,7 @@
 // AI quest NPCs, items and letters. See QuestAssets.h.
 
 #include "features/quests/QuestAssets.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/Uuid.h"
 #include "features/bgl/BglLetterNotes.h"
@@ -266,7 +267,7 @@ namespace chim {
         const auto plugin = textField(argAsset, "plugin", MAX_PLUGIN_BYTES, false, false);
         const auto formId = formIdField(argAsset);
         auto*      data = RE::TESDataHandler::GetSingleton();
-        auto*      form = data && plugin && formId != 0 ? data->LookupForm(formId, *plugin) : nullptr;
+        auto*      form = data && plugin && formId != 0 ? PluginForms::lookup(*data, formId, *plugin) : nullptr;
         if (asset.id.empty() || !step || !form) {
             return std::nullopt;
         }

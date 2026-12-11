@@ -1,6 +1,7 @@
 // Object binding and eligibility for private narrator entries. See NarratorObject.h.
 
 #include "features/narrator/NarratorObject.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/Crosshair.h"
 
 #include "features/references/ReferenceResolver.h"
@@ -52,10 +53,10 @@ namespace chim {
             if (refPlugin->is_null()) {
                 form = ReferenceResolver::isRuntimeForm(*refId) ? RE::TESForm::LookupByID(*refId) : nullptr;
             } else if ((*refId >> 24) == 0) {
-                form = data->LookupForm(*refId, refPlugin->get_ref<const std::string&>());
+                form = PluginForms::lookup(*data, *refId, refPlugin->get_ref<const std::string&>());
             }
             auto* reference = form ? form->As<RE::TESObjectREFR>() : nullptr;
-            auto* baseForm = data->LookupForm(*baseId, basePlugin->get_ref<const std::string&>());
+            auto* baseForm = PluginForms::lookup(*data, *baseId, basePlugin->get_ref<const std::string&>());
             auto* base = baseForm ? baseForm->As<RE::TESBoundObject>() : nullptr;
             // A runtime reference that is not persistent may be discarded and its ID reused by the engine.
             if (!reference || !base || reference->GetBaseObject() != base || reference->As<RE::Actor>() ||

@@ -3,6 +3,7 @@
 // guard. See the header.
 
 #include "features/quests/VanillaQuestDialogue.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -541,7 +542,7 @@ namespace chim {
             return;
         }
         auto*      data = RE::TESDataHandler::GetSingleton();
-        auto*      info = data ? data->LookupForm<RE::TESTopicInfo>(argRun.info.localId, argRun.info.plugin) : nullptr;
+        auto*      info = data ? PluginForms::lookup<RE::TESTopicInfo>(*data, argRun.info.localId, argRun.info.plugin) : nullptr;
         const auto sentOption = info ? std::ranges::find(argSent.options, info->GetFormID(), &SentOption::infoId) : argSent.options.end();
         if (!info || sentOption == argSent.options.end()) {
             refuse("not_offered");
@@ -553,7 +554,7 @@ namespace chim {
             return;
         }
         auto* quest = info->parentTopic ? info->parentTopic->ownerQuest : nullptr;
-        auto* namedQuest = data->LookupForm<RE::TESQuest>(argRun.quest.localId, argRun.quest.plugin);
+        auto* namedQuest = PluginForms::lookup<RE::TESQuest>(*data, argRun.quest.localId, argRun.quest.plugin);
         if (!quest || quest != namedQuest || quest->GetFormID() != sentOption->questId || !quest->IsRunning()) {
             refuse("quest_not_running");
             return;
@@ -608,7 +609,7 @@ namespace chim {
             // The owner quest and every quest the server says the fragment sets can confirm the run.
             Pending waiting{{{quest->GetFormID(), quest->GetCurrentStageID()}}, actionId};
             for (const auto& target : argRun.targetQuests) {
-                auto* targetQuest = data->LookupForm<RE::TESQuest>(target.localId, target.plugin);
+                auto* targetQuest = PluginForms::lookup<RE::TESQuest>(*data, target.localId, target.plugin);
                 if (targetQuest && targetQuest != quest) {
                     waiting.stagesBefore.emplace_back(targetQuest->GetFormID(), targetQuest->GetCurrentStageID());
                 }
@@ -651,7 +652,7 @@ namespace chim {
         dropConfirming("replaced");
         const auto sentOption = std::ranges::find_if(argSent.options, [&argRun](const SentOption& argOption) {
             auto* data = RE::TESDataHandler::GetSingleton();
-            auto* info = data ? data->LookupForm<RE::TESTopicInfo>(argRun.info.localId, argRun.info.plugin) : nullptr;
+            auto* info = data ? PluginForms::lookup<RE::TESTopicInfo>(*data, argRun.info.localId, argRun.info.plugin) : nullptr;
             return info && info->GetFormID() == argOption.infoId;
         });
         const auto prompt = sentOption == argSent.options.end() ? std::string() : sentOption->prompt;

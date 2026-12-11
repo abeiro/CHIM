@@ -1,6 +1,7 @@
 // Native Interact plan executors. See InteractExecutors.h.
 
 #include "features/interact/InteractExecutors.h"
+#include "skyrim/PluginForms.h"
 
 #include "features/interact/InteractCompositions.h"
 #include "features/references/ReferenceResolver.h"
@@ -1356,8 +1357,8 @@ namespace chim {
             return nullptr;
         }
         const auto effectId = FAMILY_FIRST_LOCAL_ID + static_cast<RE::FormID>(argFamily) * 2;
-        auto* spell = data->LookupForm<RE::SpellItem>(effectId + 1, PLUGIN);
-        auto* expected = data->LookupForm<RE::EffectSetting>(effectId, PLUGIN);
+        auto* spell = PluginForms::lookup<RE::SpellItem>(*data, effectId + 1, PLUGIN);
+        auto* expected = PluginForms::lookup<RE::EffectSetting>(*data, effectId, PLUGIN);
         const std::size_t parts = argFamily == FROST_FAMILY ? 2 : 1;
         if (!spell || !expected || spell->effects.size() != parts || spell->GetCastingType() != RE::MagicSystem::CastingType::kFireAndForget ||
             spell->GetDelivery() != RE::MagicSystem::Delivery::kTargetActor) {
@@ -1367,7 +1368,7 @@ namespace chim {
             return nullptr;
         }
         if (parts == 2) {
-            auto* slow = data->LookupForm<RE::EffectSetting>(FROST_SLOW_LOCAL_ID, PLUGIN);
+            auto* slow = PluginForms::lookup<RE::EffectSetting>(*data, FROST_SLOW_LOCAL_ID, PLUGIN);
             if (!slow || !spell->effects[1] || spell->effects[1]->baseEffect != slow) {
                 return nullptr;
             }
@@ -1378,8 +1379,8 @@ namespace chim {
     RE::SpellItem* InteractExecutors::powerSpell() {
         // A lesser power whose only effect is the CHIM power effect. Anything else is not this record.
         auto* data = RE::TESDataHandler::GetSingleton();
-        auto* spell = data ? data->LookupForm<RE::SpellItem>(POWER_LOCAL_ID, PLUGIN) : nullptr;
-        auto* effect = data ? data->LookupForm<RE::EffectSetting>(POWER_EFFECT_LOCAL_ID, PLUGIN) : nullptr;
+        auto* spell = data ? PluginForms::lookup<RE::SpellItem>(*data, POWER_LOCAL_ID, PLUGIN) : nullptr;
+        auto* effect = data ? PluginForms::lookup<RE::EffectSetting>(*data, POWER_EFFECT_LOCAL_ID, PLUGIN) : nullptr;
         if (!spell || !effect || spell->GetSpellType() != RE::MagicSystem::SpellType::kLesserPower || spell->effects.size() != 1 ||
             !spell->effects[0] || spell->effects[0]->baseEffect != effect) {
             return nullptr;

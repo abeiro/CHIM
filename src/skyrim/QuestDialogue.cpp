@@ -4,6 +4,7 @@
 // engine keeps none of them in a form CommonLibSSE exposes.
 
 #include "skyrim/QuestDialogue.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -117,7 +118,7 @@ namespace chim {
                 return nullptr;
             }
             const auto local = owner->IsLight() ? (argRaw & 0xFFF) : (argRaw & 0xFFFFFF);
-            return data->LookupForm(local, owner->fileName);
+            return PluginForms::lookup(*data, local, owner->fileName);
         }
 
         // Lower-case ASCII copy.

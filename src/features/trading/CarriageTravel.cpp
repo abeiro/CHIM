@@ -5,6 +5,7 @@
 // handle, not by AgentRegistry and not by whether the actor's 3D is loaded.
 
 #include "features/trading/CarriageTravel.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Uuid.h"
@@ -140,7 +141,7 @@ namespace chim {
         // Runtime id of argLocalId in argFile, or 0 when that owning file is not loaded.
         RE::FormID owningRuntimeId(RE::FormID argLocalId, const char* argFile) {
             auto* data = RE::TESDataHandler::GetSingleton();
-            return data && argFile ? data->LookupFormID(argLocalId, argFile) : 0;
+            return data && argFile ? PluginForms::formId(*data, argLocalId, argFile) : 0;
         }
 
         // The actor argFare names. LookupByID plus the native handle is enough; 3D loaded is not required.

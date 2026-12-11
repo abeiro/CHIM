@@ -2,6 +2,7 @@
 // See QuestMilestones.h; the plain data rules live in QuestMilestoneWatch.
 
 #include "features/quests/QuestMilestones.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/Config.h"
 #include "core/Log.h"
@@ -194,7 +195,7 @@ namespace chim {
         // record's own plugin spelling and editor ID; 0 when it is not loaded or is another kind of form.
         std::uint32_t resolve(FormKey& argForm, std::string* argEditorId, QuestMilestoneWatch::FormKind argKind) {
             auto* data = RE::TESDataHandler::GetSingleton();
-            auto* form = data ? data->LookupForm(argForm.localId, argForm.plugin) : nullptr;
+            auto* form = data ? PluginForms::lookup(*data, argForm.localId, argForm.plugin) : nullptr;
             if (!form) {
                 return 0;
             }

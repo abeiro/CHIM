@@ -1,6 +1,7 @@
 // Merchant reads and deal transfers of Background Life's real economy. See BglEconomyRpc.h.
 
 #include "features/bgl/BglEconomyRpc.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/Text.h"
 #include "features/bgl/BglDrive.h"
@@ -131,7 +132,7 @@ namespace chim {
                 const auto local = ReferenceResolver::parseRid(baseid.get<std::string>());
                 auto*      data = RE::TESDataHandler::GetSingleton();
                 // Untyped, then As<>: the typed LookupForm<T> accepts only T's exact form type.
-                form = local && data ? data->LookupForm(*local, plugin.get<std::string>()) : nullptr;
+                form = local && data ? PluginForms::lookup(*data, *local, plugin.get<std::string>()) : nullptr;
             } else if (rid.is_string()) {
                 const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
                 form = formId ? RE::TESForm::LookupByID(*formId) : nullptr;

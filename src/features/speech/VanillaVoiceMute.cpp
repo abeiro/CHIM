@@ -1,6 +1,7 @@
 // VanillaVoiceMute implementation. See VanillaVoiceMute.h.
 
 #include "features/speech/VanillaVoiceMute.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include <algorithm>
@@ -313,7 +314,7 @@ namespace chim {
         // Looked up on first use, after the data files loaded. Missing CHIM.esp leaves voices alone.
         static RE::BGSVoiceType* voice = []() -> RE::BGSVoiceType* {
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
-            auto* found = dataHandler ? dataHandler->LookupForm<RE::BGSVoiceType>(SILENT_VOICE_LOCAL_ID, PLUGIN_FILE) : nullptr;
+            auto* found = dataHandler ? PluginForms::lookup<RE::BGSVoiceType>(*dataHandler, SILENT_VOICE_LOCAL_ID, PLUGIN_FILE) : nullptr;
             if (!found) {
                 spdlog::warn("vanilla_voice_mute_disabled reason=silent_voice_missing plugin={}", PLUGIN_FILE);
             }

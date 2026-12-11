@@ -1,6 +1,7 @@
 // Companion orders. See CompanionOrders.h.
 
 #include "features/orders/CompanionOrders.h"
+#include "skyrim/PluginForms.h"
 #include "features/orders/SleepOrder.h"
 #include "features/orders/SceneSleepGate.h"
 
@@ -163,8 +164,7 @@ namespace chim {
         // CHIM_CompanionOrders.esp while it is loaded, so saves made with it keep their records; the
         // other slots exist only in CHIM.esp and are optional.
         auto* data = RE::TESDataHandler::GetSingleton();
-        const bool legacy = data && (data->LookupLoadedModByName(OrderQuest::LEGACY_RECORDS.pluginName) ||
-                                        data->LookupLoadedLightModByName(OrderQuest::LEGACY_RECORDS.pluginName));
+        const bool legacy = data && PluginForms::loadedFile(*data, OrderQuest::LEGACY_RECORDS.pluginName);
         if (!slots[0].quest.qualify(OrderQuest::slotRecords(0, legacy), 1)) {
             return false;
         }

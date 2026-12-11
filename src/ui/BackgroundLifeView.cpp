@@ -2,6 +2,7 @@
 // History), and the live positions read in the game. HTTP callbacks keep their load, opening and request, so an answer cannot fill another
 // save, a later refresh or a reopened page. Engine reads happen only on the game thread.
 #include "ui/BackgroundLifeView.h"
+#include "skyrim/PluginForms.h"
 #include "core/Text.h"
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglPlaces.h"
@@ -871,7 +872,7 @@ namespace chim {
                             continue;
                         }
                         const auto local = ReferenceResolver::parseRid(worldspace["baseid"].get<std::string>());
-                        auto* world = local ? data->LookupForm<RE::TESWorldSpace>(*local, worldspace["plugin"].get<std::string>()) : nullptr;
+                        auto* world = local ? PluginForms::lookup<RE::TESWorldSpace>(*data, *local, worldspace["plugin"].get<std::string>()) : nullptr;
                         const auto root = world ? BglPlaces::mapRoot(world) : RE::FormID{0};
                         if (root == 0) {
                             continue;

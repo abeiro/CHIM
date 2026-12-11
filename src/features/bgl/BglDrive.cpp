@@ -3,6 +3,7 @@
 // template and input count and exactly the conditions "mode is N, not in combat, not in a scene".
 
 #include "features/bgl/BglDrive.h"
+#include "skyrim/PluginForms.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Uuid.h"
@@ -35,14 +36,6 @@ namespace chim {
         constexpr RE::FormID MAP_MARKER_REF_TYPE = 0x0010F63C;
         // The plugins whose quests hold CHIM's companion orders.
         constexpr std::string_view ORDER_PLUGINS[] = {"CHIM.esp", "CHIM_CompanionOrders.esp"};
-
-        // The loaded plugin named argName, as a full or a light plugin, or nullptr.
-        const RE::TESFile* loadedFile(RE::TESDataHandler& argData, std::string_view argName) {
-            if (const auto* file = argData.LookupLoadedModByName(argName)) {
-                return file;
-            }
-            return argData.LookupLoadedLightModByName(argName);
-        }
 
         // True when argForm comes from argFile alone, so no other plugin overrides CHIM's record.
         bool onlyFrom(const RE::TESForm& argForm, const RE::TESFile* argFile) {
@@ -148,7 +141,7 @@ namespace chim {
             argError = "bad_params";
             if (location.is_object() && location.value("plugin", nlohmann::json()).is_string() && location.value("baseid", nlohmann::json()).is_string()) {
                 const auto local = ReferenceResolver::parseRid(location["baseid"].get<std::string>());
-                auto* found = local && data ? data->LookupForm<RE::BGSLocation>(*local, location["plugin"].get<std::string>()) : nullptr;
+                auto* found = local && data ? PluginForms::lookup<RE::BGSLocation>(*data, *local, location["plugin"].get<std::string>()) : nullptr;
                 argError = found ? "no_marker" : "target_not_found";
                 return found ? markerOf(*found) : nullptr;
             }
@@ -164,7 +157,7 @@ namespace chim {
                     }
                     // The typed LookupForm<T> accepts only T's exact form type, so an actor (ACHR) would not count as a
                     // reference; As<> follows the class tree and takes placed objects and actors alike.
-                    auto* form = data->LookupForm(*local, plugin.get<std::string>());
+                    auto* form = PluginForms::lookup(*data, *local, plugin.get<std::string>());
                     found = form ? form->As<RE::TESObjectREFR>() : nullptr;
                 } else if (rid.is_string()) {
                     const auto formId = ReferenceResolver::parseRid(rid.get<std::string>());
@@ -306,8 +299,8 @@ namespace chim {
     bool BglDrive::install() {
         // A CHIM.esp generated before the Background Life slots has no record at the first slot's ID.
         auto* data = RE::TESDataHandler::GetSingleton();
-        const auto* file = data ? loadedFile(*data, PLUGIN) : nullptr;
-        if (!file || !data->LookupForm<RE::TESGlobal>(FIRST_ID, PLUGIN)) {
+        const auto* file = data ? PluginForms::loadedFile(*data, PLUGIN) : nullptr;
+        if (!file || !PluginForms::lookup<RE::TESGlobal>(*data, FIRST_ID, PLUGIN)) {
             spdlog::info("bgl_drive_unavailable reason=records_missing plugin={}", PLUGIN);
             return false;
         }
@@ -337,10 +330,10 @@ namespace chim {
         // Eat are both absent (an older CHIM.esp) or both exactly as generated.
         auto* data = RE::TESDataHandler::GetSingleton();
         const auto base = FIRST_ID + BLOCK * (argNumber - 1);
-        auto* mode = data->LookupForm<RE::TESGlobal>(base, PLUGIN);
-        auto* quest = data->LookupForm<RE::TESQuest>(base + 1, PLUGIN);
-        auto* travel = data->LookupForm<RE::TESPackage>(base + 2, PLUGIN);
-        auto* stay = data->LookupForm<RE::TESPackage>(base + 3, PLUGIN);
+        auto* mode = PluginForms::lookup<RE::TESGlobal>(*data, base, PLUGIN);
+        auto* quest = PluginForms::lookup<RE::TESQuest>(*data, base + 1, PLUGIN);
+        auto* travel = PluginForms::lookup<RE::TESPackage>(*data, base + 2, PLUGIN);
+        auto* stay = PluginForms::lookup<RE::TESPackage>(*data, base + 3, PLUGIN);
         if (!mode || !onlyFrom(*mode, &argFile) || !quest || !onlyFrom(*quest, &argFile) ||
             !packageMatches(travel, &argFile, quest, mode, Mode::TRAVEL, TRAVEL_TEMPLATE_ID, TRAVEL_INPUTS) ||
             !packageMatches(stay, &argFile, quest, mode, Mode::STAY, STAY_TEMPLATE_ID, STAY_INPUTS)) {
@@ -349,9 +342,9 @@ namespace chim {
         }
         RE::TESPackage* sleep = nullptr;
         RE::TESPackage* eat = nullptr;
-        if (data->LookupForm(base + 4, PLUGIN) || data->LookupForm(base + 5, PLUGIN)) {
-            sleep = data->LookupForm<RE::TESPackage>(base + 4, PLUGIN);
-            eat = data->LookupForm<RE::TESPackage>(base + 5, PLUGIN);
+        if (PluginForms::lookup(*data, base + 4, PLUGIN) || PluginForms::lookup(*data, base + 5, PLUGIN)) {
+            sleep = PluginForms::lookup<RE::TESPackage>(*data, base + 4, PLUGIN);
+            eat = PluginForms::lookup<RE::TESPackage>(*data, base + 5, PLUGIN);
             if (!packageMatches(sleep, &argFile, quest, mode, Mode::SLEEP, SLEEP_TEMPLATE_ID, SLEEP_INPUTS) ||
                 !packageMatches(eat, &argFile, quest, mode, Mode::EAT, EAT_TEMPLATE_ID, EAT_INPUTS)) {
                 spdlog::warn("bgl_drive_slot_unavailable reason=records_differ slot={} package=sleep_eat", argNumber);

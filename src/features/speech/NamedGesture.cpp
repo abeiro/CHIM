@@ -1,6 +1,7 @@
 // Game-thread idle for one ordinary NPC line. See NamedGesture.h.
 
 #include "features/speech/NamedGesture.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include "core/LoadEpoch.h"
@@ -183,7 +184,7 @@ namespace chim {
         if (file->IsLight() && argGesture.localFormId > 0xFFF) {
             return nullptr;
         }
-        auto* idle = data->LookupForm<RE::TESIdleForm>(argGesture.localFormId, argGesture.plugin);
+        auto* idle = PluginForms::lookup<RE::TESIdleForm>(*data, argGesture.localFormId, argGesture.plugin);
         if (!idle || idle->IsDeleted()) {
             return nullptr;
         }
