@@ -113,7 +113,7 @@
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
-#include "ui/SettingsView.h"
+#include "features/vision/SoulgazeHandoff.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
@@ -678,7 +678,6 @@ namespace chim {
                 ConfirmationView::init();
                 InteractView::init();
                 InteractActions::get().setCompletionHandler(InteractView::notifyCompletion);
-                SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
                     // Every epoch move reaches here, including revert and reactivate. Those two do not
@@ -706,7 +705,7 @@ namespace chim {
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
                             InteractView::onGameEnding();
-                            SettingsView::onGameEnding();
+                            SoulgazeHandoff::onGameEnding();
                             ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
                         }

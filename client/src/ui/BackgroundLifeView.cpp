@@ -18,7 +18,6 @@
 #include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #include "skyrim/Crosshair.h"
@@ -195,7 +194,7 @@ namespace chim {
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
             return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() ||
-                SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible() ||
+                ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible() ||
                 BrowserView::isVisible();
         }
 

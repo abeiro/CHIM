@@ -559,10 +559,15 @@ namespace chim {
         }
 
         // The Describe box needs interact_plan, interact.enabled and interact.freetext on this connection.
-        // Without it the chooser keeps the crosshair-only rule.
         const auto planConfig = InteractPower::get().config();
         const bool describe = planConfig && planConfig->enabled && planConfig->freetext && ServerHandshake::get().interactPlanGeneration().has_value();
-        const int range = describe ? planConfig->maxRange : 0;
+        // The chooser is the Describe box alone, so without it there is nothing to open.
+        if (!describe) {
+            spdlog::info("interact_not_opened reason=freetext_off");
+            RE::DebugNotification("Interact needs free-text Interact turned on in the CHIM server's settings.", nullptr, false);
+            return false;
+        }
+        const int range = planConfig->maxRange;
 
         // The handle is copied now. Later frames may aim elsewhere; this opening keeps this one.
         // Crosshair first, then scenery within the range, then the player.

@@ -109,10 +109,10 @@ namespace chim {
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
-        // [Npcs] EditKey: opens CHIM Settings straight on the NPC editor (bio, roleplay texts, voice, profile and
-        // per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when none is (0 = no key,
-        // the default). It must differ from every other CHIM key.
-        float npcEditKey = 0.0f;
+        // [Npcs] EditKey, Configure CHIM NPC: opens CHIM Settings straight on the NPC editor (bio, roleplay texts,
+        // voice, profile and per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when
+        // none is (76 = Numpad 5, the default; 0 = no key). It must differ from every other CHIM key.
+        float npcEditKey = 76.0f;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";

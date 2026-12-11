@@ -301,7 +301,7 @@ function ShowControls()
 	AddKey("Activate NPC", "Npcs.ActivateKey", "Makes the actor under the crosshair AI-driven.")
 	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
 	AddKey("Interact", "Interact.Key", "Opens Interact on what the crosshair points at, like the Interact power.")
-	AddKey("Edit NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
+	AddKey("Configure CHIM NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
 endFunction
 
 ; How AI voice lines are played and recorded.

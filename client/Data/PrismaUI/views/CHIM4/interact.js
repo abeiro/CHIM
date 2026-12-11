@@ -7,7 +7,7 @@
     'use strict';
 
     // The page version the plugin checks before opening, apart from the version of the messages below.
-    var VIEW_VERSION = 3;
+    var VIEW_VERSION = 4;
     var PROTOCOL_VERSION = 1;
     var COMMAND_FUNCTION = 'chim4InteractCommand';
     var TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -399,26 +399,18 @@
             describeSent = false;
             shownActions = model.actions;
             renderActions(model.actions);
+            // Interact is the text box alone (view 4): the listed actions are never shown.
             describeBox.hidden = !describeEnabled;
-            if (model.actions.length === 0 && !describeEnabled) {
-                statusText.textContent = model.message || 'No actions are available for this target.';
+            if (!describeEnabled) {
+                statusText.textContent = model.message || 'Interact is not available for this target.';
                 hintText.textContent = 'Enter or Esc close';
                 cancelButton.textContent = 'Close';
                 cancelButton.focus();
                 return;
             }
-            if (describeEnabled) {
-                var prompt = model.actions.length > 0 ? 'Describe what you do, or choose an action.' : 'Describe what you do.';
-                statusText.textContent = model.message || prompt;
-                hintText.textContent = 'Enter send · Shift+Enter new line · Esc close';
-                actionList.hidden = model.actions.length === 0;
-                intentField.focus();
-                return;
-            }
-            statusText.textContent = model.message || 'Choose an action.';
-            hintText.textContent = '↑↓ choose · Enter select · Esc cancel';
-            actionList.hidden = false;
-            focusOption(options()[0]);
+            statusText.textContent = model.message || '';
+            hintText.textContent = 'Enter send · Shift+Enter new line · Esc close';
+            intentField.focus();
             return;
         }
 
