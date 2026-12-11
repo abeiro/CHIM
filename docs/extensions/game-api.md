@@ -21,7 +21,25 @@ are deprecated aliases of `CHIM_API` ([aliases](#aliases-and-deprecation)).
 
 Read-only helpers any mod may call: `getChimServerVersion()`, `getPluginVersion()`,
 `isServerConnected()`, `isDependencyLoaded(String)`, `getConfigNumber`, `getConfigFlag`,
-`getConfigText`. The `setConfig*` setters are for CHIM's MCM only.
+`getConfigText`. The `setConfig*` setters are for CHIM's MCM only, as are the faction export natives
+below.
+
+#### Send All Factions (CHIM MCM)
+
+The MCM's Status page has **Send All Factions**. It sends every faction of the load order to the
+server's Factions page in acknowledged batches of 200 (`POST /api/v1/factions/batch`), so the player
+can name, describe or hide a faction before meeting its members. It never overwrites the user's names,
+descriptions or visibility. Details: [../design/faction-export.md](../design/faction-export.md).
+
+- After a load, `chim.dll` asks `GET /api/v1/factions/sync-status` once and runs the export by itself
+  when the server has never had a complete export or the loaded plugins changed since the last one.
+  `[Utilities] AutoSyncFactions=0` in `chim.ini` turns that check off; the MCM option works either
+  way. A load or new game stops an automatic export quietly; a manual one keeps going.
+- The MCM natives on `CHIM_Functions`:
+  - `int startFactionExport()` starts an export and returns how many factions it sends. Pressed during an
+    automatic export, it makes that export the player's own.
+  - `int[] getFactionExportProgress()` returns `[running, total, sent, stored, refused, succeeded]`, flags 0 or 1.
+  - `String getFactionExportMessage()` returns the progress line, or the final summary.
 
 ### `CHIMInteractExtensions`: actions registered from Papyrus
 
@@ -196,7 +214,8 @@ String Function GetExtensionSetting(String id, String key) Global Native
 - `IsExtensionEnabled`: `True` when the status is 2 and the version is at least `minVersion`. `""`
   means any version.
 - `GetExtensionSetting`: the setting as text (`"true"`, `"false"`, numbers as JSON, strings as is),
-  or `""`. Values come from the last sync and from status pushes.
+  or `""`. Values come from the last sync and from status pushes. A `secret` setting (chevo API 1.14)
+  never reaches the game, so it reads `""`.
 
 ### Live actor state
 
@@ -386,7 +405,8 @@ POST /api/v1/extensions/route
   reaches the route as written), or `nullptr`/`""` for none. At most 64 KiB in all, and 16 calls waiting at once.
 - The route runs after `app.boot`; its `ExtensionRoute::fromGame()` is true and it sees the load.
 - `callback(httpStatus, routeStatus, bodyJson, context)` runs once on the game thread. `httpStatus` 200: the route ran,
-  `routeStatus` and `bodyJson` are its answer. 404 (`not_found`: not enabled or no route), 409 (`stale_session`), 400
+  `routeStatus` and `bodyJson` are its answer. A route that answers an empty PHP array gives `bodyJson` `[]`, not
+  `{}`; accept both when you expect an object. 404 (`not_found`: not enabled or no route), 409 (`stale_session`), 400
   (`bad_request`) and 500 (`internal_error`) give `routeStatus` 0 and the error object. `httpStatus` 0 with `"null"`:
   no answer, or a new load began before it was sent.
 - `false`, with no callback, for a bad argument, no loaded game or 16 calls already waiting.
@@ -516,7 +536,10 @@ the speaker still passes the idle speaker rules as the same `character_id`.
 - **Full NPC turn** (level 2, `full: true`, chevo API 1.13): the same `dialogue.request` as a typed player line to
   that NPC (`routing.listener_rid` = the speaker, `target_mode` `direct`, `input_mode` `standard`, reason
   `extension`, every action offer, scene and Rechat fields), with `dialogue.text` exactly the push's `line` and one
-  extra field `"extension_turn": {"turn_id": "<request_id of ext.turn>", "character_id": <speaker>}`. The player's
+  extra field `"extension_turn": {"turn_id": "<request_id of ext.turn>", "character_id": <speaker>}`. A different
+  `dialogue.text` uses the turn up: the server answers `ignored` / `unknown_turn` and refuses the turn from then on.
+  `as_player` and `line` hold at most 1,000 characters (Unicode characters, not bytes), the server's own rule; a
+  longer one is refused with `bad_params`. The player's
   whisper or shout, Cheat Mode and Auto Chat choices are not attached. `rechat: false` sends no Rechat fields. The line
   is shown as the player's only when `as_player` was given; the marker the server sends otherwise (`...`) is never
   shown. A 202 (`accepted`, or `ignored` with `unknown_turn`) ends the wait; no answer asks again; any other answer
@@ -554,7 +577,8 @@ A `notification` frame on the game socket:
 {"type": "notification", "data": {"type": "extensions.status", "status": {"<id>": {"state": "user_disabled", "code": 3, "version": "1.0.0", "source": "mod", "reason": "user", "message": ""}}}}
 ```
 
-`data` may also carry `"settings": {"<id>": {...}}`, the same shape as the sync answer. `chim.dll`
+`data` may also carry `"settings": {"<id>": {...}}`, the same shape as the sync answer, without `secret` settings.
+chevo adds it when an enabled extension's settings are saved and when an extension is enabled. `chim.dll`
 replaces those extensions' settings, merges the status, shows a plain HUD line for each extension
 that turned `failed` ([sync.md](sync.md#hud-lines)) and sends `CHIM_ExtensionsReady`.
 

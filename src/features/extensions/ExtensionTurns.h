@@ -32,7 +32,8 @@ namespace chim {
         // How long the game waits before it asks again after a refusal (its own or the server's "busy").
         static constexpr auto RETRY_DELAY = std::chrono::seconds(3);
         static constexpr std::size_t MAX_WAITING = 16;
-        static constexpr std::size_t MAX_AS_PLAYER_BYTES = 1024;
+        // as_player and a full turn's line, in Unicode characters as the server counts them (not bytes).
+        static constexpr std::size_t MAX_AS_PLAYER_CHARACTERS = 1000;
 
         // Returns the shared instance. It lives for the whole process.
         static ExtensionTurns& get();

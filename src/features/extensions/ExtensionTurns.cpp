@@ -30,10 +30,15 @@ namespace chim {
         const auto full = argParams.value("full", nlohmann::json(false));
         const auto line = argParams.value("line", nlohmann::json());
         const auto rechat = argParams.value("rechat", nlohmann::json(true));
-        if (!speaker.is_object() || (!asPlayer.is_null() && !asPlayer.is_string()) ||
-            (asPlayer.is_string() && asPlayer.get_ref<const std::string&>().size() > MAX_AS_PLAYER_BYTES) || !full.is_boolean() ||
-            !rechat.is_boolean() || (full == true && (!line.is_string() || line.get_ref<const std::string&>().empty() ||
-                line.get_ref<const std::string&>().size() > MAX_AS_PLAYER_BYTES))) {
+        // UTF-8 characters: every byte that does not continue a character starts one.
+        const auto tooLong = [](const nlohmann::json& argText) {
+            const auto& text = argText.get_ref<const std::string&>();
+            return std::ranges::count_if(text, [](char argByte) { return (static_cast<unsigned char>(argByte) & 0xC0) != 0x80; }) >
+                static_cast<std::ptrdiff_t>(MAX_AS_PLAYER_CHARACTERS);
+        };
+        if (!speaker.is_object() || (!asPlayer.is_null() && !asPlayer.is_string()) || (asPlayer.is_string() && tooLong(asPlayer)) ||
+            !full.is_boolean() || !rechat.is_boolean() ||
+            (full == true && (!line.is_string() || line.get_ref<const std::string&>().empty() || tooLong(line)))) {
             return RpcOutcome::failure("bad_params", "speaker, an optional as_player text and, for a full turn, its line are required.");
         }
         Turn turn;

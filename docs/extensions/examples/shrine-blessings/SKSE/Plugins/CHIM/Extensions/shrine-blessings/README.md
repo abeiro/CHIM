@@ -10,4 +10,4 @@ themselves.
   the NPC says one line afterwards.
 - Shows a Blessings page, with its settings form, and a `GET /api/v1/ext/shrine-blessings/blessings` route.
 
-Needs `ShrineBlessings.esp` and CHIM 4 with chevo extension API 1.9.2 or newer.
+Needs `ShrineBlessings.esp` and CHIM 4 with chevo extension API 1.10.0 or newer.
