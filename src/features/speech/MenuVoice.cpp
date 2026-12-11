@@ -23,12 +23,12 @@ namespace chim {
 
         // DialogueMenu::Accept is slot 0x01 of the menu's own table. Address Library ID 51507 is the
         // vanilla function on 1.6.1170, read from the game's table, so a slot another mod already
-        // took is left alone. On Skyrim VR 1.4.15 it is the same slot and SE ID 50613 in the VR Address
-        // Library: slot 0x01 of the VR DialogueMenu table holds 0x1408A1870, the VR address of 50613,
-        // as read from SkyrimVR.exe offline.
+        // took is left alone. On Skyrim VR 1.4.15 it is the same slot: slot 0x01 of the VR DialogueMenu
+        // table holds 0x1408A1870, read from SkyrimVR.exe 1.4.15.0 offline. The VR Address Library has
+        // no ID for it (a missing ID stops the game), so VR uses the offset itself.
         constexpr std::size_t ACCEPT_SLOT = 0x01;
         constexpr std::uint64_t ACCEPT_ID = 51507;
-        constexpr std::uint64_t VR_ACCEPT_ID = 50613;
+        constexpr std::size_t VR_ACCEPT_OFFSET = 0x8A1870;
 
         constexpr auto PREFETCH_PATH = "/api/v1/player-voice/menu-prefetch";
         constexpr auto LINE_PATH = "/api/v1/player-voice/menu-line";
@@ -142,9 +142,9 @@ namespace chim {
         }
         REL::Relocation<std::uintptr_t> table{RE::VTABLE_DialogueMenu[0]};
         const auto* slots = reinterpret_cast<const std::uintptr_t*>(table.address());
-        const REL::Relocation<std::uintptr_t> expected{REL::ID{vr ? VR_ACCEPT_ID : ACCEPT_ID}};
-        if (slots[ACCEPT_SLOT] != expected.address()) {
-            spdlog::warn("menu_voice_hook_refused reason=slot_mismatch current={:#x} expected={:#x}", slots[ACCEPT_SLOT], expected.address());
+        const std::uintptr_t expected = vr ? REL::Offset{VR_ACCEPT_OFFSET}.address() : REL::ID{ACCEPT_ID}.address();
+        if (slots[ACCEPT_SLOT] != expected) {
+            spdlog::warn("menu_voice_hook_refused reason=slot_mismatch current={:#x} expected={:#x}", slots[ACCEPT_SLOT], expected);
             return;
         }
         const auto accept = [](RE::IMenu* argMenu, RE::FxDelegateHandler::CallbackProcessor* argProcessor) {
