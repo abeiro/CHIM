@@ -327,7 +327,8 @@ memories (`managers/MemoryManager/README.md`).
 
 Gives each long-term memory the installed MiniMe embedding that memory search
 uses (`managers/MemoryManager/README.md`): 384 numbers stored as
-`minime-384`. A memory is pending while both vector columns are empty and
+`minime-384`, made from the memory's text and, when it has any, a `Tags:`
+line with its tags. A text or tag edit meanwhile stores nothing. A memory is pending while both vector columns are empty and
 `embedding_model` is either empty or already `minime-384`. A row named for another model, including a vector in
 `embedding_768`, is not embedded again and is not searched as `minime-384`.
 Saved `memory.embedding.dimensions` and `memory.embedding.enabled` rows are

@@ -52,6 +52,8 @@ final class MemoryEmbeddingWorkerTest extends TestCase
     public function testEmbedsEveryMemory(): void
     {
         $this->enableMiniMe();
+        // A memory with tags is embedded with them; one without is embedded as its text alone.
+        $this->database->connection->executeStatement("UPDATE core_memory SET tags = 'Lydia, dragon' WHERE text = 'Lydia and the player fought a dragon'");
         $miniMe = new FakeMiniMe();
         $worker = new MemoryEmbeddingWorker($miniMe);
         $this->assertSame(1, $worker->pendingUnits());
@@ -60,7 +62,7 @@ final class MemoryEmbeddingWorkerTest extends TestCase
 
         $this->assertSame(1, $report->unitsDone);
         $this->assertSame(0, $worker->pendingUnits());
-        $this->assertSame(['The player bought a sweetroll', 'Lydia and the player fought a dragon'], $miniMe->embedded);
+        $this->assertSame(['The player bought a sweetroll', "Lydia and the player fought a dragon\nTags: Lydia, dragon"], $miniMe->embedded);
         $this->assertSame(2, $this->database->count('core_memory', "embedding_384 IS NOT NULL AND embedding_model = 'minime-384'"));
         $this->assertSame(0, $this->database->count('core_memory', 'embedding_768 IS NOT NULL'));
     }

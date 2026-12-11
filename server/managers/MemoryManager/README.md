@@ -188,7 +188,9 @@ pgvector extension:
 - `search_fts`, a `tsvector` PostgreSQL generates from `text` and `tags`;
 - `embedding_384` and `embedding_768` (`vector`), with `embedding_model` and
   `embedded_at`. The `memory-embedding` worker fills `embedding_384` for
-  `minime-384` only. `embedding_768` stays in place and is not searched or
+  `minime-384` only, from the memory's text followed by a `Tags:` line when
+  it has tags (`Memory::embeddingInput()`; migration `Version20261227090000`
+  makes the older text-only vectors of tagged memories again). `embedding_768` stays in place and is not searched or
   rewritten; a 768-number model needs its own stable name and storage kept
   apart from these vectors;
 - a GIN index on `search_fts` and HNSW indexes on both vectors.

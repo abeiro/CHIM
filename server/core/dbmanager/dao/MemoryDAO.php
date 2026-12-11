@@ -1213,22 +1213,24 @@ final class MemoryDAO
     public static function captureEmbeddingWork(int $memoryId): ?array
     {
         $row = self::getInstance()->connection()->fetchAssociative(
-            "SELECT id, playthrough_id, text FROM core_memory WHERE id = :id AND btrim(text) <> '' FOR SHARE",
+            "SELECT id, playthrough_id, text, tags FROM core_memory WHERE id = :id AND btrim(text) <> '' FOR SHARE",
             ['id' => $memoryId]
         );
 
-        return $row === false ? null : ['id' => (int) $row['id'], 'playthrough_id' => (string) $row['playthrough_id'], 'text' => (string) $row['text']];
+        return $row === false ? null : [
+            'id' => (int) $row['id'], 'playthrough_id' => (string) $row['playthrough_id'], 'text' => (string) $row['text'], 'tags' => (string) $row['tags'],
+        ];
     }
 
     /**
      * Stores a captured embedding in the worker's guarded publication, only on the exact unchanged memory row.
      *
      * Transaction-neutral. Returns false, writing nothing, when the memory
-     * was deleted, its playthrough or text changed since the capture, or it
+     * was deleted, its playthrough, text or tags changed since the capture, or it
      * already has a vector or another model's name. A deleted memory is never
      * recreated, and a different model's vector is never replaced.
      *
-     * @param array{id: int, playthrough_id: string, text: string} $work
+     * @param array{id: int, playthrough_id: string, text: string, tags: string} $work
      * @param array<int, float> $embedding
      */
     public static function commitEmbedding(array $work, int $dimensions, array $embedding, string $model): bool
@@ -1239,9 +1241,12 @@ final class MemoryDAO
 
         return self::getInstance()->connection()->executeStatement(
             "UPDATE core_memory SET {$column} = CAST(:vector AS vector), embedding_model = :model, embedded_at = NOW() "
-            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND {$column} IS NULL AND embedding_768 IS NULL "
+            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND tags = :tags AND {$column} IS NULL AND embedding_768 IS NULL "
             . 'AND (embedding_model IS NULL OR embedding_model = :model)',
-            ['vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $work['id'], 'playthrough' => $work['playthrough_id'], 'text' => $work['text']]
+            [
+                'vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $work['id'],
+                'playthrough' => $work['playthrough_id'], 'text' => $work['text'], 'tags' => $work['tags'],
+            ]
         ) > 0;
     }
 
