@@ -88,7 +88,7 @@ too old.
 ## Background Life page
 
 `BackgroundLifeView` (`Data/PrismaUI/views/CHIM4/background_life.*`) is the
-in-game page. The CHIM menu and CHIM Actions open it; **Open on server** closes it
+in-game page. The CHIM menu opens it; **Open on server** closes it
 and opens the server's own page in the Server browser. It has three tabs:
 
 - **Roster**: each NPC with its modes (schedule, control, relation), its state

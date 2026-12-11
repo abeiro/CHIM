@@ -127,10 +127,9 @@
  * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
  * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
  * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
- * Shortcuts (page version 26): chim4ChatSetTarget also carries "director" (true when CHIM Actions' Director Mode
- * opened the chat: Direct is armed for that opening, so Enter sends a Director instruction), "waitListener" (the
- * NPC Wait Here would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
- * {"action": "wait" | "halt", "token", "opening"} for Wait Here and Halt AI Actions, and {"action": "rechatMode",
+ * Shortcuts (page version 26): chim4ChatSetTarget also carries "waitListener" (the NPC Wait Here and Follow Me
+ * would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
+ * {"action": "wait" | "follow" | "halt", "token", "opening"} for Wait Here, Follow Me and Halt AI Actions, and {"action": "rechatMode",
  * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
  * "opening", "mode"} with the mode in use, which is only then shown.
  * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
@@ -234,7 +233,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 39;
+    window.chim4ChatVersion = 40;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -251,6 +250,7 @@
     var statusFromNarrator = false;
     var cancelButton = document.getElementById('chat-cancel');
     var waitButton = document.getElementById('chat-wait');
+    var followButton = document.getElementById('chat-follow');
     var haltButton = document.getElementById('chat-halt');
     // The original chatbox's dropdowns: a trigger showing the choice in use as a badge, and a list of tiles.
     // attribute is the data attribute that names each tile's value.
@@ -2736,10 +2736,12 @@
             ? {offered: data.smartWait.offered === true, reason: typeof data.smartWait.reason === 'string' ? data.smartWait.reason : ''}
             : {offered: false, reason: 'This CHIM version does not offer Smart Wait.'};
         // Director Mode lasts for this opening only and needs the NPCs as the target.
-        setDirectArmed(data.director === true && !directButton.disabled);
+        setDirectArmed(false);
         var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
         waitButton.disabled = waitName === '';
         waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
+        followButton.disabled = waitName === '';
+        followButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to follow you';
         showRechatMode(data.rechatMode);
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
@@ -3408,6 +3410,9 @@
     });
 
     // Wait Here closes the chat once the plugin took it; Halt keeps it open and says what happens.
+    followButton.addEventListener('click', function () {
+        sendCommand({action: 'follow', token: draftToken, opening: opening});
+    });
     waitButton.addEventListener('click', function () {
         sendCommand({action: 'wait', token: draftToken, opening: opening});
     });

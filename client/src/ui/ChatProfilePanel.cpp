@@ -1,5 +1,5 @@
 // The chat window's Profile menu and Add BGL button. See ChatProfilePanel.h. Reads go through the generic
-// edit API (/api/v1/edit), the profile assignment is the same PATCH CHIM Actions sends, and Background Life
+// edit API (/api/v1/edit), the profile assignment PATCHes only the NPC's profile, and Background Life
 // uses the same rules write as the Background Life page. Nothing here talks to PrismaUI directly.
 
 #include "ui/ChatProfilePanel.h"
@@ -64,7 +64,6 @@ namespace chim {
         }
 
         // The server ID of an actor, only for a registration this game's session was given; 0 otherwise.
-        // The same test CHIM Actions uses before it offers a profile change.
         std::int64_t registeredId(RE::FormID argActor, const LoadSession& argSession) {
             auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActor);
             const auto agent = actor ? AgentRegistry::get().find(ReferenceResolver::toRid(argActor)) : std::nullopt;
@@ -335,7 +334,7 @@ namespace chim {
     }
 
     void ChatProfilePanel::assign(std::int64_t argProfile) {
-        // Only the profile column is sent, as CHIM Actions sends it; the NPC's other values are not touched.
+        // Only the profile column is sent; the NPC's other values are not touched.
         const auto originOpening = opening;
         const auto originPage = page;
         const auto character = characterId;

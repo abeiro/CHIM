@@ -10,14 +10,10 @@
  *                                       home page opens
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
  *                                       Diaries page opens
- *   {"action": "questManager", "opening"}  the AI Quest Manager button: the menu closes and that
- *                                       server page opens in the Server browser
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
  *                                       Background Life page opens
  *   {"action": "infoHud", "opening"}    the Info HUD switch: the passive Info HUD is turned on or
  *                                       off; the menu stays open and shows the new state
- *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
- *                                       opens
  *   {"action": "interact", "opening"}   the Interact button: the menu closes and the plugin opens the
  *                                       chooser for the reference under the crosshair
  *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
@@ -37,7 +33,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 11;
+    window.chim4MasterMenuVersion = 12;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -191,11 +187,9 @@
 
     // Server Home is a server page, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
-    // Diaries and Background Life are CHIM's own pages and AI Quest Manager the server's own page, each
-    // handed over once per opening like the panels above.
+    // Diaries and Background Life are CHIM's own pages, each handed over once per opening like the panels above.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
-    document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
     // The Info HUD is a passive overlay: like the Context Window switch it waits for the plugin's answer and
     // the menu stays open.
     document.getElementById('info-hud-button').addEventListener('click', function () {
@@ -203,8 +197,7 @@
             sendCommand('infoHud');
         }
     });
-    // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
-    document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
+    // Settings is a child window, handed over once per opening like the panels above.
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
     document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });
