@@ -99,7 +99,7 @@ Global-only `biography.dynamic.min_events` (30), `min_update_events` (5,
 the fewest new events for any update but Force update; 0 turns it off), `max_events` (60),
 `max_event_tokens` (4000) and `min_interval_hours` (24, game hours);
 `biography.dynamic.min_memories` is retired and ignored when stored.
-`biography.dynamic.npc_default` (bool, Global and profile scopes, on by
+`biography.dynamic.npc_default` (bool, Global and profile scopes, off by
 default) gives a dynamic profile to NPCs whose own `core_npc.dynamic_profile`
 is NULL ("Inherit"); an NPC set to 1 or 0 keeps its own choice. It resolves
 profile, NPC defaults, Global, default like other profile settings, and

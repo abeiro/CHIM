@@ -109,7 +109,7 @@ class Npc extends AbstractNpc
      * Tells whether the NPC has a dynamic profile: its own dynamic_profile when 0 or 1, else biography.dynamic.npc_default.
      *
      * The inherited value is read as ConfigManager resolves it for this NPC
-     * (profile, NPC defaults, Global, else on), the same order the worker's SQL uses.
+     * (profile, NPC defaults, Global, else off), the same order the worker's SQL uses.
      */
     public function hasDynamicProfile(): bool
     {

@@ -1827,14 +1827,14 @@ final class ConfigManager
             'description' => 'Middle-term summaries kept per NPC.',
         ],
         // Both biography features are on by default and use the large background model, else the Characters & World model.
-        // Every NPC has a dynamic profile unless it, its profile or the NPC defaults say No.
+        // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
-        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> on; NpcDynamicBiographyDAO reads the same in SQL.
+        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
         self::BIOGRAPHY_DYNAMIC_NPC_DEFAULT => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_AND_PROFILE,
             'description' => 'Gives a dynamic profile to the NPCs whose own Dynamic Profile is Inherit. An NPC set to Yes or No keeps its own choice.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
