@@ -49,6 +49,8 @@ namespace chim {
         std::string text;
         // Text shown on screen; empty shows text.
         std::string subtitle;
+        // Name a NARRATOR_ID line's subtitle is said by; empty uses the narrator's name.
+        std::string subtitleSpeaker;
         // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
         // no subtitle is shown for it.
         bool hideSubtitle = false;

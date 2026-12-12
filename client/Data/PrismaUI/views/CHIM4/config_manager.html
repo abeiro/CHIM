@@ -2,7 +2,8 @@
 <!--
     CHIM Settings, laid out like the original CHIM Settings hub (CHIM fc56996, config_manager.html):
     the header, the four top tabs, the status line, Global Settings, Profiles, CHIM NPCs with the
-    NPC editor and its eight tabs. The plugin reads everything shown from the CHIM server; the page
+    NPC editor and its eight tabs, and the CHIM MCM tab with the options of CHIM's Mod Configuration
+    Menu page, which the plugin reads and saves to chim.ini. The plugin reads everything else from the CHIM server; the page
     never contacts the server. The Relationships tab is read only: it shows how the NPC and one
     other NPC see each other, without the private notes. Parts of the original that CHIM 4 does not
     offer stay visible, cannot be used and say why. Behaviour is in config_manager.js; the element
@@ -176,12 +177,11 @@
         </section>
 
         <section id="mcm-page" class="page" hidden role="tabpanel" aria-labelledby="tab-mcm">
-            <div class="unavailable-panel">
-                <h3>CHIM MCM</h3>
-                <p>CHIM's hotkeys, hearing, sound and other mod options are in its Mod Configuration Menu.</p>
-                <button id="open-mcm" class="button primary" type="button">Open MCM</button>
-                <p>Settings closes and the Journal opens: choose Mod Configuration, then CHIM.</p>
-            </div>
+            <p class="notice">The same options as CHIM's page in the Mod Configuration Menu. Keys and Rechat apply at once;
+                the other options are saved to chim.ini and used from the next time the game starts.</p>
+            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
+            <div id="mcm-confirm" class="profile-action-box" role="alertdialog" aria-live="assertive" hidden></div>
+            <div id="mcm-sections" class="settings-grid"></div>
         </section>
     </main>
 

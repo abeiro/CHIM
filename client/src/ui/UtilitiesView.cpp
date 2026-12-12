@@ -214,16 +214,16 @@ namespace chim {
         open();
     }
 
-    bool UtilitiesView::openFromMenu() {
+    bool UtilitiesView::openFromMenu(bool argPlaceOnly) {
         // The menu closes first. If this window then cannot open, the game simply goes on.
         if (isOpen || !MasterMenuView::releaseFocus()) {
             return false;
         }
-        open();
+        open(argPlaceOnly);
         return true;
     }
 
-    void UtilitiesView::open() {
+    void UtilitiesView::open(bool argPlaceOnly) {
         // Shows the window with mouse focus; the game pauses while it is open, as with the chat.
         if (!prisma || !view) {
             RE::DebugNotification("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
@@ -243,7 +243,7 @@ namespace chim {
         }
         ++openingSequence;
         openEpoch = LoadEpoch::current();
-        const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}}.dump();
+        const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"place", argPlaceOnly}}.dump();
         api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {

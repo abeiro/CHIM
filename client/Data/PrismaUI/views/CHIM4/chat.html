@@ -51,8 +51,7 @@
                     <button class="chat-drawer-close" type="button" data-drawer="scene" aria-label="Close the Scene drawer" title="Close (Ctrl+[)">&#9664;</button>
                 </div>
                 <div class="chat-drawer-body">
-                    <section class="chat-drawer-section" aria-labelledby="chat-targets-label">
-                        <div id="chat-targets-label" class="chatbox-control-label">Who answers</div>
+                    <section class="chat-drawer-section" aria-label="Who answers">
                         <!-- CHIM 4 addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
                              full narrator editor stays behind Manage narrators. -->
                         <div class="chatbox-target-tabs" role="tablist" aria-label="Who answers">
@@ -243,12 +242,6 @@
                                 </div>
                                 <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read again</button>
                             </div>
-                        </div>
-                        <div class="chat-drawer-actions">
-                            <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
-                            <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Add BGL</button>
-                            <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
-                            <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow Me</button>
                         </div>
                     </section>
                 </div>
@@ -492,6 +485,12 @@
                                 </button>
                                 <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
                                 <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context. When off, neither is captured; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
+                            </div>
+                            <div class="chat-drawer-actions">
+                                <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
+                                <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Add BGL</button>
+                                <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
+                                <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow Me</button>
                             </div>
                         </div>
                     </details>

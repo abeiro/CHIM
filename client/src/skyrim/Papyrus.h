@@ -135,6 +135,9 @@ namespace chim {
     private:
         // The C++ interface for other SKSE plugins calls the integration natives below with the same rules.
         friend class ChimCppApi;
+        // The Settings window's CHIM MCM tab reads and writes the MCM's settings through the same natives,
+        // so both menus share the allowlists, the checks and when a change applies.
+        friend class ConfigManagerView;
 
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);

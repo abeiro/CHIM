@@ -77,6 +77,7 @@
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/narrator/NarratorObject.h"
 #include "features/assistant/AssistantDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -1332,6 +1333,13 @@ namespace chim {
         listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
             ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
         });
+
+        // The item last aimed at, for Item NPC when a power or menu has cleared the crosshair. SKSE sends this on the game thread.
+        if (auto* crosshair = SKSE::GetCrosshairRefEventSource()) {
+            crosshair->AddEventSink(new CallbackEventSink<SKSE::CrosshairRefEvent>([](const SKSE::CrosshairRefEvent& argEvent) {
+                NarratorObject::noteAimed(argEvent.crosshairRef.get());
+            }));
+        }
 
         // Weapon draw and sheathe and shouts come from SKSE's action events, which the game may send
         // from an animation thread. Only IDs are copied here; the actor is read later on the game thread.

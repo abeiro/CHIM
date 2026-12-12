@@ -297,7 +297,8 @@ namespace chim {
             SpeechLine line;
             line.speakerId = SpeechLine::NARRATOR_ID;
             line.text = argReply.spoken;
-            line.subtitle = argReply.name + ": " + argReply.spoken;
+            // The subtitle is said by the narration speaker under the assistant's name, so it carries no name itself.
+            line.subtitleSpeaker = argReply.name;
             line.audio = std::move(argAudio);
             line.utteranceId = argTurn.operationId;
             line.originEpoch = argTurn.session.localEpoch;
