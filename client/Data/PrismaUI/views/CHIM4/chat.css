@@ -2310,14 +2310,6 @@ body {
     box-shadow: none;
 }
 
-#focus-chatbox-shell .chat-log-slot > #chim-chatbox .focus-chatbox-context-header {
-    display: none;
-}
-
-/* In the window the conversation is never minimised to its header; the idle viewer keeps that choice. */
-#focus-chatbox-shell .chat-log-slot > #chim-chatbox.collapsed .focus-chatbox-context-body {
-    display: flex;
-}
 
 /* The composer: chips, message box with Send, status line, scene note and the quiet action row. */
 .chat-a2 .chat-composer {
@@ -3174,4 +3166,108 @@ body {
     padding: 0 3px;
     line-height: 14px;
     text-align: center;
+}
+
+/* Page version 41: the window and the Recent Context stack in one column. The window holds the title bar and the
+   composer; the Recent Context is its own section under it, with its header and the toggle that hides its lines. */
+.chat-a2 .chat-main-column {
+    width: min(700px, 92vw);
+    flex: 0 1 700px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chat-a2 .chat-main-column > .focus-chatbox-panel {
+    width: 100%;
+    flex: 0 0 auto;
+}
+
+.chat-a2 .chat-main-column > .chat-log-slot {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#focus-chatbox-shell .chat-log-slot > #chim-chatbox {
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    border-radius: 8px;
+    background: rgba(8, 8, 13, 0.94);
+}
+
+/* Hidden lines leave only the header, so the section shrinks to it. */
+.chat-a2 .chat-main-column > .chat-log-slot.is-collapsed {
+    flex: 0 0 auto;
+}
+
+/* Delete Events and Halt AI Actions, at the end of the row under the message box. */
+.chat-toolbar-danger {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.chat-toolbar-danger .chat-delete-events {
+    margin-left: 0;
+    gap: 6px;
+}
+
+.chat-toolbar-danger .chat-delete-label {
+    font-size: 0.8em;
+}
+
+/* The window position, at the bottom right of the Advanced drawer. */
+.chat-drawer-footer {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+}
+
+.chat-drawer-footer .focus-chatbox-position-picker {
+    width: auto;
+    min-width: 0;
+    margin-left: auto;
+    margin-right: 0;
+    align-items: flex-end;
+}
+
+.chat-drawer-footer .focus-chatbox-position-buttons {
+    justify-content: flex-end;
+}
+
+/* The Description tab: the scene description box with Save and Clear. A dot on the tab says one is set. */
+.chatbox-target-tabpanel.scene-note {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chatbox-target-tabpanel.scene-note[hidden] {
+    display: none;
+}
+
+.chatbox-target-tabpanel.scene-note .scene-note-input {
+    width: 100%;
+    min-height: 90px;
+    box-sizing: border-box;
+}
+
+.chatbox-target-tab.has-note::after {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: var(--chim-good-text, #a6e3b6);
+    vertical-align: middle;
+}
+
+@media (max-width: 1240px) {
+    .chat-a2 .chat-main-column {
+        width: 100%;
+        flex: 1 1 auto;
+    }
 }

@@ -13,6 +13,7 @@
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/PluginForms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,6 +107,39 @@ namespace chim {
         std::lock_guard lock(mutex);
         dropRefused();
         return std::ranges::any_of(entries, [&argBinding](const Entry& argEntry) { return argEntry.binding == argBinding; });
+    }
+
+    RE::SpellItem* ObjectNpcs::powerSpell() {
+        // A lesser power whose only effect is the CHIM power effect. Anything else is not this record.
+        constexpr RE::FormID POWER_LOCAL_ID = 0x8B1;
+        constexpr RE::FormID POWER_EFFECT_LOCAL_ID = 0x8B2;
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* spell = data ? PluginForms::lookup<RE::SpellItem>(*data, POWER_LOCAL_ID, "CHIM.esp") : nullptr;
+        auto* effect = data ? PluginForms::lookup<RE::EffectSetting>(*data, POWER_EFFECT_LOCAL_ID, "CHIM.esp") : nullptr;
+        if (!spell || !effect || spell->GetSpellType() != RE::MagicSystem::SpellType::kLesserPower || spell->effects.size() != 1 ||
+            !spell->effects[0] || spell->effects[0]->baseEffect != effect) {
+            return nullptr;
+        }
+        return spell;
+    }
+
+    void ObjectNpcs::grantPower() {
+        if (!ActorCondition::onMainThread()) {
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* power = powerSpell();
+        if (!player) {
+            return;
+        }
+        if (!power) {
+            spdlog::warn("object_npc_power_unavailable reason=records_missing");
+            return;
+        }
+        if (!player->HasSpell(power)) {
+            player->AddSpell(power);
+            spdlog::info("object_npc_power_granted spell={:08X}", power->GetFormID());
+        }
     }
 
     void ObjectNpcs::registerAll() {

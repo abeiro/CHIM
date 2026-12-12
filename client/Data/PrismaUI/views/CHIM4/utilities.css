@@ -662,3 +662,58 @@ body {
 .tool-note.is-ready {
     color: #9fd39f;
 }
+
+/* CHIM 4: Make this an NPC in the CHIM menu - the item, its name and short bio, and the two buttons. */
+.object-npc-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.object-npc-panel[hidden] {
+    display: none;
+}
+
+.object-npc-item {
+    margin: 0;
+    font-size: 1.05em;
+}
+
+.object-npc-item-label {
+    margin-right: 6px;
+    color: #a9a7a0;
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.object-npc-item strong.is-missing {
+    color: #e07a6a;
+    font-weight: 400;
+}
+
+.object-npc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: #c9c5ba;
+    font-size: 0.9em;
+}
+
+.object-npc-field input,
+.object-npc-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid rgba(172, 176, 182, 0.55);
+    border-radius: 3px;
+    background: rgba(212, 215, 219, 0.1);
+    color: #e9e5dc;
+    font: inherit;
+    font-size: 1em;
+}
+
+.object-npc-actions {
+    display: flex;
+    gap: 8px;
+}

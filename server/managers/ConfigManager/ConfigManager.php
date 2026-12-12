@@ -815,8 +815,8 @@ final class ConfigManager
             'description' => 'TTS connector for the assistant in game. Empty uses the NPC voice connector.',
         ],
         self::ASSISTANT_VOICE => [
-            'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Voice ID for the assistant in game. Empty uses the connector default.',
+            'type' => 'voice', 'default' => 'malenord', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Voice ID for the assistant in game, malenord (the male Nord voice) by default. Empty uses the connector default.',
         ],
         self::ASSISTANT_BRAIN => [
             'type' => 'choice', 'choices' => ['distro', 'local'], 'default' => 'distro', 'scopes' => self::GLOBAL_ONLY, 'published' => false,

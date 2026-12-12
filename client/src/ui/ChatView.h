@@ -90,10 +90,10 @@ namespace chim {
         // Version 36 adds the in-game assistant: the target's "assistant" {"offered", "active", "name"}, the Assistant
         // mode tile, the "Talk to <name>" toggle, the ? shortcut, {"action": "assistantTarget", "target": "assistant" |
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
-        // Version 38 adds Make this an NPC ({"action": "objectNpcCreate", "name", "bio"}) and the Who answers
-        // NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing scene note
-        // ({"action": "standingNoteSave" | "standingNoteClear"}). An older page lacks them.
-        static constexpr auto PAGE_VERSION = "40";
+        // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
+        // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
+        // CHIM menu and the scene note to the Description tab. An older page lacks them.
+        static constexpr auto PAGE_VERSION = "41";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
