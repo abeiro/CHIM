@@ -524,13 +524,17 @@ final class InworldDriver extends AbstractHttpTtsDriver
             '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\*([^*\r\n]{1,48})\*/u',
             static function (array $match) use (&$delivery): string {
                 $cue = strtolower(trim(end($match)));
+                // Accept common modifiers on delivery cues without stripping a whole aside
+                // just because it contains a word such as "quiet" or "laugh".
+                $action = preg_replace('/^(?:quiet|soft|hushed|barely audible|softly|quietly) | (?:softly|quietly|gently|nervously|lightly|deeply)$/D', '', $cue);
                 $style = match (true) {
-                    preg_match('/^(?:(?:quiet|soft|hushed|barely audible) )?(?:whisper|whipser|murmur)(?:s|ing|ed)?(?: softly| quietly)?$/D', $cue) === 1,
-                    in_array($cue, ['quietly', 'softly', 'hushed', 'in a low voice', 'in a whisper'], true) => 'whispering',
-                    preg_match('/^(?:laughs?|laughing|chuckles?|chuckling|giggles?|giggling)(?: softly| quietly)?$/D', $cue) === 1 => 'laughing',
+                    preg_match('/^(?:whisper|whipser|murmur)(?:s|ing|ed)?$/D', $action) === 1,
+                    in_array($cue, ['quiet', 'soft', 'quietly', 'softly', 'hushed', 'low voice', 'in a low voice',
+                        'in a whisper', 'under breath', 'under her breath', 'under his breath'], true) => 'whispering',
+                    preg_match('/^(?:laughs?|laughing|chuckles?|chuckling|giggles?|giggling)$/D', $action) === 1 => 'laughing',
                     in_array($cue, self::EMOTIONS, true) => $cue,
-                    in_array($cue, ['smiles', 'grins', 'pauses', 'winks', 'nods', 'shrugs', 'blushes', 'smirks',
-                        'sigh', 'sighs', 'gasps', 'groans', 'growls', 'coughs', 'yawns', 'clears throat'], true) => '',
+                    preg_match('/^(?:smile|grin|pause|wink|nod|shrug|blush|smirk|sigh|gasp|groan|growl|moan|cough|yawn)(?:s|es)?$/D', $action) === 1,
+                    $action === 'clears throat' => '',
                     default => self::EMOTION_MAP[$cue] ?? null,
                 };
                 if ($style === null || ($match[0][0] === '[' && in_array($cue, self::NON_VERBAL_TAGS, true))) {
@@ -553,44 +557,29 @@ final class InworldDriver extends AbstractHttpTtsDriver
         if (!$this->modelUnderstandsTags()) {
             return $text;
         }
-        if ($delivery === '' && in_array(strtolower(trim($request->mood)), ['whisper', 'whispers', 'whipser'], true)) {
-            $delivery = 'whispering';
-        }
-
         if ($delivery !== '') {
             return "[{$delivery}] {$text}";
         }
-
-        return $this->addDeliveryTag($text === $request->text ? $request : $request->withText($text));
-    }
-
-    /**
-     * Puts a delivery tag in front of the text when the mood or emotion asks for one.
-     *
-     * Text that already starts with a tag is left alone. A whispering or laughing
-     * mood becomes that delivery style; otherwise a moderate or strong emotion
-     * becomes a documented emotion tag. Unknown emotions are left out rather than
-     * sent as tags the model would read aloud.
-     */
-    private function addDeliveryTag(TTSRequest $request): string
-    {
-        if (!$this->modelUnderstandsTags() || str_starts_with($request->text, '[')) {
-            return $request->text;
+        // Preserve an approved sound prefix when there is no explicit written delivery.
+        if (str_starts_with($text, '[')) {
+            return $text;
         }
-
         $mood = strtolower(trim($request->mood));
+        if (in_array($mood, ['whisper', 'whispers', 'whipser'], true)) {
+            $mood = 'whispering';
+        }
         if (in_array($mood, self::DELIVERY_MOODS, true)) {
-            return "[{$mood}] {$request->text}";
+            return "[{$mood}] {$text}";
         }
 
         if (!in_array($request->getEmotionIntensity(), ['moderate', 'strong'], true)) {
-            return $request->text;
+            return $text;
         }
 
         $emotion = $request->getEmotionName();
         $emotion = in_array($emotion, self::EMOTIONS, true) ? $emotion : (self::EMOTION_MAP[$emotion] ?? '');
 
-        return $emotion === '' ? $request->text : "[{$emotion}] {$request->text}";
+        return $emotion === '' ? $text : "[{$emotion}] {$text}";
     }
 
     /**
