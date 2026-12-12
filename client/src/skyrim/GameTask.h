@@ -26,8 +26,15 @@ namespace chim {
             // task: the game freezes at the main menu. Once the pump below is installed, CHIM work on VR runs
             // from CHIM's own queue instead, outside that lock.
             if (vrPumpInstalled.load()) {
-                const std::lock_guard lock(vrMutex);
-                vrQueue.push_back(std::move(argWork));
+                // A stalled input loop must not retain an unlimited number of captured tasks.
+                {
+                    const std::lock_guard lock(vrMutex);
+                    if (vrQueue.size() < MAX_VR_TASKS) {
+                        vrQueue.push_back(std::move(argWork));
+                        return;
+                    }
+                }
+                spdlog::error("vr_game_task_rejected reason=queue_full");
                 return;
             }
             argTasks->AddTask([work = std::move(argWork)]() {
@@ -52,6 +59,7 @@ namespace chim {
             class Pump : public RE::BSTEventSink<RE::InputEvent*> {
             public:
                 RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const*, RE::BSTEventSource<RE::InputEvent*>*) override {
+                    // Release the queue lock before executing work. Nested submissions run next batch.
                     std::deque<std::function<void()>> batch;
                     {
                         const std::lock_guard lock(vrMutex);
@@ -92,6 +100,7 @@ namespace chim {
         };
 
         static inline thread_local bool running = false;
+        static constexpr std::size_t MAX_VR_TASKS = 4096;
         static inline std::atomic<bool> vrPumpInstalled = false;
         static inline std::mutex vrMutex;
         static inline std::deque<std::function<void()>> vrQueue;

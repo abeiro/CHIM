@@ -1,5 +1,5 @@
 // The NPC schedule task slot. See ScheduleTask.h. The alias fill and clear helpers are
-// QuestAliasHelpers (runtime 1.6.1170 only), and the session check is the one schedule.clock.get
+// QuestAliasHelpers (desktop and VR), and the session check is the one schedule.clock.get
 // uses. Package location inputs are checked by the generator; this file checks the fields the
 // pinned SDK exposes, then refuses the slot when they differ.
 
@@ -334,13 +334,13 @@ namespace chim {
         if (!qualify(*file)) {
             return false;
         }
-        const auto found = QuestAliasHelpers::find("schedule_task");
+        const auto found = QuestAliasHelpers::find("schedule_task", true);
         if (!found) {
             return false;
         }
         helpers = *found;
         available = true;
-        spdlog::info("schedule_task_qualified plugin={} first_id={:03X} runtime=1.6.1170", PLUGIN, FIRST_ID);
+        spdlog::info("schedule_task_qualified plugin={} first_id={:03X} runtime={}", PLUGIN, FIRST_ID, REL::Module::get().version().string("."));
         return true;
     }
 

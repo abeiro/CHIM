@@ -109,8 +109,7 @@ final class InworldDriverTest extends TestCase
      *
      * @return array<string, array{string, string}>
      */
-    public static function stageDirections(): array
-    {
+    public static function stageDirections(): array {
         return [
             'whisper inside the line' => ['As you command, (quiet whisper) my lord... I will.', '[whispering] As you command, my lord... I will.'],
             'whisper at the start' => ['(whispering) Follow me.', '[whispering] Follow me.'],
@@ -118,7 +117,11 @@ final class InworldDriverTest extends TestCase
             'direction without a delivery' => ['(sighs) Fine.', 'Fine.'],
             'emphasis is kept' => ['It will be done. *now*... go.', 'It will be done. *now*... go.'],
             'an aside is kept' => ['The jarl (or so I hear) is ill.', 'The jarl (or so I hear) is ill.'],
-            'only a direction' => ['(whispers)', '(whispers)'],
+            'misspelled whisper' => ['(whipser) Quiet.', '[whispering] Quiet.'],
+            'bracketed whisper' => ['[whisper] Quiet.', '[whispering] Quiet.'],
+            'modified direction' => ['(sighs deeply) Fine.', 'Fine.'],
+            'literal aside' => ['Wait (the quiet one is here).', 'Wait (the quiet one is here).'],
+            'sound and delivery' => ['[laugh] (whisper) Fine.', '[whispering] [laugh] Fine.'],
         ];
     }
 
@@ -126,13 +129,21 @@ final class InworldDriverTest extends TestCase
      * A written stage direction is not spoken; a whisper or laugh becomes the line's delivery tag.
      */
     #[DataProvider('stageDirections')]
-    public function testStageDirectionsAreNotSpoken(string $line, string $expectedText): void
-    {
+    public function testStageDirectionsAreNotSpoken(string $line, string $expectedText): void {
         $transport = new FakeTtsTransport($this->streamLines(['abcd']));
 
         $this->createDriver($transport)->synthesize($line, 'a.wav', '', [], 'ws__svenja');
 
         $this->assertSame($expectedText, $transport->lastBody()['text']);
+    }
+
+    /** A cue alone has no words to send to the provider. */
+    public function testDirectionAloneDoesNotStartSpeech(): void {
+        $transport = new FakeTtsTransport();
+        $result = $this->createDriver($transport)->synthesize('(whispers)', 'a.wav', '', [], 'ws__svenja');
+
+        self::assertFalse($result);
+        self::assertSame([], $transport->requests);
     }
 
     /**

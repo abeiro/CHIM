@@ -1,8 +1,5 @@
-// The engine's own functions that fill and clear one reference alias of a quest, as the companion
-// orders and the Background Life slots use them. They have no version-independent address, so they
-// are found only on runtime 1.6.1170 and only after each function's own bytes match the build they
-// were checked against. The rest of the executable may differ (an unpacked Steamless copy for
-// debugging, for example), since only these two functions are called.
+// Resolve the quest alias functions for companion orders, schedules and Background Life.
+// Check the selected runtime, function boundaries and code before returning either pointer.
 
 #pragma once
 
@@ -22,10 +19,10 @@ namespace chim {
             Clear clear = nullptr;
         };
 
-        // Any thread, normally at kDataLoaded: the helpers when the runtime is 1.6.1170 and both
-        // functions match their recorded bytes, or nothing. A refusal is logged as
+        // Any thread, normally at kDataLoaded: VR is opt-in for orders and schedules. Both
+        // functions must match the selected build. A refusal is logged as
         // "<argLogPrefix>_unavailable reason=unsupported_runtime" or "reason=helper_fingerprint".
-        static std::optional<Helpers> find(const char* argLogPrefix);
+        static std::optional<Helpers> find(const char* argLogPrefix, bool argAllowVr = false);
 
         // Game thread: moves argActor's alias entry of argQuest to the front of its alias list
         // (ExtraAliasInstanceArray) and says whether it moved. The engine looks for an alias package

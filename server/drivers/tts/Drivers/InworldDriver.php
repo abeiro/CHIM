@@ -57,8 +57,6 @@ final class InworldDriver extends AbstractHttpTtsDriver
     ];
     // Moods that Inworld performs as a delivery style rather than an emotion.
     private const DELIVERY_MOODS = ['whispering', 'laughing'];
-    // A short stage direction in brackets or asterisks, such as "(quiet whisper)" or "*laughs softly*".
-    private const STAGE_DIRECTION = '/[(*]\s*(?:[a-z]+[ ,-]+){0,3}(?:whisper|murmur|hush|quiet|soft|breath|low voice|laugh|giggl|chuckl|sigh|gasp|moan|groan|growl|paus|smirk|grin|wink|blush)[a-z]*(?:[ ,-]+[a-z]+){0,3}\s*[)*]\s*/i';
     private const NON_VERBAL_TAGS = ['breathe', 'clear_throat', 'cough', 'laugh', 'sigh', 'yawn'];
     // Short language codes and the regional codes Inworld expects.
     private const LANGUAGES = [
@@ -350,7 +348,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
         $temperature = $this->getFloatOption('temperature', 1.0);
 
         $body = array_replace($request->options, [
-            'text' => $this->addDeliveryTag($request),
+            'text' => $this->spokenLine($request),
             'voiceId' => $voiceId,
             'modelId' => $this->getModelId(),
             'language' => $this->mapLanguage($request->language ?? $this->getStringOption('language', 'en-US')),
@@ -517,40 +515,59 @@ final class InworldDriver extends AbstractHttpTtsDriver
     }
 
     /**
-     * Puts a delivery tag in front of the text when the mood or emotion asks for one.
-     *
-     * Text that already starts with a tag is left alone. A whispering or laughing
-     * mood becomes that delivery style; otherwise a moderate or strong emotion
-     * becomes a documented emotion tag. Unknown emotions are left out rather than
-     * sent as tags the model would read aloud.
+     * Recognise short delivery cues even after the dialogue wrapper made brackets literal.
+     * Only known directions become model instructions. Leave ordinary parenthetical speech intact.
      */
-    private function addDeliveryTag(TTSRequest $request): string
-    {
-        if (!$this->modelUnderstandsTags() || str_starts_with($request->text, '[')) {
-            return $request->text;
-        }
-
-        // The dialogue model sometimes writes a delivery as a stage direction inside the line, such as
-        // "(quiet whisper)" or "*laughs softly*". Inworld would read those words aloud, so they are
-        // taken out of the text, and a whisper or laugh becomes the delivery tag for the line.
-        $text = $request->text;
-        $written = '';
-        if (preg_match_all(self::STAGE_DIRECTION, $text, $found) > 0) {
-            $stripped = trim((string) preg_replace(self::STAGE_DIRECTION, ' ', $text));
-            $stripped = (string) preg_replace('/\s{2,}/', ' ', $stripped);
-            $stripped = (string) preg_replace('/\s+([,.!?;:])/', '$1', $stripped);
-            if ($stripped !== '') {
-                $text = $stripped;
-                $said = strtolower(implode(' ', $found[0]));
-                if (preg_match('/laugh|giggl|chuckl/', $said) === 1) {
-                    $written = 'laughing';
-                } elseif (preg_match('/whisper|murmur|hush|quiet|soft|breath|low voice/', $said) === 1) {
-                    $written = 'whispering';
+    private function spokenLine(TTSRequest $request): string {
+        $delivery = '';
+        $text = preg_replace_callback(
+            '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\*([^*\r\n]{1,48})\*/u',
+            static function (array $match) use (&$delivery): string {
+                $cue = strtolower(trim(end($match)));
+                // Accept common modifiers on delivery cues without stripping a whole aside
+                // just because it contains a word such as "quiet" or "laugh".
+                $action = preg_replace('/^(?:quiet|soft|hushed|barely audible|softly|quietly) | (?:softly|quietly|gently|nervously|lightly|deeply)$/D', '', $cue);
+                $style = match (true) {
+                    preg_match('/^(?:whisper|whipser|murmur)(?:s|ing|ed)?$/D', $action) === 1,
+                    in_array($cue, ['quiet', 'soft', 'quietly', 'softly', 'hushed', 'low voice', 'in a low voice',
+                        'in a whisper', 'under breath', 'under her breath', 'under his breath'], true) => 'whispering',
+                    preg_match('/^(?:laughs?|laughing|chuckles?|chuckling|giggles?|giggling)$/D', $action) === 1 => 'laughing',
+                    in_array($cue, self::EMOTIONS, true) => $cue,
+                    preg_match('/^(?:smile|grin|pause|wink|nod|shrug|blush|smirk|sigh|gasp|groan|growl|moan|cough|yawn)(?:s|es)?$/D', $action) === 1,
+                    $action === 'clears throat' => '',
+                    default => self::EMOTION_MAP[$cue] ?? null,
+                };
+                if ($style === null || ($match[0][0] === '[' && in_array($cue, self::NON_VERBAL_TAGS, true))) {
+                    return $match[0];
                 }
-            }
-        }
+                if ($delivery === '') {
+                    $delivery = $style;
+                }
 
-        $mood = $written !== '' ? $written : strtolower(trim($request->mood));
+                return ' ';
+            },
+            $request->text
+        );
+        if ($text === null || trim($text) === '') {
+            throw new TTSRequestException('No spoken words remain after delivery directions.');
+        }
+        if ($text !== $request->text) {
+            $text = trim((string) preg_replace(['/ +([,.!?;:])/', '/ {2,}/'], ['$1', ' '], $text));
+        }
+        if (!$this->modelUnderstandsTags()) {
+            return $text;
+        }
+        if ($delivery !== '') {
+            return "[{$delivery}] {$text}";
+        }
+        // Preserve an approved sound prefix when there is no explicit written delivery.
+        if (str_starts_with($text, '[')) {
+            return $text;
+        }
+        $mood = strtolower(trim($request->mood));
+        if (in_array($mood, ['whisper', 'whispers', 'whipser'], true)) {
+            $mood = 'whispering';
+        }
         if (in_array($mood, self::DELIVERY_MOODS, true)) {
             return "[{$mood}] {$text}";
         }

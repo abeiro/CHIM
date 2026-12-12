@@ -28,8 +28,6 @@
 
 namespace chim {
     namespace {
-        // The message box ConfirmedTrading qualified, and the only one used as the payment fallback.
-        constexpr REL::Version BOX_RUNTIME{1, 6, 1170, 0};
         constexpr auto BUTTON_YES = "Yes";
         constexpr auto BUTTON_CANCEL = "Cancel";
         constexpr std::int32_t ANSWER_YES = 0;
@@ -292,7 +290,7 @@ namespace chim {
 
     bool RoomRental::showBox(const std::string& argBody, std::uint64_t argToken, std::uint64_t argEpoch) {
         // Same factory check as ConfirmedTrading. A box that already has buttons is not used.
-        if (REL::Module::get().version() != BOX_RUNTIME) {
+        if (!ConfirmationView::supportsNativeBox()) {
             spdlog::info("rent_room_box_refused token={} reason=runtime_version", argToken);
             return false;
         }
@@ -1181,7 +1179,7 @@ namespace chim {
         }
         const auto body = std::format("{} asks {} gold for a room.\n\nYou have {} gold.\n\nRent the room from {} for {} gold?", copy.frozen.npcName, copy.cost,
             playerGold.total, copy.frozen.npcName, copy.cost);
-        const bool inDialog = ConfirmationView::openPayment(token, copy.frozen.session.localEpoch, body,
+        const bool inDialog = !REL::Module::IsVR() && ConfirmationView::openPayment(token, copy.frozen.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 RoomRental::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : 1);
             });

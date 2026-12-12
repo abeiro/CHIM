@@ -661,7 +661,8 @@ namespace chim {
                 ChimCppApi::get().announce();
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
-                spdlog::info("game_data_loaded"); GameTask::installVrPump();
+                spdlog::info("game_data_loaded");
+                GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'

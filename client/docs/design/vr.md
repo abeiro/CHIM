@@ -53,14 +53,24 @@ names `target`, `targetActor` and `grabPickRef` therefore land on those three, a
 read the left controller. `Crosshair::target` reads the right controller first, then the headset, then the
 left controller on VR, and `target` unchanged on SE/AE. No other field of that object is read.
 
+## Orders and transactions on VR 1.4.15
+
+Companion orders and schedules check the VR reference-alias functions (24523 and 24522) against
+their function boundaries and register saves. Older VR libraries omit 24522, so clear uses its fixed
+1.4.15 offset. Background Life does not opt into these VR helpers.
+Trading, gold gifts, room rental and carriage or ferry hire use the native Yes/Cancel menu on VR.
+The message factory, interface strings and queue IDs must match the VR build. A refusal never counts as Yes.
+
+Headset checks still needed: follow, wait, sit, sleep, release and a scheduled task across a load.
+Check Yes and Cancel for each transaction, including cancellation by a load before answering.
+
 ## What stays off on VR, and why
 
 - **Soulgaze, background vision, manual capture, perception reads, Use Soul Gaze.** The capture is the
   Skyrim window (`Skyrim Special Edition`); there is no proven headset image. Unchanged.
 - **Background Life local map capture.** It reads the flat renderer's local map target. Unchanged.
 - **Better Facial Animations.** Its API reports VR as unsupported; the built-in lip sync's VR profile is used.
-- **Everything pinned to 1.6.1170 bytes:** companion orders and quest alias helpers, schedules, trading,
-  room rental, carriage hire, gold gifts, container item events, quest journal reads, quest milestones and
+- **Other features pinned to 1.6.1170:** container item events, quest journal reads, quest milestones and
   objective comments, nearby equipped items, faction and spell reads. These check the bytes of the
   functions they call on 1.6.1170 and refuse any other runtime, VR included. Each would need the same
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.

@@ -167,6 +167,17 @@ namespace chim {
         });
     }
 
+    bool ConfirmationView::supportsNativeBox() {
+        // VR uses the native menu even if a desktop overlay is installed. Check the factory,
+        // interface strings and QueueMessage mappings before accessing any of them.
+        const auto version = REL::Module::get().version();
+        if (!REL::Module::IsVR()) {
+            return version == REL::Version{1, 6, 1170, 0};
+        }
+        return version == REL::Version{1, 4, 15, 0} && REL::ID{22843}.offset() == 0x335CA0 &&
+               REL::ID{514286}.offset() == 0x1F85100 && REL::ID{51422}.offset() == 0x8D8420;
+    }
+
     bool ConfirmationView::open(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
         // The handler is stored only once the dialog is shown and focused, so a refusal leaves no trace.
         if (!show(Kind::PURCHASE, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {

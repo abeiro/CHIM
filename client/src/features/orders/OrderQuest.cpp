@@ -1,5 +1,5 @@
 // The owned order quest. See OrderQuest.h. The alias helpers that fill and clear aliases are found and
-// checked by QuestAliasHelpers (runtime 1.6.1170 only, each helper's bytes pinned).
+// checked by QuestAliasHelpers (desktop and VR, each helper's bytes pinned).
 
 #include "features/orders/OrderQuest.h"
 #include "skyrim/PluginForms.h"
@@ -259,15 +259,15 @@ namespace chim {
         markerAlias = foundMarkerAlias;
 
         // Only now the native helpers, on the runtime they were checked on, each matching its bytes.
-        const auto helpers = QuestAliasHelpers::find("companion_orders");
+        const auto helpers = QuestAliasHelpers::find("companion_orders", true);
         if (!helpers) {
             return false;
         }
         clear = helpers->clear;
         fill = helpers->fill;
-        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} follow_actor={} sleep={} sleep_fallback={} teammates={} runtime=1.6.1170",
+        spdlog::info("companion_orders_qualified plugin={} record_set={} slot={} sit={} follow_actor={} sleep={} sleep_fallback={} teammates={} runtime={}",
             records.pluginName, recordSetName, argSlot, sitPackage != nullptr, followActorPackage != nullptr, sleepPackage != nullptr,
-            sleepFallbackPackage != nullptr, teammatePriority);
+            sleepFallbackPackage != nullptr, teammatePriority, REL::Module::get().version().string("."));
         return true;
     }
 
