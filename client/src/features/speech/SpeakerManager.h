@@ -71,6 +71,8 @@ namespace chim {
         std::shared_ptr<const WavData> audio;
         // A reading passage keeps its own chain/epoch checks, including when delivered as text.
         bool readingPassage = false;
+        // A sung performance must have real audio and stops when the scene becomes unsafe.
+        bool bardSong = false;
         std::function<bool()> journalCurrent;
         std::function<bool()> journalActorsCurrent;
         // A companion comment keeps an independent encounter witness for audio or text delivery.

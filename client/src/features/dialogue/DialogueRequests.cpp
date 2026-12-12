@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/BardPerformance.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
@@ -1297,9 +1298,11 @@ namespace chim {
         if (playerChoices) {
             PlayerLineDelivery::attachCompliance(body, ServerHandshake::get().playerCompliance());
         }
-        // Auto Chat is a typed line's choice only; the server then writes the line the NPC answers.
         if (playerChoices && inputMode == "standard") {
             PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
+        }
+        if (playerChoices && argListener && ActorCondition::onMainThread()) {
+            offerBardPerformance(body, *argListener);
         }
         // The structured inventory belongs only to the check that captured this generation. Any other
         // observe request leaves the argument empty, so it cannot attach the field.

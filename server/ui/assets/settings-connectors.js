@@ -38,6 +38,7 @@ window.ChimSettingsConnectors = (() => {
         llm:{name:'LLM',page:'llm'},
         stt:{name:'STT',page:'sttcfg'},
         itt:{name:'ITT',page:'ittcfg'},
+        music:{name:'Music',page:'musiccfg'},
         tts:{name:'TTS',page:'ttscfg'},
     };
     const SMALL = 'llm.background.small_connector_id', LARGE = 'llm.background.large_connector_id';
@@ -47,7 +48,7 @@ window.ChimSettingsConnectors = (() => {
     const QUEST_CREATION = 'quest.creation.connector_id', QUEST_ENGINE = 'quest.engine.connector_id';
     const SCENE = 'scene.classifier.connector_id', TARGET = 'speech.target_connector_id', LORE = 'oghma.routing_connector_id';
     const RELATIONSHIP = 'relationship.evaluation.connector_id', STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
-    const VISION = 'vision.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
+    const VISION = 'vision.connector_id', MUSIC = 'music.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
     const CHAT_FALLBACK = 'llm.dialogue_fallback_connector_id', FIRST_TEXT = 'llm.dialogue_first_text_seconds';
     // [type, short name, fallback steps (each read for its own value only, in order), what applies when none is set].
     // The steps follow the runtime readers (ConfigManager::resolveTaskConnector, EntityEditor's task summaries), minus the
@@ -73,6 +74,7 @@ window.ChimSettingsConnectors = (() => {
         [LORE]:route('llm','Lore topic routing',[],'Not selected: built-in matching only',{jev:true}),
         [RELATIONSHIP]:route('llm','Relationship evaluation',[],'Not selected'),
         [QUEST_ENGINE]:route('llm','Quest Engine',[DECISIONS],'Off',{jev:true}),
+        [MUSIC]:route('music','Music',[],'Off (built-in default)'),
         [STT]:route('stt','Speech input',[],'Off (built-in default)'),
         [NPC_TTS]:route('tts','NPC voice',[],'Not selected',{profile:true}),
         [VISION]:route('itt','NPC vision',[],'Not selected: vision disabled',{profile:true}),
@@ -84,10 +86,10 @@ window.ChimSettingsConnectors = (() => {
         [DIRECTOR]:'🎬','director.enabled':'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
         [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
         [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',
-        [STT]:'🎙️',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
+        [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
     };
     // Picker: the modality beside the type badge; a connector option shows its driver's initial, else its modality.
-    const TYPE_ICONS = {llm:'💭',stt:'🎙️',tts:'🔊',itt:'👁️'};
+    const TYPE_ICONS = {llm:'💭',stt:'🎙️',tts:'🔊',itt:'👁️',music:'🎵'};
     const SPECIAL_ICONS = {off:'⊘',unset:'↺',missing:'!'};
     // Chat mode icon names (core_chat_mode.icon) offered in the editor, with the emoji shown for each here.
     const MODE_ICONS = {chat:'💬',shield:'🛡️',bolt:'⚡',star:'⭐',flask:'🧪',feather:'🪶',crown:'👑',scroll:'📜'};
@@ -177,7 +179,7 @@ window.ChimSettingsConnectors = (() => {
         // Keep playback preferences with the existing voice controls.
         const voiceRows = take('tts.filler_voices') + take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
         const voice = rowsIn(voiceRows) ? section('cx-h-voice','Voice',voiceRows) : '';
-        const other = section('cx-h-other','Other connectors',group('stt',stt) + group('tts',tts) + group('itt',itt)) + manage('stt','tts','itt') + voice;
+        const other = section('cx-h-other','Other connectors',group('stt',stt) + group('tts',tts) + group('itt',itt) + group('music',take(MUSIC))) + manage('stt','tts','itt','music') + voice;
 
         return `<div class="cx-root" data-cx-root>${group('llm',llm + manage('llm'),'cx-panel')}${other}
             <p class="cx-live" data-cx-live role="status" aria-live="polite"></p></div>`;
@@ -191,9 +193,9 @@ window.ChimSettingsConnectors = (() => {
         const live = root.querySelector('[data-cx-live]');
         let sayTimer = 0;
         const say = (text) => { live.textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { live.textContent = text; }, 30); };
-        const lists = {llm:choices?.llm || [], stt:choices?.['stt.connector_id'] || [], tts:choices?.['player.tts_connector_id'] || [], itt:itt?.items || []};
+        const lists = {llm:choices?.llm || [], stt:choices?.['stt.connector_id'] || [], tts:choices?.['player.tts_connector_id'] || [], music:choices?.[MUSIC] || [], itt:itt?.items || []};
         // The ITT list comes from its own read; when that failed, saved values are never called missing.
-        const known = {llm:Array.isArray(choices?.llm),stt:Array.isArray(choices?.['stt.connector_id']),tts:Array.isArray(choices?.['player.tts_connector_id']),itt:Boolean(itt)};
+        const known = {llm:Array.isArray(choices?.llm),stt:Array.isArray(choices?.['stt.connector_id']),tts:Array.isArray(choices?.['player.tts_connector_id']),music:Array.isArray(choices?.[MUSIC]),itt:Boolean(itt)};
         // A JEV route lists only JEV connectors; its saved non-JEV ID reads "Choose a JEV connector" and is kept as is.
         const jevList = (key) => { const list = ROUTES[key]?.jev ? ctx.jevChoices?.(key) : null; return Array.isArray(list) ? list : null; };
         const listOf = (key) => jevList(key) || lists[ROUTES[key].type];
@@ -251,6 +253,11 @@ window.ChimSettingsConnectors = (() => {
         const paint = (box, key, isDirty) => {
             const {text, note = '', tone = ''} = brief(key);
             box.replaceChildren(text);
+            if (key === MUSIC) {
+                const driver = record(key,own(key).id)?.driver;
+                if (driver) box.dataset.musicIcon = driver;
+                else delete box.dataset.musicIcon;
+            }
             if (note) box.append(Object.assign(document.createElement('span'),{className:'cx-via',textContent:' · ' + note}));
             if (isDirty) box.append(Object.assign(document.createElement('span'),{className:'cx-dot',title:'Unsaved'}),
                 Object.assign(document.createElement('span'),{className:'visually-hidden',textContent:' (unsaved)'}));
@@ -395,10 +402,12 @@ window.ChimSettingsConnectors = (() => {
                 const id = 'cx-opt-' + options.length;
                 options.push({...item,id});
                 const icon = optionIcon(item,spec.type);
+                const artwork = spec.type === 'music' && item.kind === 'record'
+                    ? '<span data-music-icon="' + escape(item.driver) + '"></span>' : '';
                 const tags = [item.current ? '<span class="cx-tag is-current">Current</span>' : '', item.saved ? '<span class="cx-tag">Saved</span>' : ''].join('');
                 return (heading ? `<li class="cx-picker-group" role="presentation" aria-hidden="true">${escape(heading)}</li>` : '')
                     + `<li role="option" id="${id}" class="cx-opt${item.kind !== 'record' ? ' is-special' : ''}" aria-selected="${item.current}"${item.disabled ? ' aria-disabled="true"' : ''}>`
-                    + `<span class="cx-opt-icon${icon.mono ? ' is-mono' : ''}" aria-hidden="true">${escape(icon.text)}</span>`
+                    + `<span class="cx-opt-icon${icon.mono ? ' is-mono' : ''}" aria-hidden="true">${artwork || escape(icon.text)}</span>`
                     + `<span class="cx-opt-name">${escape(item.name)}${tags}</span>`
                     + (item.sub ? `<span class="cx-opt-sub">${escape(item.sub)}</span>` : '') + '</li>';
             };

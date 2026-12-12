@@ -1,6 +1,7 @@
 // Observes one player encounter and owns the single automatic NPC comment: a follower's remark after a fight,
 // one nearby NPC's line for an idle moment the narrator handed over, or the quest comment of an NPC the server chose.
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/BardPerformance.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
@@ -339,6 +340,16 @@ namespace chim {
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
                 body["speaker_character_id"] = comment->character;
+                // Only the normal idle slot in an inn can offer a reprise. Quest and plugin comments stay speech.
+                if (std::string_view(type) == "dialogue.npc_bored" && ActorCondition::onMainThread()) {
+                    constexpr RE::FormID LOC_TYPE_INN = 0x1CB87;
+                    auto actor = comment->speaker.get();
+                    auto* location = actor ? actor->GetCurrentLocation() : nullptr;
+                    auto* inn = RE::TESForm::LookupByID<RE::BGSKeyword>(LOC_TYPE_INN);
+                    if (location && inn && location->HasKeyword(inn)) {
+                        offerBardPerformance(body, *actor);
+                    }
+                }
             } else {
                 // The server picks one of these; the reply is bound only to an offered rid and character.
                 auto candidates = nlohmann::json::array();
