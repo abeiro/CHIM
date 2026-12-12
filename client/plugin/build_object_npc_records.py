@@ -5,7 +5,7 @@ byte for byte. The two records are appended, in FormID order, to the MGEF and SP
 created. They override no Skyrim.esm record and add no script (VMAD), quest, global or package:
 
   Local  Type  EditorID                     Purpose
-  0x8B1  SPEL  CHIM_ObjectNpcPower          Lesser power "Make this an NPC" (type 3), cost 0, fire-and-forget,
+  0x8B1  SPEL  CHIM_ObjectNpcPower          Lesser power "Item NPC" (type 3), cost 0, fire-and-forget,
                                             self. chim.dll grants it and opens the CHIM menu on Make this an NPC
                                             when the player casts it.
   0x8B2  MGEF  CHIM_ObjectNpcPowerEffect    Its only effect: script archetype, no script, no art, shader,
@@ -36,7 +36,7 @@ BASE_NEXT_OBJECT_ID = interact.NEXT_OBJECT_ID
 POWER_SPELL = interact.form(0x8B1)
 POWER_EFFECT = interact.form(0x8B2)
 NEXT_OBJECT_ID = 0x8B3
-POWER_NAME = "Make this an NPC"
+POWER_NAME = "Item NPC"
 POWER_DESCRIPTION = "Turn the item in your crosshair into an NPC you can talk to."
 
 

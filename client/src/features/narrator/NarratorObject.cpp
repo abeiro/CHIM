@@ -7,8 +7,16 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 
+#include <chrono>
+
 namespace chim {
     namespace {
+        // The item last aimed at and when; game thread only. Trusted only while the handle still resolves to that FormID.
+        RE::ObjectRefHandle                   recentAimed;
+        RE::FormID                            recentAimedId = 0;
+        std::chrono::steady_clock::time_point recentAimedAt;
+        constexpr auto                        RECENT_AIM_LIFETIME = std::chrono::seconds(5);
+
         using Json = nlohmann::json;
 
         // Bounds for one walk of the player's inventory. A larger inventory refuses the object rather
@@ -102,18 +110,23 @@ namespace chim {
         }
     }
 
-    Json NarratorObject::capture(std::string& argReason, NarratorObjectSelection* argSelection) {
+    Json NarratorObject::capture(std::string& argReason, NarratorObjectSelection* argSelection, bool argRecent) {
         // Only a single, enabled, non-actor reference with a lasting identity can be bound.
         if (!ActorCondition::onMainThread()) {
             argReason = "The object cannot be read right now.";
             return nullptr;
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        const auto aimed = Crosshair::target(pick);
+        auto aimed = Crosshair::target(pick);
+        if (!aimed && argRecent && recentAimedId != 0 && std::chrono::steady_clock::now() - recentAimedAt < RECENT_AIM_LIFETIME) {
+            if (auto remembered = recentAimed.get(); remembered && remembered->GetFormID() == recentAimedId) {
+                aimed = remembered;
+            }
+        }
         auto* reference = aimed.get();
         const auto* base = reference ? reference->GetBaseObject() : nullptr;
         if (!reference || !base || reference->As<RE::Actor>() || reference->IsDisabled() || reference->IsDeleted()) {
-            argReason = "Look at an object first.";
+            argReason = "Look at an item first. Stand close enough to see its name under the crosshair.";
             return nullptr;
         }
         if (reference->extraList.GetCount() != 1) {
@@ -155,6 +168,16 @@ namespace chim {
                 {playerAngle.x, playerAngle.y, playerAngle.z}};
         }
         return binding;
+    }
+
+    void NarratorObject::noteAimed(RE::TESObjectREFR* argReference) {
+        // Nothing under the crosshair keeps the last item, so it is still there when a power or menu clears the pick.
+        if (!argReference || argReference->As<RE::Actor>()) {
+            return;
+        }
+        recentAimed = argReference->GetHandle();
+        recentAimedId = argReference->GetFormID();
+        recentAimedAt = std::chrono::steady_clock::now();
     }
 
     bool NarratorObject::revalidate(const NarratorObjectSelection& argSelection) {

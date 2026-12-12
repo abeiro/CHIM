@@ -8,6 +8,7 @@
 // GET /api/v1/edit/npc-schedules/{playthrough_id}/{character_id}. The Profiles page creates and
 // deletes profiles (POST and DELETE /api/v1/edit/profile), copies one override to every profile
 // (/profile/{id}/settings/{key}/copy[/preview]) and uses /api/v1/edit/profile-settings-preset.
+// The CHIM MCM tab shows and changes the settings of CHIM's MCM page through the same Papyrus natives.
 
 #include "ui/ConfigManagerView.h"
 
@@ -18,6 +19,7 @@
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/Papyrus.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -62,6 +64,28 @@ namespace chim {
         // Global connector settings offered as a choice among the connectors the server lists for them
         // ("choices" of GET /api/v1/edit/config). Every other connector setting stays read only.
         constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
+        // The settings of CHIM's MCM page (CHIM_MCMConfig.psc) the CHIM MCM tab shows, by kind. Only
+        // these names are passed to the CHIM_Functions natives, which check them against their own lists.
+        constexpr std::array<std::string_view, 11> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
+            "Utilities.ToggleKey", "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
+            "Interact.Key", "Npcs.EditKey"};
+        constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+            "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
+        constexpr std::array<std::string_view, 10> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
+            "Seat.SearchRadius", "Seat.DurationGameHours"};
+        constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
+        // Highest keyboard code a CHIM key may have (Config::setKey refuses more), and the longest text
+        // setting the page may send, in bytes.
+        constexpr std::int64_t MAX_KEY_CODE = 255;
+        constexpr std::size_t  MAX_MCM_TEXT_LENGTH = 512;
+
+        // True when argSetting is one of argNames, written exactly as listed.
+        template <std::size_t N>
+        bool isMcmSetting(const std::array<std::string_view, N>& argNames, const std::string& argSetting) {
+            return std::ranges::find(argNames, std::string_view(argSetting)) != argNames.end();
+        }
+
         // Limits of a relationship as the server stores it.
         constexpr std::int64_t AFFINITY_MIN = -100;
         constexpr std::int64_t AFFINITY_MAX = 100;
@@ -651,17 +675,6 @@ namespace chim {
         }
         const bool current = argEpoch == session.localEpoch && LoadEpoch::matches(session) &&
             api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
-        if (action == "openMcm") {
-            // The MCM lives in the game's Journal (Mod Configuration). This window gives up the keyboard
-            // first; the Journal is queued after the release, so it opens over the running game.
-            close();
-            if (current) {
-                if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
-                    queue->AddMessage(RE::JournalMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kShow, nullptr);
-                }
-            }
-            return;
-        }
         if (action == "read") {
             // No read starts while a save of this opening is in flight: its answer belongs to the
             // record on screen, and the page keeps that record there until the answer came.
@@ -691,6 +704,8 @@ namespace chim {
             profileAction(command, current);
         } else if (action == "npcMove") {
             moveNpc(command, current);
+        } else if (action == "mcm") {
+            mcmCommand(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -1660,6 +1675,91 @@ namespace chim {
         api(prisma)->InteropCall(view, MOVE_RESULT_FUNCTION, result.c_str());
     }
 
+    void ConfigManagerView::mcmCommand(const nlohmann::json& argCommand, bool argCurrent) {
+        // Game thread, where setConfigKey and the faction export must run. The page names a setting
+        // of the MCM page and a value of its kind; the native then checks the value as it does for
+        // the MCM and returns the same code, which the page turns into the MCM's messages.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= mcmWrite) {
+            return;
+        }
+        mcmWrite = serial;
+        const auto  op = textOf(argCommand, "op");
+        const auto  setting = textOf(argCommand, "setting");
+        const auto& value = member(argCommand, "value");
+        const auto  keyCode = wholeNumber(value);
+        const char* outcome = "done";
+        std::int32_t code = 0;
+        if (op == "read" || op == "factionProgress") {
+            // Reads change nothing; the values below are the answer.
+        } else if (!argCurrent) {
+            outcome = "not_sent";
+        } else if (op == "setKey" && isMcmSetting(MCM_KEYS, setting) && keyCode && *keyCode >= 0 && *keyCode <= MAX_KEY_CODE) {
+            code = Papyrus::setConfigKey(nullptr, setting, static_cast<std::int32_t>(*keyCode));
+        } else if (op == "setFlag" && isMcmSetting(MCM_FLAGS, setting) && value.is_boolean()) {
+            code = Papyrus::setConfigFlag(nullptr, setting, value.get<bool>()) ? 1 : 0;
+        } else if (op == "setNumber" && isMcmSetting(MCM_NUMBERS, setting) && value.is_number()) {
+            code = Papyrus::setConfigNumber(nullptr, setting, value.get<float>());
+        } else if (op == "setText" && isMcmSetting(MCM_TEXTS, setting) && value.is_string() &&
+                   value.get_ref<const std::string&>().size() <= MAX_MCM_TEXT_LENGTH) {
+            code = Papyrus::setConfigText(nullptr, setting, value.get<std::string>());
+        } else if (op == "factionStart") {
+            // The MCM's Send All Factions: the export runs on its own; the page only follows its progress.
+            Papyrus::startFactionExport(nullptr);
+        } else {
+            outcome = "invalid";
+        }
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(serial)}, {"op", op},
+            {"setting", Text::limit(setting, MAX_LABEL_LENGTH)}, {"outcome", outcome}, {"code", code}, {"values", mcmValues()}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, MCM_RESULT_FUNCTION, result.c_str());
+    }
+
+    nlohmann::json ConfigManagerView::mcmValues() {
+        // The MCM's own getters: a setting saved this session for the next start shows its saved value.
+        Json values = {{"keys", Json::object()}, {"flags", Json::object()}, {"numbers", Json::object()}, {"texts", Json::object()}};
+        for (const auto name : MCM_KEYS) {
+            const std::string setting(name);
+            values["keys"][setting] = {{"value", static_cast<std::int64_t>(Papyrus::getConfigNumber(nullptr, setting))},
+                {"default", Papyrus::getConfigKeyDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_FLAGS) {
+            const std::string setting(name);
+            values["flags"][setting] = {{"value", Papyrus::getConfigFlag(nullptr, setting)}, {"default", Papyrus::getConfigFlagDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_NUMBERS) {
+            const std::string setting(name);
+            values["numbers"][setting] = {{"value", Papyrus::getConfigNumber(nullptr, setting)},
+                {"default", Papyrus::getConfigNumberDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_TEXTS) {
+            const std::string setting(name);
+            values["texts"][setting] = {{"value", Text::limit(Papyrus::getConfigText(nullptr, setting), MAX_MCM_TEXT_LENGTH)},
+                {"default", Text::limit(Papyrus::getConfigTextDefault(nullptr, setting), MAX_MCM_TEXT_LENGTH)}};
+        }
+        // Keyboard keys the game's own controls use, by code, so the page asks before taking one, as
+        // SkyUI's key dialog does.
+        auto controls = Json::object();
+        if (const auto* controlMap = RE::ControlMap::GetSingleton()) {
+            for (std::uint32_t keyCode = 1; keyCode <= static_cast<std::uint32_t>(MAX_KEY_CODE); ++keyCode) {
+                const auto control = controlMap->GetUserEventName(keyCode, RE::INPUT_DEVICE::kKeyboard);
+                if (!control.empty()) {
+                    controls[std::to_string(keyCode)] = Text::limit(std::string(control), MAX_LABEL_LENGTH);
+                }
+            }
+        }
+        values["controls"] = std::move(controls);
+        values["status"] = {{"version", Text::limit(Papyrus::getChimVersion(nullptr), MAX_LABEL_LENGTH)},
+            {"connected", Papyrus::isServerConnected(nullptr)}, {"prisma", Papyrus::isDependencyLoaded(nullptr, "PrismaUI")},
+            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")}};
+        values["faction"] = Papyrus::getFactionExportProgress(nullptr);
+        values["factionMessage"] = Text::limit(Papyrus::getFactionExportMessage(nullptr), MAX_TEXT_LENGTH);
+        return values;
+    }
+
     void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
         // Read only: chim accepts schedule writes from its own web pages only (SameOriginRequest,
         // npc-schedules), so the plugin never adds, changes or switches off a schedule.
@@ -2166,6 +2266,7 @@ namespace chim {
         relationWrite = 0;
         profileWrite = 0;
         moveWrite = 0;
+        mcmWrite = 0;
         presetRevisions.clear();
         copyProfile = 0;
         copyKey.clear();

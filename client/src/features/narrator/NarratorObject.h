@@ -36,7 +36,12 @@ namespace chim {
         // Reads the reference under the crosshair as {ref_plugin, ref_id, base_plugin, base_id}. Returns null
         // and sets argReason when there is no usable single object there. An optional opening snapshot
         // additionally requires a loaded, attached world reference and freezes its exact cell and position.
-        static nlohmann::json capture(std::string& argReason, NarratorObjectSelection* argSelection = nullptr);
+        static nlohmann::json capture(std::string& argReason, NarratorObjectSelection* argSelection = nullptr, bool argRecent = false);
+
+        // Game thread, from the crosshair change event: remembers argReference, when it is an item rather than an
+        // actor, as the item last aimed at. capture() with argRecent uses it for a few seconds once the crosshair
+        // shows nothing, as while a power is cast or a menu opens.
+        static void noteAimed(RE::TESObjectREFR* argReference);
 
         // Revalidates the same world instance during the paused opening; never adopts another target.
         static bool revalidate(const NarratorObjectSelection& argSelection);

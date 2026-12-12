@@ -27,7 +27,7 @@ namespace chim {
         static constexpr auto SET_MAP_TILES_FUNCTION = "chim4UtilitiesSetMapTiles";
         static constexpr auto SET_QUEST_STOP_FUNCTION = "chim4UtilitiesSetQuestStop";
         // utilities.js sets window.chim4UtilitiesVersion; the plugin only opens a page with this version.
-        static constexpr auto PAGE_VERSION = "9";
+        static constexpr auto PAGE_VERSION = "10";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4UtilitiesVersion)";
         static constexpr auto SET_OPENING_FUNCTION = "chim4UtilitiesSetOpening";
 
@@ -107,8 +107,9 @@ namespace chim {
         static bool isVisible() { return isOpen; }
 
         // Opens the window in place of the CHIM menu, which gives up its focus first. Returns false,
-        // and does nothing, unless the menu owned the keyboard.
-        static bool openFromMenu();
+        // and does nothing, unless the menu owned the keyboard. argPlaceOnly shows only the Custom location
+        // card (the menu's Custom Location); otherwise every tool but it is shown.
+        static bool openFromMenu(bool argPlaceOnly = false);
 
         // Shows the voice export progress. Kept by the page while the window is hidden.
         static void setVoiceExport(const VoiceExportState& argState);
@@ -140,7 +141,7 @@ namespace chim {
     private:
         // Shows and focuses the window, or hides it when it is open.
         static void toggle();
-        static void open();
+        static void open(bool argPlaceOnly = false);
         static void close();
         // Retires the old opening and checks only the newest reported page, on the game thread.
         static void onDomReady(std::uint64_t argGeneration);

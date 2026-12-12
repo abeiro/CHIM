@@ -79,6 +79,14 @@ python plugin/build_interact_records.py <Skyrim.esm> <output CHIM.esp> --base <C
 ## Make this an NPC power
 
 `plugin/build_object_npc_records.py` runs after `build_interact_records.py` and appends two records built exactly as the
-Interact power and its effect, with their own names: `0x8B1` SPEL `CHIM_ObjectNpcPower` (lesser power "Make this an
+Interact power and its effect, with their own names: `0x8B1` SPEL `CHIM_ObjectNpcPower` (lesser power "Item
 NPC") and `0x8B2` MGEF `CHIM_ObjectNpcPowerEffect`. The header's next object ID becomes `0x8B3`. chim.dll grants the
 power on each ready load (`ObjectNpcs::grantPower`) and opens the CHIM menu on Make this an NPC when the player casts it.
+
+## Narration speaker
+
+`plugin/build_speaker_records.py` runs last and adds `0x8B3` TACT `CHIM_NarrationSpeaker` in a new TACT group after SPEL:
+a talking activator named "Narrator" on the invisible editor marker `MarkerX.nif`, with the fields of Skyrim.esm's
+`DA13PeryiteApparition`. The header's next object ID becomes `0x8B4`. chim.dll places one next to the player for each
+narrator or assistant line, names it after the speaker and shows the line's subtitle on it (`Subtitles::showNarration`),
+then deletes it when the line ends.

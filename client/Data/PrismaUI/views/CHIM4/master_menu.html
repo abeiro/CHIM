@@ -51,7 +51,7 @@
                         <button type="button" class="setting-btn primary-panel-btn" id="interact-button"
                                 aria-describedby="interact-help" data-help-id="interact-help">Interact</button>
                         <button type="button" class="setting-btn primary-panel-btn" id="object-npc-button"
-                                aria-describedby="object-npc-help" data-help-id="object-npc-help">Make this an NPC</button>
+                                aria-describedby="object-npc-help" data-help-id="object-npc-help">Item NPC</button>
                     </div>
                     <!-- Reading and server pages, in the original's order. Background Life is CHIM's own page;
                          Diaries are CHIM's own reading page. -->
@@ -84,6 +84,8 @@
                     <div class="displays-block">
                         <h3 class="displays-title" id="tools-title">Tools</h3>
                         <div class="tools-row" role="group" aria-labelledby="tools-title">
+                            <button type="button" class="setting-btn" id="custom-location-button"
+                                    aria-describedby="custom-location-help" data-help-id="custom-location-help">Custom Location</button>
                             <button type="button" class="setting-btn" id="utilities-button"
                                     aria-describedby="utilities-help" data-help-id="utilities-help">Utilities</button>
                         </div>
@@ -94,7 +96,7 @@
             <!-- CHIM 4: Make this an NPC, for the item under the crosshair when the menu opened. It replaces the
                  menu's buttons until Back; the Make this an NPC power opens the menu here. -->
             <section id="object-npc-panel" class="settings-group object-npc-panel" aria-labelledby="object-npc-title" hidden>
-                <h2 id="object-npc-title" class="group-title">Make this an NPC</h2>
+                <h2 id="object-npc-title" class="group-title">Item NPC</h2>
                 <p class="object-npc-item"><span class="object-npc-item-label">Item</span> <strong id="object-npc-item"></strong></p>
                 <label class="object-npc-field">Name
                     <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
@@ -103,7 +105,7 @@
                     <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
                 </label>
                 <div class="object-npc-actions">
-                    <button type="button" class="setting-btn" id="object-npc-create">Make this an NPC</button>
+                    <button type="button" class="setting-btn" id="object-npc-create">Create Item NPC</button>
                     <button type="button" class="setting-btn" id="object-npc-back">Back</button>
                 </div>
             </section>
@@ -121,12 +123,13 @@
             <p id="object-npc-help">Turn the item under your crosshair into an NPC you can talk to</p>
             <p id="diaries-help">Read the diaries NPCs have written in the loaded game</p>
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
-            <p id="browser-home-help">Open the CHIM server home page</p>
+            <p id="browser-home-help">Open the CHIM server home page in your web browser</p>
+            <p id="custom-location-help">Name the place you are standing in, or change or remove its custom location</p>
             <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
             <p id="settings-help">Open CHIM Settings</p>
             <p id="context-help">Hide the Recent Context window</p>
-            <p id="utilities-help">Open Utilities: send locations, save this place and export game voices</p>
+            <p id="utilities-help">Open Utilities: send locations, build map tiles, export game voices and stop AI quests</p>
             <p id="close-help">Close the menu (Esc)</p>
         </div>
     </main>

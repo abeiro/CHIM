@@ -18,8 +18,10 @@
  *     "npcSetting"      the same for an NPC
  *     "npcFavorite"     {"id", "favorite", "expected"}
  *   {"action": "relation", "opening", "request", "read", "what": "npcs", "offset", "search"}
- *   {"action": "openMcm", "opening"}   the CHIM MCM tab's Open MCM button: the window closes and the
- *     plugin opens the game's Journal, where Mod Configuration lists CHIM
+ *   {"action": "mcm", "opening", "write", "op": "read" | "setKey" | "setFlag" | "setNumber" | "setText" |
+ *    "factionStart" | "factionProgress", "setting", "value"}   the CHIM MCM tab: reads or changes one
+ *     setting of CHIM's MCM page through the natives the MCM calls, or starts and follows Send All
+ *     Factions. "write" counts every command of the tab in this opening.
  *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
  *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
  *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
@@ -42,6 +44,13 @@
  *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
  *     "target"}, "relationDetail", "customInfo", "affinity" and "type", each null when the server's
  *     value cannot be shown. The private notes of a relationship are never part of it.
+ *   window.chim4ConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
+ *     the answer of every "mcm" command. outcome is "done", "not_sent" or "invalid"; code is what the
+ *     native returned to the change, as the MCM gets it. values holds "keys", "flags", "numbers" and
+ *     "texts" by chim.ini name, each {"value", "default"}, "controls" (keyboard codes the game's own
+ *     controls use, with their names), "status" {"version", "connected", "prisma",
+ *     "betterFacialAnimations"}, "faction" ([running, total, sent, stored, refused, succeeded]) and
+ *     "factionMessage".
  * A state of an earlier opening or read, and a result of another save, are ignored.
  *
  * A global setting with the control "connector" is a choice among "options" [{"value", "label"}],
@@ -56,7 +65,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 10;
+    window.chim4ConfigVersion = 11;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -158,6 +167,8 @@
     // The History tab of the NPC editor: one page of events and the type shown. The filter only hides
     // events of the page already read; the server is asked for every type.
     var historyTab = newHistory();
+    // The CHIM MCM tab: see newMcm().
+    var mcm = newMcm();
     // What each history event type is called.
     var HISTORY_LABELS = {dialogue: 'Dialogue', ambient_dialogue: 'Ambient dialogue', menu_dialogue: 'Menu dialogue', location: 'Location',
         'npc.action': 'NPC action', 'player.action': 'Player action', 'book.read': 'Book read', 'time.skip': 'Time skip',
@@ -811,6 +822,7 @@
             if (page === 'globals') { renderGlobals(); }
             if (page === 'profiles') { renderProfiles(); }
             if (page === 'npcs') { renderNpcs(); }
+            if (page === 'mcm') { renderMcm(); }
             renderEditor();
         } catch (error) {
             // Data the page cannot draw is treated as a failed read, never shown half drawn.
@@ -838,13 +850,22 @@
             byId(name + '-page').classList.toggle('active', isActive);
         });
         var line = byId('status-line');
+        byId('reload-button').disabled = !!saving || (page === 'mcm' ? mcm.status === 'loading' : view.status === 'loading');
+        if (page === 'mcm') {
+            line.parentNode.classList.toggle('error', mcm.status === 'error');
+            line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
+                : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Reload to try again.'
+                : 'The options of CHIM\'s Mod Configuration Menu page. Each change is saved to chim.ini as soon as you make it.';
+            byId('editor-reload').disabled = !!saving || view.status === 'loading';
+            byId('save-notice').hidden = canSave;
+            return;
+        }
         var names = {globals: 'global settings', profiles: 'profiles', profile: 'profile', npcs: 'NPCs', npc: 'NPC'};
         line.parentNode.classList.toggle('error', view.status === 'error');
         line.textContent = view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
             : view.status === 'error' ? 'The CHIM server could not be read. Press Reload to try again.'
             : saving ? 'Saving...'
             : canSave ? 'Showing what the CHIM server holds. Edits are saved only when you press Save.' : 'Showing what the CHIM server holds.';
-        byId('reload-button').disabled = page === 'mcm' || !!saving || view.status === 'loading';
         byId('editor-reload').disabled = !!saving || view.status === 'loading';
         byId('save-notice').hidden = canSave;
     }
@@ -1995,6 +2016,8 @@
             requestRead('npc', {id: editorNpc});
         } else if (page === 'npcs') {
             readNpcs();
+        } else if (page === 'mcm') {
+            readMcm();
         }
     }
 
@@ -2008,8 +2031,14 @@
     // Shows a top page and reads it; edits of the other pages stay in memory.
     function showPage(name) {
         if (saving || name === page) { return; }
+        // Leaving the CHIM MCM tab stops a key capture and the wait for Send All Factions; the export goes on.
+        if (page === 'mcm') {
+            mcm.capture = '';
+            mcm.confirm = null;
+            stopMcmFactions();
+        }
         page = name;
-        if (name === 'mcm') { render(); } else { reload(); }
+        reload();
     }
 
     // Opens the NPC editor over the list and reads that NPC.
@@ -2135,8 +2164,6 @@
         var discard = list.length ? 'Discard and close' : saving ? 'Close anyway' : 'Close';
         if (unsavedThen === 'visit') {
             discard = list.length ? 'Discard and visit' : 'Visit';
-        } else if (unsavedThen === 'mcm') {
-            discard = list.length ? 'Discard and open MCM' : 'Open MCM';
         }
         byId('unsaved-discard').textContent = discard;
         // A save that ended while the question was open can leave nothing to lose.
@@ -2186,14 +2213,6 @@
         sendClose();
     }
 
-    // Asks the plugin to close this window and open the MCM; like a close, the window is then retired.
-    function sendOpenMcm() {
-        hideUnsaved(false);
-        if (sendCommand({action: 'openMcm'})) {
-            retired = true;
-        }
-    }
-
     // Asks the plugin to close. When it cannot take the command the window stays and says so.
     function sendClose() {
         hideUnsaved(false);
@@ -2239,6 +2258,8 @@
             resetRelation();
             relationReceipts = {npcs: '', pair: '', history: '', schedules: ''};
             profileAct = newProfileAct();
+            stopMcmFactions();
+            mcm = newMcm();
             byId('search-input').value = '';
             ['globals', 'profile:0', 'npc:0'].forEach(function (scope) { note(scope, '', ''); });
             // The NPC editor key opens with a read of one NPC: the editor is shown over the NPCs page.
@@ -2349,6 +2370,608 @@
         takeResult(result.outcome);
     };
 
+    // ---- CHIM MCM tab ------------------------------------------------------------------------
+    //
+    // The options of CHIM's page in SkyUI's Mod Configuration Menu (papyrus/Source/CHIM_MCMConfig.psc),
+    // with the same pages, labels, ranges and help. The plugin reads and writes each value through the
+    // natives the MCM calls, so a change here is checked, saved and applied exactly as one made there:
+    // keys and the Rechat mode apply at once, the rest from the next time the game starts. Each change
+    // is sent as soon as it is made; there is no Save button, as in the MCM.
+
+    // The MCM's pages in its order. Each row: kind ("key", "flag", "number", "menu", "address"),
+    // label, chim.ini name and help; numbers add the slider range and step, the decimals and unit of
+    // the shown value, and the text shown for 0 when 0 has its own meaning.
+    var MCM_PAGES = [
+        {id: 'controls', label: 'Controls', columns: [
+            {title: 'Chat & Tools', rows: [
+                {kind: 'key', label: 'CHIM Menu', setting: 'Menu.ToggleKey', help: 'Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.'},
+                {kind: 'key', label: 'Chat', setting: 'Chat.ToggleKey', help: 'Opens the CHIM chat window.'},
+                {kind: 'key', label: 'Context Window', setting: 'Chat.ContextKey', help: 'Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.'},
+                {kind: 'key', label: 'Utilities', setting: 'Utilities.ToggleKey', help: 'Opens the Utilities window, such as Export game voices.'},
+                {kind: 'key', label: 'Push-to-Talk', setting: 'Voice.PushToTalkKey', help: 'Hold while speaking to the NPC under the crosshair or the nearest one.'},
+                {kind: 'key', label: 'Open Mic', setting: 'Voice.OpenMicKey', help: 'Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server\'s open mic setting. Unbinding it turns open mic off fully only after the game restarts.'},
+                {kind: 'key', label: 'Soulgaze', setting: 'Soulgaze.Key', help: 'Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.'},
+                {kind: 'flag', label: 'Soulgaze Gestures', setting: 'Soulgaze.Gestures', help: 'Tap: store this place\'s look. Double-tap: the crosshair NPC\'s look and portrait. Hold: the NPC comments. Off: every press comments.'}
+            ]},
+            {title: 'NPC Controls', rows: [
+                {kind: 'key', label: 'Activate NPC', setting: 'Npcs.ActivateKey', help: 'Makes the actor under the crosshair AI-driven.'},
+                {kind: 'key', label: 'Release CHIM Orders', setting: 'Npcs.ResetKey', help: 'Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.'},
+                {kind: 'key', label: 'Interact', setting: 'Interact.Key', help: 'Opens Interact on what the crosshair points at, like the Interact power.'},
+                {kind: 'key', label: 'Configure CHIM NPC', setting: 'Npcs.EditKey', help: 'Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.'}
+            ]}
+        ]},
+        {id: 'voice', label: 'Voice & Audio', columns: [
+            {title: 'Playback', rows: [
+                {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
+                {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
+                {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
+                {kind: 'flag', label: 'Pause in Menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
+            ]},
+            {title: 'Voice & Face', rows: [
+                {kind: 'number', label: 'Max Recording Time', setting: 'Voice.MaxSeconds', min: 1, max: 15, step: 0.5, decimals: 1, unit: ' s', zero: '', help: 'A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.'},
+                {kind: 'number', label: 'Lip-Sync Intensity', setting: 'LipSync.Intensity', min: 0, max: 5, step: 0.1, decimals: 1, unit: '', zero: '', help: 'Strength of the mouth movement while a line plays. 0 to 5.'},
+                {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'}
+            ]}
+        ]},
+        {id: 'dialogue', label: 'Dialogue & HUD', columns: [
+            {title: 'Rechat', rows: [
+                {kind: 'menu', label: 'Rechat', setting: 'Dialogue.RechatMode', help: 'Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.'},
+                {kind: 'number', label: 'Max Follow-ups', setting: 'Dialogue.RechatMaxTurns', min: 0, max: 20, step: 1, decimals: 0, unit: '', zero: 'Unlimited', help: 'NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.'},
+                {kind: 'flag', label: 'Stop While Sneaking', setting: 'Dialogue.RechatOffWhileSneaking', help: 'No follow-up is requested while you sneak.'}
+            ]},
+            {title: 'HUD', rows: [
+                {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
+                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
+            ]}
+        ]},
+        {id: 'world', label: 'NPCs & World', columns: [
+            {title: 'Ranges', rows: [
+                {kind: 'number', label: 'NPC Discovery Range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, decimals: 0, unit: ' units', zero: 'No limit', help: 'NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.'},
+                {kind: 'number', label: 'Hearing Range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, decimals: 0, unit: ' units', zero: '', help: 'Ambient dialogue farther than this is not reported. About 70 units per metre.'},
+                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'}
+            ]},
+            {title: 'Seats', rows: [
+                {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, decimals: 0, unit: ' units', zero: '', help: 'Seats farther than this from you are not considered for Take a seat.'},
+                {kind: 'number', label: 'Seat Duration', setting: 'Seat.DurationGameHours', min: 0.5, max: 72, step: 0.5, decimals: 1, unit: ' game hours', zero: '', help: 'How long a seated NPC stays seated, in in-game hours.'}
+            ]}
+        ]},
+        {id: 'status', label: 'Status', columns: [
+            {title: 'Status When Read', rows: [{kind: 'status'}], extra: [
+                {title: 'Server Catalog', rows: [{kind: 'factions'}]}
+            ]},
+            {title: 'Server Address', rows: [
+                {kind: 'address', label: 'API', setting: 'Connection.ApiUrl', help: 'Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.'},
+                {kind: 'address', label: 'Socket', setting: 'Connection.SocketUrl', help: 'Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.'}
+            ]}
+        ]}
+    ];
+    // Rechat modes as the MCM's menu lists them; the plugin accepts these names in any case.
+    var RECHAT_MODES = ['Off', 'Tight', 'Conversational', 'Group', 'Random'];
+    // Longest the Send All Factions row follows the export, as the MCM's wait, in milliseconds; and
+    // how often it asks for the progress.
+    var MCM_FACTION_WAIT = 300000;
+    var MCM_FACTION_POLL = 500;
+    var MCM_NOT_SAVED = 'CHIM could not save this setting to chim.ini. Check that the file is not read-only.';
+    var MCM_NEXT_START = 'Saved. Used from the next time the game starts.';
+    // DirectX scan codes (the codes chim.ini and SkyUI use) by KeyboardEvent.code.
+    var SCAN_CODES = {
+        Escape: 1, Digit1: 2, Digit2: 3, Digit3: 4, Digit4: 5, Digit5: 6, Digit6: 7, Digit7: 8, Digit8: 9, Digit9: 10, Digit0: 11,
+        Minus: 12, Equal: 13, Backspace: 14, Tab: 15, KeyQ: 16, KeyW: 17, KeyE: 18, KeyR: 19, KeyT: 20, KeyY: 21, KeyU: 22, KeyI: 23,
+        KeyO: 24, KeyP: 25, BracketLeft: 26, BracketRight: 27, Enter: 28, ControlLeft: 29, KeyA: 30, KeyS: 31, KeyD: 32, KeyF: 33,
+        KeyG: 34, KeyH: 35, KeyJ: 36, KeyK: 37, KeyL: 38, Semicolon: 39, Quote: 40, Backquote: 41, ShiftLeft: 42, Backslash: 43,
+        KeyZ: 44, KeyX: 45, KeyC: 46, KeyV: 47, KeyB: 48, KeyN: 49, KeyM: 50, Comma: 51, Period: 52, Slash: 53, ShiftRight: 54,
+        NumpadMultiply: 55, AltLeft: 56, Space: 57, CapsLock: 58, F1: 59, F2: 60, F3: 61, F4: 62, F5: 63, F6: 64, F7: 65, F8: 66,
+        F9: 67, F10: 68, NumLock: 69, ScrollLock: 70, Numpad7: 71, Numpad8: 72, Numpad9: 73, NumpadSubtract: 74, Numpad4: 75,
+        Numpad5: 76, Numpad6: 77, NumpadAdd: 78, Numpad1: 79, Numpad2: 80, Numpad3: 81, Numpad0: 82, NumpadDecimal: 83,
+        IntlBackslash: 86, F11: 87, F12: 88, NumpadEnter: 156, ControlRight: 157, NumpadDivide: 181, PrintScreen: 183, AltRight: 184,
+        Pause: 197, Home: 199, ArrowUp: 200, PageUp: 201, ArrowLeft: 203, ArrowRight: 205, End: 207, ArrowDown: 208, PageDown: 209,
+        Insert: 210, Delete: 211, MetaLeft: 219, MetaRight: 220, ContextMenu: 221
+    };
+    // The same by Windows virtual-key code, for a browser that leaves KeyboardEvent.code empty. Keys
+    // whose left and right sides share one code (Shift, Ctrl, Alt) are taken as the left one.
+    var SCAN_CODES_BY_KEY_CODE = {
+        8: 14, 9: 15, 13: 28, 16: 42, 17: 29, 18: 56, 19: 197, 20: 58, 27: 1, 32: 57, 33: 201, 34: 209, 35: 207, 36: 199, 37: 203,
+        38: 200, 39: 205, 40: 208, 45: 210, 46: 211, 48: 11, 49: 2, 50: 3, 51: 4, 52: 5, 53: 6, 54: 7, 55: 8, 56: 9, 57: 10,
+        65: 30, 66: 48, 67: 46, 68: 32, 69: 18, 70: 33, 71: 34, 72: 35, 73: 23, 74: 36, 75: 37, 76: 38, 77: 50, 78: 49, 79: 24,
+        80: 25, 81: 16, 82: 19, 83: 31, 84: 20, 85: 22, 86: 47, 87: 17, 88: 45, 89: 21, 90: 44, 91: 219, 92: 220, 93: 221,
+        96: 82, 97: 79, 98: 80, 99: 81, 100: 75, 101: 76, 102: 77, 103: 71, 104: 72, 105: 73, 106: 55, 107: 78, 109: 74, 110: 83,
+        111: 181, 112: 59, 113: 60, 114: 61, 115: 62, 116: 63, 117: 64, 118: 65, 119: 66, 120: 67, 121: 68, 122: 87, 123: 88,
+        144: 69, 145: 70, 186: 39, 187: 13, 188: 51, 189: 12, 190: 52, 191: 53, 192: 41, 219: 26, 220: 43, 221: 27, 222: 40
+    };
+    // Names of the keys the tab shows, by scan code; other codes show as "Key <code>".
+    var KEY_NAMES = {
+        1: 'Esc', 14: 'Backspace', 15: 'Tab', 28: 'Enter', 29: 'Left Ctrl', 42: 'Left Shift', 54: 'Right Shift', 55: 'Num *',
+        56: 'Left Alt', 57: 'Space', 58: 'Caps Lock', 69: 'Num Lock', 70: 'Scroll Lock', 71: 'Num 7', 72: 'Num 8', 73: 'Num 9',
+        74: 'Num -', 75: 'Num 4', 76: 'Num 5', 77: 'Num 6', 78: 'Num +', 79: 'Num 1', 80: 'Num 2', 81: 'Num 3', 82: 'Num 0',
+        83: 'Num .', 86: '\\ (102nd key)', 156: 'Num Enter', 157: 'Right Ctrl', 181: 'Num /', 183: 'Print Screen', 184: 'Right Alt',
+        197: 'Pause', 199: 'Home', 200: 'Up', 201: 'Page Up', 203: 'Left', 205: 'Right', 207: 'End', 208: 'Down', 209: 'Page Down',
+        210: 'Insert', 211: 'Delete', 219: 'Left Win', 220: 'Right Win', 221: 'Menu'
+    };
+
+    // The tab's state for one opening: the last values, which MCM page is shown, the command numbers,
+    // the key being captured, the question asked, a note per setting and the Send All Factions wait.
+    function newMcm() {
+        return {status: 'idle', values: null, group: 'controls', write: '', applied: '', capture: '', confirm: null, notes: {},
+            faction: {waiting: false, startedAt: 0, timer: 0, text: '', note: '', noteKind: ''}};
+    }
+
+    // Every row of the MCM pages, for finding a setting's label.
+    function mcmRows() {
+        var rows = [];
+        MCM_PAGES.forEach(function (group) {
+            group.columns.forEach(function (column) {
+                rows = rows.concat(column.rows);
+                (column.extra || []).forEach(function (extra) { rows = rows.concat(extra.rows); });
+            });
+        });
+        return rows;
+    }
+
+    // The row of one chim.ini setting.
+    function mcmRow(setting) { return mcmRows().filter(function (row) { return row.setting === setting; })[0]; }
+
+    // Sends one command of the tab with the next command number. Returns false when it was not sent.
+    function sendMcm(op, extra) {
+        var command = extra || {};
+        command.action = 'mcm';
+        command.op = op;
+        command.write = nextNumber(mcm.write);
+        mcm.write = command.write;
+        return sendCommand(command);
+    }
+
+    // Reads every value of the tab again, the status rows included.
+    function readMcm() {
+        mcm.capture = '';
+        mcm.status = sendMcm('read') ? 'loading' : 'error';
+        render();
+    }
+
+    // Sends one setting change. The answer brings the stored values and the code the MCM would get.
+    function setMcm(op, row, value) {
+        mcm.notes[row.setting] = {text: 'Saving...', kind: ''};
+        if (!sendMcm(op, {setting: row.setting, value: value})) {
+            mcm.notes[row.setting] = {text: 'The plugin could not be reached. Close and open Settings again.', kind: 'error'};
+        }
+        render();
+    }
+
+    // Asks a yes or no question over the tab, as the MCM's message boxes do; Yes runs onYes.
+    function askMcm(text, yesText, onYes) {
+        mcm.confirm = {text: text, yesText: yesText, onYes: onYes};
+        render();
+        var yes = byId('mcm-confirm-yes');
+        if (yes) { yes.focus(); }
+    }
+
+    // The CHIM key other than argSetting that has argCode, or null.
+    function mcmKeyOwner(argCode, argSetting) {
+        if (argCode <= 0 || !mcm.values) { return null; }
+        return mcmRows().filter(function (row) {
+            return row.kind === 'key' && row.setting !== argSetting && mcm.values.keys[row.setting].value === argCode;
+        })[0] || null;
+    }
+
+    // Gives a key row a new code (0 unbinds it) after the MCM's questions: another CHIM key with that
+    // code is unbound once the player agrees, and a key of the game's own controls asks first too.
+    function requestMcmKey(row, argCode) {
+        mcm.capture = '';
+        var current = mcm.values ? mcm.values.keys[row.setting].value : -1;
+        if (argCode === current || (argCode === 0 && current <= 0)) {
+            render();
+            return;
+        }
+        var send = function () { setMcm('setKey', row, argCode); };
+        var owner = mcmKeyOwner(argCode, row.setting);
+        var control = argCode > 0 && mcm.values && mcm.values.controls ? mcm.values.controls[String(argCode)] : '';
+        if (owner) {
+            // "CHIM Menu" already names CHIM; the other labels get it in front.
+            var ownerName = owner.label.indexOf('CHIM') === 0 ? owner.label : 'CHIM ' + owner.label;
+            var rowName = row.label.indexOf('CHIM') === 0 ? row.label : 'CHIM ' + row.label;
+            askMcm('This key is already used by ' + ownerName + '. Use it for ' + rowName + ' and unbind ' + ownerName + '?', 'Yes', send);
+        } else if (control) {
+            askMcm('This key is already mapped to "' + control + '". Are you sure you want to continue?', 'Yes', send);
+        } else {
+            send();
+        }
+    }
+
+    // The scan code of a key press, or 0 when the key has none the game knows.
+    function scanCodeOf(event) {
+        if (event.code && SCAN_CODES[event.code]) { return SCAN_CODES[event.code]; }
+        return SCAN_CODES_BY_KEY_CODE[event.keyCode] || 0;
+    }
+
+    // What a key row shows for a scan code.
+    function keyName(argCode) {
+        if (!(argCode > 0)) { return 'Unbound'; }
+        if (KEY_NAMES[argCode]) { return KEY_NAMES[argCode]; }
+        var codeName = Object.keys(SCAN_CODES).filter(function (name) { return SCAN_CODES[name] === argCode; })[0];
+        if (codeName) { return codeName.replace(/^Key|^Digit/, ''); }
+        return 'Key ' + argCode;
+    }
+
+    // A number as the MCM's slider shows it: its zero text, or the value with its decimals and unit.
+    function mcmNumberText(row, value) {
+        if (row.zero && value === 0) { return row.zero; }
+        return value.toFixed(row.decimals) + row.unit;
+    }
+
+    // The help line under a row, ending as the MCM's help does.
+    function mcmHelp(row) {
+        if (row.kind === 'key') {
+            return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
+        }
+        if (row.kind === 'menu') {
+            return row.help + ' Applies at once, like the chat\'s Rechat control, and is saved to chim.ini\'s ' + row.setting + '. Default: Off.';
+        }
+        if (row.kind === 'address') {
+            return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
+                + '; the connection keeps its current address until the game restarts. Default restores the built-in address.';
+        }
+        return row.help + ' Saved to chim.ini\'s ' + row.setting + ' and used from the next time the game starts. Default restores the built-in value.';
+    }
+
+    // How an address shows: the empty socket address is made from the API address.
+    function addressText(value) { return value === '' ? 'From API URL' : value; }
+
+    // A small button of a row.
+    function mcmButton(text, className, onClick, disabled) {
+        var button = el('button', 'button secondary compact' + (className ? ' ' + className : ''), text);
+        button.type = 'button';
+        button.disabled = !!disabled;
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    // One setting row: label, control, Default and the help and outcome lines.
+    function mcmSettingRow(row) {
+        var values = mcm.values;
+        var box = el('div', 'field mcm-row');
+        var caption = el('span', '', row.label);
+        caption.title = row.setting;
+        var line = el('div', 'mcm-control');
+        var stored;
+        var defaultValue;
+        if (row.kind === 'key') {
+            stored = values.keys[row.setting];
+            var capturing = mcm.capture === row.setting;
+            var keyButton = mcmButton(capturing ? 'Press a key... (Esc cancels)' : keyName(stored.value), 'mcm-key' + (capturing ? ' capturing' : ''), function () {
+                mcm.capture = capturing ? '' : row.setting;
+                render();
+            });
+            keyButton.setAttribute('data-fid', 'mcm|' + row.setting);
+            line.appendChild(keyButton);
+            line.appendChild(mcmButton('Unbind', '', function () { requestMcmKey(row, 0); }, !(stored.value > 0)));
+            line.appendChild(mcmButton('Default', '', function () { if (stored.default >= 0) { requestMcmKey(row, stored.default); } },
+                stored.default < 0 || stored.default === stored.value));
+        } else if (row.kind === 'flag') {
+            stored = values.flags[row.setting];
+            var toggle = el('label', 'toggle-field mcm-toggle');
+            var check = el('input');
+            check.type = 'checkbox';
+            check.checked = stored.value === true;
+            check.setAttribute('data-fid', 'mcm|' + row.setting);
+            check.addEventListener('change', function () { setMcm('setFlag', row, check.checked); });
+            toggle.appendChild(check);
+            toggle.appendChild(el('span', '', stored.value ? 'On' : 'Off'));
+            line.appendChild(toggle);
+            line.appendChild(mcmButton('Default', '', function () { setMcm('setFlag', row, stored.default === true); }, stored.default === stored.value));
+        } else if (row.kind === 'number') {
+            stored = values.numbers[row.setting];
+            // The range takes in a chim.ini value outside it, so drawing the slider never changes the value.
+            var slider = el('input', 'mcm-slider');
+            slider.type = 'range';
+            slider.min = String(Math.min(row.min, stored.value));
+            slider.max = String(Math.max(row.max, stored.value));
+            slider.step = String(row.step);
+            slider.value = String(stored.value);
+            slider.setAttribute('data-fid', 'mcm|' + row.setting);
+            var shownValue = el('output', 'mcm-value', mcmNumberText(row, stored.value));
+            slider.addEventListener('input', function () { shownValue.textContent = mcmNumberText(row, Number(slider.value)); });
+            slider.addEventListener('change', function () { setMcm('setNumber', row, Number(slider.value)); });
+            line.appendChild(slider);
+            line.appendChild(shownValue);
+            defaultValue = stored.default;
+            line.appendChild(mcmButton('Default', '', function () { setMcm('setNumber', row, defaultValue); }, !(defaultValue >= 0) || defaultValue === stored.value));
+        } else if (row.kind === 'menu') {
+            stored = values.texts[row.setting];
+            var select = el('select');
+            RECHAT_MODES.forEach(function (mode) {
+                var option = el('option', '', mode);
+                option.value = mode;
+                select.appendChild(option);
+            });
+            var indexOf = function (text) {
+                var index = RECHAT_MODES.map(function (mode) { return mode.toLowerCase(); }).indexOf(String(text).toLowerCase());
+                return index < 0 ? 0 : index;
+            };
+            select.value = RECHAT_MODES[indexOf(stored.value)];
+            select.setAttribute('data-fid', 'mcm|' + row.setting);
+            select.addEventListener('change', function () { setMcm('setText', row, select.value); });
+            line.appendChild(select);
+            line.appendChild(mcmButton('Default', '', function () { setMcm('setText', row, RECHAT_MODES[indexOf(stored.default)]); },
+                indexOf(stored.default) === indexOf(stored.value)));
+        } else if (row.kind === 'address') {
+            stored = values.texts[row.setting];
+            var input = el('input');
+            input.type = 'text';
+            input.maxLength = 512;
+            input.value = stored.value;
+            input.placeholder = row.setting === 'Connection.SocketUrl' ? 'From API URL' : 'http://127.0.0.1';
+            input.setAttribute('data-fid', 'mcm|' + row.setting);
+            var saveAddress = function () {
+                if (input.value.trim() === stored.value) { return; }
+                setMcm('setText', row, input.value.trim());
+            };
+            input.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.keyCode === 13) {
+                    event.preventDefault();
+                    saveAddress();
+                }
+            });
+            line.appendChild(input);
+            line.appendChild(mcmButton('Save', '', saveAddress));
+            line.appendChild(mcmButton('Default', '', function () {
+                askMcm('Set ' + row.label + ' back to ' + addressText(stored.default) + '? It is used from the next time the game starts.', 'Yes',
+                    function () { setMcm('setText', row, stored.default); });
+            }, stored.default === stored.value));
+        }
+        box.appendChild(caption);
+        box.appendChild(line);
+        box.appendChild(el('small', '', mcmHelp(row)));
+        var rowNote = mcm.notes[row.setting];
+        if (rowNote && rowNote.text) {
+            box.appendChild(el('p', 'field-note' + (rowNote.kind ? ' ' + rowNote.kind : ''), rowNote.text));
+        }
+        return box;
+    }
+
+    // The status rows: what the plugin reported with the last read of the tab.
+    function mcmStatusRows(section) {
+        var status = mcm.values.status;
+        [['chim.dll', status.version, 'Version and build of the running CHIM plugin.'],
+            ['Server', status.connected ? 'Connected' : 'Not connected', 'Connected once the server link is open and the server has greeted the plugin.'],
+            ['PrismaUI', status.prisma ? 'Loaded' : 'Not loaded', 'Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.'],
+            ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.']
+        ].forEach(function (item) {
+            var box = el('div', 'field mcm-row');
+            box.appendChild(el('span', '', item[0]));
+            box.appendChild(el('strong', 'mcm-status-value', item[1]));
+            box.appendChild(el('small', '', item[2] + ' Checked when this tab was read; press Reload to check again.'));
+            section.appendChild(box);
+        });
+    }
+
+    // The Send All Factions row: its button shows the progress while this tab follows the export.
+    function mcmFactionRow(section) {
+        var progress = mcm.values.faction;
+        var running = Array.isArray(progress) && progress.length === 6 && progress[0] === 1;
+        var box = el('div', 'field mcm-row');
+        box.appendChild(el('span', '', 'Send All Factions'));
+        var line = el('div', 'mcm-control');
+        var label = mcm.faction.text || (running ? 'Running' : 'Send');
+        line.appendChild(mcmButton(label, 'mcm-key', function () {
+            askMcm('Send every faction of your load order to the server? This takes up to a minute. Stay on this page until the final message.', 'Yes', startMcmFactions);
+        }, mcm.faction.waiting));
+        box.appendChild(line);
+        box.appendChild(el('small', '', 'Sends every faction of your load order, all plugins, so the server\'s Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.'));
+        if (mcm.faction.note) {
+            box.appendChild(el('p', 'field-note' + (mcm.faction.noteKind ? ' ' + mcm.faction.noteKind : ''), mcm.faction.note));
+        }
+        section.appendChild(box);
+    }
+
+    // Starts the faction export and follows it on this page, as the MCM's Send All Factions does.
+    function startMcmFactions() {
+        stopMcmFactions();
+        mcm.faction.note = '';
+        mcm.faction.text = 'Starting...';
+        mcm.faction.waiting = true;
+        mcm.faction.startedAt = Date.now();
+        if (!sendMcm('factionStart')) {
+            mcm.faction.waiting = false;
+            mcm.faction.text = '';
+            mcm.faction.note = 'The plugin could not be reached. Close and open Settings again.';
+            mcm.faction.noteKind = 'error';
+        }
+        render();
+    }
+
+    // Stops only the waiting: the export goes on, and the plugin notifies its end.
+    function stopMcmFactions() {
+        clearTimeout(mcm.faction.timer);
+        mcm.faction.timer = 0;
+        mcm.faction.waiting = false;
+        mcm.faction.text = '';
+    }
+
+    // Takes the progress an answer brought while this page waits for the export: asks again in a
+    // moment while it runs, and shows the final result once it ended or the wait ran out.
+    function followMcmFactions(values) {
+        if (!mcm.faction.waiting) { return; }
+        if (page !== 'mcm' || mcm.group !== 'status') {
+            stopMcmFactions();
+            return;
+        }
+        var progress = values.faction;
+        if (!Array.isArray(progress) || progress.length !== 6) {
+            stopMcmFactions();
+            mcm.faction.note = 'chim.dll did not report the export. Check chim.log.';
+            mcm.faction.noteKind = 'error';
+            return;
+        }
+        if (progress[0] === 1 && Date.now() - mcm.faction.startedAt < MCM_FACTION_WAIT) {
+            mcm.faction.text = progress[2] + ' / ' + progress[1];
+            clearTimeout(mcm.faction.timer);
+            mcm.faction.timer = setTimeout(function () {
+                if (mcm.faction.waiting && !sendMcm('factionProgress')) { stopMcmFactions(); render(); }
+            }, MCM_FACTION_POLL);
+            return;
+        }
+        stopMcmFactions();
+        if (progress[0] === 1) {
+            mcm.faction.text = 'Running';
+            mcm.faction.note = 'Still sending (' + progress[2] + ' of ' + progress[1] + ' factions). It goes on in the background, and a notification reports the end.';
+            mcm.faction.noteKind = '';
+        } else {
+            mcm.faction.text = progress[5] === 1 ? 'Done' : 'Failed';
+            mcm.faction.note = String(values.factionMessage || '');
+            mcm.faction.noteKind = progress[5] === 1 ? 'ok' : 'error';
+        }
+    }
+
+    // The line an answer leaves under its row, as the MCM's message for the same code.
+    function mcmOutcomeNote(result) {
+        var row = mcmRow(result.setting);
+        if (result.outcome === 'not_sent') { return {text: 'Not changed: the window lost its game or its keyboard. Close any game menu and try again.', kind: 'error'}; }
+        if (result.outcome !== 'done') { return {text: 'The plugin did not accept this change. Press Reload and try again.', kind: 'error'}; }
+        var code = result.code;
+        if (result.op === 'setKey') {
+            if (code < 0) { return {text: 'chim.dll refused this key. Check chim.log.', kind: 'error'}; }
+            return code === 0 ? {text: 'The key works now, but chim.ini could not be saved, so it lasts only until you quit.', kind: 'error'}
+                : {text: 'Applies now. Saved to chim.ini.', kind: 'ok'};
+        }
+        if (result.op === 'setFlag') { return code === 1 ? {text: MCM_NEXT_START, kind: 'ok'} : {text: MCM_NOT_SAVED, kind: 'error'}; }
+        if (result.op === 'setNumber') {
+            if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
+            return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
+        }
+        if (result.setting === 'Dialogue.RechatMode') {
+            if (code < 0) { return {text: 'chim.dll refused this mode. Check chim.log.', kind: 'error'}; }
+            return code === 3 ? {text: 'The mode works now, but chim.ini could not be saved, so it lasts only until you quit.', kind: 'error'}
+                : {text: 'Applies now. Saved to chim.ini.', kind: 'ok'};
+        }
+        if (code === -2) { return {text: 'https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).', kind: 'error'}; }
+        if (code < 0) { return {text: 'This is not an address chim.dll can use. Type it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.', kind: 'error'}; }
+        return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to connect to the new address.', kind: 'ok'};
+    }
+
+    // True when values hold every setting of the tab with a value of its kind, and the status.
+    function isValidMcm(values) {
+        if (!values || typeof values !== 'object' || !values.keys || !values.flags || !values.numbers || !values.texts || !values.status
+            || typeof values.controls !== 'object') {
+            return false;
+        }
+        var types = {key: ['keys', 'number'], flag: ['flags', 'boolean'], number: ['numbers', 'number'], menu: ['texts', 'string'], address: ['texts', 'string']};
+        return mcmRows().every(function (row) {
+            var type = types[row.kind];
+            if (!type) { return true; }
+            var entry = values[type[0]][row.setting];
+            return !!entry && typeof entry.value === type[1] && typeof entry.default === type[1];
+        }) && typeof values.status.version === 'string';
+    }
+
+    // Takes the answer of a command of the tab: the values it brought, newest first, and the outcome
+    // of a change under its row.
+    window.chim4ConfigMcmResult = function (json) {
+        var result;
+        try { result = JSON.parse(json); } catch (error) { return; }
+        if (!result || !active || retired || result.opening !== opening || typeof result.write !== 'string' || !NUMBER_PATTERN.test(result.write)) {
+            return;
+        }
+        var valid = isValidMcm(result.values);
+        if (valid && isNewer(result.write, mcm.applied)) {
+            mcm.applied = result.write;
+            mcm.values = result.values;
+            mcm.status = 'ready';
+        } else if (!valid && result.op === 'read') {
+            mcm.status = 'error';
+        }
+        if (result.op === 'setKey' || result.op === 'setFlag' || result.op === 'setNumber' || result.op === 'setText') {
+            if (typeof result.setting === 'string') { mcm.notes[result.setting] = mcmOutcomeNote(result); }
+        } else if ((result.op === 'factionStart' || result.op === 'factionProgress') && valid) {
+            followMcmFactions(result.values);
+        } else if (result.op === 'factionStart' && !valid) {
+            stopMcmFactions();
+            mcm.faction.note = 'chim.dll did not report the export. Check chim.log.';
+            mcm.faction.noteKind = 'error';
+        }
+        if (page === 'mcm') { render(); }
+    };
+
+    // The CHIM MCM tab: one sub-tab per MCM page, its two columns of cards, and the question box.
+    function renderMcm() {
+        var tabs = byId('mcm-tabs');
+        var sections = byId('mcm-sections');
+        var box = byId('mcm-confirm');
+        clear(tabs);
+        clear(sections);
+        clear(box);
+        box.hidden = !mcm.confirm;
+        if (mcm.confirm) {
+            var question = mcm.confirm;
+            box.appendChild(el('p', '', question.text));
+            var actions = el('div', 'mcm-confirm-actions');
+            var yes = mcmButton(question.yesText, 'primary', function () {
+                mcm.confirm = null;
+                question.onYes();
+            });
+            yes.id = 'mcm-confirm-yes';
+            actions.appendChild(yes);
+            actions.appendChild(mcmButton('No', '', function () { mcm.confirm = null; render(); }));
+            box.appendChild(actions);
+        }
+        MCM_PAGES.forEach(function (group) {
+            var tab = el('button', 'sub-tab' + (group.id === mcm.group ? ' active' : ''), group.label);
+            tab.type = 'button';
+            tab.id = 'mcm-tab-' + group.id;
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', group.id === mcm.group ? 'true' : 'false');
+            tab.addEventListener('click', function () {
+                if (mcm.group === group.id) { return; }
+                // Leaving the Status page stops following the export, as leaving the MCM page does.
+                if (mcm.faction.waiting) { stopMcmFactions(); }
+                mcm.group = group.id;
+                mcm.capture = '';
+                render();
+            });
+            tabs.appendChild(tab);
+        });
+        if (mcm.status !== 'ready' || !mcm.values) {
+            sections.appendChild(el('p', 'loading-row', mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Reload to try again.' : 'Loading the CHIM MCM settings...'));
+            return;
+        }
+        var shownGroup = MCM_PAGES.filter(function (group) { return group.id === mcm.group; })[0] || MCM_PAGES[0];
+        shownGroup.columns.forEach(function (column) {
+            var holder = el('div', 'mcm-column');
+            [column].concat(column.extra || []).forEach(function (card) {
+                var section = el('section', 'settings-section');
+                section.appendChild(el('h2', '', card.title));
+                card.rows.forEach(function (row) {
+                    if (row.kind === 'status') {
+                        mcmStatusRows(section);
+                    } else if (row.kind === 'factions') {
+                        mcmFactionRow(section);
+                    } else {
+                        section.appendChild(mcmSettingRow(row));
+                    }
+                });
+                holder.appendChild(section);
+            });
+            sections.appendChild(holder);
+        });
+    }
+
+    // A key press while a key row waits for one: Esc cancels, any other key the game knows is taken.
+    function captureMcmKey(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        var row = mcmRow(mcm.capture);
+        if (event.key === 'Escape' || event.keyCode === 27 || !row) {
+            mcm.capture = '';
+            render();
+            return;
+        }
+        var code = scanCodeOf(event);
+        if (!code) {
+            mcm.notes[row.setting] = {text: 'This key cannot be used for a CHIM key. Press another key, or Esc to cancel.', kind: 'error'};
+            render();
+            return;
+        }
+        requestMcmKey(row, code);
+    }
+
     // ---- Wiring --------------------------------------------------------------------------------
 
     PAGES.forEach(function (name) {
@@ -2417,17 +3040,6 @@
         readHistory();
     });
 
-    // The MCM is the game's own menu: the plugin closes this window and opens the Journal. Unsaved
-    // edits or a running save ask first, as Close does.
-    byId('open-mcm').addEventListener('click', function () {
-        if (!active || retired) { return; }
-        if (hasEdits() || saving) {
-            unsavedThen = 'mcm';
-            openUnsaved();
-            return;
-        }
-        sendOpenMcm();
-    });
     byId('reload-button').addEventListener('click', function () {
         if (saving) { return; }
         // A preset list that failed is asked for again with the profile.
@@ -2443,10 +3055,6 @@
             unsavedThen = '';
             hideUnsaved(false);
             sendMove('visit');
-            return;
-        }
-        if (unsavedThen === 'mcm') {
-            sendOpenMcm();
             return;
         }
         sendClose();
@@ -2513,10 +3121,22 @@
         }, 350);
     });
 
+    // A key row of the CHIM MCM tab that waits for a key takes the next press before anything else,
+    // Esc and Tab included; Esc then only cancels the capture.
+    window.addEventListener('keydown', function (event) {
+        if (mcm.capture && page === 'mcm') { captureMcmKey(event); }
+    }, true);
+
     document.addEventListener('keydown', function (event) {
         // The key code is checked as well: the in-game browser does not always report the key name.
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            // Esc answers No to a question of the CHIM MCM tab.
+            if (mcm.confirm && page === 'mcm') {
+                mcm.confirm = null;
+                render();
+                return;
+            }
             // In the unsaved-changes question Esc is Keep editing: nothing is discarded by a key alone.
             if (isUnsavedOpen()) { hideUnsaved(true); } else if (editorNpc) { closeEditor(); } else { closeWindow(); }
             return;

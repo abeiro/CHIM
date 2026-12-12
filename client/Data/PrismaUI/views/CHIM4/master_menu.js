@@ -7,7 +7,9 @@
  *   {"action": "utilities", "opening"}  the Utilities button under Tools: the menu closes and the
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
- *                                       home page opens
+ *                                       home page opens in the player's web browser
+ *   {"action": "customLocation", "opening"}  the Custom Location button: the menu closes and the
+ *                                       Utilities window opens on its Custom location card alone
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
  *                                       Diaries page opens
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
@@ -37,7 +39,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 13;
+    window.chim4MasterMenuVersion = 14;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -231,6 +233,8 @@
     utilitiesButton.addEventListener('click', function () {
         handOver('utilities');
     });
+    // Custom Location opens the Utilities window on its Custom location card alone.
+    document.getElementById('custom-location-button').addEventListener('click', function () { handOver('customLocation'); });
 
 
     // Server Home is a server page, handed over once per opening like the panels above.

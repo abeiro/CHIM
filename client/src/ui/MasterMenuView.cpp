@@ -26,6 +26,7 @@
 #define UNICODE
 #endif
 #include <Windows.h>
+#include <shellapi.h>
 
 #include "ui/PrismaUI_API.h"
 
@@ -51,6 +52,24 @@ namespace chim {
         std::optional<NarratorObjectSelection> handedObject;
         std::chrono::steady_clock::time_point handedAt;
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
+
+        // Opens the CHIM server's home page in the player's web browser. Game thread only.
+        void openServerHome() {
+            // The address is checked as the in-game browser checks it (http only, no credentials), so nothing else is run.
+            const auto url = BrowserView::homeUrl();
+            if (url.empty()) {
+                RE::DebugNotification("The CHIM server address is not a plain http address.", nullptr, false);
+                return;
+            }
+            const std::wstring wide(url.begin(), url.end());
+            const auto result = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            if (result <= 32) {
+                spdlog::warn("server_home_open_failed code={}", result);
+                RE::DebugNotification("Your web browser could not be opened.", nullptr, false);
+                return;
+            }
+            RE::DebugNotification("The CHIM server opened in your web browser.", nullptr, false);
+        }
     }
 
     void MasterMenuView::init() {
@@ -172,7 +191,7 @@ namespace chim {
         objectNpcItem.clear();
         objectNpcReason.clear();
         NarratorObjectSelection selection;
-        bool found = !NarratorObject::capture(objectNpcReason, &selection).is_null();
+        bool found = !NarratorObject::capture(objectNpcReason, &selection, true).is_null();
         // Nothing under the crosshair now: the item the chat noted, while it is fresh and still in the world.
         if (!found && handedObject && std::chrono::steady_clock::now() - handedAt < HANDED_OBJECT_LIFETIME) {
             const auto* handed = RE::TESForm::LookupByID<RE::TESObjectREFR>(handedObject->reference);
@@ -192,6 +211,9 @@ namespace chim {
             objectNpcTarget = std::move(selection);
         } else if (objectNpcReason.empty()) {
             objectNpcReason = "Aim at one item, then open the CHIM menu.";
+        }
+        if (!found && objectNpcOpen) {
+            spdlog::info("object_npc_no_item reason={}", objectNpcReason);
         }
         sendState();
         api(prisma)->Show(view);
@@ -328,8 +350,12 @@ namespace chim {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
             handOff("utilities", []() { UtilitiesView::openFromMenu(); });
+        } else if (action == "customLocation") {
+            handOff("custom_location", []() { UtilitiesView::openFromMenu(true); });
         } else if (action == "browserHome") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
+            // The server home page opens in the player's web browser; the menu closes.
+            close();
+            openServerHome();
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {

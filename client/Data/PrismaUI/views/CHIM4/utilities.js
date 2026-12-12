@@ -38,7 +38,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4UtilitiesVersion = 9;
+    window.chim4UtilitiesVersion = 10;
     var opening = '';
 
     // Navigation belongs to one native opening; late updates cannot revive an older receipt.
@@ -60,6 +60,13 @@
             disarmQuestStop(false);
         }
         opening = data.opening;
+        // The menu's Custom Location shows only that card; Utilities shows every other tool.
+        var placeOnly = data.place === true;
+        document.body.classList.toggle('utilities-place', placeOnly);
+        var title = document.getElementById('utilities-group-title');
+        if (title) {
+            title.textContent = placeOnly ? 'Custom Location' : 'Utilities';
+        }
     };
 
     var DEFAULT_HELP = 'Select a tool to run';

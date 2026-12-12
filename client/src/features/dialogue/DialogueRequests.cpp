@@ -290,12 +290,17 @@ namespace chim {
                 Text::limit(Text::from(argActor->GetDisplayFullName()), 128)};
         }
 
-        // Every NPC nearby that could join the group now, nearest first. Game thread only.
+        // Every NPC nearby that could join the group now, nearest first: only those the player's Speech mode reaches,
+        // so a whisper lists fewer. Members already chosen keep groupRange(). Game thread only.
         std::vector<GroupMember> groupCandidates(const LoadSession& argSession) {
             std::vector<std::pair<float, GroupMember>> found;
+            const float reach = DialogueRequests::hearingRange();
             if (auto* processLists = RE::ProcessLists::GetSingleton()) {
                 for (auto& handle : processLists->highActorHandles) {
                     const auto actor = handle.get();
+                    if (!actor || !(distanceToPlayer(actor.get()) <= reach)) {
+                        continue;
+                    }
                     if (auto member = groupCandidate(actor.get(), argSession)) {
                         found.emplace_back(distanceToPlayer(actor.get()), std::move(*member));
                     }

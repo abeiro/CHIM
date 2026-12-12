@@ -1351,6 +1351,9 @@ namespace chim {
             return;
         }
         Subtitles::clear(actor);
+        if (argSpeakerId == SpeechLine::NARRATOR_ID) {
+            Subtitles::clearNarration();
+        }
         // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine) {
@@ -1539,7 +1542,15 @@ namespace chim {
         if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
             return false;
         }
-        const bool dispatched = !argLine.hideSubtitle && Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        // Narration is shown on CHIM's named narration speaker, never under the player's name.
+        const auto& onScreen = argLine.subtitle.empty() ? argLine.text : argLine.subtitle;
+        bool        dispatched = false;
+        if (!argLine.hideSubtitle && argLine.speakerId == SpeechLine::NARRATOR_ID) {
+            const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
+            dispatched = Subtitles::showNarration(name, onScreen);
+        } else if (!argLine.hideSubtitle) {
+            dispatched = Subtitles::show(actor, onScreen);
+        }
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }

@@ -936,7 +936,11 @@ namespace chim {
         }
         spdlog::info("player_line_delivery_chosen speech_mode={} player_mood={}", PlayerLineDelivery::speechMode(), PlayerLineDelivery::mood());
         showLineDelivery();
-        // The Speech mode sets how far the line carries, so who answers and the group list are shown again.
+        // The Speech mode sets how far the line carries, so who answers (with Wait Here and Follow Me) and the group
+        // list are worked out and shown again, as a target change does; the chat stays open.
+        if (isOpen) {
+            prepareOpening();
+        }
         publishGroup(LoadEpoch::current());
     }
 
@@ -1246,6 +1250,12 @@ namespace chim {
             menuObject = selection;
             if (narratorAdmission() != 0) {
                 openingObject = std::move(selection);
+            }
+        } else {
+            // For Item NPC only, the item aimed at just before the chat opened also counts.
+            std::string recentReason;
+            if (NarratorObjectSelection recent; !NarratorObject::capture(recentReason, &recent, true).is_null()) {
+                menuObject = std::move(recent);
             }
         }
         objectEpoch = currentEpoch;
