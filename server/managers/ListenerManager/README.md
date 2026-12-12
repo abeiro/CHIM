@@ -104,7 +104,9 @@ count as well.
    sentence of a reply always comes out when the reply ends. A cut also needs
    a letter or digit after it. The period of a title or initials
    (`Mr.` `Mrs.` `Ms.` `Dr.` `St.` `Jr.` `Sr.` `Prof.` `e.g.` ..., `J.`,
-   `J.R.R.`) and a decimal point (`3.5`) never end a sentence.
+   `J.R.R.`) and a decimal point (`3.5`) never end a sentence. An ellipsis
+   (`...` `…`) before a lowercase word is a pause inside the sentence
+   ("It's nothing... just tired"), so a line never starts mid-sentence there.
 
 The words are never changed or dropped: text received in pieces split
 anywhere gives the same lines as the whole text.

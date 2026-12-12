@@ -90,6 +90,16 @@ final class ReplyChunkerTest extends TestCase
         self::assertSame(['Then we left.'], array_column($chunker->finish(), 'text'));
     }
 
+    /** An ellipsis before a lowercase word stays inside its sentence, but still ends one before a capital. */
+    public function testEllipsisEndsASentenceOnlyBeforeACapital(): void
+    {
+        $chunker = new ReplyChunker((new ListenerRouter())->listenerPicker([new Listener('Varek', '00000014')]));
+
+        self::assertSame([], $chunker->feed("Oh, it's nothing... just a long night\u{2026} "));
+        self::assertSame(["Oh, it's nothing... just a long night\u{2026}"], array_column($chunker->feed('The Mare'), 'text'));
+        self::assertTrue($chunker->firstLineMayGoEarly());
+    }
+
     /** The last sentence only ever comes from finish(), even after trailing spaces or a stray mark. */
     public function testLastSentenceWaitsForFinish(): void
     {
