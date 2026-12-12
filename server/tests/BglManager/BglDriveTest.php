@@ -134,6 +134,23 @@ final class BglDriveTest extends TestCase
     }
 
     /**
+     * The inns of the town the NPC is in are offered first, marked as here; other places say their town and the walk.
+     */
+    public function testDestinationsSayWhereEachPlaceIs(): void
+    {
+        $this->addLocation(9101, '0001605D', 'The Bannered Mare', ['LocTypeInn'], self::WHITERUN, 20500.0, -10500.0);
+        $this->addLocation(9102, '00018A58', 'Sleeping Giant Inn', ['LocTypeInn'], self::RIVERWOOD, 20100.0, -38900.0);
+        $drive = $this->drive();
+
+        $places = $drive->destinations(self::DRAGONSREACH, [], [9102]);
+
+        self::assertSame([['The Bannered Mare', 'here in Whiterun'], ['Sleeping Giant Inn', 'Riverwood, ~2 h away'], ['Riverwood', '~2 h away']],
+            array_map(static fn (array $place): array => [$place['name'], $place['detail']], $places));
+        // Far from any town, the inns of none are offered.
+        self::assertNotContains('The Bannered Mare', array_column($drive->destinations(self::ESTATE, []), 'name'));
+    }
+
+    /**
      * A detached NPC's Background Life goals and a thought the player planted name places it may travel to, as orders do
      * for a companion: a farm it works at is offered though it is no city or town.
      */
@@ -150,7 +167,7 @@ final class BglDriveTest extends TestCase
 
         $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
 
-        self::assertStringContainsString("Places Lydia knows the way to:\n- Bleak Falls Barrow\n- Riverwood", $completion->promptText(0));
+        self::assertStringContainsString("Places Lydia knows the way to (where each is, and how long the walk takes from here):\n- Bleak Falls Barrow (~2 h away)\n- Riverwood (~2 h away)", $completion->promptText(0));
         $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
         self::assertSame(['travel', 'executed', self::BARROW], [$row['action'], $row['status'], $row['args']['location_id']]);
     }
@@ -168,7 +185,7 @@ final class BglDriveTest extends TestCase
         $report = $this->lifeWorker($completion)->run(new WorkerLimits(5, 60));
 
         self::assertSame(1, $report->unitsDone);
-        self::assertStringContainsString("Places Lydia knows the way to:\n- Riverwood", $completion->promptText(0));
+        self::assertStringContainsString("Places Lydia knows the way to (where each is, and how long the walk takes from here):\n- Riverwood (~2 h away)", $completion->promptText(0));
         self::assertStringContainsString('{"name": "travel", "place": "..."}', $completion->promptText(0));
         self::assertStringContainsString('{"name": "stay", "intent": "sleep|eat|work|socialize|relax"}', $completion->promptText(0));
         self::assertSame([[BglDrive::DRIVE_METHOD, [
@@ -649,7 +666,7 @@ final class BglDriveTest extends TestCase
         self::assertSame(1, $worker()->run(new WorkerLimits(5, 60))->unitsDone);
         $prompt = $completion->promptText(0);
         self::assertStringContainsString("Merchants Lydia knows of in other places (travel there to trade with them):\n"
-            . '- Adrianne Avenicci at Dragonsreach, open 8:00 to 20:00', $prompt);
+            . '- Adrianne Avenicci at Dragonsreach (Whiterun, ~2 h away), open 8:00 to 20:00', $prompt);
         self::assertStringNotContainsString('Belethor at', $prompt, 'a merchant without a known place is not offered');
         self::assertStringContainsString('- Dragonsreach', $prompt, 'the shop is a destination');
         self::assertSame(['Adrianne Avenicci', 'Belethor'], $this->database->connection->fetchFirstColumn('SELECT name FROM core_bgl_merchant ORDER BY name'),

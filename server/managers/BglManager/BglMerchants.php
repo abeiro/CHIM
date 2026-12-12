@@ -213,6 +213,7 @@ final class BglMerchants
             }
             $ranked[] = [[...self::relevance($merchant, $texts), $drive->distance($locationId, $merchant['location_id']) ?? INF, $merchant['name']], [
                 'name' => $merchant['name'], 'place' => $place, 'location_id' => $merchant['location_id'],
+                'detail' => $drive->placeDetail($locationId, $merchant['location_id']),
                 'vendor' => $merchant['faction_name'], 'goods' => array_slice($merchant['goods'] ?? [], 0, self::SHOWN_GOODS),
                 'hours' => $merchant['hours'],
             ]];
@@ -248,7 +249,7 @@ final class BglMerchants
     /**
      * Writes one merchant elsewhere as a prompt line: name, place, what it sells and its hours.
      *
-     * @param array{name: string, place: string, vendor: ?string, goods: list<string>, hours: ?array{start: int, end: int}} $merchant
+     * @param array{name: string, place: string, detail?: ?string, vendor: ?string, goods: list<string>, hours: ?array{start: int, end: int}} $merchant
      */
     public static function line(array $merchant): string
     {
@@ -256,7 +257,9 @@ final class BglMerchants
         $hours = $merchant['hours'] === null || $merchant['hours']['start'] % 24 === $merchant['hours']['end'] % 24 ? ''
             : sprintf(', open %d:00 to %d:00', $merchant['hours']['start'], $merchant['hours']['end']);
 
-        return "- {$merchant['name']} at {$merchant['place']}{$sells}{$hours}";
+        $where = ($merchant['detail'] ?? null) === null ? '' : " ({$merchant['detail']})";
+
+        return "- {$merchant['name']} at {$merchant['place']}{$where}{$sells}{$hours}";
     }
 
     /**

@@ -112,6 +112,8 @@ final class BglDrive
     public const ARRIVE_FACTOR = 1.5;
     // Location keywords of the places every NPC knows the way to.
     public const KNOWN_KEYWORDS = ['LocTypeCity', 'LocTypeTown'];
+    // Places in the town the NPC is in that it may go to without a trip: its inns, to eat or rest out.
+    public const TOWN_KEYWORDS = ['LocTypeInn'];
     // Most places one prompt lists.
     public const MAX_DESTINATIONS = 25;
     // Walking speed in game units per game hour: about 80 units a second at the default time scale of 20.
@@ -195,7 +197,7 @@ final class BglDrive
      *
      * @param list<array{text: string}> $orders
      * @param list<int> $merchantPlaces
-     * @return list<array{location_id: int, name: string}>
+     * @return list<array{location_id: int, name: string, detail: ?string}>
      */
     public function destinations(?int $currentLocationId, array $orders, array $merchantPlaces = [], ?string $playthroughId = null,
         ?int $home = null): array
@@ -234,14 +236,72 @@ final class BglDrive
                 $named[$location['name']] ??= $id;
             }
         }
+        // The inns of the town the NPC is in: eating or resting out in town needs no trip to another one.
+        $town = $currentLocationId === null ? null : $this->townOf($currentLocationId);
+        $inTown = [];
+        if ($town !== null) {
+            foreach ($this->locations() as $id => $location) {
+                if (empty($location['hidden']) && !in_array($id, $around, true) && trim($location['name']) !== ''
+                    && array_intersect(self::TOWN_KEYWORDS, $location['keywords'] ?? []) !== [] && $this->townOf($id) === $town) {
+                    $inTown[$location['name']] ??= $id;
+                }
+            }
+            ksort($inTown);
+        }
         ksort($known);
         ksort($named);
-        $places = [];
-        foreach ($homes + $named + $merchants + $known as $name => $id) {
-            $places[] = ['location_id' => $id, 'name' => (string) $name];
+        $here = [];
+        $away = [];
+        foreach ($homes + $inTown + $named + $merchants + $known as $name => $id) {
+            $place = ['location_id' => $id, 'name' => (string) $name, 'detail' => $this->placeDetail($currentLocationId, $id)];
+            // Places in the town the NPC is in come first, so a walk across town is not mistaken for a journey.
+            if ($town !== null && $this->townOf($id) === $town) {
+                $here[] = $place;
+            } else {
+                $away[] = $place;
+            }
         }
 
-        return array_slice($places, 0, self::MAX_DESTINATIONS);
+        return array_slice([...$here, ...$away], 0, self::MAX_DESTINATIONS);
+    }
+
+    /**
+     * Says where a place is for the prompt, seen from where the NPC is: "here in Whiterun", "Dawnstar, ~8 h", or null.
+     *
+     * The town is the nearest city or town that holds the place (none for a town itself); the hours are the walk
+     * estimate travel uses, left out when the map does not place both.
+     */
+    public function placeDetail(?int $fromLocationId, int $locationId): ?string
+    {
+        $town = $this->townOf($locationId);
+        $townName = $town === null || $town === $locationId ? null : $this->placeName($town);
+        if ($fromLocationId !== null && $town !== null && $this->townOf($fromLocationId) === $town) {
+            return 'here in ' . ($this->placeName($town) ?? 'this town');
+        }
+        $distance = $this->distance($fromLocationId, $locationId);
+        $hours = $distance === null ? null : $distance / self::WALK_UNITS_PER_GAME_HOUR;
+        $parts = array_values(array_filter([
+            $townName,
+            $hours === null ? null : ($hours < 1 ? 'under 1 h away' : '~' . (int) round($hours) . ' h away'),
+        ]));
+
+        return $parts === [] ? null : implode(', ', $parts);
+    }
+
+    /**
+     * Returns the nearest city or town among the location and those that really hold it (around()), or null when none does.
+     *
+     * A place a mod hangs under a city but puts far outside it (Elysium Estate under Whiterun) is in no town.
+     */
+    private function townOf(int $locationId): ?int
+    {
+        foreach ($this->around($locationId) as $id) {
+            if (array_intersect(self::KNOWN_KEYWORDS, $this->locations()[$id]['keywords'] ?? []) !== []) {
+                return $id;
+            }
+        }
+
+        return null;
     }
 
     /**
