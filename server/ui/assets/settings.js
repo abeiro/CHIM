@@ -929,7 +929,7 @@ window.ChimSettings = (() => {
     ];
     const relocated = Object.fromEntries(Object.entries(promptWording).map(([key,prompt]) => [key,['Prompts Manager','tab=prompts&prompt=' + prompt]]));
     // Connector settings whose saved value 0 means "none" keep 0 as an explicit Off choice instead of an empty one.
-    const zeroOff = new Set(['stt.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id']);
+    const zeroOff = new Set(['stt.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
@@ -964,10 +964,10 @@ window.ChimSettings = (() => {
         'llm.director_connector_id':'Choose a model',
         'llm.player_respeech_connector_id':'Not selected',
         'llm.player_auto_chat_connector_id':'Not selected',
-        'speech.target_connector_id':'Not selected: local targeting only',
+        'speech.target_connector_id':'Use Decisions connector',
         'llm.action_fallback_connector_id':'Not selected: no chat fallback',
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
-        'oghma.routing_connector_id':'Not selected: built-in matching only',
+        'oghma.routing_connector_id':'Use Decisions connector',
         'scene.classifier.connector_id':'Use Decisions connector',
         'quest.engine.connector_id':'Use Decisions connector',
         'relationship.evaluation.connector_id':'Not selected',
@@ -1451,7 +1451,7 @@ window.ChimSettings = (() => {
         const rowId = (global, key) => (global ? 'setting-global-' : 'setting-profile-') + key.replace(/[^a-z0-9]+/gi,'-');
         // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
         // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
-        const offAndInherit = (entry) => entry.key === 'quest.engine.connector_id' && (entry.default === null || entry.default === undefined);
+        const offAndInherit = (entry) => jevKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {
             const item = choices?.find((choice) => Number(choice.id) === Number(value));

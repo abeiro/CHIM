@@ -598,7 +598,7 @@ final class TypedChoiceTest extends TestCase
         $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
             $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.0, 'none' => 0.8], 'none'),
         )->choose(...), 500));
-        $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
+        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughJev(
             $this->jevReplying(['o1' => 0.4, 'o2' => 0.3, 'o3' => 0.0, 'none' => 0.3], 'o1'),
         )->choose(...), 500));
         $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(

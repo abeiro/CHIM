@@ -97,7 +97,7 @@ built-in default applies.
   empty by default) is the only optional provider. Built-in matching runs
   first. A usable Jev connector is asked only for an eligible line that names
   no topic and is an explicit lore question, and only among a shortlist of
-  topics that share a content word with the line. Empty, or a saved chat ID,
+  topics that share a content word with the line. Zero, or a saved chat ID,
   means built-in matching only. The choice is fixed at 2500 ms. See
   [Lore question routing](#lore-question-routing).
   After upgrading, an existing assignment can route eligible questions even
@@ -190,13 +190,11 @@ that names no English topic. The routed topic takes the place a named topic
   what the NPC gets. Any failure
 keeps the topics built-in matching already chose.
 
-- **Connector.** Global only. `oghma.routing_connector_id` must name a saved
-  Jev decision connector. Saving a missing ID or a chat connector is refused.
-  Empty means built-in matching only. A saved chat ID is left as stored and
-  is not asked. No other model is used instead: not the Decisions connector,
-  the dialogue model, or a connector that was not assigned. A connector that
-  is later deleted, or that cannot make the decision call, fails that line
-  and keeps the native topics.
+- **Connector.** An unset `oghma.routing_connector_id` inherits the global
+  Decisions connector. A dedicated Jev assignment overrides it. Zero, a chat
+  ID, an unavailable connector or disabling Decisions keeps built-in matching.
+  During a pending lore request the dialogue context reads memories once.
+  If no request starts, it reads them locally as usual.
 - **Eligible lines.** Only the dialogue route marks a line eligible
   (`DialogueContextRequest::$knowledgeRouting`), after every private reading
   of the turn is known: an ordinary `standard` or `voice` line the player

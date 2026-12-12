@@ -21,7 +21,6 @@ try {
     $input = SpeechTarget::parse($body === false ? '' : $body);
     Database::boot();
     $config = new ConfigManager();
-    $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
     // Fence both ends without holding a timeline lock across the provider call.
     $sessionCurrent = static fn (): bool => (
         Playthrough::withActivePlaythrough(
@@ -35,10 +34,9 @@ try {
         $id = $sessionCurrent() ? $named[0] : null;
     } elseif (count($named) > 1) {
         $id = $sessionCurrent() ? SpeechTarget::AMBIGUOUS : null;
-    } elseif ($connectorId !== null) {
-        // A saved Jev connector is always asked. An empty value or a saved chat ID stays local. decisions.enabled does not gate this path.
+    } elseif (($connectorId = $config->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID)) !== null) {
         if ($sessionCurrent()) {
-            $service = TypedChoice::forJevConnector($connectorId, honorDecisionsSwitch: false);
+            $service = TypedChoice::forJevConnector($connectorId);
             // The built-in cap is the whole-call limit. Closing the connection still cancels the call.
             $id = SpeechTarget::choose(
                 $input,

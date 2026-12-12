@@ -183,6 +183,11 @@ final class SpeechTarget
             noneDescription: 'No candidate is being addressed by name or other clear cue.',
         ));
 
+        // A split vote is different from a confident "nobody". Do not redirect it to the nearest NPC.
+        if ($answer->reason === ChoiceResult::REASON_LOW_CONFIDENCE) {
+            return self::AMBIGUOUS;
+        }
+
         return $answer->isFromModel() ? ($offered[$answer->chosen] ?? null) : null;
     }
 }

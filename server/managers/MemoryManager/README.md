@@ -39,7 +39,8 @@ Chat scene episodes are chosen as if the NPC had no summary yet.
 
 All of it runs after the DLL already has its HTTP answer.
 
-1. `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
+1. Voice input skips MiniMe and uses text search without a query embedding.
+   For typed input, `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
    `/embed` in parallel, within a 400 ms budget (`/memory-trigger` is not
    asked: every line searches memories). A
    caller may pass a tighter remaining limit or a longer background timeout.
@@ -55,8 +56,8 @@ All of it runs after the DLL already has its HTTP answer.
    authorizes which actions a line may offer.
    Without an embedding the search uses full-text ranking.
 3. After the reply has reached the game, `recallAfterReply()` searches again
-   with the player's line and the reply (a new `/embed` call when MiniMe is
-   on). The best memory
+   with the player's line and the reply. Voice uses text search again.
+   Other turns request a fresh embedding when MiniMe is on. The best memory
    at or above the post threshold that the prompt did not already have is
    recorded as a `memory.recall` context event of that NPC, with payload
    `{memory_id, text, memory_gamets, score}`. Its next line shows it (step 2 of

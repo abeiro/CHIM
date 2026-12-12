@@ -126,17 +126,17 @@ final class TypedChoice
      *
      * The time limit is the built-in limit. The confidence floor is the stored decisions value. The default also reads
      * decisions.enabled, so a caller that has not already decided the choice runs gets the fallback with
-     * reason "disabled". Pass false when that switch must not apply, as ambiguous push-to-talk does.
+     * reason "disabled". Pass false when that switch must not apply, for an independent caller.
      * This lane reads no connector setting: it is used only where the caller chose a Jev connector. Nothing
      * is recorded in the LLM request log, since the request and reply would hold the game state and the
      * reply. A connector that is missing or not a usable Jev connector makes every asked choice the
      * fallback with reason "call_failed".
      */
-    public static function forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true): self
+    public static function forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null): self
     {
         $config = new ConfigManager();
         $decide = static fn (string $state, string $instructions, array $criteria, float $limitSeconds, int $maxBytes, ?Closure $cancelWhen): array
-            => LLMWrapper::forJevConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen);
+            => LLMWrapper::forJevConnectorId($connectorId)->choose($state, $instructions, $criteria, $limitSeconds, $maxBytes, $cancelWhen, $afterSend);
 
         return new self(
             enabled: !$honorDecisionsSwitch || $config->get(ConfigManager::DECISIONS_ENABLED) === true,

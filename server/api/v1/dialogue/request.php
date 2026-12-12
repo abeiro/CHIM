@@ -1058,9 +1058,9 @@ try {
     }
 
     Database::boot();
-    // MiniMe reads only the player's line, so it is asked now and answers while the line is admitted and stored.
-    // processDialogue() collects it through MemoryManager::intentFor() of the same line, within the same budget.
-    if ($observation === null && is_string($input['dialogue']['text'] ?? null)) {
+    // Voice uses the original transcript for dialogue and text memory search. Skip both MiniMe calls.
+    if ($observation === null && ($input['dialogue']['input_mode'] ?? null) !== 'voice'
+        && is_string($input['dialogue']['text'] ?? null)) {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
     // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
@@ -3771,7 +3771,7 @@ function processDialogue(
         );
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
-        $memories = new MemoryManager();
+        $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
         $npcId = $listener === null ? null : characterId($listener);
         // A muted NPC (an API 1.6 override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {
@@ -3884,14 +3884,9 @@ function processDialogue(
         // A game that reads dialogue.action says so on the NPC's own answer to a direct player line.
         // Two-step resolution then names an intent and a second call resolves it. Single-step resolution
         // writes a look around or an inventory read by its exact name on this same line.
-        $directActionLine = $dialogueActionsOrigin !== null && $rechat === null && $observation === null && $bookContext === null
+        $readsActions = $dialogueActionsOrigin !== null && $rechat === null && $observation === null && $bookContext === null
             && $playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
-            && $listener->rid === $dialogueActionsOrigin['owner_rid'] && $npcId !== null;
-        $readsActions = $directActionLine && $intent->offersActions();
-        // A misheard order can get NO_TRIGGER. Keep only the game's direct companion and confirmed attack offers.
-        $recoverVoice = $directActionLine && !$readsActions && ($input['dialogue']['input_mode'] ?? null) === 'voice'
-            && $pluginTurn === null && $cheatConsoleOrigin === null
-            && !isset($input['rechat_child_mode']) && !isset($input['rechat_root']);
+            && $listener->rid === $dialogueActionsOrigin['owner_rid'] && $npcId !== null && $intent->offersActions();
         // Cheat Mode's console command: the exact Cheat Mode line the game offered it on, to that resolved NPC.
         $offersCheatConsole = $readsActions && $cheatConsoleOrigin !== null && $cheatConsoleOrigin === $dialogueActionsOrigin;
         // Taking the held item: the exact direct line the game offered it on, to that resolved NPC. The player line
@@ -4088,13 +4083,10 @@ function processDialogue(
         // Attack, brawl and surrender use that same direct line, on resolver lines with action receipts only, outside
         // Director. Each action has its own metadata switch, off by default. The game confirms every one with the player.
         $combatActionRows = [];
-        if (($twoStep || $recoverVoice) && $actionReceipts && $combatOrigin !== null && is_array($combatOffer) && !isSceneTurn($input)
+        if ($twoStep && $actionReceipts && $combatOrigin !== null && is_array($combatOffer) && !isSceneTurn($input)
             && $listener->rid === ($combatOrigin['owner_rid'] ?? null)) {
             $combatPolicies = [];
             foreach ($combatOffer['actions'] as $combatName) {
-                if ($recoverVoice && $combatName !== CombatAction::ATTACK) {
-                    continue;
-                }
                 $combatPolicies[$combatName] = CombatAction::readPolicy($combatName);
             }
             $combatActionRows = CombatAction::offeredRows($combatOffer, $combatPolicies);
@@ -4233,10 +4225,6 @@ function processDialogue(
         // The game already verified this managed trainer before sending the integer flag.
         $offersTraining = $readsActions && $trainingOrigin !== null
             && $listener->rid === ($trainingOrigin['owner_rid'] ?? null);
-        if ($recoverVoice) {
-            $offersOrders = $companionOrderOrigin !== null && $listener->rid === $companionOrderOrigin['owner_rid'];
-            $twoStep = $offersOrders || $combatActionRows !== [];
-        }
         // One keyed read when this line may list orders. Empty store keeps wait_here. A failed
         // read, or an enabled flag that cannot be trusted, leaves only that action unlisted.
         $waitPolicy = $offersOrders ? CompanionOrders::readPolicy() : null;
@@ -8996,15 +8984,6 @@ function buildPromptMessages(
             }
         }
     }
-    if ($companionOrders && !$intent->offersActions() && $twoStep && ($input['dialogue']['input_mode'] ?? null) === 'voice') {
-        // Reuse the registry's cooldown checks. No book, trade, dismissal or other unrelated action is restored.
-        $orders = TurnActionSet::offeredRows(true, ['companion_orders' => true], [], $withheldOrders);
-        foreach ($orders as $order) {
-            if (in_array($order['name'], [CompanionOrders::FOLLOW_ACTION, CompanionOrders::WAIT_ACTION], true)) {
-                $offeredRows[] = $order;
-            }
-        }
-    }
     if ($companionOrders) {
         $offeredRows = CompanionOrders::rowsForOffer($offeredRows, $waitPolicy);
     }
@@ -9486,7 +9465,7 @@ function oghmaMayRoute(ConfigManager $config, int $npcId, ?string $playerText): 
         }
 
         return $config->isOn(ConfigManager::OGHMA_ENABLED, $npcId)
-            && ConfigManager::connectorIdOf($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)) !== null;
+            && $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID) !== null;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the Oghma routing setting', $exception);
         return true;

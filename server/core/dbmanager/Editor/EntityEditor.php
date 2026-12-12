@@ -2069,14 +2069,10 @@ final class EntityEditor
             }
         }
 
-        foreach ([
-            ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID => 'Uses the Decisions connector.',
-            ConfigManager::SPEECH_TARGET_CONNECTOR_ID => 'Local targeting only.',
-            ConfigManager::OGHMA_ROUTING_CONNECTOR_ID => 'Built-in matching only.',
-            ConfigManager::QUEST_ENGINE_CONNECTOR_ID => NpcDialogueModel::globalOnly()
-                ? 'Uses the Decisions connector.' : 'Off. Choose a JEV connector.',
-        ] as $key => $emptyMessage) {
-            $routes[$key] = $this->decisionSettingSummary($manager, $key, $emptyMessage);
+        foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
+            if ($key !== ConfigManager::LLM_DECISIONS) {
+                $routes[$key] = $this->decisionSettingSummary($manager, $key);
+            }
         }
 
         return [
@@ -2125,12 +2121,12 @@ final class EntityEditor
     }
 
     /**
-     * Shows one decision assignment. A chat ID stays visible and is not ready. Empty and explicit Off do not call a provider.
+     * Shows one decision assignment. A chat ID stays visible and is not ready. Empty inherits Decisions and zero disables the role.
      */
-    private function decisionSettingSummary(ConfigManager $manager, string $key, string $emptyMessage): array
+    private function decisionSettingSummary(ConfigManager $manager, string $key): array
     {
         $stored = $manager->explain($key)['value'];
-        $explicitOff = $key === ConfigManager::QUEST_ENGINE_CONNECTOR_ID && $stored === 0;
+        $explicitOff = $stored === 0;
         $id = ConfigManager::connectorIdOf($stored);
         $summary = $this->connectorSummary('llm', [
             'connector_id' => $id,
@@ -2143,7 +2139,7 @@ final class EntityEditor
             $summary['readiness'] = ['status' => 'disabled', 'message' => 'Off.', 'provider_tested' => false];
         } elseif ($id === null) {
             $summary['source'] = 'unset';
-            $summary['readiness'] = ['status' => 'unset', 'message' => $emptyMessage, 'provider_tested' => false];
+            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the Decisions connector.', 'provider_tested' => false];
         }
 
         return $summary;

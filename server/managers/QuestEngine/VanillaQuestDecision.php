@@ -111,7 +111,7 @@ final class VanillaQuestDecision
             self::confirmedExchange(...),
             VanillaQuestDecisionLog::rules(...),
             static fn (ChoiceQuestion $question, int $connectorId): ChoiceResult
-                => TypedChoice::forJevConnector($connectorId, false)->choose($question),
+                => TypedChoice::forJevConnector($connectorId)->choose($question),
             VanillaQuestDecisionLog::record(...),
             VanillaQuestDecisionLog::runsInLastHour(...),
         );

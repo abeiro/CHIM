@@ -135,17 +135,14 @@ final class QuestProgression
             ConfigManager::QUEST_PLAYER_ONLY_ADVANCEMENT,
             ConfigManager::QUEST_ENGINE_CONNECTOR_ID,
             ConfigManager::LLM_DECISIONS,
-            ConfigManager::DIALOGUE_GLOBAL_ONLY,
+            ConfigManager::DECISIONS_ENABLED,
         ]);
         $value = static fn (string $key): mixed => array_key_exists($key, $stored) ? $stored[$key] : null;
-        $connector = 0;
-        if (!array_key_exists(ConfigManager::QUEST_ENGINE_CONNECTOR_ID, $stored)) {
-            if ($value(ConfigManager::DIALOGUE_GLOBAL_ONLY) === true) {
-                $connector = ConfigManager::usableDecisionConnectorId($value(ConfigManager::LLM_DECISIONS)) ?? 0;
-            }
-        } elseif ($stored[ConfigManager::QUEST_ENGINE_CONNECTOR_ID] !== 0) {
-            $connector = ConfigManager::usableDecisionConnectorId($stored[ConfigManager::QUEST_ENGINE_CONNECTOR_ID]) ?? 0;
-        }
+        // Absent inherits Decisions. A saved zero or unusable override keeps progression local.
+        $connector = ($stored[ConfigManager::DECISIONS_ENABLED] ?? true) === true
+            ? (ConfigManager::usableDecisionConnectorId($stored[ConfigManager::QUEST_ENGINE_CONNECTOR_ID]
+                ?? $value(ConfigManager::LLM_DECISIONS)) ?? 0)
+            : 0;
 
         return [
             'engine' => $value(ConfigManager::QUEST_ENGINE_ENABLED) === true,
@@ -545,11 +542,11 @@ final class QuestProgression
     }
 
     /**
-     * Asks the captured Quest Engine connector through the Jev lane. The quest switches are the gate;
-     * decisions.enabled does not turn this call into the fallback. The question keeps its own time limit and floor.
+     * Recheck Decisions when asking the captured Quest Engine connector.
+     * The question keeps its own time limit and confidence floor.
      */
     private static function askConnector(ChoiceQuestion $question, int $connectorId): ChoiceResult
     {
-        return TypedChoice::forJevConnector($connectorId, false)->choose($question);
+        return TypedChoice::forJevConnector($connectorId)->choose($question);
     }
 }
