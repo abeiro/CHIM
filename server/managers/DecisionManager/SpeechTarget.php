@@ -61,16 +61,14 @@ final class SpeechTarget
     private const MIN_FIRST_NAME_LETTERS = 3;
 
     /**
-     * Returns the offered ID of the one candidate the transcript addresses by name, or null.
+     * Returns candidate IDs so the caller can distinguish an ambiguous name from no name.
      *
      * Only a name used to address someone counts: "Lydia, wait here", "Lydia!", "Hey Lydia, wait here"
      * and "Hey Lydia wait here" name Lydia; "Lydia is coming with us" does not. The candidate's full name or
      * its first word (at least MIN_FIRST_NAME_LETTERS letters) must open the transcript, directly followed
-     * by punctuation or the end, or come right after an opener. When no candidate or more than one
-     * matches, the answer is null and the usual routing applies. No provider is asked.
+     * by punctuation or the end, or come right after an opener. Exact names always take precedence.
      */
-    public static function namedAtStart(array $input): ?string
-    {
+    public static function candidatesNamedAtStart(array $input): array {
         $openers = implode('|', array_map(static fn (string $opener): string => preg_quote($opener, '/'), self::NAME_OPENERS));
         $matches = [];
         foreach ($input['candidates'] as $candidate) {
@@ -84,13 +82,48 @@ final class SpeechTarget
                 $pattern = implode('\s+', array_map(static fn (string $word): string => preg_quote($word, '/'), explode(' ', $form)));
                 $vocative = '/\A\s*(?:' . $pattern . '\s*(?:[,!?.:;]|\z)|(?:' . $openers . ')[\s,!]+' . $pattern . '(?=[\s,!?.:;]|\z))/iu';
                 if (preg_match($vocative, $input['text']) === 1) {
-                    $matches[$candidate['id']] = true;
+                    $matches[] = $candidate['id'];
                     break;
                 }
             }
         }
 
-        return count($matches) === 1 ? array_key_first($matches) : null;
+        // A greeting can replace the pause after a name in an unpunctuated transcript.
+        $greeting = '/\A\s*(?i:' . $openers . ')[\s,!]+([a-zA-Z]{5,32})(?=[\s,!?.:;]|\z)/u';
+        $address = '/\A\s*([a-zA-Z]{5,32})\s*(?:[,!?.:;]|\z)/u';
+        if ($matches !== [] || (preg_match($greeting, $input['text'], $heard) !== 1
+            && preg_match($address, $input['text'], $heard) !== 1)) {
+            return $matches;
+        }
+
+        // Sound alone is too broad. Require close spelling too, and keep every plausible rival.
+        $spoken = strtolower($heard[1]);
+        if (in_array($spoken, self::NAME_OPENERS, true)) {
+            return [];
+        }
+        $sound = metaphone($spoken);
+        $similar = [];
+        foreach ($input['candidates'] as $candidate) {
+            if (preg_match("/\\A\\s*([a-zA-Z'-]{4,32})(?=\\s|\\z)/u", $candidate['name'], $first) !== 1) {
+                continue;
+            }
+            $name = strtolower(str_replace(["'", '-'], '', $first[1]));
+            $length = min(strlen($name), strlen($spoken));
+            if ($length < 4) {
+                continue;
+            }
+            $distance = levenshtein($name, $spoken);
+            $sameSound = $sound !== '' && metaphone($name) === $sound;
+            if ($distance <= 2 || ($sameSound && $distance === 3)) {
+                $similar[] = $candidate['id'];
+            }
+            // A short name can block a guess but cannot win one.
+            if ($length >= 5 && $name[0] === $spoken[0] && $sameSound && $distance <= ($length >= 6 ? 2 : 1)) {
+                $matches[] = $candidate['id'];
+            }
+        }
+
+        return $matches === [] ? [] : $similar;
     }
 
     /** Lowercases, turns punctuation into spaces and collapses spaces. */
