@@ -45,7 +45,8 @@ tracked quest not listed are deleted. Answer: the scope, `ended_quests`, `delete
   placed, renamed and added to the player, so the name stays on the player's copy;
   an unnamed one is `AddItem(base, count)`. It is tracked without a reference.
 - A letter's text is stored first with `BglLetterNotes::storeText` under its title,
-  the same file a Background Life letter uses, so the existing note reader shows it.
+  the same file a Background Life letter uses, so the existing note reader shows it,
+  with the page the server draws (`bgl-letters.md`).
   A letter and a Background Life letter with the same title share one text.
 - Deleting queues `CHIM_Helpers.QuestAssetDelete` (`ObjectReference.Delete`) for each
   tracked reference still in a cell: the object goes once nobody sees it. Items and

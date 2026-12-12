@@ -4,13 +4,14 @@
 // stores the letter's text on disk under its title, and gives the note to the vanilla courier through
 // WICourierScript.addRefToContainer, as the old plugin did; the courier finds the player and hands it
 // over. When the player opens such a note, BookMenuPatch asks for its text before the menu opens, and the
-// menu shows the letter at once: its page images when they are on disk, its plain text otherwise. Where
+// menu shows the letter at once: its page drawn by the server when it is on disk, its plain text otherwise. Where
 // that patch is not installed, the menu is closed and opened again with the letter. The read is reported
 // to the server with the letter's title, so it marks the letter read. The design is in docs/design/bgl-letters.md.
 
 #pragma once
 
 #include "features/rpc/RpcDispatcher.h"
+#include "net/ApiClient.h"
 
 #include <nlohmann/json.hpp>
 
@@ -21,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace chim {
@@ -38,12 +40,15 @@ namespace chim {
         static constexpr std::size_t MAX_TITLE_BYTES = 480;
         static constexpr std::size_t MAX_BODY_BYTES = 16000;
         static constexpr std::size_t MAX_ID = 64;
-        // Most page images one letter shows, and the size of a page in the book menu (the old plugin's note).
-        static constexpr int MAX_PAGES = 20;
+        // Draws a letter's page. The answer's png is base64, and width and height the size the menu shows it at.
+        static constexpr auto PAGE_PATH = "/api/v1/books/letter-page";
+        // The note's page in the book menu, in its own units: the whole sheet, as the old plugin used it.
         static constexpr int PAGE_WIDTH = 371;
         static constexpr int PAGE_HEIGHT = 471;
-        // Version of the drawn pages, part of their file name: a new look never reuses an old image.
-        static constexpr int PAGE_VERSION = 1;
+        // Version of the drawn page, part of its file name: raise it when the server draws letters differently.
+        static constexpr int PAGE_VERSION = 2;
+        // Pages kept on disk; past it the oldest are deleted. A deleted page is asked for again when its letter is read.
+        static constexpr std::size_t MAX_PAGES_KEPT = 200;
 
         // What reportOpenBook should do with the book the menu shows.
         enum class Opening : std::uint8_t {
@@ -114,8 +119,22 @@ namespace chim {
         static std::optional<std::string> textToOpen(RE::TESObjectBOOK& argBook, const RE::ExtraDataList* argExtraList,
             RE::TESObjectREFR* argReference);
 
-        // The markup of the letter's page images, or empty when its first page is not on disk.
-        static std::string pagesText(const std::string& argTitle, const std::string& argBody);
+        // The markup of the letter's page, or empty when it is not on disk.
+        static std::string pageMarkup(const std::string& argTitle, const std::string& argBody);
+
+        // Any thread: asks the server to draw the letter's page, unless it is on disk or already asked for.
+        static void requestPage(const std::string& argTitle, const std::string& argBody);
+
+        // API worker: stores the page the server drew as argFile. A server that did not answer is asked again
+        // at the next chance; one that refused the letter, or does not know the route, is not until a restart.
+        void onPage(const ApiResponse& argResponse, const std::string& argFile);
+
+        // Deletes the oldest pages above MAX_PAGES_KEPT.
+        static void prunePages();
+
+        // The folder of drawn pages, inside the game's textures, and the file name of one letter's page.
+        static std::filesystem::path pageFolder();
+        static std::string pageFile(const std::string& argTitle, const std::string& argBody);
 
         // params {playthrough_id, session_id, letter_id, title, body}: places the note for the courier once.
         // Errors: bad_params, wrong_session, storage_failed.
@@ -149,6 +168,10 @@ namespace chim {
         std::mutex lettersMutex;
         std::map<std::int64_t, Letter> letters;
         std::uint64_t nextToken = 1;
+
+        // Files of the pages asked for and not to be asked for again. Any thread.
+        std::mutex pagesMutex;
+        std::set<std::string> requestedPages;
 
         // The letter the menu is opening with. The menu may open on another thread than the report's.
         std::mutex shownMutex;

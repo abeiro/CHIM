@@ -83,13 +83,18 @@ bytes of every call. Before the menu opens, `BglLetterNotes::textToOpen` gets th
 and its reference. For a `DBHandPrintNote` whose name has a stored text it returns the letter, so the
 menu opens once, with the letter already in it; every other book keeps its own text. The note shows:
 
-- its page images, when `Data/textures/CHIM/Letters/<key>-1.png` exists (then `-2`, `-3` and so on, up
-  to 20, one `[pagebreak]` apart), each 371 x 471 in the menu. `<key>` is the FNV-1a hash (16 hex digits)
-  of `1`, the title and the text joined by line feeds, where `1` is the version of the drawn look. A
-  different text is always a different file, so a texture the game kept is never shown for another letter.
-  Nothing writes these images yet: the server will draw them. When the first page is missing, `chim.log`
-  names the file (`bgl_letter_note_no_pages`);
-- otherwise its title and plain text.
+- its page, drawn by the server in handwriting, when `Data/textures/CHIM/Letters/<key>.png` exists.
+  `<key>` is the FNV-1a hash (16 hex digits) of the page version, the title and the text joined by line
+  feeds, so a different text is always a different file and a texture the game kept is never shown for
+  another letter. The menu shows it at 371 x 471, the size of the note's sheet. A note has one page, so
+  the server makes the writing smaller until the letter fits;
+- otherwise its title and plain text, and the page is asked for, for the next reading.
+
+The page is asked for as soon as a letter's text is stored (Background Life, AI quest and plugin letters
+alike) with `POST /api/v1/books/letter-page` (`{title, text}`; the answer has the PNG as base64 in `png`).
+It is written as `.tmp` and renamed, and only the newest 200 pages are kept. A server without the route,
+or a letter it cannot draw (another alphabet, or a text that does not fit), leaves the plain text until
+the game restarts. `chim.log` has `bgl_letter_page_stored` and `bgl_letter_page_missing`.
 
 Where the patch is not installed (another runtime, VR, or bytes another mod changed; see
 `book_menu_patch_skipped` in `chim.log`), the menu is closed and opened again with the letter's text, as
