@@ -94,6 +94,7 @@ final class NarratorReply
             default => null,
         };
         $request = match (true) {
+            ($settings['joining'] ?? false) === true => 'React to the last narrator in one brief sentence in your own voice. Never speak for anyone else or repeat the last line',
             $summary !== null => $summary['turn'],
             $wait !== null => SmartWaitScene::TURN,
             $book !== null && $book['end'] => PromptWording::owned('narrated_book_ending') . ' Close the reading in one or two brief '
