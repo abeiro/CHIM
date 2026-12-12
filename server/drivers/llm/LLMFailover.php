@@ -142,11 +142,16 @@ final class LLMFailover
      * driver names, reason categories), never exception messages, which may
      * repeat private prompt text echoed by a provider.
      *
+     * The optional step callback works as in LLMWrapper::run() for each attempt;
+     * like the update callback, it must commit before its first effect outside
+     * the request.
+     *
      * @param callable(int, Closure(): void): (callable(StreamResult): (bool|null)) $startAttempt
+     * @param (callable(): (float|null))|null $onStep
      * @return LLMResponse|null The validated reply, or null when the request was cancelled.
      * @throws DriverException The provider failure that ended the request, or a configuration failure.
      */
-    public function run(LLMRequest $request, callable $startAttempt): ?LLMResponse
+    public function run(LLMRequest $request, callable $startAttempt, ?callable $onStep = null): ?LLMResponse
     {
         $deadline = hrtime(true) + (int) round($request->totalTimeout * 1e9);
         $committed = false;
@@ -168,7 +173,7 @@ final class LLMFailover
             throw new DriverTimeoutException('The time limit of the request ran out before it was sent.');
         }
         $firstTextDeadline = $this->createBackup === null ? 0.0 : $this->firstTextDeadline;
-        [$response, $failure] = $this->attempt($this->primary, $request->withTimeLimit($secondsLeft), $onUpdate, $firstTextDeadline);
+        [$response, $failure] = $this->attempt($this->primary, $request->withTimeLimit($secondsLeft), $onUpdate, $onStep, $firstTextDeadline);
         if ($failure === null) {
             $this->usedBackup = $this->swapped && $response !== null;
 
@@ -217,7 +222,7 @@ final class LLMFailover
             'backup' => $this->backup->getDriverName(),
             'seconds_left' => round($secondsLeft, 3),
         ] + $details);
-        [$response, $backupFailure] = $this->attempt($this->backup, $request->withTimeLimit($secondsLeft), $onUpdate, 0.0);
+        [$response, $backupFailure] = $this->attempt($this->backup, $request->withTimeLimit($secondsLeft), $onUpdate, $onStep, 0.0);
         if ($backupFailure !== null) {
             throw $backupFailure;
         }
@@ -280,9 +285,10 @@ final class LLMFailover
      * so none of its later output is read.
      *
      * @param callable(StreamResult): (bool|null) $onUpdate
+     * @param (callable(): (float|null))|null $onStep
      * @return array{0: LLMResponse|null, 1: DriverException|null} The reply (null when cancelled) or the provider failure.
      */
-    private function attempt(LLMWrapper $wrapper, LLMRequest $request, callable $onUpdate, float $firstTextDeadline): array
+    private function attempt(LLMWrapper $wrapper, LLMRequest $request, callable $onUpdate, ?callable $onStep, float $firstTextDeadline): array
     {
         try {
             $stream = $wrapper->open($request);
@@ -327,6 +333,9 @@ final class LLMFailover
                     ]);
 
                     return [null, $reason];
+                }
+                if ($onStep !== null && !$stream->isComplete()) {
+                    $stream->limitWait($onStep());
                 }
             }
 
