@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 #include <string_view>
 #include <utility>
@@ -280,6 +281,120 @@ namespace chim {
             return std::nullopt;
         }
         return std::move(result->body);
+    }
+
+    void ApiClient::SpeechStream::append(std::string_view argSamples, const Headers& argHeaders) {
+        // The recorder bounds the entire take to 15 seconds. Never block it on network I/O.
+        std::lock_guard lock(mutex);
+        pending.append(argSamples);
+        if (attempted) {
+            ready.notify_one();
+            return;
+        }
+        // Scan each sample once. Keep taps under 300 ms and silence local as for completed WAVs.
+        for (std::size_t i = 0; !heard && i + 1 < argSamples.size(); i += 2) {
+            std::int16_t sample;
+            std::memcpy(&sample, argSamples.data() + i, sizeof(sample));
+            heard = sample >= 200 || sample <= -200;
+        }
+        if (!heard || pending.size() < 9600) {
+            return;
+        }
+        attempted = true;
+        try {
+            worker = std::jthread([this, headers = argHeaders](std::stop_token argStop) mutable {
+                run(argStop, std::move(headers));
+            });
+        } catch (const std::system_error&) {
+            spdlog::warn("speech_stream_unavailable reason=worker");
+        }
+    }
+
+    ApiResponse ApiClient::SpeechStream::finish(std::stop_token argStop) {
+        // Only a released, accepted recording gets the end marker. All other exits stop the worker.
+        if (worker.joinable()) {
+            std::stop_callback cancel(argStop, [source = worker.get_stop_source()]() mutable { source.request_stop(); });
+            {
+                std::lock_guard lock(mutex);
+                released = true;
+            }
+            ready.notify_one();
+            worker.join();
+            if (!argStop.stop_requested()) {
+                spdlog::info("speech_stream_finished status={} wav_fallback={}", answer.status, answer.status == 0);
+            }
+        }
+        return std::move(answer);
+    }
+
+    void ApiClient::SpeechStream::run(std::stop_token argStop, Headers argHeaders) {
+        // Probe without audio. Old servers and other connectors continue using the completed take.
+        try {
+            const auto& api = ApiClient::get();
+            if (api.hostAndPort.empty() || argStop.stop_requested()) {
+                return;
+            }
+            const auto path = api.pathPrefix + "/api/v1/speech/stream";
+            httplib::Client client(api.hostAndPort);
+            client.set_connection_timeout(1);
+            client.set_read_timeout(1);
+            client.set_write_timeout(2);
+            client.set_payload_max_length(16384);
+            std::stop_callback cancel(argStop, [&client]() { client.stop(); });
+            auto probe = client.Get(path);
+            if (!probe || probe->status != 200 || probe->get_header_value("X-Chim-Speech") != "pcm16-v1" || argStop.stop_requested()) {
+                return;
+            }
+
+            // An explicit byte count distinguishes release from a broken or cancelled chunked PUT.
+            // A local recognizer may still be finishing a provisional pass when speech resumes.
+            // Allow the normal WAV budget so a slow CPU does not trigger a duplicate upload.
+            const int finalSeconds = probe->get_header_value("X-Chim-Speech-Mode") == "local" ? UPLOAD_TIMEOUT_SECONDS : 6;
+            client.set_read_timeout(finalSeconds);
+            client.set_max_timeout(std::chrono::seconds(17 + finalSeconds));
+            std::uint32_t sent = 0;
+            const auto send = [&](std::size_t, httplib::DataSink& argSink) {
+                std::string chunk;
+                bool done = false;
+                {
+                    std::unique_lock lock(mutex);
+                    ready.wait(lock, argStop, [&]() { return released || pending.size() >= 3200; });
+                    if (argStop.stop_requested()) {
+                        return false;
+                    }
+                    pending.swap(chunk);
+                    done = released;
+                }
+                sent += static_cast<std::uint32_t>(chunk.size());
+                if (done) {
+                    chunk.append("END1", 4);
+                    chunk.append(reinterpret_cast<const char*>(&sent), sizeof(sent));
+                }
+                if (!argSink.write(chunk.data(), chunk.size())) {
+                    return false;
+                }
+                if (done) {
+                    argSink.done();
+                }
+                return true;
+            };
+            const httplib::Headers headers(argHeaders.begin(), argHeaders.end());
+            const auto result = client.Put(path, headers, send, "application/octet-stream");
+            if (!result || argStop.stop_requested() || result->status >= 500 || result->status == 404) {
+                return;
+            }
+            auto body = nlohmann::json::parse(result->body, nullptr, false);
+            if (result->status == 200 && (!body.is_object() || body.value("type", "") != "speech.transcript" ||
+                    !body.contains("text") || !body["text"].is_string())) {
+                return;
+            }
+            answer.status = result->status;
+            answer.connected = true;
+            answer.body = std::move(body);
+        } catch (const std::exception&) {
+            // The capture worker still owns the complete WAV. Never log audio, headers or text.
+            spdlog::warn("speech_stream_unavailable reason=transport");
+        }
     }
 
     ApiResponse ApiClient::postWav(const std::string& argPath, const std::string& argWav, std::stop_token argStop, const Headers& argHeaders) const {

@@ -532,6 +532,14 @@ namespace chim {
             }
         };
         bool           focusLost = false;
+        // The headers come from the take's frozen target and nothing later. Both are sent or neither:
+        // the server needs both, and without them it transcribes exactly as for an older client.
+        ApiClient::Headers uploadHeaders;
+        if (Uuid::isValid(argTake.target.session.playthroughId)) {
+            uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
+                             {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
+        }
+        ApiClient::SpeechStream stream;
         MicrophoneTake recording;
         if (openMic) {
             auto utterance = OpenMic::get().awaitUtterance(argTake.openMic, [this, &argTake, &focusLost]() {
@@ -575,7 +583,11 @@ namespace chim {
                     // If VR stops sending entire batches there is no game-thread release poll to stop capture.
                     return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
-                argTake.maxLength);
+                argTake.maxLength, [&](std::string_view argSamples) {
+                    if (!argTake.narrator && !argTake.assistant && Config::get().voice.streamPushToTalk) {
+                        stream.append(argSamples, uploadHeaders);
+                    }
+                });
         }
         if (focusLost) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
@@ -623,13 +635,6 @@ namespace chim {
         // answer. It touches only this upload's own stop source and flag, so it cannot change a newer
         // take, and it is stopped and joined when the block ends (also if postWav throws).
         std::atomic<bool> uploadFocusLost = false;
-        // The headers come from the take's frozen target and nothing later. Both are sent or neither:
-        // the server needs both, and without them it transcribes exactly as for an older client.
-        ApiClient::Headers uploadHeaders;
-        if (Uuid::isValid(argTake.target.session.playthroughId)) {
-            uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
-                             {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
-        }
         // Open mic shows Transcribing while the upload runs; the guard clears it even if the upload throws.
         struct TranscribingScope {
             std::uint64_t utterance;
@@ -672,7 +677,11 @@ namespace chim {
             } else if (argTake.assistant) {
                 path = AssistantDialogue::TRANSCRIBE_PATH;
             }
-            response = ApiClient::get().postWav(path, recording.wav, stop.get_token(), uploadHeaders);
+            response = stream.finish(stop.get_token());
+            // A completed empty transcript is authoritative. Never retry a refusal or a cancelled take.
+            if (response.status == 0 && !stop.stop_requested() && takeCurrent(argTake)) {
+                response = ApiClient::get().postWav(path, recording.wav, stop.get_token(), uploadHeaders);
+            }
         }
         {
             std::lock_guard lock(mutex);
@@ -685,7 +694,7 @@ namespace chim {
         }
         if (uploadFocusLost || ((openMic || !allowsBackgroundTalk()) && !gameInForeground())) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
-            tell("The game lost focus; your words were not sent.", false);
+            tell("The game lost focus; that line was discarded.", false);
             return std::nullopt;
         }
         const auto& body = response.body;

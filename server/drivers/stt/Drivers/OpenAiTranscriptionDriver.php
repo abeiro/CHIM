@@ -42,6 +42,13 @@ final class OpenAiTranscriptionDriver implements STTDriverInterface
         return self::NAME;
     }
 
+    /** Only the unkeyed Dwemer Parakeet connector may receive speculative WAVs. */
+    public function isParakeet(): bool
+    {
+        return $this->model === 'parakeet-tdt-0.6b-v3' && $this->apiKey === ''
+            && parse_url($this->url, PHP_URL_PATH) === '/v1/audio/transcriptions';
+    }
+
     /**
      * Sends the recording as the "file" field of a multipart form and returns the answer's "text".
      *

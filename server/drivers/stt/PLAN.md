@@ -14,9 +14,31 @@ Application code never creates a concrete driver; it goes through `STTWrapper`.
 | `Drivers/OpenAiTranscriptionDriver.php` | `openai`: OpenAI-compatible multipart transcription (OpenAI Whisper, Parakeet) |
 | `Drivers/LocalWhisperDriver.php` | `localwhisper`: the legacy local Whisper service (`/api/v0/transcribe`) |
 | `Drivers/InworldTranscriptionDriver.php` | `inworld`: Inworld's synchronous JSON transcription |
-| `Drivers/DeepgramTranscriptionDriver.php` | `deepgram`: Deepgram's pre-recorded listen endpoint (raw WAV) |
-| `Drivers/TranscriptionHttpClient.php` | The one bounded cURL POST every driver uses |
+| `Drivers/DeepgramTranscriptionDriver.php` | `deepgram`: Deepgram live NPC audio or the pre-recorded listen endpoint (raw WAV) |
+| `Drivers/TranscriptionHttpClient.php` | The bounded cURL POST used for completed recordings |
 | `Exception/STTException.php` | Any STT failure; `STTConfigurationException` for speech input that is off or misconfigured |
+
+### Optional live NPC push-to-talk
+
+GET /api/v1/speech/stream advertises X-Chim-Speech: pcm16-v1 for Deepgram nova-3,
+Local Whisper and unkeyed Parakeet (openai driver, model parakeet-tdt-0.6b-v3,
+path /v1/audio/transcriptions). PUT on that route takes a chunked application/octet-stream
+body of 16 kHz mono signed little-endian PCM, followed by ASCII END1 and the unsigned
+little-endian 32-bit PCM byte count. The client retains the WAV until the answer.
+A buffering proxy can remove the latency benefit. The normal WAV endpoint stays available.
+
+STTWrapper sends Local Whisper or Parakeet an ordinary WAV after at least 500 ms of audio
+and 100 ms of quiet. It attempts this once per take. Any later sound at the WAV silence
+threshold invalidates that result, including sound in the final partial frame. In that case
+or without a pause, recognition uses the whole recording at release. A normal take uses one
+or two local calls. The client can still retry a failed upload with the completed WAV.
+The probe also sends X-Chim-Speech-Mode (local or live). Local calls have the normal
+30 second WAV response budget. The existing speech lock covers the take. Neither service needs a new endpoint.
+
+Drivers/DeepgramStream.php holds one provider socket per take under the existing speech lock.
+It sends masked binary frames, then CloseStream only for a complete 0.3–15 second take.
+Only final segments followed by Metadata produce a speech.transcript response.
+No interim text, audio, provider key or vocabulary is logged by this transport.
 
 ## 2. Flow and the exception to queued dialogue
 

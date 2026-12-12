@@ -182,6 +182,7 @@ namespace chim {
         // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.
         struct Voice {
             float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat, Utilities and activate keys
+            bool streamPushToTalk = false;  // Opt in to sending NPC speech before key release.
             float maxSeconds = MAX_VOICE_SECONDS;    // MaxSeconds: a recording still held at this length is discarded (1 to 15)
             // MicrophoneDeviceId: Windows endpoint ID of the microphone to record from, trimmed but
             // otherwise kept exactly as written (never parsed or changed). Empty uses the Windows default

@@ -525,6 +525,8 @@ namespace chim {
                 config.visionUseSoulGaze = flag(value);
             } else if (section == "voice" && key == "pushtotalkkey") {
                 readKey(key, value, config.voice.pushToTalkKey);
+            } else if (section == "voice" && key == "streampushtotalk") {
+                config.voice.streamPushToTalk = flag(value);
             } else if (section == "voice" && key == "maxseconds") {
                 number(key, value, "Voice.MaxSeconds", config.voice.maxSeconds);
             } else if (section == "voice" && key == "openmickey") {
