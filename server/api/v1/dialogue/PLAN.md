@@ -637,12 +637,7 @@ unfiltered audio, never without audio. The player's own line uses the global
 `ConfigManager::getPlayerTtsFilterPreset()` after its synthesis completes, on
 both player speech routes; `none` (the default) or a read failure delivers the
 dry audio, and a failed filter delivers the dry audio too (see
-[player settings](../../../managers/ConfigManager/README.md#player)). On an
-ElevenLabs player connector both routes also send the `player.elevenlabs.*`
-values as the request option `elevenlabs`, read through
-`ConfigManager::getPlayerTtsRequestOptions()`; an unreadable or invalid value
-means the line is synthesized without them. NPC, Narrator and book lines never
-carry the option.
+[player settings](../../../managers/ConfigManager/README.md#player)).
 Filtering happens before `complete()`, so a line cancelled or superseded
 meanwhile is still dropped there as before.
 
@@ -2085,6 +2080,19 @@ player line addressed to another actor (not a scene turn or an observation).
 The DLL uses it to turn that NPC's head to the player at once, so the NPC does
 not look away while the player's subtitle shows and the reply is generated.
 Older clients ignore it.
+
+A direct player request may opt in with `filler_voices: true`. When enabled,
+the acknowledgement may include `filler_clips`, up to six `{file, text}`
+pairs for the resolved responder. Each file is an already published WAV
+under `cache/audio`. An absent or empty list means silence. After a successful
+turn, the server can fill up to six missing clips while dialogue is idle.
+Ready clips rotate across all enabled lines in TTS Studio. Shipped lines
+can be disabled or restored. Custom lines can also be edited or deleted. This uses the
+configured voice provider and may incur synthesis charges.
+
+The plugin may play one short hesitation after 2–3 seconds of silence. A
+new turn, normal speech, combat, microphone capture or a changed connection
+retires it. These clips have no dialogue message, subtitle or spoken receipt.
 
 The endpoint must not pretend that a response is ready when generation is
 still pending.

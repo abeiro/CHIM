@@ -134,6 +134,7 @@ use Chim\Managers\ActionsManager\CastKnownSpellAction;
 use Chim\Managers\ActionsManager\InspectAction;
 use Chim\Managers\ActionsManager\InspectSurroundingsAction;
 use Chim\Managers\CharacterManager\NpcBoredInstruction;
+use Chim\Managers\CharacterManager\FillerVoices;
 use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\PendingNpcAudio;
 use Chim\Managers\CharacterManager\PendingPlayerAudio;
@@ -1154,7 +1155,31 @@ try {
     }
 
     // This closes the HTTP connection to the client while allowing the PHP process to continue running.
-    sendAcceptedResponse(acceptedDialogueAnswer($input, $speakerRid, $listenerRid, $observation));
+    $answer = acceptedDialogueAnswer($input, $speakerRid, $listenerRid, $observation);
+    $foreground = FillerVoices::beginDialogue();
+    $fillers = null;
+    $voicedReply = false;
+    $responder = $admission['listener'];
+    if (($input['filler_voices'] ?? false) === true && isset($answer['responder_rid']) && $pluginTurn === null
+        && $responder !== null && $responder->rid === $listenerRid && characterId($responder) !== null
+        && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)) {
+        try {
+            $settings = new ConfigManager();
+            if ($settings->isOn(ConfigManager::TTS_FILLER_VOICES)) {
+                $npc = characterId($responder);
+                $fillers = FillerVoices::forVoice(
+                    NpcVoice::connectorId($npc),
+                    npcVoiceChoice($input, $responder, $request->requestId),
+                    ActorVoiceState::filterFor($actorVoiceState, $listenerRid, npcVoiceFilterId($responder, $request->requestId)),
+                    $settings->explain(ConfigManager::DIALOGUE_REPLY_LANGUAGE, $npc)['value']
+                );
+                $answer['filler_clips'] = $fillers->available();
+            }
+        } catch (Throwable $failure) {
+            Logger::log(Logger::WARN, 'FillerVoices', 'Skipping unavailable voice: ' . $failure::class);
+        }
+    }
+    sendAcceptedResponse($answer);
     DialogueStageTiming::admitted($request->requestId);
     ignore_user_abort(true);
 
@@ -1278,8 +1303,16 @@ try {
         makeFollowerOrigin: $makeFollowerOrigin ?? null,
         returnBackHomeBinding: $returnBackHomeBinding ?? null,
         pluginTurn: $pluginTurn,
+        voicedReply: $voicedReply,
     );
     runQuestProgression($questProgression);
+    // Release the foreground lease before borrowing idle time. The game already has its answer.
+    if (is_resource($foreground)) {
+        fclose($foreground);
+        if ($fillers !== null && $voicedReply) {
+            $fillers->warm();
+        }
+    }
 } catch (JsonException|InvalidArgumentException $exception) {
     sendErrorResponse(400, $exception->getMessage());
 } catch (Throwable $exception) {
@@ -3715,6 +3748,7 @@ function processDialogue(
     bool $castSpellAdvertised = false,
     ?array $nearbyFactions = null,
     ?array $pluginTurn = null,
+    bool &$voicedReply = false,
 ): void {
     $messages = MessageHandler::createDefault();
     $npcEventId = null;
@@ -5306,7 +5340,9 @@ function processDialogue(
             ];
         };
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
+        $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null) use (
+            &$hasNpcAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -5502,12 +5538,14 @@ function processDialogue(
                         );
                     }
                     if ($partAudio !== null) {
+                        $hasNpcAudio = $hasNpcAudio || $part['audio'] === 'npc';
                         $presentation['parts'][$partIndex]['wire']['audio_file'] = $partAudio['cache_key'];
                         $presentation['proof'][$partIndex]['audio'] = true;
                     }
                 }
                 checkLineStillWanted($input, $messageIds[0]);
             }
+            $hasNpcAudio = $hasNpcAudio || $audio !== null;
             DialogueStageTiming::mark('line1_tts');
             $partReceipts = $presentation !== null && ($input['inline_narration_part_receipts'] ?? null) === true;
             $spokenLine = $partReceipts ? (string) ($projection['speech'] ?? '') : $line['text'];
@@ -6849,6 +6887,8 @@ function processDialogue(
             ActionOfferCapture::noteUnfulfilled($request->requestId, $npcId, $resolverIntent);
         }
         DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        // Never start background synthesis for a cancelled, text-only or failed voice request.
+        $voicedReply = $hasNpcAudio;
         DialogueStageTiming::mark('reply_completed');
         noteDialogueDiagnostic(false, $input, $request->requestId, $rechat !== null);
         $plugins->defer(Hooks::DIALOGUE_REPLY_COMPLETED, new DialogueReplyCompletedEvent(

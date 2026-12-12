@@ -63,6 +63,9 @@ final class TtsStudio
         'length_required' => [411, 'Content-Length is required.'],
         'too_large' => [413, 'The request is too large.'],
         'invalid_input' => [400, 'The request does not have the fields this route takes, or one of them is not valid.'],
+        'invalid_filler' => [422, 'Enter a short spoken line with no markup, up to 64 UTF-8 bytes.'],
+        'duplicate_filler' => [409, 'That line is already in the library. Check disabled lines too.'],
+        'filler_changed' => [409, 'This line is protected or has changed. Reload the library before trying again.'],
         'invalid_audio' => [422, 'The audio must be a Skyrim .fuz or .xwm file, or a WAV file.'],
         'ambiguous_voice' => [409, 'Several account voices match this name. Give each voice a unique name and try again.'],
         'unknown_sample' => [404, 'No voice sample is stored under this name.'],
@@ -130,7 +133,7 @@ final class TtsStudio
             'tts/studio/audition', 'tts/studio/pronunciation-test', 'tts/studio/provider-test' => self::MAX_AUDITION_BODY_BYTES,
             'tts/studio/fallbacks' => self::MAX_FALLBACK_BODY_BYTES,
             'tts/studio/provider/status', 'tts/studio/speakers', 'tts/studio/libraries',
-            'tts/studio/voice', 'tts/studio/cache' => self::MAX_ADMIN_BODY_BYTES,
+            'tts/studio/voice', 'tts/studio/cache', 'tts/studio/fillers' => self::MAX_ADMIN_BODY_BYTES,
             default => null,
         };
     }
@@ -205,7 +208,7 @@ final class TtsStudio
      * named. A connector is {id, label, driver}: no URL, key or setting.
      * A sample that cannot be read or is too large is left out and logged.
      *
-     * @param iterable<AbstractTtsConnector>|null $connectors The connectors; all stored ones by default.
+     * @param iterable<AbstractTtsConnector>|null $connectors The connectors; supported saved ones by default.
      * @return array{samples: list<array<string, mixed>>, connectors: list<array{id: int, label: string, driver: string}>}
      */
     public function overview(?iterable $connectors = null): array
@@ -224,17 +227,21 @@ final class TtsStudio
             $samples[] = self::described((string) $listed['voice_id'], $sample['audio'], $sample['details']['source_path'] ?? null);
         }
 
+        $order = array_flip(TTSWrapper::driverNames());
         $shown = [];
         foreach ($connectors ?? TtsConnectorDAO::findAll() as $connector) {
-            if ($connector->getId() !== null) {
+            $driver = strtolower(trim((string) $connector->getDriver()));
+            if ($connector->getId() !== null && isset($order[$driver])) {
                 $shown[] = [
                     'id' => (int) $connector->getId(),
                     'label' => self::shown((string) $connector->getLabel()),
-                    'driver' => self::shown(strtolower(trim((string) $connector->getDriver()))),
+                    'driver' => $driver,
                 ];
             }
         }
-        usort($shown, static fn (array $first, array $second): int => $first['id'] <=> $second['id']);
+        usort($shown, static fn (array $first, array $second): int =>
+            ($order[$first['driver']] <=> $order[$second['driver']]) ?: ($first['id'] <=> $second['id'])
+        );
 
         return ['samples' => $samples, 'connectors' => $shown];
     }

@@ -174,9 +174,9 @@ window.ChimSettingsConnectors = (() => {
         const player = connectors?.['Player voice'] ? line('player-voice','Player voice',`<span class="cx-current is-muted" data-summary="Player voice">${escape(ctx.statusText(connectors['Player voice']))}</span>`,
             `<a class="cx-link" data-settings-destination href="${escape(uiBase)}/configuration?tab=player" aria-label="Open the Player page">Player</a>`,' data-cx-readonly') : '';
         const tts = anchor('cx-h-tts') + legacyAnchor('NPC-voice-pronunciation') + take(NPC_TTS) + player;
-        // Voice: the pronunciation rows under their own heading after Other connectors.
-        const pronunciation = take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
-        const voice = rowsIn(pronunciation) ? section('cx-h-voice','Voice',pronunciation) : '';
+        // Keep playback preferences with the existing voice controls.
+        const voiceRows = take('tts.filler_voices') + take('tts.pronunciation.rules') + take('tts.pronunciation.defaults');
+        const voice = rowsIn(voiceRows) ? section('cx-h-voice','Voice',voiceRows) : '';
         const other = section('cx-h-other','Other connectors',group('stt',stt) + group('tts',tts) + group('itt',itt)) + manage('stt','tts','itt') + voice;
 
         return `<div class="cx-root" data-cx-root>${group('llm',llm + manage('llm'),'cx-panel')}${other}

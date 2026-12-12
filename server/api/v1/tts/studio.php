@@ -32,6 +32,7 @@ declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\TtsConnector;
+use Chim\Core\Entities\System\TtsFiller;
 use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
@@ -56,6 +57,7 @@ const TTS_STUDIO_ROUTES = [
     'tts/studio/voice' => ['POST'],
     'tts/studio/cache' => ['POST'],
     'tts/studio/fallbacks' => ['GET', 'POST'],
+    'tts/studio/fillers' => ['GET', 'POST'],
     'tts/studio/provider-test' => ['POST'],
 ];
 
@@ -166,6 +168,15 @@ function sendStudioAdmin(string $route, string $method): void
 {
     $admin = new StudioAdmin();
     header('Cache-Control: no-store');
+    if ($route === 'tts/studio/fillers') {
+        if ($method === 'POST') {
+            $body = RequestBody::read();
+            TtsFiller::save(StudioAdmin::readJson($body === false ? '' : $body, TtsStudio::MAX_ADMIN_BODY_BYTES,
+                ['action', 'id', 'revision', 'value']));
+        }
+        sendJsonResponse(200, TtsFiller::library());
+        return;
+    }
     if ($route === 'tts/studio/providers') {
         sendJsonResponse(200, $admin->inventory(TtsConnector::listAll()));
         return;

@@ -574,8 +574,11 @@ $renderStudio = static function (
     ServerRequestInterface $request,
     ResponseInterface $response
 ) use ($twig, $ttsApiPath, $apiBasePath, $uiBasePath, $navigation, $navMenuOf): ResponseInterface {
-    $template = $request->getUri()->getPath() === $uiBasePath . '/tts-studio/pronunciations'
-        ? 'pronunciations.twig' : 'tts-studio.twig';
+    $template = match ($request->getUri()->getPath()) {
+        $uiBasePath . '/tts-studio/pronunciations' => 'pronunciations.twig',
+        $uiBasePath . '/tts-studio/fillers' => 'tts-fillers.twig',
+        default => 'tts-studio.twig',
+    };
     // The Voice Management tab opened by /tts-studio?tab=...; tts-studio-providers.js switches tabs in place after that.
     $studioTab = (string) ($request->getQueryParams()['tab'] ?? 'samples');
     // Every nav.studio tab but those with a page of their own (Pronunciations) is a ?tab= of /tts-studio (ui/nav.php).
@@ -721,6 +724,7 @@ $app->get('/entity/{entity}', $render);
 $app->get('/entity/{entity}/new', $render);
 $app->get('/tts-studio', $renderStudio);
 $app->get('/tts-studio/pronunciations', $renderStudio);
+$app->get('/tts-studio/fillers', $renderStudio);
 $app->any('/plugin/{id:[a-z][a-z0-9-]*}/web[/{path:.*}]', $renderPluginWeb);
 $app->post('/global-keys', [DashboardGlobalKeys::class, 'respond']);
 $app->get('/assets/key-icons/{provider:[a-z-]+}.png', static function (

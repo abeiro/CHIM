@@ -46,7 +46,6 @@ final class ApiKeyPolicy
         ],
         'tts' => [
             'inworld' => ['inworld'],
-            'elevenlabs' => ['elevenlabs'],
             'cartesia' => ['cartesia'],
         ],
         'stt' => [

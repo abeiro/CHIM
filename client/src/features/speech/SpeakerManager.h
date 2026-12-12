@@ -21,6 +21,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
+#include <unordered_map>
 
 namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
@@ -54,6 +56,9 @@ namespace chim {
         // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
         // no subtitle is shown for it.
         bool hideSubtitle = false;
+        // A filler is disposable audio, never a dialogue result or a game subtitle.
+        std::uint64_t fillerTicket = 0;
+        std::uint64_t fillerConnection = 0;
         // True for a game dialogue line CHIM only gives a voice to (SilentLineVoice): the game is already saying it,
         // so the NPC's vanilla voice is not muted (muting stops the line being said), no fake dialogue is started
         // and the line is not added to the chat. Head tracking, lip sync and the expression still apply.
@@ -192,6 +197,13 @@ namespace chim {
 
         // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
         bool say(SpeechLine argLine);
+
+        // Invalidate any pending or audible hesitation and reserve a fresh turn number.
+        std::uint64_t cancelFiller();
+        // Prepare at most one cached clip on the independent download thread.
+        void offerFiller(std::uint64_t argTicket, std::chrono::steady_clock::time_point argSubmitted,
+            std::uint64_t argConnection, std::uint64_t argEpoch, const std::string& argChain, RE::FormID argActor,
+            std::vector<std::pair<std::string, std::string>> argClips);
 
         // Queues every part of argGroup at once, or none of them (any thread). The parts share one stop:
         // stopAll() or a microphone hold ends the part playing and skips the rest, so nothing plays after
@@ -351,7 +363,7 @@ namespace chim {
 
         // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
         // argGameLine: a game line (SpeechLine::gameLine) started no fake dialogue, so none is ended.
-        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false);
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false, bool argFiller = false);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
@@ -380,6 +392,16 @@ namespace chim {
         std::condition_variable wakeUp;
         std::deque<QueuedLine>  queue;
         std::thread             worker;
+        // A single replaceable offer, protected by mutex. The speaker never waits for this download.
+        void runFillers();
+        std::thread fillerWorker;
+        std::condition_variable fillerWake;
+        std::atomic<std::uint64_t> fillerGeneration{1};
+        std::optional<SpeechLine> fillerOffer;
+        std::chrono::steady_clock::time_point fillerDue{};
+        std::chrono::steady_clock::time_point playerFinished{};
+        std::string lastFiller;
+        std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> fillerCooldowns;
         // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
         std::condition_variable prefetchWakeUp;
         std::thread             prefetcher;

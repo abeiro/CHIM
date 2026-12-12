@@ -174,6 +174,7 @@ final class PostgresTestSchema
         'Version20261224090000' => ['core_scene_note'],
         // Chat modes with their checks and guard trigger, seeded Standard and Powerful.
         'Version20261231090000' => ['core_chat_mode'],
+        'Version20261231110000' => ['core_tts_filler'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

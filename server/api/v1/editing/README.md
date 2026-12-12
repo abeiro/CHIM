@@ -1136,9 +1136,8 @@ revoked, provider or origin mismatch, a driver outside the policy) refuses
 the connector with a fixed message; local badges are unchanged, except that a
 local badge whose key is empty, like the OpenRouter badge a new install seeds,
 uses the one matching global key a connector with no badge would use, and
-Connector setup reports its badge source as `global_default`. ElevenLabs and
-Cartesia TTS take global keys of their own provider (`elevenlabs`,
-`cartesia`) under the same exact-origin rule. A Jev decision connector takes
+Connector setup reports its badge source as `global_default`. Cartesia TTS takes
+a global `cartesia` key under the same exact-origin rule. A Jev decision connector takes
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
 chat URL maps to `https://openrouter.ai/api/alpha/decisions`) is on
 `https://openrouter.ai`, and the key is bound and resolved for that URL; its
@@ -1244,12 +1243,7 @@ by PATCH or supplied at profile creation, must be a configured dialogue
 connector, and a missing, unconfigured or decision-only connector returns 400.
 Clearing the backup, or keeping a stored one, is not checked again.
 
-The config collection also returns player_provider_settings
-(`ConfigManager::playerProviderSettings()`): the provider (`elevenlabs`), the
-`player.elevenlabs.*` keys, the default model, the models that take a language,
-audio tags or no speed and speaker boost, the 200-byte tag limit, and the
-request the player routes would send now (`voice_settings` is always an
-object). It reads settings only, never a connector or provider.
+The config collection returns `null` for `player_provider_settings`. Supported speech providers use connector settings.
 
 llm_routing.profile is null both after the settings migration and when the
 configured default profile row is missing. llm_routing.legacy_fallback_profile_id

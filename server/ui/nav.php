@@ -107,21 +107,19 @@ $navigation = [
         ['key' => 'studio', 'icon' => '📢', 'label' => 'Studio', 'href' => '/tts-studio'],
     ],
 
-    // TTS Studio's Voice Management row. Order follows HerikaServer origin/aiagent ui/xtts_clone.php, with chim's
-    // server-local Voice Samples first. Every tab but Pronunciations (`own_page`) is a ?tab= of /tts-studio, which
+    // Voice Samples comes first. Provider tabs follow the TTS connector order and use ?tab= links, which
     // tts-studio-providers.js switches in place. `provider` tabs share the provider panel and start "Not Checked".
     'studio' => [
         ['key' => 'samples', 'label' => 'Voice Samples', 'href' => '/tts-studio', 'status' => 'Local', 'status_class' => 'configured', 'title' => 'Voice samples stored on this server'],
-        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
-        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
         ['key' => 'pockettts', 'label' => 'PocketTTS', 'href' => '/tts-studio?tab=pockettts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'PocketTTS server voices', 'provider' => true],
+        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
+        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
         ['key' => 'higgs', 'label' => 'Higgs TTS 3', 'href' => '/tts-studio?tab=higgs', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Higgs TTS 3 reference voices', 'provider' => true],
         ['key' => 'omnivoice', 'label' => 'OmniVoice', 'href' => '/tts-studio?tab=omnivoice', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'OmniVoice language library voices', 'provider' => true],
         ['key' => 'cartesia', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Cartesia cloned voices', 'provider' => true],
         ['key' => 'inworld', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Inworld cloned voices', 'provider' => true],
-        ['key' => 'piper', 'label' => 'Piper', 'href' => '/tts-studio?tab=piper', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Piper preset voices', 'provider' => true],
-        ['key' => 'kokoro', 'label' => 'Kokoro', 'href' => '/tts-studio?tab=kokoro', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Kokoro preset voices', 'provider' => true],
         ['key' => 'fallbacks', 'label' => 'Fallback Voices', 'href' => '/tts-studio?tab=fallbacks', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global race and gender voice fallbacks used by every TTS connector'],
+        ['key' => 'fillers', 'label' => 'Filler Voices', 'href' => '/tts-studio/fillers', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Manage short hesitations while waiting for NPC replies', 'own_page' => true],
         ['key' => 'pronunciations', 'label' => 'Pronunciations', 'href' => '/tts-studio/pronunciations', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global pronunciation dictionary applied to spoken audio for every TTS connector', 'own_page' => true],
     ],
 ];
