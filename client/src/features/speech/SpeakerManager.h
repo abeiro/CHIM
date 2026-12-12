@@ -60,6 +60,8 @@ namespace chim {
         std::string phonetic;
         // Audio path under ApiUrl + /cache/audio/ (from dialogue.response); empty for a text-only line.
         std::string audioPath;
+        // Audio already in memory, such as the assistant's answer; used instead of audioPath when set.
+        std::shared_ptr<const WavData> audio;
         // A reading passage keeps its own chain/epoch checks, including when delivered as text.
         bool readingPassage = false;
         std::function<bool()> journalCurrent;

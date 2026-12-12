@@ -50,6 +50,8 @@
                                 aria-describedby="chat-help" data-help-id="chat-help">CHIM Chat</button>
                         <button type="button" class="setting-btn primary-panel-btn" id="interact-button"
                                 aria-describedby="interact-help" data-help-id="interact-help">Interact</button>
+                        <button type="button" class="setting-btn primary-panel-btn" id="object-npc-button"
+                                aria-describedby="object-npc-help" data-help-id="object-npc-help">Make this an NPC</button>
                     </div>
                     <!-- Reading and server pages, in the original's order. Background Life is CHIM's own page;
                          Diaries are CHIM's own reading page. -->
@@ -88,6 +90,23 @@
                     </div>
                 </div>
             </div>
+
+            <!-- CHIM 4: Make this an NPC, for the item under the crosshair when the menu opened. It replaces the
+                 menu's buttons until Back; the Make this an NPC power opens the menu here. -->
+            <section id="object-npc-panel" class="settings-group object-npc-panel" aria-labelledby="object-npc-title" hidden>
+                <h2 id="object-npc-title" class="group-title">Make this an NPC</h2>
+                <p class="object-npc-item"><span class="object-npc-item-label">Item</span> <strong id="object-npc-item"></strong></p>
+                <label class="object-npc-field">Name
+                    <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+                </label>
+                <label class="object-npc-field">Short bio
+                    <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
+                </label>
+                <div class="object-npc-actions">
+                    <button type="button" class="setting-btn" id="object-npc-create">Make this an NPC</button>
+                    <button type="button" class="setting-btn" id="object-npc-back">Back</button>
+                </div>
+            </section>
         </div>
 
         <!-- Footer: help for the control under the mouse or with keyboard focus, as in the original. -->
@@ -99,6 +118,7 @@
         <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
         <div class="visually-hidden">
             <p id="chat-help">Open CHIM Chat to type a line</p>
+            <p id="object-npc-help">Turn the item under your crosshair into an NPC you can talk to</p>
             <p id="diaries-help">Read the diaries NPCs have written in the loaded game</p>
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
             <p id="browser-home-help">Open the CHIM server home page</p>

@@ -59,6 +59,13 @@ namespace chim {
         // not resolve yet is kept, never deleted, and registers once it loads or is held.
         static void registerAll();
 
+        // The Make this an NPC lesser power of CHIM.esp (plugin/build_object_npc_records.py), or null when this load
+        // order's CHIM.esp lacks its records.
+        static RE::SpellItem* powerSpell();
+
+        // Game thread, on a ready load: gives the player the power once. Without its records it says so in the log.
+        static void grantPower();
+
         // The object NPC the player addresses now: under the crosshair, held, or the object the paused chat opened on
         // (argSelection). Nothing when none is.
         static std::optional<ObjectNpcPresence> addressed(const NarratorObjectSelection* argSelection);
