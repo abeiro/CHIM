@@ -25,6 +25,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
@@ -72,6 +73,12 @@ function handleBglGameRoster(string $method): void
         $load = BglGameRoster::parseRequest(is_string($body) ? $body : '');
         Database::boot();
         $answer = BglGameRoster::createDefault()->read($load['playthrough_id'], $load['session_id']);
+        if ($answer !== null) {
+            $portraits = SoulgazeImageDAO::portraitsOf(array_column($answer['npcs'], 'character_id'));
+            foreach ($answer['npcs'] as $index => $npc) {
+                $answer['npcs'][$index]['portrait_image_id'] = $portraits[$npc['character_id']] ?? null;
+            }
+        }
     } catch (InvalidArgumentException) {
         bglGameRosterError(400, 'bad_request');
         return;

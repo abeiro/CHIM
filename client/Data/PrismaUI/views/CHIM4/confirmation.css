@@ -183,3 +183,5 @@ body {
         flex: 1 1 100%;
     }
 }
+
+.confirmation-button { min-width: 104px; min-height: 36px; text-align: center; }

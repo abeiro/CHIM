@@ -17,6 +17,8 @@
 #include <Windows.h>
 #include "ui/PrismaUI_API.h"
 #include <nlohmann/json.hpp>
+#include <cctype>
+#include <map>
 #include <regex>
 #include <system_error>
 #include <thread>
@@ -92,6 +94,34 @@ namespace chim {
                 }
             });
         });
+    }
+
+    // The picture the server's own NPC cards show for an NPC (ui/assets/app.js): its Soulgaze gallery portrait, else
+    // the bundled art of its race, else the default picture. "" while the server address is not a plain http one.
+    std::string BrowserView::portraitUrl(const nlohmann::json& argItem, std::string_view argRace) {
+        const auto home = BrowserView::homeUrl();
+        if (!home.ends_with("/ui/")) {
+            return {};
+        }
+        const auto root = home.substr(0, home.size() - 3);
+        const auto image = argItem.find("portrait_image_id");
+        static const std::regex galleryId("^[0-9a-f-]{36}$");
+        if (image != argItem.end() && image->is_string() && std::regex_match(image->get_ref<const std::string&>(), galleryId)) {
+            return root + "api/v1/gallery/file/" + image->get<std::string>();
+        }
+        // "KhajiitRaceVampire" and "khajiit" both read as khajiit, as the server reduces race names.
+        std::string key;
+        for (const unsigned char character : argRace) {
+            if (std::isalnum(character)) {
+                key += static_cast<char>(std::tolower(character));
+            }
+        }
+        static const std::regex suffix("(race(child|vampire)*|vampire)$");
+        key = std::regex_replace(key, suffix, "");
+        static const std::map<std::string, std::string, std::less<>> RACE_ART = {{"argonian", "argonian"}, {"breton", "breton"},
+            {"orc", "orc"}, {"orsimer", "orc"}, {"khajiit", "khajit"}, {"khajit", "khajit"}, {"highelf", "highelf"}, {"altmer", "highelf"}};
+        const auto art = RACE_ART.find(key);
+        return root + (art != RACE_ART.end() ? "ui/assets/npc-races/" + art->second + ".png" : std::string("ui/assets/npc-default.png"));
     }
 
     std::string BrowserView::serverUrl(Page argPage) {

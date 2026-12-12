@@ -14,7 +14,7 @@
  * badges keep each page's own faces, which stay readable at their sizes and keep their text widths,
  * until a pack sets the body, control or HUD font tokens.
  *
- * All twelve CHIM pages link this file. The browser page themes only its own local frame, buttons and
+ * All ten CHIM pages link this file. The browser page themes only its own local frame, buttons and
  * close question: the server page inside its frame is remote content and keeps its own look.
  */
 
@@ -41,22 +41,25 @@
     --chim-text-strong: #f6f2e9;
     --chim-text-muted: #a9a7a0;
     --chim-text-dim: #75746f;
+    --chim-accent: #dfbe86;
+    --chim-enabled: #a6caa4;
+    --chim-enabled-border: #657d64;
     --chim-heading: #f1ede4;
-    --chim-speaker-player: #e6d6b2;
-    --chim-speaker-npc: #bfc3c8;
+    --chim-speaker-player: #e7c68b;
+    --chim-speaker-npc: #b1cddd;
 
     --chim-focus: #ffffff;
     --chim-focus-halo: rgba(0, 0, 0, 0.9);
 
-    --chim-primary-fill: rgba(206, 210, 216, 0.2);
-    --chim-primary-fill-hover: rgba(220, 224, 230, 0.32);
+    --chim-primary-fill: rgba(173, 131, 61, .33);
+    --chim-primary-fill-hover: rgba(190, 146, 73, .5);
     --chim-danger-border: rgba(196, 98, 86, 0.6);
     --chim-danger-fill: rgba(112, 32, 26, 0.38);
     --chim-danger-border-hover: rgba(226, 124, 110, 0.82);
     --chim-danger-fill-hover: rgba(140, 40, 32, 0.56);
     /* The confirming answer (Buy, Give Gold, Submit, the chat's Send): one solid light fill, dark text. */
-    --chim-confirm-fill: linear-gradient(180deg, #e7e9ec, #b8bcc2);
-    --chim-confirm-fill-hover: linear-gradient(180deg, #f4f5f7, #cdd0d5);
+    --chim-confirm-fill: #d2b27b;
+    --chim-confirm-fill-hover: #ecd19f;
     --chim-confirm-text: #141518;
     --chim-stop-border: rgba(210, 80, 68, 0.7);
     --chim-stop-fill: rgba(128, 24, 20, 0.52);
@@ -1709,4 +1712,78 @@
 
 #bgl-panel .bgl-map-entry small.bgl-map-off {
     color: var(--bgl-map-gold);
+}
+
+/* Active choices keep a visible edge even when the keyboard focus moves. */
+#focus-chatbox-shell .chatbox-target-item.active,
+#focus-chatbox-shell .chatbox-target-tab[aria-selected="true"],
+#settings-shell .top-tab.active,
+#settings-shell .sub-tab.active,
+#editor-modal .editor-tab.active,
+#bgl-panel .bgl-tab[aria-selected="true"],
+#chim-diaries-panel .diaries-author.is-selected {
+    color: var(--chim-accent);
+    border-color: var(--chim-accent);
+    box-shadow: inset 0 -2px var(--chim-accent);
+}
+#master-modal .setting-btn[aria-pressed="true"] .panel-state { color: var(--chim-enabled); }
+#master-modal .prisma-panels-layout .menu-glyph { color: var(--chim-accent); }
+#focus-chatbox-shell #chat-send,
+#editor-modal #save-button,
+#settings-shell .button.primary,
+#master-modal #object-npc-create,
+#utilities-modal #place-create {
+    border-color: var(--chim-accent);
+    color: var(--chim-heading);
+    background: var(--chim-primary-fill);
+}
+#focus-chatbox-shell #chat-send:hover:enabled,
+#editor-modal #save-button:hover:enabled,
+#master-modal #object-npc-create:hover:enabled,
+#utilities-modal #place-create:hover:enabled { background: var(--chim-primary-fill-hover); }
+#utilities-modal #quests-stop {
+    background: var(--chim-danger-fill);
+    border-color: var(--chim-danger-border);
+}
+#utilities-modal #quests-stop:hover:enabled { background: var(--chim-danger-fill-hover); }
+#chim-diaries-panel .diary-entry {
+    border-color: var(--chim-frame-dim);
+    background: transparent;
+}
+#chim-diaries-panel .diary-day, #chim-diaries-panel .entry-timestamp { color: var(--chim-text-muted); }
+#bgl-panel .bgl-roster tr.is-selected td { background: var(--chim-primary-fill); }
+#bgl-panel .bgl-roster tr:hover td { background: var(--chim-wash); }
+#bgl-panel .bgl-state-badge.bgl-own { color: var(--chim-enabled); border-color: var(--chim-enabled-border); }
+#settings-shell input[type="checkbox"], #editor-modal input[type="checkbox"] { accent-color: var(--chim-accent); }
+
+/* Keep artwork references in the theme directory, including Interact. */
+#chim-interact .interact-panel {
+    border-image-source: var(--chim-frame-image);
+    border-image-slice: var(--chim-frame-slice);
+}
+#chim-interact .interact-header { background-image: var(--chim-divider-image); }
+
+/* A pack may replace a button's decorative glyph. Its label and click target stay intact. */
+#master-modal .prisma-panels-layout .menu-glyph { content: var(--chim-menu-icon, normal); }
+
+#chim-diaries-panel .diaries-book-title { color: var(--chim-accent); }
+#chim-diaries-panel .diaries-author {
+    background: var(--chim-surface-raised);
+    color: var(--chim-text);
+}
+#chim-diaries-panel .diaries-author:hover { background: var(--chim-surface-raised-hover); }
+#chim-diaries-panel .diaries-author.is-selected { background: var(--chim-primary-fill); }
+#chim-diaries-panel .diaries-author:focus-visible {
+    outline: 2px solid var(--chim-focus);
+    outline-offset: -2px;
+}
+#editor-modal .editor-tab:not(.active) {
+    background: var(--chim-button-fill);
+    color: var(--chim-text);
+}
+#editor-modal .editor-tab:not(.active):hover { background: var(--chim-button-fill-hover); }
+#editor-modal .form-field textarea {
+    background: var(--chim-surface-sunken);
+    color: var(--chim-text);
+    border-color: var(--chim-frame);
 }

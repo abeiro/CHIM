@@ -130,7 +130,7 @@
     var questStopButton = document.getElementById('quests-stop');
     var questStopStatus = document.getElementById('quests-status');
     var questStopCard = questStopButton.parentNode;
-    var QUEST_STOP_LABEL = 'Stop all AI quests';
+    var QUEST_STOP_LABEL = 'Stop';
     var QUEST_STOP_CONFIRM_LABEL = 'Confirm stop';
     var QUEST_STOP_IDLE = 'Stops every AI quest of this playthrough.';
     // Stopping cannot be undone in game, so the first press only asks, like Remove. True while the
@@ -331,9 +331,10 @@
             ? done + ' of ' + total + ' sent: ' + count(state.stored) + ' stored, ' + count(state.failed) + ' failed, '
                 + count(state.missing) + ' voice types without a sample.'
             : '';
-        status.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
+        status.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
         exportButton.disabled = state.running === true;
         stopButton.disabled = state.running !== true;
+        stopButton.closest('.layout-card').classList.toggle('running', state.running === true);
     };
 
     // Shows the location export progress, like the voice export.
@@ -353,9 +354,10 @@
         locationsCounts.textContent = total > 0
             ? sent + ' of ' + total + ' sent: ' + count(state.stored) + ' stored, ' + count(state.refused) + ' refused.'
             : '';
-        locationsStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
+        locationsStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
         locationsExportButton.disabled = state.running === true;
         locationsStopButton.disabled = state.running !== true;
+        locationsStopButton.closest('.layout-card').classList.toggle('running', state.running === true);
     };
 
     // Shows the map tile build progress, like the exports: "Built N of M tiles" and what the server took.
@@ -378,9 +380,10 @@
         mapTilesCounts.textContent = total > 0
             ? 'Built ' + done + ' of ' + total + ' tiles: ' + count(state.ready) + ' with terrain, ' + count(state.missing) + ' without.' + sent
             : '';
-        mapTilesStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Not run yet.';
+        mapTilesStatus.textContent = typeof state.message === 'string' && state.message !== '' ? state.message : 'Ready';
         mapTilesBuildButton.disabled = state.running === true;
         mapTilesStopButton.disabled = state.running !== true;
+        mapTilesStopButton.closest('.layout-card').classList.toggle('running', state.running === true);
     };
 
     // The ticked types, in the order of the chips.

@@ -1,110 +1,45 @@
-/*
- * CHIM 4 menu: the rules of the original CHIM master menu (master_menu.css) that utilities.css does
- * not already hold. These are the Menu Select rows and their large buttons, with the original's
- * values: three large windows on top and the reading pages below them, as the original orders them.
- * The later rules are CHIM 4 additions: the small Settings button beside the title, the Displays row
- * that gathers the passive displays, the Tools row that replaces the original's foldout, and their
- * On/Off mark. Headings and marks are written in sentence case and shown as written.
- */
-
+/* Keep the primary choices and display switches in keyboard order. */
+#master-modal { width: min(clamp(640px, var(--chim-menu-width, 850px), 1120px), 94vw); }
 .prisma-panels-layout {
+    display: grid;
+    grid-template-columns: repeat(clamp(2, var(--chim-menu-columns, 3), 4), minmax(0, 1fr));
+    gap: clamp(6px, var(--chim-menu-gap, 10px), 18px);
+    width: 100%;
+}
+#master-modal .prisma-panels-layout .setting-btn {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 14px;
+    flex-direction: var(--chim-menu-stack, row);
+    justify-content: var(--chim-menu-align, flex-start);
+    gap: clamp(4px, var(--chim-icon-gap, 10px), 14px);
+    min-height: clamp(44px, var(--chim-menu-height, 54px), 96px);
+    padding: 8px 14px;
+    text-align: left;
+}
+.prisma-panels-layout .menu-glyph {
+    width: clamp(16px, var(--chim-icon-size, 21px), 32px);
+    height: clamp(16px, var(--chim-icon-size, 21px), 32px);
+    flex: none;
+}
+.prisma-panels-layout svg {
+    display: block;
     width: 100%;
-    max-width: 1060px;
-    margin: 0 auto;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+@media (max-width: 840px) {
+    .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 500px) {
+    .prisma-panels-layout { grid-template-columns: 1fr; }
 }
 
-.primary-actions-row {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(200px, 240px));
-    justify-content: center;
-    gap: 12px;
-    width: 100%;
-}
-
-.primary-panel-btn {
-    min-height: 58px;
-    /* The donor's later .setting-btn rule overrides its primary button font values. */
-    font-size: 1em;
-    font-weight: 500;
-}
-
-/* Place the supported secondary panels side by side when they fit. */
-.secondary-actions-row {
-    width: 100%;
-    max-width: 744px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-}
-
-/* CHIM 4: Settings beside the Menu Select title, smaller than the panel buttons, as in the original. */
-.menu-settings-btn {
-    padding: 6px 14px;
-    font-size: 0.85em;
-}
-
-/* CHIM 4: the passive displays, under a quiet heading at the bottom of the panels. */
-.displays-block {
-    width: 100%;
-    max-width: 744px;
-    margin-top: 6px;
-}
-
-.displays-title {
-    margin: 0 0 8px;
-    font-size: 0.85em;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: #999;
-}
-
-#master-modal .displays-title {
-    font-family: var(--chim-font-display);
-}
-
-/* Four or five displays: the Profile & LLMs switch is shown only when the plugin offers it. */
-.displays-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-    gap: 8px;
-}
-
-/* The Tools row keeps the width of one display button, so Utilities reads as a peer of them. */
-.tools-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-}
-
-.displays-row .setting-btn,
-.tools-row .setting-btn {
-    padding: 10px 8px;
-}
-
-@media (max-width: 760px) {
-    .displays-row,
-    .tools-row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-@media (max-width: 640px) {
-    .secondary-actions-row,
-    .primary-actions-row {
-        grid-template-columns: 1fr;
-    }
-}
-
-/*
- * CHIM 4 addition: the Context Window button is a switch that stays in the menu, so it says On or
- * Off in words; the orange edge of the original's selected buttons marks On as well.
- */
 .panel-state {
-    margin-left: 8px;
+    margin-left: var(--chim-state-margin, auto);
     font-size: 0.8em;
     font-weight: 700;
     letter-spacing: 0.3px;

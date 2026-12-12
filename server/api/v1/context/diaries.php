@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Lib\RequestBody;
 use Chim\Managers\Diary\RequestedDiaries;
 
@@ -37,7 +38,14 @@ try {
     }
     Database::boot();
     $diaries = new RequestedDiaries();
-    sendJsonResponse(200, $type === 'diary.book' ? $diaries->book($values) : $diaries->diarists($values));
+    $answer = $type === 'diary.book' ? $diaries->book($values) : $diaries->diarists($values);
+    if ($type === 'diary.diarists') {
+        $portraits = SoulgazeImageDAO::portraitsOf(array_column($answer['diarists'], 'character_id'));
+        foreach ($answer['diarists'] as $index => $author) {
+            $answer['diarists'][$index]['portrait_image_id'] = $portraits[$author['character_id']] ?? null;
+        }
+    }
+    sendJsonResponse(200, $answer);
 } catch (InvalidArgumentException | JsonException) {
     sendJsonResponse(400, ['error' => 'Invalid diary request.']);
 } catch (DomainException) {

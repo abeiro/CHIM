@@ -45,7 +45,7 @@
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
-    var DEFAULT_HELP = 'Select a panel to toggle';
+    var DEFAULT_HELP = 'Choose a menu or toggle a display.';
     // Longest version text shown; the plugin's is far shorter ("1.2.3.0 (abc1234)").
     var MAX_VERSION_LENGTH = 64;
 
@@ -98,8 +98,6 @@
     var handedOver = false;
     // The control with keyboard focus, whose help shows when the mouse is not on another control.
     var focusedControl = null;
-    // The compact help beside the control; help_tip.js is missing only in a broken install.
-    var helpTip = typeof window.ChimHelpTip === 'function' ? new window.ChimHelpTip(modal) : null;
 
     // Sends one action of this opening to the plugin. Outside the game (a browser preview) the
     // plugin's function is missing and the action is only logged.
@@ -163,14 +161,10 @@
         return null;
     }
 
-    // Shows help for the given element in the footer, as the original menu does, and in the compact tip
-    // beside its control. An element without help falls back to the control with keyboard focus, and
-    // only then to the resting line. The state classes give the line its colour from the theme, which a
-    // theme pack can change.
+    // Keep the footer on the focused control when the pointer leaves a button.
     function showHelpFor(element) {
         var owner = helpOwner(element) || helpOwner(focusedControl);
         var text = owner ? document.getElementById(owner.getAttribute('data-help-id')).textContent : '';
-        if (helpTip) { helpTip.show(owner, text); }
         footerHelp.textContent = text || DEFAULT_HELP;
         footerHelp.classList.toggle('is-help-active', !!text);
         footerHelp.classList.toggle('is-help-idle', !text);
