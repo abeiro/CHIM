@@ -1,0 +1,62 @@
+/* Four columns of icons over labels on a translucent charcoal panel. */
+:root {
+    --chim-menu-columns: 4;
+    --chim-menu-width: 980px;
+    --chim-menu-height: 97px;
+    --chim-surface: #080809aa;
+    --chim-text: #fcfcfc;
+    --chim-accent: #ffffff;
+    --chim-frame: #bbbcbf;
+    --chim-primary-fill: #ffffff18;
+    --chim-font-display: 'Palatino Linotype', serif;
+    --chim-font-body: 'Segoe UI', sans-serif;
+
+    --chim-menu-stack: column;
+    --chim-menu-align: center;
+    --chim-state-margin: 0;
+    --chim-icon-size: 30px;
+    --chim-icon-gap: 7px;
+    --chim-menu-gap: 5px;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: blur(15px);
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    font: 15px 'Segoe UI';
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    position: relative;
+    border: 1px solid transparent;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    border: 1px solid white;
+    background: #ffffff0d;
+    box-shadow: none;
+}
+
+#master-modal .panel-state {
+    position: absolute;
+    right: 8px;
+    top: 6px;
+    font-size: 10px;
+}
+
+#master-modal .modal-header, #master-modal .menu-footer {
+    margin: 0 30px;
+    border-color: #ffffff55;
+    border-width: 1px;
+}
+
+#master-modal .menu-glyph svg {
+    stroke-width: 1.25;
+}
+
+#master-modal .breadcrumb {
+    font: 23px 'Palatino Linotype';
+    letter-spacing: .38em;
+}

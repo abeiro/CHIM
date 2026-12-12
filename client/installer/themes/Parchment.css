@@ -1,0 +1,118 @@
+/* An open journal with two columns, red ink and a light chat panel. Other tools use dark leather. */
+:root {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 820px;
+    --chim-menu-height: 49px;
+    --chim-surface: #0e0c0bf9;
+    --chim-text: #efd7ae;
+    --chim-accent: #dda760;
+    --chim-frame: #795330;
+    --chim-primary-fill: #402912;
+    --chim-font-display: 'Palatino Linotype', serif;
+    --chim-font-body: 'Georgia', serif;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 820px;
+    --chim-menu-height: 50px;
+    --chim-surface: #e2d9c6;
+    --chim-text: #362117;
+    --chim-accent: #792e22;
+    --chim-frame: #9c7151;
+    --chim-primary-fill: #c9a77b;
+    --chim-font-display: 'Palatino Linotype', serif;
+    --chim-font-body: 'Georgia', serif;
+    --chim-heading: #362117;
+    --chim-text-muted: #56382c;
+    --chim-text-strong: #362117;
+    --chim-enabled: #792e22;
+    --chim-speaker-player: #362117;
+    --chim-speaker-npc: #792e22;
+    --chim-help-active: #362117;
+    --chim-focus: #672417;
+    --chim-backdrop-band: #784d2912;
+    --chim-surface-sunken: #fff7e4aa;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 6px double #623724;
+    background-image: radial-gradient(ellipse, #eee9dd, #d8cebd 78%, #ab9682);
+    box-shadow: inset 0 0 33px #61340d88,0 0 0 5px #482d23,0 23px 45px #000a;
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger {
+    background: #613525;
+}
+
+#focus-chatbox-shell .chat-chips .chatbox-tile-trigger .chat-chip-icon .chat-icon, #focus-chatbox-shell .chat-chips .chatbox-tile-trigger .chat-chip-icon {
+    color: #fff6dc;
+}
+
+#master-modal .modal-content {
+    background: linear-gradient(90deg,transparent 46%, #79553922 49.7%, #71412465 50%, #fff6 50.4%,transparent 54%);
+}
+
+#master-modal .prisma-panels-layout {
+    gap: 3px 50px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    border: 0;
+    border-bottom: 1px solid #79522a55;
+    font-size: 19px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: linear-gradient(90deg, #ab6b444a,transparent);
+    box-shadow: inset 3px 0 var(--chim-accent);
+}
+
+#master-modal *, #focus-chatbox-shell .focus-chatbox-panel * {
+    text-shadow: none;
+}
+
+#focus-chatbox-shell .chat-chips, #focus-chatbox-shell .chatbox-tile-trigger, #focus-chatbox-shell .chat-shortcut-help {
+    color: var(--chim-accent);
+    background: transparent;
+    border-color: var(--chim-frame);
+}
+
+#focus-chatbox-shell .chat-chips {
+    background: #784d2912;
+}
+
+#focus-chatbox-shell #chat-input {
+    border: 1px solid var(--chim-frame);
+}
+
+#master-modal .master-menu-icon {
+    filter: sepia(.9) contrast(1.3);
+}
+
+#master-modal .breadcrumb {
+    font: italic 34px Georgia;
+}
+
+#focus-chatbox-shell #chat-send {
+    color: #fff1db;
+    background: #733329;
+}
+
+#focus-chatbox-shell .chatbox-tile-options {
+    background: #efe2cb;
+    color: #352214;
+}
+
+#focus-chatbox-shell .chatbox-tile-options button {
+    color: #352214;
+    background: #eedfc5;
+}
+
+#focus-chatbox-shell .chatbox-tile-options button:hover {
+    background: #d1b892;
+}
+
+#focus-chatbox-shell .focus-chatbox-panel .chat-composer {
+    background: #f0e0c8;
+}

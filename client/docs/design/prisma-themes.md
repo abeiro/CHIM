@@ -163,7 +163,11 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 
 ## Layout and menu icons
 
-CHIM ships only the default three-column layout.
+The loose mod folder uses the default three-column layout. The [installer](../build-and-deploy.md#build-the-pictured-installer)
+offers Classic and twelve optional styles. Classic installs the empty override. Each alternate
+combines `installer/themes/shared.css` with its own stylesheet in a single override.
+Only the selected file is installed. The pictures in `installer/previews` stay in the installer.
+When changing a style, refresh its matching picture from the master menu.
 Each pack supplies only `override.css` and optional local PNG artwork. Install one pack at a time.
 
 CHIM owns the buttons, labels, tab order, visibility, input and actions. Use the following custom

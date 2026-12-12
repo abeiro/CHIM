@@ -1,0 +1,39 @@
+/* Two columns of amber lettering on a dark journal page. */
+:root {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 820px;
+    --chim-menu-height: 49px;
+    --chim-surface: #0e0c0bf9;
+    --chim-text: #efd7ae;
+    --chim-accent: #dda760;
+    --chim-frame: #795330;
+    --chim-primary-fill: #402912;
+    --chim-font-display: 'Palatino Linotype', serif;
+    --chim-font-body: 'Georgia', serif;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 4px double var(--chim-frame);
+    box-shadow: inset 0 0 55px #000,0 10px 35px #0009;
+    background-image: linear-gradient(120deg, #50301d1c,transparent);
+}
+
+#master-modal .prisma-panels-layout {
+    gap: 2px 26px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    border: 0;
+    border-bottom: 1px solid #b78a5040;
+    font-variant: small-caps;
+    font-size: 20px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: linear-gradient(90deg, #643f1d, #2b1c0980);
+    box-shadow: inset 0 1px var(--chim-frame),inset 0 -1px var(--chim-frame);
+}
+
+#master-modal .master-menu-icon {
+    filter: sepia(1);
+}

@@ -1,0 +1,41 @@
+/* Two columns with compact rows, condensed lettering and silver highlights. */
+:root {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 770px;
+    --chim-menu-height: 46px;
+    --chim-surface: #080a0cea;
+    --chim-text: #f6f6f6;
+    --chim-accent: #d2d7d9;
+    --chim-frame: #80868a;
+    --chim-primary-fill: #353b40;
+    --chim-font-display: 'Bahnschrift SemiCondensed', sans-serif;
+    --chim-font-body: 'Bahnschrift SemiCondensed', sans-serif;
+}
+
+#master-modal .prisma-panels-layout {
+    gap: 0 20px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    border: none;
+    border-bottom: 1px solid #ffffff24;
+    font-size: 20px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: linear-gradient(90deg, #838a8eaa, #9da5a527);
+    box-shadow: none;
+}
+
+#master-modal .breadcrumb, #master-modal .master-menu-server {
+    justify-self: start;
+    grid-column: 1/3;
+}
+
+#master-modal .modal-header {
+    border-bottom: 1px solid #e4e4e4;
+}
+
+#master-modal .prisma-panels-layout .menu-glyph {
+    color: #fff;
+}
