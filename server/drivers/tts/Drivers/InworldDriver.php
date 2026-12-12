@@ -57,6 +57,8 @@ final class InworldDriver extends AbstractHttpTtsDriver
     ];
     // Moods that Inworld performs as a delivery style rather than an emotion.
     private const DELIVERY_MOODS = ['whispering', 'laughing'];
+    // A short stage direction in brackets or asterisks, such as "(quiet whisper)" or "*laughs softly*".
+    private const STAGE_DIRECTION = '/[(*]\s*(?:[a-z]+[ ,-]+){0,3}(?:whisper|murmur|hush|quiet|soft|breath|low voice|laugh|giggl|chuckl|sigh|gasp|moan|groan|growl|paus|smirk|grin|wink|blush)[a-z]*(?:[ ,-]+[a-z]+){0,3}\s*[)*]\s*/i';
     private const NON_VERBAL_TAGS = ['breathe', 'clear_throat', 'cough', 'laugh', 'sigh', 'yawn'];
     // Short language codes and the regional codes Inworld expects.
     private const LANGUAGES = [
@@ -528,19 +530,39 @@ final class InworldDriver extends AbstractHttpTtsDriver
             return $request->text;
         }
 
-        $mood = strtolower(trim($request->mood));
+        // The dialogue model sometimes writes a delivery as a stage direction inside the line, such as
+        // "(quiet whisper)" or "*laughs softly*". Inworld would read those words aloud, so they are
+        // taken out of the text, and a whisper or laugh becomes the delivery tag for the line.
+        $text = $request->text;
+        $written = '';
+        if (preg_match_all(self::STAGE_DIRECTION, $text, $found) > 0) {
+            $stripped = trim((string) preg_replace(self::STAGE_DIRECTION, ' ', $text));
+            $stripped = (string) preg_replace('/\s{2,}/', ' ', $stripped);
+            $stripped = (string) preg_replace('/\s+([,.!?;:])/', '$1', $stripped);
+            if ($stripped !== '') {
+                $text = $stripped;
+                $said = strtolower(implode(' ', $found[0]));
+                if (preg_match('/laugh|giggl|chuckl/', $said) === 1) {
+                    $written = 'laughing';
+                } elseif (preg_match('/whisper|murmur|hush|quiet|soft|breath|low voice/', $said) === 1) {
+                    $written = 'whispering';
+                }
+            }
+        }
+
+        $mood = $written !== '' ? $written : strtolower(trim($request->mood));
         if (in_array($mood, self::DELIVERY_MOODS, true)) {
-            return "[{$mood}] {$request->text}";
+            return "[{$mood}] {$text}";
         }
 
         if (!in_array($request->getEmotionIntensity(), ['moderate', 'strong'], true)) {
-            return $request->text;
+            return $text;
         }
 
         $emotion = $request->getEmotionName();
         $emotion = in_array($emotion, self::EMOTIONS, true) ? $emotion : (self::EMOTION_MAP[$emotion] ?? '');
 
-        return $emotion === '' ? $request->text : "[{$emotion}] {$request->text}";
+        return $emotion === '' ? $text : "[{$emotion}] {$text}";
     }
 
     /**
