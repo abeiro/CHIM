@@ -12,6 +12,7 @@ use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\StreamHandle;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
@@ -101,6 +102,15 @@ final class PlayerRespeech
     /** Styles one line for playback only. The caller retains the original on failure. */
     public function rewrite(string $original): ?string
     {
+        return $this->finishRewrite($this->startRewrite($original), $original);
+    }
+
+    /**
+     * Sends the rewrite of one line without waiting for it, so it runs while the caller does other work.
+     * Null means no rewrite: the line is too long or the request could not be sent.
+     */
+    public function startRewrite(string $original): ?StreamHandle
+    {
         if (strlen($original) > self::MAX_LINE_BYTES) {
             return null;
         }
@@ -134,7 +144,30 @@ final class PlayerRespeech
                 options: ['max_tokens' => 384],
                 meta: ['purpose' => 'player_respeech', 'omit_payload_logs' => true],
             );
-            $response = $this->model->run($request, static fn () => null);
+
+            return $this->model->open($request);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, 'PlayerRespeech', 'Respeech failed. Using the original line.');
+
+            return null;
+        }
+    }
+
+    /**
+     * Waits for a rewrite sent by startRewrite() and returns the styled line, or null to keep the original.
+     * The request is always closed.
+     */
+    public function finishRewrite(?StreamHandle $stream, string $original): ?string
+    {
+        if ($stream === null) {
+            return null;
+        }
+
+        try {
+            while (!$stream->isComplete()) {
+                $this->model->process($stream);
+            }
+            $response = $stream->getResponse();
             $reply = json_decode($response?->content ?? '', true, 4, JSON_THROW_ON_ERROR);
             if ($response?->getFinishReason() === 'length' || !is_array($reply)
                 || array_keys($reply) !== ['text'] || !is_string($reply['text'])) {
@@ -153,6 +186,16 @@ final class PlayerRespeech
             Logger::log(Logger::INFO, 'PlayerRespeech', 'Respeech failed. Using the original line.');
 
             return null;
+        } finally {
+            $this->model->close($stream);
+        }
+    }
+
+    /** Drops a rewrite that is no longer wanted, releasing its connection. Safe for null and for a closed request. */
+    public function cancelRewrite(?StreamHandle $stream): void
+    {
+        if ($stream !== null) {
+            $this->model->close($stream);
         }
     }
 
