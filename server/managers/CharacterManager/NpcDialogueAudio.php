@@ -22,6 +22,7 @@ final class NpcDialogueAudio
 {
     // After a failed link or clone, lines of that voice skip it for this long instead of retrying on every line.
     private const ACCOUNT_VOICE_RETRY_SECONDS = 600;
+    private const INWORLD_RETRY_SECONDS = 30;
 
     /**
      * Resolves a fallback once and returns the same cache payload for replies and reading passages.
@@ -79,11 +80,23 @@ final class NpcDialogueAudio
     ): PendingNpcAudio {
         // NpcVoice chose no connector: the line has no audio, as when its connector is missing.
         $tts = TTSWrapper::fromConnectorId($connectorId ?? throw new TTSConfigurationException('No NPC voice connector is chosen.'));
+        // Try the proposed game voice before requestedVoice discards an unlinked race fallback.
+        // A saved empty choice still means the provider default. Never clone that default as a game voice.
+        $inworld = $tts->getDriverName() === 'inworld';
+        $candidate = $voice['voice_id'] !== '' ? $voice['voice_id'] : ($voice['fallback_voice_id'] ?? '');
+        if ($inworld && $candidate !== '' && !str_contains($candidate, '__') && !$tts->speaksGameVoice($candidate)) {
+            if (self::prepareAccountVoice($connectorId, $candidate)) {
+                $tts = TTSWrapper::fromConnectorId($connectorId);
+            }
+            // Keep direct provider IDs usable while falling back for unlinked game names.
+            if ($voice['voice_id'] !== '' && !$tts->speaksGameVoice($candidate) && $tts->isGameVoiceName($candidate)) {
+                $voice['voice_id'] = '';
+            }
+        }
         if ($voice['fallback_voice_id'] !== null || (array_key_exists('default_gender', $voice) && $voice['voice_id'] === '')) {
             $voice = ['voice_id' => NpcVoiceFallback::requestedVoice($tts, $voice)[0], 'fallback_voice_id' => null];
         }
-        // Inworld and Cartesia, as CHIM did: a game voice without an account copy is linked or cloned on its first line.
-        if (self::prepareAccountVoice($connectorId, $voice['voice_id'])) {
+        if ($tts->getDriverName() === 'cartesia' && self::prepareAccountVoice($connectorId, $voice['voice_id'])) {
             $tts = TTSWrapper::fromConnectorId($connectorId);
         }
         $voiceId = $tts->resolveVoiceId($voice['voice_id']);
@@ -105,7 +118,7 @@ final class NpcDialogueAudio
      *
      * Returns true when a binding was added, so the caller reloads the connector. A failure
      * is logged and the line goes on as before; the voice is then not tried again for
-     * ACCOUNT_VOICE_RETRY_SECONDS, so a missing workspace or sample never costs a provider
+     * the provider retry interval, so a missing workspace or sample never costs a provider
      * call or a log entry on every line. A busy Studio lock is retried on the next line.
      */
     private static function prepareAccountVoice(int $connectorId, string $voiceId): bool
@@ -113,12 +126,15 @@ final class NpcDialogueAudio
         if (trim($voiceId) === '') {
             return false;
         }
-        $marker = sys_get_temp_dir() . '/chim-account-voice-' . hash('sha256', $connectorId . '|' . strtolower(trim($voiceId)));
-        if (is_file($marker) && time() - (int) filemtime($marker) < self::ACCOUNT_VOICE_RETRY_SECONDS) {
-            return false;
-        }
         $connector = TtsConnector::findById($connectorId);
         if ($connector === null) {
+            return false;
+        }
+        // Changing the workspace, endpoint or credential ID must invalidate an earlier failure.
+        $scope = StudioVoiceBindings::scope($connector);
+        $marker = sys_get_temp_dir() . '/chim-account-voice-' . hash('sha256', $connectorId . '|' . $scope . '|' . strtolower(trim($voiceId)));
+        $retry = strtolower((string) $connector->getDriver()) === 'inworld' ? self::INWORLD_RETRY_SECONDS : self::ACCOUNT_VOICE_RETRY_SECONDS;
+        if (is_file($marker) && time() - (int) filemtime($marker) < $retry) {
             return false;
         }
         try {
@@ -132,7 +148,7 @@ final class NpcDialogueAudio
             return false;
         }
         if ($added) {
-            Logger::log(Logger::INFO, 'NpcDialogueAudio', "Account voice for \"{$voiceId}\" on connector #{$connectorId} linked or cloned from its sample.");
+            Logger::log(Logger::INFO, 'NpcDialogueAudio', "Account voice for \"{$voiceId}\" on connector #{$connectorId} linked or cloned.");
         }
 
         return $added;

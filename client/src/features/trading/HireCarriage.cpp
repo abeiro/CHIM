@@ -34,7 +34,6 @@
 
 namespace chim {
     namespace {
-        constexpr REL::Version BOX_RUNTIME{1, 6, 1170, 0};
         constexpr auto BUTTON_YES = "Yes";
         constexpr auto BUTTON_CANCEL = "Cancel";
         constexpr std::size_t MAX_NAME_BYTES = 96;
@@ -989,7 +988,7 @@ namespace chim {
             finish(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
-        const bool inDialog = ConfirmationView::openPayment(token, epoch, body, &HireCarriage::onAnswer);
+        const bool inDialog = !REL::Module::IsVR() && ConfirmationView::openPayment(token, epoch, body, &HireCarriage::onAnswer);
         bool boxed = false;
         if (!inDialog && !ConfirmationView::isVisible()) {
             boxed = showBox(body, token, epoch);
@@ -1252,7 +1251,7 @@ namespace chim {
 
     bool HireCarriage::showBox(const std::string& argBody, std::uint64_t argToken, std::uint64_t argEpoch) {
         // Same factory check as confirmed trading. A box that already has buttons is not the qualified one.
-        if (REL::Module::get().version() != BOX_RUNTIME) {
+        if (!ConfirmationView::supportsNativeBox()) {
             spdlog::info("hire_carriage_box_refused token={} reason=runtime_version", argToken);
             return false;
         }

@@ -294,6 +294,33 @@ final class StudioAdmin
     }
 
     /**
+     * On first speech a key alone can reuse a unique account voice. A workspace is
+     * still mandatory for creating voices and for all manual Studio operations.
+     */
+    public function prepareAccountVoice(TtsConnector $connector, string $voiceId): void {
+        $provider = $this->provider($connector);
+        if ($provider !== 'inworld' || $this->workspacePresent($connector)) {
+            $this->voice($connector, $voiceId, 'sync', null);
+
+            return;
+        }
+        if (!$this->hasEndpoint($connector) || !$this->credentialPresent($connector)) {
+            throw new DomainException('not_configured');
+        }
+        $this->state->locked(function () use ($connector, $voiceId): void {
+            // Check again under the same lock as manual sync. Never create from an unscoped lookup.
+            if ($this->binding($connector, $voiceId) !== null) {
+                return;
+            }
+            $found = $this->findInworld($connector, $voiceId);
+            if ($found === '') {
+                throw new DomainException('not_configured');
+            }
+            $this->putBinding($connector, $voiceId, $found, false, '');
+        });
+    }
+
+    /**
      * Forgets the cached cloud voice IDs for one connector. Local samples stay.
      *
      * @return array<string, mixed>
@@ -1274,7 +1301,7 @@ final class StudioAdmin
         $matches = [];
         foreach ($rows as $row) {
             $id = (string) ($row['id'] ?? '');
-            if (str_contains($id, '__') && strtolower(explode('__', $id, 2)[1]) === $needle) {
+            if (strtolower($id) === $needle || (str_contains($id, '__') && strtolower(explode('__', $id, 2)[1]) === $needle)) {
                 $exact[$id] = $id;
             } elseif (in_array($needle, $this->acceptNames([$this->inworldName($row)]), true)) {
                 $matches[$id] = $id;

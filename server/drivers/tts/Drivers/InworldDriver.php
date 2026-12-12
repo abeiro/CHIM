@@ -348,7 +348,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
         $temperature = $this->getFloatOption('temperature', 1.0);
 
         $body = array_replace($request->options, [
-            'text' => $this->addDeliveryTag($request),
+            'text' => $this->spokenLine($request),
             'voiceId' => $voiceId,
             'modelId' => $this->getModelId(),
             'language' => $this->mapLanguage($request->language ?? $this->getStringOption('language', 'en-US')),
@@ -512,6 +512,56 @@ final class InworldDriver extends AbstractHttpTtsDriver
         return 'RIFF' . pack('V', 36 + $audioBytes) . 'WAVE'
             . 'fmt ' . pack('VvvVVvv', 16, 1, $channels, self::SAMPLE_RATE, self::SAMPLE_RATE * $blockAlign, $blockAlign, $bitsPerSample)
             . 'data' . pack('V', $audioBytes);
+    }
+
+    /**
+     * Recognise short delivery cues even after the dialogue wrapper made brackets literal.
+     * Only known directions become model instructions. Leave ordinary parenthetical speech intact.
+     */
+    private function spokenLine(TTSRequest $request): string {
+        $delivery = '';
+        $text = preg_replace_callback(
+            '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\*([^*\r\n]{1,48})\*/u',
+            static function (array $match) use (&$delivery): string {
+                $cue = strtolower(trim(end($match)));
+                $style = match (true) {
+                    preg_match('/^(?:(?:quiet|soft|hushed|barely audible) )?(?:whisper|whipser|murmur)(?:s|ing|ed)?(?: softly| quietly)?$/D', $cue) === 1,
+                    in_array($cue, ['quietly', 'softly', 'hushed', 'in a low voice', 'in a whisper'], true) => 'whispering',
+                    preg_match('/^(?:laughs?|laughing|chuckles?|chuckling|giggles?|giggling)(?: softly| quietly)?$/D', $cue) === 1 => 'laughing',
+                    in_array($cue, self::EMOTIONS, true) => $cue,
+                    in_array($cue, ['smiles', 'grins', 'pauses', 'winks', 'nods', 'shrugs', 'blushes', 'smirks',
+                        'sigh', 'sighs', 'gasps', 'groans', 'growls', 'coughs', 'yawns', 'clears throat'], true) => '',
+                    default => self::EMOTION_MAP[$cue] ?? null,
+                };
+                if ($style === null || ($match[0][0] === '[' && in_array($cue, self::NON_VERBAL_TAGS, true))) {
+                    return $match[0];
+                }
+                if ($delivery === '') {
+                    $delivery = $style;
+                }
+
+                return ' ';
+            },
+            $request->text
+        );
+        if ($text === null || trim($text) === '') {
+            throw new TTSRequestException('No spoken words remain after delivery directions.');
+        }
+        if ($text !== $request->text) {
+            $text = trim((string) preg_replace(['/ +([,.!?;:])/', '/ {2,}/'], ['$1', ' '], $text));
+        }
+        if (!$this->modelUnderstandsTags()) {
+            return $text;
+        }
+        if ($delivery === '' && in_array(strtolower(trim($request->mood)), ['whisper', 'whispers', 'whipser'], true)) {
+            $delivery = 'whispering';
+        }
+
+        if ($delivery !== '') {
+            return "[{$delivery}] {$text}";
+        }
+
+        return $this->addDeliveryTag($text === $request->text ? $request : $request->withText($text));
     }
 
     /**

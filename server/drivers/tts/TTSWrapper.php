@@ -33,6 +33,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Lib\PronunciationScope;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\TtsStudio\StudioFallbackOverrides;
 use Chim\Managers\TtsStudio\StudioVoiceBindings;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\TtsTextPayload;
@@ -286,6 +287,18 @@ final class TTSWrapper
         }
 
         return trim($value);
+    }
+
+    /** A failed sync must not turn a built-in game voice or a local sample into a provider ID. */
+    public function isGameVoiceName(string $voiceId): bool {
+        $name = strtolower(trim($voiceId));
+        foreach (StudioFallbackOverrides::RACES as $race) {
+            if ($name === $race['male'] || $name === $race['female']) {
+                return true;
+            }
+        }
+
+        return $this->voiceSamples->find($voiceId) !== null;
     }
 
     /**
