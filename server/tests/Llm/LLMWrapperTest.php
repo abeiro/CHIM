@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Chim\Tests\Llm;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\Base\AbstractApiBadge;
 use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Chim\Drivers\Llm\DriverSettings;
@@ -23,6 +24,9 @@ use Chim\Drivers\Llm\StreamHandle;
 use Chim\Drivers\Llm\StreamResult;
 use Chim\Tests\Llm\Support\FakeTransport;
 use Chim\Tests\Llm\Support\TestLlmConnector;
+use Chim\Tests\Support\AbsentSharedKeyStore;
+use Chim\Lib\SharedKeyStore;
+use PDO;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
@@ -131,6 +135,46 @@ final class LLMWrapperTest extends TestCase
         $this->expectException(DriverConfigurationException::class);
         $this->expectExceptionMessageIsOrContains('has an empty API key');
         LLMWrapper::fromConnector(new TestLlmConnector(['apiBadgeId' => self::$emptyBadgeId]), new FakeTransport([]));
+    }
+
+    /**
+     * A badge left empty, like a new install's OpenRouter badge, uses the only matching DwemerDistro global key.
+     */
+    public function testEmptyBadgeUsesTheOnlyGlobalKey(): void
+    {
+        ApiBadge::useSharedKeys(new class implements SharedKeyStore {
+            /** Has the global key store. */
+            public function state(): string
+            {
+                return self::AVAILABLE;
+            }
+
+            /** Lists one OpenRouter key. */
+            public function catalog(): array
+            {
+                return [['key_id' => 'k1', 'provider' => 'openrouter', 'label' => 'OpenRouter', 'origin' => 'https://openrouter.ai']];
+            }
+
+            /** Binds nothing. */
+            public function bind(PDO $db, string $keyId, string $provider, string $kind, string $endpoint, callable $write): array
+            {
+                return ['outcome' => 'not_prepared', 'id' => null];
+            }
+
+            /** Gives the listed key's secret. */
+            public function resolve(string $keyId, string $provider, string $kind, string $endpoint): string
+            {
+                return 'sk-or-v1-global';
+            }
+        });
+        try {
+            $transport = new FakeTransport([]);
+            LLMWrapper::fromConnector(new TestLlmConnector(['apiBadgeId' => self::$emptyBadgeId]), $transport)->open(new LLMRequest(self::MESSAGES));
+
+            $this->assertSame('Bearer sk-or-v1-global', $transport->requests[0]->getHeaders()['Authorization']);
+        } finally {
+            ApiBadge::useSharedKeys(new AbsentSharedKeyStore());
+        }
     }
 
     /**
