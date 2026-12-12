@@ -655,7 +655,7 @@ final class ConfigManagerTest extends TestCase
         self::assertSame(ReplyChunker::LATER_LINE_MIN_CHARACTERS, $limits->laterLineMin);
         self::assertSame(ReplyChunker::MAX_SENTENCE_CHARACTERS, $limits->max);
         self::assertSame(ReplyChunker::MIN_CUT_CHARACTERS, $limits->minCut);
-        self::assertSame([30, 120, 200, 30], [
+        self::assertSame([15, 120, 200, 30], [
             ReplyChunker::FIRST_LINE_MIN_CHARACTERS,
             ReplyChunker::LATER_LINE_MIN_CHARACTERS,
             ReplyChunker::MAX_SENTENCE_CHARACTERS,

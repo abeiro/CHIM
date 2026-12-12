@@ -784,6 +784,8 @@ final class ConfigManager
     // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
     // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
+    public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
@@ -1834,14 +1836,15 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Middle-term summaries kept per NPC.',
         ],
-        // Both biography features are off by default and use the Characters & World model; an NPC opts in with its Dynamic profile flag.
+        // Both biography features are on by default and use the large background model, else the Characters & World model.
+        // Every NPC has a dynamic profile unless it, its profile or the NPC defaults say No.
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
-        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
+        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> on; NpcDynamicBiographyDAO reads the same in SQL.
         self::BIOGRAPHY_DYNAMIC_NPC_DEFAULT => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_AND_PROFILE,
             'description' => 'Gives a dynamic profile to the NPCs whose own Dynamic Profile is Inherit. An NPC set to Yes or No keeps its own choice.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
@@ -1883,7 +1886,7 @@ final class ConfigManager
             'description' => 'Dedicated model for Generate Draft. Choose a connector to allow generation.',
         ],
         self::BIOGRAPHY_AUTOFILL_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector or the Characters & World model; locked profiles are never filled.',
         ],
         self::BIOGRAPHY_AUTOFILL_MIN_LINES => [
@@ -2065,6 +2068,10 @@ final class ConfigManager
         self::PERCEPTION_NOTICE_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Writes a private note to the NPC history when it notices something notable in its line of sight, such as a body or a hostile; once per game day for each sighting.',
+        ],
+        self::DIARY_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Diary model for NPC and player diaries whose profile has no Diary Connector. Leave empty to use the large background model.',
         ],
         self::DIARY_COOLDOWN_SECONDS => [
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
@@ -3032,6 +3039,7 @@ final class ConfigManager
         return [
             self::MIDDLE_TERM_LLM_CONNECTOR_ID => 'llm',
             self::BGL_LLM_CONNECTOR_ID => 'llm',
+            self::DIARY_CONNECTOR_ID => 'llm',
             ...array_fill_keys(self::LLM_ROUTING_KEYS, 'llm'),
             self::LLM_DIRECTOR => 'llm',
             self::LLM_BACKGROUND_SMALL => 'llm',
@@ -3128,6 +3136,16 @@ final class ConfigManager
         $parts = parse_url(trim((string) $connector->getUrl()));
 
         return LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []) ? $id : null;
+    }
+
+    /**
+     * Returns the diary model a profile without a Diary Connector uses: diary.connector_id, else the large background model.
+     *
+     * Null when neither is set. A profile's own Diary Connector always comes first (see the diary DAOs).
+     */
+    public static function diaryConnectorId(): ?int
+    {
+        return self::resolveTaskConnector(self::DIARY_CONNECTOR_ID, self::LLM_BACKGROUND_LARGE)['connector_id'];
     }
 
     /**

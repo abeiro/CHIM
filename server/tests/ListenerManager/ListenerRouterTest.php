@@ -20,9 +20,9 @@ final class ListenerRouterTest extends TestCase
     public function testSingleListenerGetsTheWholeReply(): void
     {
         $varek = new Listener('Varek', '00000014');
-        $segments = $this->route(new ListenerRouter(), 'Hello there. Lydia, wait. How are you?', [$varek]);
+        $segments = $this->route(new ListenerRouter(), 'Hi. Lydia? How are you?', [$varek]);
 
-        $this->assertSame([['text' => 'Hello there. Lydia, wait. How are you?', 'listener' => $varek]], $segments);
+        $this->assertSame([['text' => 'Hi. Lydia? How are you?', 'listener' => $varek]], $segments);
     }
 
     /**

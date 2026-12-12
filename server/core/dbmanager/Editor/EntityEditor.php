@@ -1835,11 +1835,11 @@ final class EntityEditor
     /**
      * Returns the diary connector an NPC diary would use, or none.
      *
-     * The join is the one in RequestedDiaryDAO::readSubject: the profile
-     * assigned on core_npc, then that profile's diary_connector_id. A role
-     * row such as NPC Defaults is not an assigned profile. Dialogue slots,
-     * Global connector settings and metadata are not read. A missing connector
-     * is the same as none, which is how that join behaves.
+     * The choice is the one in RequestedDiaryDAO::readSubject: the profile
+     * assigned on core_npc and its diary_connector_id, else the global diary
+     * model (ConfigManager::diaryConnectorId(), source "global"). A role row
+     * such as NPC Defaults is not an assigned profile. A missing connector is
+     * the same as none, which is how that join behaves.
      *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
@@ -1858,11 +1858,14 @@ final class EntityEditor
         }
         $connectorId = self::positiveInt($row['connector_id']);
         $profileId = self::positiveInt($row['profile_id']);
-        if ($connectorId === null || $profileId === null) {
-            return $unset;
+        if ($connectorId !== null && $profileId !== null) {
+            return ['connector_id' => $connectorId, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
         }
+        $global = ConfigManager::diaryConnectorId();
+        $exists = $global !== null
+            && $this->entityManager->getConnection()->fetchOne('SELECT 1 FROM core_llm_connector WHERE id = ?', [$global]) !== false;
 
-        return ['connector_id' => $connectorId, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
+        return $exists ? ['connector_id' => $global, 'source' => 'global', 'profile_id' => null] : $unset;
     }
 
     /** Returns a stored id when it is a positive integer, as the diary subject requires. */

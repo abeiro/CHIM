@@ -36,8 +36,10 @@ text or provider message ever appears in an error or in the file log.
 The author is exactly the `core_npc.character_id` the page sends; never a
 name, a profile or someone nearby. The connector is only
 `core_profiles.diary_connector_id` of the profile assigned to that NPC
-(`core_npc.profile_id`). No default profile, regular connector or other
-fallback is used: an NPC without one gets `no_diary_connector`.
+(`core_npc.profile_id`), else the global diary model: `diary.connector_id`,
+else the large background model (`ConfigManager::diaryConnectorId()`). No
+default profile or dialogue connector is used: an NPC without any of those
+gets `no_diary_connector`.
 A connector that `LLMWrapper::forDialogue()` would refuse (decision-only, not
 a full HTTP(S) URL, or with credentials or a fragment in it) is refused with
 `connector_unusable` before the call. The player is not a `core_npc`, and narrators are never

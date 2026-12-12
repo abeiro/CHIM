@@ -41,9 +41,10 @@ The author is always the player's character, named by `PlayerName` (the
 `player_name` setting, or "Player"). The only connector is
 `core_profiles.diary_connector_id` of the default profile
 (`ConfigManager::defaultProfileId()`), and only when that profile is an
-ordinary one, never the NPC defaults. Without it, a request gets
-`no_diary_connector`. No NPC profile, regular connector or fallback is
-used. A connector `LLMWrapper::forDialogue()` would refuse gets
+ordinary one, never the NPC defaults. Without a Diary Connector on it, the
+global diary model is used: `diary.connector_id`, else the large background
+model. Without the profile or any of those, a request gets
+`no_diary_connector`. No NPC profile or dialogue connector is used. A connector `LLMWrapper::forDialogue()` would refuse gets
 `connector_unusable` before any call.
 
 ## Which sources are sent
