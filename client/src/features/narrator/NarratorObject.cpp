@@ -3,6 +3,7 @@
 #include "features/narrator/NarratorObject.h"
 #include "skyrim/PluginForms.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/LoadedCells.h"
 
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
@@ -72,7 +73,7 @@ namespace chim {
             RE::NiPointer<RE::TESObjectREFR> best;
             float       bestAlong = LOOK_DISTANCE;
             std::size_t visits = 0;
-            tes->ForEachReferenceInRange(player, LOOK_DISTANCE, [&](RE::TESObjectREFR* argReference) {
+            const auto visit = [&](RE::TESObjectREFR* argReference) {
                 if (++visits > MAX_LOOK_VISITS) {
                     return RE::BSContainer::ForEachResult::kStop;
                 }
@@ -95,7 +96,14 @@ namespace chim {
                     best.reset(argReference);
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
-            });
+            };
+            const auto origin = player->GetPosition();
+            for (auto* cell : LoadedCells::aroundPlayer(*tes, *player, LOOK_DISTANCE)) {
+                if (visits > MAX_LOOK_VISITS) {
+                    break;
+                }
+                cell->ForEachReferenceInRange(origin, LOOK_DISTANCE, visit);
+            }
             return best;
         }
 

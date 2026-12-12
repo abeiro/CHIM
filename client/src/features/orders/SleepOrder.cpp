@@ -5,6 +5,7 @@
 #include "features/orders/SleepOrder.h"
 
 #include "skyrim/ActorCondition.h"
+#include "skyrim/LoadedCells.h"
 
 #include <algorithm>
 #include <chrono>
@@ -24,10 +25,6 @@ namespace chim {
         // Furniture kept for the detailed checks after the visit.
         constexpr std::size_t MAX_FURNITURE = 256;
         constexpr auto MAX_SEARCH_TIME = std::chrono::milliseconds(4);
-        // Side of an exterior grid cell in game units.
-        constexpr float EXTERIOR_CELL_SIZE = 4096.0f;
-        // Largest radius the cell lookup honours; at most 5 x 5 exterior cells are looked up.
-        constexpr float MAX_CELL_SEARCH_RADIUS = 8192.0f;
         // furnFlags holds one "marker enabled" bit for each of the first 24 markers.
         constexpr std::uint32_t FLAGGED_MARKERS = 24;
 
@@ -92,45 +89,6 @@ namespace chim {
             return false;
         }
 
-        // The cells a search visits: the player's interior cell, or the attached exterior cells that the
-        // square of side 2 * argRadius around the player touches. TES::ForEachReferenceInRange is not
-        // used: it also reads TES::worldSpace, which held a bad pointer in an interior on 1.6.1170 and
-        // crashed in GetSkyCell. TES::GetCell is the engine's own lookup of the loaded cell at a point.
-        std::vector<RE::TESObjectCELL*> cellsInRange(RE::TES& argTes, RE::PlayerCharacter& argPlayer, float argRadius) {
-            std::vector<RE::TESObjectCELL*> cells;
-            auto* parent = argPlayer.GetParentCell();
-            if (!parent) {
-                return cells;
-            }
-            if (parent->IsInteriorCell()) {
-                cells.push_back(parent);
-                return cells;
-            }
-            // Every exterior grid cell the square overlaps is looked up once, at its centre, so the lookup
-            // never lands on a cell boundary and no cell between the square's edges is skipped.
-            const auto origin = argPlayer.GetPosition();
-            const float radius = std::isfinite(argRadius) ? std::clamp(argRadius, 0.0f, MAX_CELL_SEARCH_RADIUS) : 0.0f;
-            if (std::isfinite(origin.x) && std::isfinite(origin.y)) {
-                const auto firstX = static_cast<std::int32_t>(std::floor((origin.x - radius) / EXTERIOR_CELL_SIZE));
-                const auto lastX = static_cast<std::int32_t>(std::floor((origin.x + radius) / EXTERIOR_CELL_SIZE));
-                const auto firstY = static_cast<std::int32_t>(std::floor((origin.y - radius) / EXTERIOR_CELL_SIZE));
-                const auto lastY = static_cast<std::int32_t>(std::floor((origin.y + radius) / EXTERIOR_CELL_SIZE));
-                for (auto cellX = firstX; cellX <= lastX; ++cellX) {
-                    for (auto cellY = firstY; cellY <= lastY; ++cellY) {
-                        const RE::NiPoint3 centre{(static_cast<float>(cellX) + 0.5f) * EXTERIOR_CELL_SIZE, (static_cast<float>(cellY) + 0.5f) * EXTERIOR_CELL_SIZE, origin.z};
-                        auto* cell = argTes.GetCell(centre);
-                        if (cell && cell->IsAttached() && !cell->IsInteriorCell() && std::find(cells.begin(), cells.end(), cell) == cells.end()) {
-                            cells.push_back(cell);
-                        }
-                    }
-                }
-            }
-            if (std::find(cells.begin(), cells.end(), parent) == cells.end()) {
-                cells.push_back(parent);
-            }
-            return cells;
-        }
-
         // True when argReference is in any quest alias. That furniture belongs to a quest or another order.
         bool inAnyAlias(RE::TESObjectREFR& argReference) {
             auto* extra = argReference.extraList.GetByType<RE::ExtraAliasInstanceArray>();
@@ -169,7 +127,7 @@ namespace chim {
         furniture.reserve(MAX_FURNITURE);
         std::size_t visited = 0;
         const auto origin = argPlayer.GetPosition();
-        for (auto* cell : cellsInRange(*tes, argPlayer, SEARCH_RADIUS)) {
+        for (auto* cell : LoadedCells::aroundPlayer(*tes, argPlayer, SEARCH_RADIUS)) {
             if (selection.partial) {
                 break;
             }
