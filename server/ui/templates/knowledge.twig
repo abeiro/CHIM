@@ -8,7 +8,7 @@
   authored-admin views keep their own scripts (oghma-catalog.js, oghma-authored.js).
 #}
 {% extends 'library-page.twig' %}
-{% set oghma_title = knowledge_gameplay_page ? 'Gameplay Dynamic Oghma' : (knowledge_dynamic_page ? 'Dynamic Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Oghma Infinium'))) %}
+{% set oghma_title = knowledge_gameplay_page ? 'Dynamic Oghma' : (knowledge_dynamic_page ? 'Quest Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Oghma Infinium'))) %}
 {% set library_page_class = 'knowledge-page' ~ (knowledge_authored_page ? ' oghma-authored-page' : '') ~ (knowledge_dynamic_page ? ' oghma-dynamic-rules-page' : '') ~ (knowledge_gameplay_page ? ' oghma-gameplay-page' : '') %}
 {# The authored view's cards are the #import / #remove deep-link targets of the Oghma cards; oghma-authored.js binds #import > .batch-upload. #}
 {% set library_batch_id = knowledge_authored_page ? 'import' : null %}
@@ -136,7 +136,7 @@
 {# Gameplay Dynamic Oghma, laid out like its sibling tabs: a summary strip (oghma-gameplay.js), the How It Works and
    Settings disclosure cards, then the entries table with the library toolbar. #}
 {% block library_cards %}{% if knowledge_gameplay_page %}
-    <section class="oghma-gp-summary" data-gp-summary aria-label="Gameplay Dynamic Oghma summary"><p role="status">Loading…</p></section>
+    <section class="oghma-gp-summary" data-gp-summary aria-label="Dynamic Oghma summary"><p role="status">Loading…</p></section>
     <div class="content-grid chim-library-cards">
         <section class="content-section chim-library-card" aria-labelledby="gp-how-title">
             <details class="batch-upload">
