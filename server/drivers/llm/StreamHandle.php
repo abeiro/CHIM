@@ -26,6 +26,7 @@ final class StreamHandle
     private readonly float $startedAt;
     private float $lastActivityAt;
     private ?float $firstTextAt = null;
+    private ?float $waitLimit = null;
 
     /**
      * Creates the handle for a request whose connection has just been opened.
@@ -264,5 +265,26 @@ final class StreamHandle
     public function getSecondsSinceActivity(): float
     {
         return microtime(true) - $this->lastActivityAt;
+    }
+
+    /**
+     * Caps how long the next reads wait for reply data; null restores the request's own wait.
+     *
+     * A caller with work due soon (such as a line whose voice is about to be ready)
+     * shortens the wait so it gets control back sooner, without polling in a busy loop.
+     */
+    public function limitWait(?float $seconds): void
+    {
+        $this->waitLimit = $seconds === null ? null : max(0.0, $seconds);
+    }
+
+    /**
+     * Returns how long the next read may wait for reply data: the request's wait, or less while limitWait() caps it.
+     */
+    public function getWaitSeconds(): float
+    {
+        $wait = $this->request->processWaitSeconds;
+
+        return $this->waitLimit === null ? $wait : min($wait, $this->waitLimit);
     }
 }

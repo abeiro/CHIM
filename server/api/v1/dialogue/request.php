@@ -5677,9 +5677,23 @@ function processDialogue(
             $streamLineAhead = null;
             $deliverLine($waiting['line'], $sentLines++, null, $waiting['data'], true, $next);
         };
+        // The waiting line goes once its voice is ready (or failed to start), without waiting for the next line.
+        $sendReadyStreamLine = static function () use (&$streamLineAhead, &$lineAhead, $sendStreamLineAhead): void {
+            if ($streamLineAhead !== null && $lineAhead !== null && $lineAhead['line'] === $streamLineAhead['line']
+                && (!$lineAhead['audio'] instanceof PendingNpcAudio || $lineAhead['audio']->isReady())) {
+                $sendStreamLineAhead(null);
+            }
+        };
+        // Called between stream reads, also when no reply data arrived, so a waiting line goes within a few
+        // milliseconds of its voice being ready. While a line still waits, reads wait at most 5 ms, not the usual 50.
+        $onStreamStep = static function () use (&$streamLineAhead, $sendReadyStreamLine): ?float {
+            $sendReadyStreamLine();
+
+            return $streamLineAhead === null ? null : 0.005;
+        };
         $onUpdate = static function (StreamResult $update) use (
             &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText, &$heldLines,
-            &$streamLineAhead, $sendStreamLineAhead, $startLineAhead, $voicesAhead, &$lineAhead,
+            &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead,
             &$rechatRoute, $fieldsBeforeSpeech, $isBookAction, $singleStepJev, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
@@ -5825,11 +5839,7 @@ function processDialogue(
                 $startLineAhead($line, $receivedFields);
                 $streamLineAhead = $next;
             }
-            // The waiting line goes once its voice is ready (or failed to start), without waiting for the next line.
-            if ($streamLineAhead !== null && $lineAhead !== null && $lineAhead['line'] === $streamLineAhead['line']
-                && (!$lineAhead['audio'] instanceof PendingNpcAudio || $lineAhead['audio']->isReady())) {
-                $sendStreamLineAhead(null);
-            }
+            $sendReadyStreamLine();
             if ($messageFinished) {
                 // The chunker never closes the last line early, so the final line waits for the validated reply and its count.
                 $heldLines = array_merge($heldLines, $chunker->finish());
@@ -5903,7 +5913,7 @@ function processDialogue(
                 throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
             $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
-                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate
+                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $onStreamStep
             );
         } else {
             // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
@@ -5946,7 +5956,8 @@ function processDialogue(
                     }
 
                     return $onUpdate;
-                }
+                },
+                $onStreamStep
             );
             if ($response === null && ($diaryStale || $replyCancelled(true))) {
                 // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
