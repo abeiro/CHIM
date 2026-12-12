@@ -23,74 +23,109 @@ namespace chim {
         std::int32_t token = 0;
         {
             std::lock_guard lock(mutex);
-            auto entry = tracked.find(npcId);
-            if (entry != tracked.end()) {
-                entry->second.releaseAt.reset();
-                if (entry->second.targetId == targetId) {
+            // Never turn an NPC without a running fallback timer, even for immediate release settings.
+            if (!timer) {
+                try {
+                    timer = new std::thread(&HeadTracking::runTimer);
+                } catch (const std::system_error& argError) {
+                    spdlog::error("head_tracking_timer_failed code={}", argError.code().value());
                     return;
                 }
-            } else if (tracked.size() >= MAX_TRACKED) {
-                spdlog::warn("head_tracking_refused reason=too_many_tracked actor={:08X} count={}", npcId, tracked.size());
-                return;
-            } else {
+            }
+            auto entry = tracked.find(npcId);
+            if (entry == tracked.end()) {
+                if (tracked.size() >= MAX_TRACKED) {
+                    // Unloaded NPCs waiting for a return must not crowd out live conversations.
+                    const auto dormant = std::find_if(tracked.begin(), tracked.end(), [](const auto& item) {
+                        return !item.second.releaseAt;
+                    });
+                    if (dormant == tracked.end()) {
+                        spdlog::warn("head_tracking_refused reason=too_many_tracked actor={:08X} count={}", npcId, tracked.size());
+                        return;
+                    }
+                    tracked.erase(dormant);
+                }
                 entry = tracked.emplace(npcId, Tracked{}).first;
+            }
+            auto& turn = entry->second;
+            turn.forceAt = Clock::now() + MAX_TURN;
+            turn.releaseAt = turn.forceAt;
+            turn.retries = 0;
+            timerWake.notify_all();
+            if (turn.token && turn.targetId == targetId) {
+                return;
             }
             nextToken = nextToken == std::numeric_limits<std::int32_t>::max() ? 1 : nextToken + 1;
             token = nextToken;
-            entry->second.targetId = targetId;
-            entry->second.token = token;
+            turn.targetId = targetId;
+            turn.token = token;
         }
         Papyrus::lookAtTracked(argNpc, argTarget, token);
         spdlog::debug("head_tracking_set actor={:08X} target={:08X} token={}", npcId, targetId, token);
     }
 
     void HeadTracking::releaseLater(RE::FormID argActorId, float argSeconds) {
-        // 1. Without a delay the look-at ends now. 2. Otherwise the release time is stored and the timer
-        //    thread, started on first use, is woken for it. Without the timer it ends now, never stuck.
+        // A queued line may bridge a short pause, but cannot extend the idle delay forever.
         if (argSeconds <= 0.0f) {
             release(argActorId);
             return;
         }
-        bool timerStarted = true;
+        std::lock_guard lock(mutex);
+        const auto entry = tracked.find(argActorId);
+        if (entry == tracked.end() || !entry->second.token) {
+            return;
+        }
+        auto& turn = entry->second;
+        turn.releaseAt = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(argSeconds));
+        turn.forceAt = *turn.releaseAt + QUEUE_GRACE;
+        timerWake.notify_all();
+    }
+
+    void HeadTracking::release(RE::FormID argActorId) {
+        // Invalidate late turns before dispatch. Keep failed clears separate from live turns
+        // so a retry never waits for speech or suppresses a new turn to the same target.
         {
             std::lock_guard lock(mutex);
             const auto entry = tracked.find(argActorId);
             if (entry == tracked.end()) {
                 return;
             }
-            if (!timer) {
-                try {
-                    timer = new std::thread(&HeadTracking::runTimer);
-                } catch (const std::system_error& argError) {
-                    spdlog::error("head_tracking_timer_failed code={}", argError.code().value());
-                    timerStarted = false;
-                }
-            }
-            if (timerStarted) {
-                entry->second.releaseAt = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(argSeconds));
-            }
+            entry->second.token = 0;
         }
-        if (!timerStarted) {
-            release(argActorId);
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+        const bool loaded = actor && actor->Is3DLoaded();
+        const bool sent = loaded && Papyrus::clearLookAt(actor);
+        std::lock_guard lock(mutex);
+        const auto entry = tracked.find(argActorId);
+        if (entry == tracked.end() || entry->second.token) {
             return;
+        }
+        auto& turn = entry->second;
+        if (sent) {
+            tracked.erase(entry);
+            spdlog::debug("head_tracking_released actor={:08X}", argActorId);
+        } else if (turn.retries < MAX_RETRIES) {
+            ++turn.retries;
+            turn.releaseAt = Clock::now() + RELEASE_RETRY;
+        } else {
+            // Stop polling. A later load can retry even if the actor spent hours away.
+            turn.releaseAt.reset();
+            if (loaded) {
+                spdlog::warn("head_tracking_clear_deferred actor={:08X}", argActorId);
+            }
         }
         timerWake.notify_all();
     }
 
-    void HeadTracking::release(RE::FormID argActorId) {
-        // The entry is taken out under the lock, so its token stops being current before the clear is queued.
-        {
-            std::lock_guard lock(mutex);
-            if (tracked.erase(argActorId) == 0) {
-                return;
-            }
+    void HeadTracking::onActorLoaded(RE::FormID argActorId) {
+        // The load event can arrive before the actor has 3D. Allow the normal retry window again.
+        std::lock_guard lock(mutex);
+        const auto entry = tracked.find(argActorId);
+        if (entry != tracked.end() && !entry->second.token) {
+            entry->second.retries = 0;
+            entry->second.releaseAt = Clock::now();
+            timerWake.notify_all();
         }
-        timerWake.notify_all();
-        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
-        if (actor && !actor->IsPlayerRef() && actor->Is3DLoaded()) {
-            Papyrus::clearLookAt(actor);
-        }
-        spdlog::debug("head_tracking_released actor={:08X}", argActorId);
     }
 
     void HeadTracking::forgetAll(const char* argReason) {
@@ -111,39 +146,11 @@ namespace chim {
         // A released, retargeted or forgotten NPC no longer matches its old token.
         std::lock_guard lock(mutex);
         const auto entry = tracked.find(argActorId);
-        return entry != tracked.end() && entry->second.token == argToken;
-    }
-
-    void HeadTracking::releaseDue() {
-        // Due NPCs are taken out under the lock; their look-at is cleared after it. An NPC turned again
-        // since the timer looked has no release time any more and stays.
-        std::vector<RE::FormID> due;
-        {
-            std::lock_guard lock(mutex);
-            releaseQueued = false;
-            const auto now = Clock::now();
-            for (auto entry = tracked.begin(); entry != tracked.end();) {
-                if (entry->second.releaseAt && *entry->second.releaseAt <= now) {
-                    due.push_back(entry->first);
-                    entry = tracked.erase(entry);
-                } else {
-                    ++entry;
-                }
-            }
-        }
-        timerWake.notify_all();
-        for (const auto actorId : due) {
-            auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
-            if (actor && !actor->IsPlayerRef() && actor->Is3DLoaded()) {
-                Papyrus::clearLookAt(actor);
-            }
-            spdlog::debug("head_tracking_released_after_idle actor={:08X}", actorId);
-        }
+        return argToken > 0 && entry != tracked.end() && entry->second.token == argToken;
     }
 
     void HeadTracking::runTimer() {
-        // 1. Sleeps until the earliest release time. 2. Asks the speaker, without this lock held, which due
-        //    NPCs still have a line waiting, and postpones those. 3. Queues one releaseDue for the rest.
+        // Sleep until the next deadline. Only one release task may be outstanding.
         std::unique_lock lock(mutex);
         while (true) {
             auto earliest = Clock::time_point::max();
@@ -164,26 +171,36 @@ namespace chim {
                 timerWake.wait_for(lock, RELEASE_RETRY);
                 continue;
             }
+            // Check the speech queue off the game thread and outside the tracking lock.
+            // Forced releases and retries never depend on the speech queue.
             std::vector<RE::FormID> due;
-            for (const auto& [actorId, entry] : tracked) {
-                if (entry.releaseAt && *entry.releaseAt <= Clock::now()) {
+            std::vector<RE::FormID> checkQueue;
+            const auto now = Clock::now();
+            for (const auto& [actorId, turn] : tracked) {
+                if (turn.releaseAt && *turn.releaseAt <= now) {
+                    if (turn.token && now < turn.forceAt) {
+                        checkQueue.push_back(actorId);
+                    } else {
+                        due.push_back(actorId);
+                    }
+                }
+            }
+            for (const auto actorId : checkQueue) {
+                lock.unlock();
+                const bool waiting = SpeakerManager::get().hasLineFor(actorId);
+                lock.lock();
+                const auto entry = tracked.find(actorId);
+                if (entry == tracked.end() || !entry->second.releaseAt || *entry->second.releaseAt > now) {
+                    continue;
+                }
+                auto& turn = entry->second;
+                if (waiting && turn.token) {
+                    turn.releaseAt = std::min(now + RELEASE_RETRY, turn.forceAt);
+                } else {
                     due.push_back(actorId);
                 }
             }
-            lock.unlock();
-            std::vector<RE::FormID> waiting;
-            for (const auto actorId : due) {
-                if (SpeakerManager::get().hasLineFor(actorId)) {
-                    waiting.push_back(actorId);
-                }
-            }
-            lock.lock();
-            for (const auto actorId : waiting) {
-                if (const auto entry = tracked.find(actorId); entry != tracked.end() && entry->second.releaseAt) {
-                    entry->second.releaseAt = Clock::now() + RELEASE_RETRY;
-                }
-            }
-            if (waiting.size() == due.size()) {
+            if (due.empty()) {
                 continue;
             }
             const auto* tasks = SKSE::GetTaskInterface();
@@ -192,7 +209,22 @@ namespace chim {
                 continue;
             }
             releaseQueued = true;
-            GameTask::add(tasks, []() { releaseDue(); });
+            GameTask::add(tasks, [due = std::move(due), now]() {
+                // A new turn or a load may have superseded this batch before the task ran.
+                for (const auto actorId : due) {
+                    {
+                        std::lock_guard guard(mutex);
+                        const auto entry = tracked.find(actorId);
+                        if (entry == tracked.end() || !entry->second.releaseAt || *entry->second.releaseAt > now) {
+                            continue;
+                        }
+                    }
+                    release(actorId);
+                }
+                std::lock_guard guard(mutex);
+                releaseQueued = false;
+                timerWake.notify_all();
+            });
         }
     }
 }
