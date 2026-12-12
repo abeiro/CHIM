@@ -138,6 +138,7 @@ namespace chim {
             std::stop_source stop;
             bool finished = false;
             std::string selected;
+            bool ambiguous = false;
         };
 
         // Queues one targeting query and later consumes its accepted selection or local fallback.

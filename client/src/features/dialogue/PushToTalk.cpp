@@ -833,6 +833,7 @@ namespace chim {
     void PushToTalk::askForTarget(std::uint64_t argId, const std::string& argBody, std::stop_token argStop,
         std::chrono::steady_clock::time_point argDeadline) {
         std::string selected;
+        bool ambiguous = false;
         try {
             if (!argStop.stop_requested() && isCurrent(argId) && std::chrono::steady_clock::now() < argDeadline) {
                 const auto response = ApiClient::get().postSpeechTarget(argBody, argStop);
@@ -840,6 +841,8 @@ namespace chim {
                     response.body.contains("type") && response.body["type"] == "speech.target" &&
                     response.body.contains("id") && response.body["id"].is_string()) {
                     selected = response.body["id"].get<std::string>();
+                } else if (response.status == 200 && response.body == nlohmann::json{{"type", "speech.ambiguous"}, {"id", nullptr}}) {
+                    ambiguous = true;
                 }
             }
         } catch (const std::exception&) {
@@ -849,6 +852,7 @@ namespace chim {
         if (targeting && targeting->line.take.id == argId && isCurrent(argId)) {
             if (std::chrono::steady_clock::now() < targeting->deadline) {
                 targeting->selected = std::move(selected);
+                targeting->ambiguous = ambiguous;
             }
             targeting->finished = true;
         }
@@ -871,6 +875,11 @@ namespace chim {
         completed->stop.request_stop();
         const auto& take = completed->line.take;
         if (!targetContextCurrent(take) || std::chrono::steady_clock::now() >= completed->deadline + DELIVERY_TIMEOUT) {
+            return;
+        }
+        // A known tie must never turn into a command for whoever happens to stand closest.
+        if (completed->ambiguous) {
+            RE::DebugNotification("CHIM: Who did you mean? Look at them and say it again.", nullptr, false);
             return;
         }
         const auto target = DialogueRequests::resolveSpeechTarget(take.target, completed->candidates, completed->selected);

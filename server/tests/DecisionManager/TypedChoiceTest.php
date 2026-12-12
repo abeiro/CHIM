@@ -566,6 +566,17 @@ final class TypedChoiceTest extends TestCase
         new TypedChoice(static fn (LLMRequest $request): ?array => null, decide: static fn (): array => []);
     }
 
+    /** Split and misheard addresses can identify one listener, but never settle a tie or a mention. */
+    public function testSpokenAddressVariants(): void {
+        $input = ['candidates' => [['id' => '0001348C', 'name' => 'Goraz'], ['id' => '000A2C94', 'name' => 'Lydia']]];
+        foreach (['Gor Rags', 'Gorags', 'Gore Rags', 'Gorugs'] as $name) {
+            $this->assertSame(['0001348C'], SpeechTarget::candidatesNamedAtStart(['text' => $name . ', wait.'] + $input));
+        }
+        $this->assertSame([], SpeechTarget::candidatesNamedAtStart(['text' => 'What do you think of Goraz?'] + $input));
+        $input['candidates'][1]['name'] = 'Gorag';
+        $this->assertCount(2, SpeechTarget::candidatesNamedAtStart(['text' => 'Gorugs, wait.'] + $input));
+    }
+
     /** Exercises the pilot through the actual JEV parser using a controlled provider reply. */
     public function testSpeechTargetMapsOnlyOfferedIds(): void
     {
@@ -579,19 +590,22 @@ final class TypedChoiceTest extends TestCase
             ],
         ];
         $parsed = SpeechTarget::parse(json_encode($line, JSON_THROW_ON_ERROR));
-        $provider = $this->jevReplying(['o1' => 0.1, 'o2' => 0.8, 'none' => 0.1], 'o2');
+        $provider = $this->jevReplying(['o1' => 0.1, 'o2' => 0.8, 'o3' => 0.0, 'none' => 0.1], 'o2');
         $this->assertSame('0001348C', SpeechTarget::choose($parsed, $this->throughJev($provider)->choose(...), 2000));
         $this->assertSame(1.5, $provider->requests[0]->totalTimeout);
         $this->assertStringNotContainsString('0001348C', $provider->requests[0]->body);
         $this->assertStringNotContainsString($line['session_id'], $provider->requests[0]->body);
         $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'none' => 0.8], 'none'),
+            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.0, 'none' => 0.8], 'none'),
         )->choose(...), 500));
         $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.4, 'o2' => 0.3, 'none' => 0.3], 'o1'),
+            $this->jevReplying(['o1' => 0.4, 'o2' => 0.3, 'o3' => 0.0, 'none' => 0.3], 'o1'),
         )->choose(...), 500));
         $this->assertNull(SpeechTarget::choose($parsed, $this->throughJev(
-            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.8], 'o3'),
+            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o4' => 0.8], 'o4'),
+        )->choose(...), 500));
+        $this->assertSame(SpeechTarget::AMBIGUOUS, SpeechTarget::choose($parsed, $this->throughJev(
+            $this->jevReplying(['o1' => 0.1, 'o2' => 0.1, 'o3' => 0.8, 'none' => 0.0], 'o3'),
         )->choose(...), 500));
         $line['candidates'][1]['id'] = $line['candidates'][0]['id'];
         $this->expectException(InvalidArgumentException::class);

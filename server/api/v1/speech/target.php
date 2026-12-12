@@ -33,7 +33,9 @@ try {
     $named = SpeechTarget::candidatesNamedAtStart($input);
     if (count($named) === 1) {
         $id = $sessionCurrent() ? $named[0] : null;
-    } elseif ($named === [] && $connectorId !== null) {
+    } elseif (count($named) > 1) {
+        $id = $sessionCurrent() ? SpeechTarget::AMBIGUOUS : null;
+    } elseif ($connectorId !== null) {
         // A saved Jev connector is always asked. An empty value or a saved chat ID stays local. decisions.enabled does not gate this path.
         if ($sessionCurrent()) {
             $service = TypedChoice::forJevConnector($connectorId, honorDecisionsSwitch: false);
@@ -55,4 +57,6 @@ try {
     $id = null;
 }
 
-sendJsonResponse(200, ['type' => 'speech.target', 'id' => $id]);
+sendJsonResponse(200, $id === SpeechTarget::AMBIGUOUS
+    ? ['type' => 'speech.ambiguous', 'id' => null]
+    : ['type' => 'speech.target', 'id' => $id]);

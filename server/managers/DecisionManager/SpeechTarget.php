@@ -11,6 +11,7 @@ use InvalidArgumentException;
 
 final class SpeechTarget
 {
+    public const AMBIGUOUS = 'ambiguous';
     public const MAX_BODY_BYTES = 4096;
     public const MAX_TIMEOUT_MS = TypedChoice::TIMEOUT_MS;
 
@@ -88,19 +89,34 @@ final class SpeechTarget
             }
         }
 
+        // Join a split address only before a pause. STT can repeat the boundary sound ("Gor Rags").
+        $split = '/\A\s*(?:(?i:' . $openers . ')[\s,!]+)?([a-zA-Z]{2,16})\s+([a-zA-Z]{2,16})\s*(?:[,!?.:;]|\z)/u';
         // A greeting can replace the pause after a name in an unpunctuated transcript.
         $greeting = '/\A\s*(?i:' . $openers . ')[\s,!]+([a-zA-Z]{5,32})(?=[\s,!?.:;]|\z)/u';
         $address = '/\A\s*([a-zA-Z]{5,32})\s*(?:[,!?.:;]|\z)/u';
-        if ($matches !== [] || (preg_match($greeting, $input['text'], $heard) !== 1
-            && preg_match($address, $input['text'], $heard) !== 1)) {
+        if ($matches !== []) {
             return $matches;
+        }
+        if (preg_match($greeting, $input['text'], $heard) || preg_match($address, $input['text'], $heard)) {
+            $spoken = strtolower($heard[1]);
+        } elseif (preg_match($split, $input['text'], $heard)) {
+            $left = strtolower($heard[1]);
+            $right = strtolower($heard[2]);
+            // A silent e can separate the repeated sound, as in "Gore Rags".
+            if (str_ends_with($left, $right[0] . 'e')) {
+                $left = substr($left, 0, -1);
+            }
+            $spoken = $left . (str_ends_with($left, $right[0]) ? substr($right, 1) : $right);
+        } else {
+            return [];
         }
 
         // Sound alone is too broad. Require close spelling too, and keep every plausible rival.
-        $spoken = strtolower($heard[1]);
         if (in_array($spoken, self::NAME_OPENERS, true)) {
             return [];
         }
+        // A final voiced s can be transcribed as "gs". Compare both readings so a close rival still blocks a guess.
+        $voiced = str_ends_with($spoken, 'gs') ? substr($spoken, 0, -2) . 'z' : null;
         $sound = metaphone($spoken);
         $similar = [];
         foreach ($input['candidates'] as $candidate) {
@@ -114,11 +130,17 @@ final class SpeechTarget
             }
             $distance = levenshtein($name, $spoken);
             $sameSound = $sound !== '' && metaphone($name) === $sound;
-            if ($distance <= 2 || ($sameSound && $distance === 3)) {
+            $voicedDistance = $voiced === null ? null : levenshtein($name, $voiced);
+            if ($distance <= 2 || ($sameSound && $distance === 3) || ($voicedDistance !== null && $voicedDistance <= 2)) {
                 $similar[] = $candidate['id'];
             }
+            // Require the same consonants and at most one changed vowel for the alternate reading.
+            $softEnding = $voiced !== null && str_ends_with($name, 'z') && $voicedDistance <= 1
+                && strlen($voiced) === strlen($name) && metaphone($name) === metaphone($voiced)
+                && preg_replace('/[aeiou]/', '', $name) === preg_replace('/[aeiou]/', '', $voiced);
             // A short name can block a guess but cannot win one.
-            if ($length >= 5 && $name[0] === $spoken[0] && $sameSound && $distance <= ($length >= 6 ? 2 : 1)) {
+            if ($length >= 5 && $name[0] === $spoken[0]
+                && ($softEnding || ($sameSound && $distance <= ($length >= 6 ? 2 : 1)))) {
                 $matches[] = $candidate['id'];
             }
         }
@@ -146,16 +168,19 @@ final class SpeechTarget
             $context[$key] = ['name' => $candidate['name'], 'distance' => $candidate['distance']];
             $options[] = ['id' => $key, 'description' => 'The player is clearly addressing candidate ' . $key . '.'];
         }
+        $options[] = ['id' => self::AMBIGUOUS, 'description' => 'The player addresses someone but several offered names plausibly match.'];
+        $offered[self::AMBIGUOUS] = self::AMBIGUOUS;
         $answer = $ask(new ChoiceQuestion(
             purpose: 'speech.target',
-            instruction: 'Choose the NPC the player is clearly speaking to. Choose none if the line has no clear addressee. Proximity alone does not establish an addressee.',
+            instruction: 'Choose who the player addresses by sound and meaning. Speech recognition may split or misspell names. '
+                . 'A mention, quote or proximity alone is not an address. Select the competing-names option for a tie and none for ordinary undirected speech.',
             context: ['transcript' => $input['text'], 'candidates' => $context],
             options: $options,
             fallback: ChoiceQuestion::NONE,
             allowNone: true,
             timeoutMs: min($timeoutMs, self::MAX_TIMEOUT_MS),
             cancelWhen: $cancelWhen,
-            noneDescription: 'The line has no single clear addressee.',
+            noneDescription: 'No candidate is being addressed by name or other clear cue.',
         ));
 
         return $answer->isFromModel() ? ($offered[$answer->chosen] ?? null) : null;

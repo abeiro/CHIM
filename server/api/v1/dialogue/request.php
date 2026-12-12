@@ -3884,9 +3884,14 @@ function processDialogue(
         // A game that reads dialogue.action says so on the NPC's own answer to a direct player line.
         // Two-step resolution then names an intent and a second call resolves it. Single-step resolution
         // writes a look around or an inventory read by its exact name on this same line.
-        $readsActions = $dialogueActionsOrigin !== null && $rechat === null && $observation === null && $bookContext === null
+        $directActionLine = $dialogueActionsOrigin !== null && $rechat === null && $observation === null && $bookContext === null
             && $playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
-            && $listener->rid === $dialogueActionsOrigin['owner_rid'] && $npcId !== null && $intent->offersActions();
+            && $listener->rid === $dialogueActionsOrigin['owner_rid'] && $npcId !== null;
+        $readsActions = $directActionLine && $intent->offersActions();
+        // A misheard order can get NO_TRIGGER. Keep only the game's direct companion and confirmed attack offers.
+        $recoverVoice = $directActionLine && !$readsActions && ($input['dialogue']['input_mode'] ?? null) === 'voice'
+            && $pluginTurn === null && $cheatConsoleOrigin === null
+            && !isset($input['rechat_child_mode']) && !isset($input['rechat_root']);
         // Cheat Mode's console command: the exact Cheat Mode line the game offered it on, to that resolved NPC.
         $offersCheatConsole = $readsActions && $cheatConsoleOrigin !== null && $cheatConsoleOrigin === $dialogueActionsOrigin;
         // Taking the held item: the exact direct line the game offered it on, to that resolved NPC. The player line
@@ -4083,10 +4088,13 @@ function processDialogue(
         // Attack, brawl and surrender use that same direct line, on resolver lines with action receipts only, outside
         // Director. Each action has its own metadata switch, off by default. The game confirms every one with the player.
         $combatActionRows = [];
-        if ($twoStep && $actionReceipts && $combatOrigin !== null && is_array($combatOffer) && !isSceneTurn($input)
+        if (($twoStep || $recoverVoice) && $actionReceipts && $combatOrigin !== null && is_array($combatOffer) && !isSceneTurn($input)
             && $listener->rid === ($combatOrigin['owner_rid'] ?? null)) {
             $combatPolicies = [];
             foreach ($combatOffer['actions'] as $combatName) {
+                if ($recoverVoice && $combatName !== CombatAction::ATTACK) {
+                    continue;
+                }
                 $combatPolicies[$combatName] = CombatAction::readPolicy($combatName);
             }
             $combatActionRows = CombatAction::offeredRows($combatOffer, $combatPolicies);
@@ -4225,6 +4233,10 @@ function processDialogue(
         // The game already verified this managed trainer before sending the integer flag.
         $offersTraining = $readsActions && $trainingOrigin !== null
             && $listener->rid === ($trainingOrigin['owner_rid'] ?? null);
+        if ($recoverVoice) {
+            $offersOrders = $companionOrderOrigin !== null && $listener->rid === $companionOrderOrigin['owner_rid'];
+            $twoStep = $offersOrders || $combatActionRows !== [];
+        }
         // One keyed read when this line may list orders. Empty store keeps wait_here. A failed
         // read, or an enabled flag that cannot be trusted, leaves only that action unlisted.
         $waitPolicy = $offersOrders ? CompanionOrders::readPolicy() : null;
@@ -8984,6 +8996,15 @@ function buildPromptMessages(
             }
         }
     }
+    if ($companionOrders && !$intent->offersActions() && $twoStep && ($input['dialogue']['input_mode'] ?? null) === 'voice') {
+        // Reuse the registry's cooldown checks. No book, trade, dismissal or other unrelated action is restored.
+        $orders = TurnActionSet::offeredRows(true, ['companion_orders' => true], [], $withheldOrders);
+        foreach ($orders as $order) {
+            if (in_array($order['name'], [CompanionOrders::FOLLOW_ACTION, CompanionOrders::WAIT_ACTION], true)) {
+                $offeredRows[] = $order;
+            }
+        }
+    }
     if ($companionOrders) {
         $offeredRows = CompanionOrders::rowsForOffer($offeredRows, $waitPolicy);
     }
@@ -9048,6 +9069,14 @@ function buildPromptMessages(
     // An object the player turned into an NPC can talk but never act, so it is offered no action at all.
     if ($npcId !== null && Npc::isObject($npcId)) {
         $offeredRows = [];
+    }
+    // Interpret the transcript in place without rewriting the player's words.
+    if ($ordinaryTurn && $directedTurn === null && $speaker->rid === RuntimeId::PLAYER
+        && ($input['dialogue']['input_mode'] ?? null) === 'voice') {
+        $replyInstructions .= ' This is speech recognition. Infer split or misheard names and words from sound, nearby people and conversation.'
+            . ' Respect corrections. Questions about plans, quotes, negations and cancellations do not authorize action.'
+            . ' If the request or target is unclear, ask briefly in character and leave action empty. Never invent a missing command or target.'
+            . ' When accepting a clear request now, fill action from the offered list. Never promise an unavailable action or claim success before the game confirms it.';
     }
     // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
     if ($contextPayload !== null) {

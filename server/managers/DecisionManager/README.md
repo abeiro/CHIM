@@ -206,8 +206,13 @@ The server checks for an exact opening address first. If none matches,
 it checks a single spoken name after a greeting or before punctuation or
 the end of the line, as in "Hey Lidia, wait!" for Lydia. This fallback compares 5–32
 letter Latin names (ASCII only) with the same initial, matching pronunciation
-key and close spelling. A similar rival or duplicate exact name returns
-no ID without asking a model. The game keeps its usual local fallback.
+key and close spelling. A pause can also delimit a split name, including a
+repeated sound at the join. A final “gs” can match “z” with the same
+consonants and pronunciation key and at most one vowel change.
+A similar rival or duplicate exact name stops selection without a model call.
+The optional model can also flag competing matches. In either case the server
+returns {"type":"speech.ambiguous","id":null}. Updated clients ask the player
+to look at the intended listener and repeat. Older clients keep local fallback.
 The transcript and typed dialogue stay unchanged.
 
 Only lines without a name match can use the configured connector.
@@ -225,6 +230,14 @@ The response is `{"type":"speech.target","id":null}` on abstention or failure,
 or contains one offered ID. The game rechecks it before submitting dialogue.
 The provider deadline is capped at 1.5 seconds. Plugins can deny access
 through the existing request hook but receive neither the body nor query.
+
+On an ordinary voice turn the dialogue model and action resolver use the
+original transcript and the existing scene context. They ask for clarification
+or choose no action when the meaning is uncertain. When MiniMe returns
+`NO_TRIGGER`, direct voice can still offer Follow and Wait to an eligible
+companion and Attack with an enabled policy, receipts and a frozen target.
+The existing restrictions, confirmation and outcome reporting still apply.
+Typed turns keep the normal MiniMe filter.
 
 ## The answer format
 
