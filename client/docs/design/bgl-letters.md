@@ -103,8 +103,8 @@ the old plugin's DynamicDiaryBook did, which flickers.
 `BookReads` reports the read once, with the letter's title and text, so the server marks the letter
 read. Every other book is reported with the name the player sees instead of the base book's name.
 
-Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. In the game, opening a letter from the
-inventory with its drawn page was checked (no flicker); the rest was not.
+Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. In the game, reading letters from the
+inventory and from the ground, with the drawn page and as text, and dropping and picking them up were checked.
 
 A note placed disabled stays disabled in an inventory and is invisible once dropped. New letters are
 enabled before they go into the courier's container; letters lying disabled within 1024 units of
