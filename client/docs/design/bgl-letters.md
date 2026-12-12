@@ -77,11 +77,25 @@ Queue:
 Status answers the same fields and places nothing. After a restart the title comes from the
 `id-<letter_id>.txt` file; with no title it answers `queued` with nothing held.
 
-Reading: when the book menu shows a `DBHandPrintNote` whose name has a stored text, the menu is
-closed and opened again with the letter (`BookMenu::OpenBookMenu`, as the old plugin's
-DynamicDiaryBook did). Its title is the reference's name when read in the world, or the selected
-inventory entry's name when read from the inventory. `BookReads` reports only the reopened read,
-with the letter's title and text, so the server marks the letter read. Every other book is reported
-with that same visible name instead of the base book's name.
+Reading: `src/skyrim/BookMenuPatch.cpp` patches the engine's three calls of `BookMenu::OpenBookMenu` (a
+book read in the world, and two from item menus), on SkyrimSE 1.6.1170.0 only and after checking the
+bytes of every call. Before the menu opens, `BglLetterNotes::textToOpen` gets the book, its extra data
+and its reference. For a `DBHandPrintNote` whose name has a stored text it returns the letter, so the
+menu opens once, with the letter already in it; every other book keeps its own text. The note shows:
+
+- its page images, when `Data/textures/CHIM/Letters/<key>-1.png` exists (then `-2`, `-3` and so on, up
+  to 20, one `[pagebreak]` apart), each 371 x 471 in the menu. `<key>` is the FNV-1a hash (16 hex digits)
+  of `1`, the title and the text joined by line feeds, where `1` is the version of the drawn look. A
+  different text is always a different file, so a texture the game kept is never shown for another letter.
+  Nothing writes these images yet: the server will draw them. When the first page is missing, `chim.log`
+  names the file (`bgl_letter_note_no_pages`);
+- otherwise its title and plain text.
+
+Where the patch is not installed (another runtime, VR, or bytes another mod changed; see
+`book_menu_patch_skipped` in `chim.log`), the menu is closed and opened again with the letter's text, as
+the old plugin's DynamicDiaryBook did, which flickers.
+
+`BookReads` reports the read once, with the letter's title and text, so the server marks the letter
+read. Every other book is reported with the name the player sees instead of the base book's name.
 
 Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. Nothing here was run in the game.

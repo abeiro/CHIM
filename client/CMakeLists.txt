@@ -133,6 +133,8 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
+		src/skyrim/CodePatch.h
+		src/skyrim/BookMenuPatch.cpp src/skyrim/BookMenuPatch.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
 		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h

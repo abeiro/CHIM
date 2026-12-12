@@ -4,6 +4,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "skyrim/BookMenuPatch.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Papyrus.h"
 
@@ -49,10 +50,10 @@ namespace chim {
             return data ? data->LookupForm<T>(argLocalId, "Skyrim.esm") : nullptr;
         }
 
-        // A stable file name for a title: FNV-1a of its folded form, as 16 hex digits.
-        std::string titleKey(const std::string& argTitle) {
+        // A stable file name for argText: its FNV-1a hash as 16 hex digits.
+        std::string hashKey(const std::string& argText) {
             std::uint64_t hash = 14695981039346656037ULL;
-            for (const unsigned char character : Text::folded(argTitle)) {
+            for (const unsigned char character : argText) {
                 hash = (hash ^ character) * 1099511628211ULL;
             }
             return std::format("{:016x}", hash);
@@ -69,6 +70,67 @@ namespace chim {
         // Notes and inventories are engine data, so both calls run on the game thread and keep their connection.
         RpcDispatcher::get().add(QUEUE_METHOD, RpcDispatcher::Thread::BoundTask, queue);
         RpcDispatcher::get().add(STATUS_METHOD, RpcDispatcher::Thread::BoundTask, status);
+    }
+
+    void BglLetterNotes::installReading() {
+        // Without the patch the letter still shows, by closing and reopening the menu.
+        if (!BookMenuPatch::install(&BglLetterNotes::textToOpen)) {
+            spdlog::warn("bgl_letter_note_reopen_mode reason=book_menu_patch_unavailable");
+        }
+    }
+
+    std::optional<std::string> BglLetterNotes::textToOpen(RE::TESObjectBOOK& argBook, const RE::ExtraDataList* argExtraList,
+        RE::TESObjectREFR* argReference) {
+        // Every opening forgets the letter before it, so a report can never use an older one.
+        auto&       notes = get();
+        const auto* note = skyrimForm<RE::TESObjectBOOK>(NOTE_BOOK);
+        {
+            std::lock_guard lock(notes.shownMutex);
+            notes.shown.reset();
+        }
+        if (!note || &argBook != note) {
+            return std::nullopt;
+        }
+        // The name is the reference's when it lies in the world, or the item stack's when read from a menu.
+        std::string title;
+        if (argReference) {
+            title = Text::from(argReference->GetDisplayFullName());
+        } else if (argExtraList) {
+            title = Text::from(const_cast<RE::ExtraDataList*>(argExtraList)->GetDisplayName(&argBook));
+        }
+        auto body = title.empty() ? std::nullopt : readFile(textPath(title));
+        if (!body) {
+            return std::nullopt;
+        }
+        auto       text = pagesText(title, *body);
+        const bool drawn = !text.empty();
+        if (!drawn) {
+            text = bookText(title, *body);
+        }
+        spdlog::info("bgl_letter_note_opening title=\"{}\" from={} shown_as={}", title, argReference ? "world" : "menu", drawn ? "pages" : "text");
+        std::lock_guard lock(notes.shownMutex);
+        notes.shown = Shown{std::move(title), std::move(*body)};
+        return text;
+    }
+
+    std::string BglLetterNotes::pagesText(const std::string& argTitle, const std::string& argBody) {
+        // The file name covers the title, the text and the look, so another text is always another image
+        // and the game never shows a texture it kept from before.
+        const auto  key = hashKey(std::format("{}\n{}\n{}", PAGE_VERSION, argTitle, argBody));
+        std::string result;
+        for (int page = 1; page <= MAX_PAGES; ++page) {
+            const auto      file = std::format("{}-{}.png", key, page);
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(std::filesystem::path("Data") / "textures" / "CHIM" / "Letters" / file, error)) {
+                if (page == 1) {
+                    spdlog::info("bgl_letter_note_no_pages file=textures/CHIM/Letters/{}", file);
+                }
+                break;
+            }
+            result += std::format("{}<img src='img://textures/CHIM/Letters/{}' width='{}' height='{}'>\r\n", page == 1 ? "" : "[pagebreak]\r\n",
+                file, PAGE_WIDTH, PAGE_HEIGHT);
+        }
+        return result;
     }
 
     RpcOutcome BglLetterNotes::queue(const nlohmann::json& argParams) {
@@ -188,13 +250,25 @@ namespace chim {
         return Text::from(argBook.GetName());
     }
 
-    BglLetterNotes::Opening BglLetterNotes::onBookOpened(RE::TESObjectBOOK& argBook, const std::string& argTitle, std::string& argBody) {
-        // The reopen this plugin asked for shows the letter: it is the read to report. A first opening of
-        // a letter note closes the menu and waits for onBookMenuClosed().
+    BglLetterNotes::Opening BglLetterNotes::onBookOpened(RE::TESObjectBOOK& argBook, std::string& argTitle, std::string& argBody) {
+        // 1. A letter BookMenuPatch gave to the menu is already on screen: it is the read to report.
+        // 2. Without it, a first opening of a letter note closes the menu and waits for onBookMenuClosed(),
+        //    and the reopening this plugin asked for is the read to report.
+        std::optional<Shown> letter;
+        {
+            std::lock_guard lock(shownMutex);
+            letter = std::exchange(shown, std::nullopt);
+        }
         const auto* note = skyrimForm<RE::TESObjectBOOK>(NOTE_BOOK);
         if (!note || &argBook != note) {
             reopening = false;
             return Opening::OTHER;
+        }
+        if (letter) {
+            reopening = false;
+            argTitle = std::move(letter->title);
+            argBody = std::move(letter->body);
+            return Opening::LETTER;
         }
         const auto body = readFile(textPath(argTitle));
         if (!body) {
@@ -275,7 +349,7 @@ namespace chim {
 
     std::filesystem::path BglLetterNotes::textPath(const std::string& argTitle) {
         // One file per title: the note carries only its name.
-        return folder() / (titleKey(argTitle) + ".txt");
+        return folder() / (hashKey(Text::folded(argTitle)) + ".txt");
     }
 
     std::filesystem::path BglLetterNotes::titlePath(std::int64_t argLetterId) {

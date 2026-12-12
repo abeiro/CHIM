@@ -149,9 +149,9 @@ namespace chim {
         }
         const bool fromWorld = RE::BookMenu::GetTargetReference() != nullptr;
         // The name the player sees: a letter note carries its letter's title, not the book's own name.
-        const auto title = BglLetterNotes::openBookTitle(*book);
-        // A letter note first opens with the note's own text and closes to reopen with the letter; only
-        // the reopened one is reported, with the letter's text.
+        auto title = BglLetterNotes::openBookTitle(*book);
+        // A letter is reported with its own title and text. Without BookMenuPatch its note first opens with
+        // the note's own text and closes to reopen with the letter; only the reopened one is reported.
         std::string letterBody;
         const auto  opening = BglLetterNotes::get().onBookOpened(*book, title, letterBody);
         if (opening == BglLetterNotes::Opening::REPLACING) {

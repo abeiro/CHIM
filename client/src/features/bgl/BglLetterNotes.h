@@ -3,9 +3,10 @@
 // places one note (a copy of Skyrim.esm's unused DBHandPrintNote, renamed with the letter's title),
 // stores the letter's text on disk under its title, and gives the note to the vanilla courier through
 // WICourierScript.addRefToContainer, as the old plugin did; the courier finds the player and hands it
-// over. When the player opens such a note, the book menu is closed and opened again with the letter's
-// text, as the old plugin's DynamicDiaryBook did, and the read is reported to the server with the
-// letter's title, so it marks the letter read. The design is in docs/design/bgl-letters.md.
+// over. When the player opens such a note, BookMenuPatch asks for its text before the menu opens, and the
+// menu shows the letter at once: its page images when they are on disk, its plain text otherwise. Where
+// that patch is not installed, the menu is closed and opened again with the letter. The read is reported
+// to the server with the letter's title, so it marks the letter read. The design is in docs/design/bgl-letters.md.
 
 #pragma once
 
@@ -37,14 +38,20 @@ namespace chim {
         static constexpr std::size_t MAX_TITLE_BYTES = 480;
         static constexpr std::size_t MAX_BODY_BYTES = 16000;
         static constexpr std::size_t MAX_ID = 64;
+        // Most page images one letter shows, and the size of a page in the book menu (the old plugin's note).
+        static constexpr int MAX_PAGES = 20;
+        static constexpr int PAGE_WIDTH = 371;
+        static constexpr int PAGE_HEIGHT = 471;
+        // Version of the drawn pages, part of their file name: a new look never reuses an old image.
+        static constexpr int PAGE_VERSION = 1;
 
         // What reportOpenBook should do with the book the menu shows.
         enum class Opening : std::uint8_t {
             // Not a letter: report the book as it is.
             OTHER,
-            // A letter shown with the note's own text: the menu is closing to reopen with the letter, so report nothing now.
+            // A letter shown with the note's own text (no BookMenuPatch): the menu is closing to reopen with the letter, so report nothing now.
             REPLACING,
-            // The reopened letter: report it with argBody as its text.
+            // The menu shows the letter: report it with argTitle and argBody.
             LETTER
         };
 
@@ -54,6 +61,9 @@ namespace chim {
         // Registers both methods with RpcDispatcher. Called once from the plugin entry point.
         static void install();
 
+        // Plugin load only: installs BookMenuPatch, so letters are shown without reopening the menu.
+        static void installReading();
+
         // Any thread: stores argBody as the text shown for a NOTE_BOOK copy named argTitle (AI quest letters
         // use the same notes). False when it could not be written.
         static bool storeText(const std::string& argTitle, const std::string& argBody);
@@ -62,9 +72,9 @@ namespace chim {
         // or of the inventory entry selected when it was read from the inventory; the book's own name otherwise.
         static std::string openBookTitle(RE::TESObjectBOOK& argBook);
 
-        // Game thread, when the book menu shows argBook named argTitle. See Opening. For LETTER, argBody
-        // receives the letter's text.
-        Opening onBookOpened(RE::TESObjectBOOK& argBook, const std::string& argTitle, std::string& argBody);
+        // Game thread, when the book menu shows argBook named argTitle. See Opening. For LETTER, argTitle
+        // and argBody receive the letter's title and text.
+        Opening onBookOpened(RE::TESObjectBOOK& argBook, std::string& argTitle, std::string& argBody);
 
         // Main thread, when the book menu closed: opens it again with the letter's text, when a letter is waiting.
         void onBookMenuClosed();
@@ -92,7 +102,20 @@ namespace chim {
             std::string description;
         };
 
+        // A letter BookMenuPatch just gave to the menu, until its read is reported.
+        struct Shown {
+            std::string title;
+            std::string body;
+        };
+
         BglLetterNotes() = default;
+
+        // BookMenuPatch's handler: the letter's markup when argBook is a letter note, nothing for any other book.
+        static std::optional<std::string> textToOpen(RE::TESObjectBOOK& argBook, const RE::ExtraDataList* argExtraList,
+            RE::TESObjectREFR* argReference);
+
+        // The markup of the letter's page images, or empty when its first page is not on disk.
+        static std::string pagesText(const std::string& argTitle, const std::string& argBody);
 
         // params {playthrough_id, session_id, letter_id, title, body}: places the note for the courier once.
         // Errors: bad_params, wrong_session, storage_failed.
@@ -126,6 +149,10 @@ namespace chim {
         std::mutex lettersMutex;
         std::map<std::int64_t, Letter> letters;
         std::uint64_t nextToken = 1;
+
+        // The letter the menu is opening with. The menu may open on another thread than the report's.
+        std::mutex shownMutex;
+        std::optional<Shown> shown;
 
         // The menu reopen. Touched only on the game and main threads, which are the same thread here.
         std::optional<Reopen> pendingReopen;
