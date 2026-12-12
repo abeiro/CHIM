@@ -125,6 +125,18 @@ final class CurlTtsConnection implements TTSHttpConnectionInterface
     }
 
     /**
+     * Moves the transfer forward without waiting and returns whether it has ended; received data stays for read().
+     */
+    public function poll(): bool
+    {
+        if (!$this->finished && !$this->closed) {
+            $this->transfer(0);
+        }
+
+        return $this->finished;
+    }
+
+    /**
      * Returns the HTTP status code, or 0 while the response headers have not arrived.
      */
     public function getStatusCode(): int
