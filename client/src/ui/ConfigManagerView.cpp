@@ -66,8 +66,8 @@ namespace chim {
         constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
         // The settings of CHIM's MCM page (CHIM_MCMConfig.psc) the CHIM MCM tab shows, by kind. Only
         // these names are passed to the CHIM_Functions natives, which check them against their own lists.
-        constexpr std::array<std::string_view, 11> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
-            "Utilities.ToggleKey", "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
+        constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
+            "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
         constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
@@ -593,7 +593,7 @@ namespace chim {
         readGlobals();
     }
 
-    void ConfigManagerView::openNpcEditorFromKey() {
+    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId) {
         // The same gates as the menu's Settings button, but without a menu to take the focus from: any
         // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
         auto* ui = RE::UI::GetSingleton();
@@ -611,11 +611,12 @@ namespace chim {
             RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
-        // The crosshair actor first; with nobody there, the NPC the player spoke to last.
+        // The NPC the CHIM menu noted when it opened, else the crosshair actor; with nobody there, the NPC the
+        // player spoke to last.
         const auto* pick = RE::CrosshairPickData::GetSingleton();
         const auto target = Crosshair::target(pick);
-        auto* actor = target ? target->As<RE::Actor>() : nullptr;
-        const char* source = "crosshair";
+        auto* actor = argActorId != 0 ? RE::TESForm::LookupByID<RE::Actor>(argActorId) : (target ? target->As<RE::Actor>() : nullptr);
+        const char* source = argActorId != 0 ? "menu" : "crosshair";
         if (!actor || actor->IsPlayerRef()) {
             const auto last = ConversationManners::lastListener();
             actor = last != 0 ? RE::TESForm::LookupByID<RE::Actor>(last) : nullptr;

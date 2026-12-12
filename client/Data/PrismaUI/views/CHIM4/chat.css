@@ -3242,30 +3242,23 @@ body {
     vertical-align: middle;
 }
 
-/* Send with the special-commands ? above it; hovering or focusing the ? lists every line shortcut. */
-.chat-input-row .chat-send-col {
-    position: relative;
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-}
-
-.chat-input-row .chat-send-col #chat-send {
-    flex: 1 1 auto;
-    align-self: stretch;
-}
-
+/* The special-commands ? after the mood chip; hovering or focusing it lists every line shortcut. */
 .chat-shortcut-help {
     width: 18px;
     height: 18px;
     font-size: 11px;
 }
 
+.chat-shortcut-wrap {
+    position: relative;
+    display: inline-flex;
+    align-self: center;
+    align-items: center;
+}
+
 .chatbox-mode-shortcuts.chat-shortcut-list {
-    bottom: calc(100% + 4px);
-    right: 0;
+    top: calc(100% + 4px);
+    left: 0;
     width: 290px;
     max-width: calc(100vw - 32px);
 }
@@ -3285,12 +3278,31 @@ body {
     color: #ffd7b0;
 }
 
-/* The NPCs the player can choose to talk to, under the current one. */
+/* The NPCs the player can choose to talk to, two to a row. It never scrolls on its own, so the wheel always
+   scrolls the drawer. */
 .chatbox-target-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
     margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.chatbox-target-list:empty {
+    display: none;
 }
 
 .chatbox-target-list .chatbox-target-item {
     width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 4px 8px;
     cursor: pointer;
+}
+
+.chatbox-target-list .chatbox-target-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

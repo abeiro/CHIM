@@ -2387,7 +2387,6 @@
                 {kind: 'key', label: 'CHIM Menu', setting: 'Menu.ToggleKey', help: 'Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.'},
                 {kind: 'key', label: 'Chat', setting: 'Chat.ToggleKey', help: 'Opens the CHIM chat window.'},
                 {kind: 'key', label: 'Context Window', setting: 'Chat.ContextKey', help: 'Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.'},
-                {kind: 'key', label: 'Utilities', setting: 'Utilities.ToggleKey', help: 'Opens the Utilities window, such as Export game voices.'},
                 {kind: 'key', label: 'Push-to-Talk', setting: 'Voice.PushToTalkKey', help: 'Hold while speaking to the NPC under the crosshair or the nearest one.'},
                 {kind: 'key', label: 'Open Mic', setting: 'Voice.OpenMicKey', help: 'Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server\'s open mic setting. Unbinding it turns open mic off fully only after the game restarts.'},
                 {kind: 'key', label: 'Soulgaze', setting: 'Soulgaze.Key', help: 'Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.'},
