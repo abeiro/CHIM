@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <nlohmann/json_fwd.hpp>
 #include "core/LoadEpoch.h"
 
 namespace chim {
@@ -21,6 +23,8 @@ namespace chim {
         static void openFromMenu(Page argPage);
         // The checked address of the server home page, or "" when the configured base is not a plain http address.
         static std::string homeUrl() { return serverUrl(Page::HOME); }
+        // Resolve a server NPC portrait without accepting arbitrary image URLs.
+        static std::string portraitUrl(const nlohmann::json& argItem, std::string_view argRace = {});
         // For a window that has already closed itself and given up focus, such as Background Life.
         static void openAfterHandoff(Page argPage);
         // A game transition discards the page, including drafts; submitted saves are not rolled back.

@@ -4,13 +4,9 @@
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
-    tabs on the window's edges, the title bar buttons, Ctrl+[ and Ctrl+]; each keeps the state it was last left in.
-    The Scene drawer (left) is about who is here: the target, the NPCs and Narrator tabs (the group conversation; the
-    narrators to talk to and Manage narrators), the NPC's Profile menu, Add BGL and Wait Here. The Advanced drawer
-    (right) holds the server settings (LLM Model, Rechat Mode, Vanilla Dialogue), the window position and the two risky actions, Delete Events and Halt AI
-    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note and Cancel
-    reply. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
-    and Add BGL); the element IDs are part of their wiring.
+    title bar buttons, Ctrl+[ and Ctrl+]; each keeps the state it was last left in.
+    Scene holds the listeners, narrators, description and profile. Advanced holds AI, Context and Actions.
+    Halt stays below the composer. Halt and Delete Events each require a second press.
 -->
 <html lang="en">
 <head>
@@ -19,6 +15,7 @@
     <title>CHIM Chat</title>
     <link rel="stylesheet" href="chat.css">
     <link rel="stylesheet" href="chat-profile.css">
+    <link rel="stylesheet" href="theme/layout.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
@@ -41,9 +38,7 @@
     <div id="focus-chatbox-modal" class="focus-chatbox-modal focus-position-center" hidden>
         <div class="focus-chatbox-backdrop"></div>
         <div id="focus-chatbox-shell" class="focus-chatbox-shell chat-a2" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-            <!-- Edge tabs: open a closed drawer and hide while it is open; its own arrow closes it. The drawers sit
-                 beside the window, never over the conversation, except on narrow screens where they slide over it. -->
-            <button id="chat-scene-edge" class="chat-edge chat-edge-scene" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene: who is here and what they do (Ctrl+[)"><span class="chat-edge-arrow" aria-hidden="true">&#9664;</span><span class="chat-edge-label"><span class="chat-edge-text">Scene</span></span></button>
+            <!-- Drawers slide over the conversation only on narrow screens. -->
 
             <aside id="chat-scene-drawer" class="chatbox-targets-window chat-drawer chat-drawer-scene" aria-labelledby="chat-scene-title" hidden>
                 <div class="chat-drawer-header">
@@ -61,11 +56,10 @@
                         </div>
                         <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
                         <!-- The NPC who answers now; only on this tab, so the Narrator tab never shows an NPC. -->
-                        <div class="chatbox-target-item active" aria-label="Current target">
+                        <div id="chat-target-rail-row" class="chatbox-target-item" aria-label="Current target">
                             <span class="chatbox-target-meta">
                                 <span id="chat-target-rail" class="chatbox-target-name">No target</span>
                             </span>
-                            <span class="chatbox-target-distance">Current</span>
                         </div>
                         <!-- The NPCs your voice reaches, nearest first: choosing one makes them answer; Auto goes back to the
                              NPC you look at, then the nearest. chat.js fills it from chim4ChatSetGroup. -->
@@ -394,49 +388,9 @@
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
                         <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
                     </div>
-                    <!-- One quiet row: what you do most besides talking. More holds the rest of the chat actions. -->
+                    <!-- Halt stays immediately available under the composer. -->
                     <div class="focus-chatbox-actions chat-toolbar">
-                        <!-- The original Soulgaze menu: Capture Visual Description, Update Targeted NPC Portrait and Describe
-                             Scene. The dot is filled when the current location has a stored visual description, a hollow ring
-                             when it has none, and dim while the server has not said. chat.js enables each action only when
-                             the plugin offers it for this opening. -->
-                        <div id="chat-soulgaze-selector" class="focus-chatbox-soulgaze">
-                            <button id="chat-soulgaze-toggle" class="focus-btn focus-btn-soulgaze chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-soulgaze-options" aria-describedby="chat-soulgaze-note" disabled title="Soulgaze is unavailable here.">
-                                <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="sr-only">Soulgaze</span>
-                                <span id="chat-soulgaze-status-dot" class="soulgaze-status-dot is-unknown" aria-hidden="true"></span>
-                            </button>
-                            <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
-                            <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored visual description.</span>
-                            <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze actions">
-                                <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a visual description of the current location.">Capture Visual Description</button>
-                                <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Targeted NPC Portrait</button>
-                                <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
-                            </div>
-                        </div>
-                        <span class="chat-header-spacer"></span>
-                        <!-- The risky actions, red and pressed twice: Delete Events and Halt AI Actions. -->
-                        <div class="chat-toolbar-danger">
-                        <!-- The original's Delete Events: the newest saved conversation lines of this game, pressed twice. -->
-                        <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
-                            <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
-                            <div class="chatbox-tile-selector chat-delete-selector">
-                                <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
-                                    <span id="chat-delete-current" class="mode-badge off">Last 5</span>
-                                    <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
-                                </button>
-                                <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
-                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
-                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
-                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
-                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
-                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
-                                </div>
-                            </div>
-                            <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
-                        </div>
                         <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
-                        </div>
-                        <span class="chat-shortcut-hint" aria-hidden="true"><kbd>Ctrl [</kbd> scene <kbd>Ctrl ]</kbd> advanced</span>
                     </div>
                 </div>
             </div>
@@ -449,7 +403,7 @@
                 <div class="chat-drawer-body">
                     <!-- Each section folds; a folded one shows a one-line summary of what is set. -->
                     <details class="chat-fold" data-fold="conversation" open>
-                        <summary><span class="chatbox-control-label">Conversation</span><span class="chat-fold-summary" id="chat-fold-conversation"></span></summary>
+                        <summary><span class="chatbox-control-label">AI</span><span class="chat-fold-summary" id="chat-fold-conversation"></span></summary>
                         <div class="chat-fold-body">
                             <div id="chat-model-control" class="chatbox-control-block selector-stack">
                                 <div class="chatbox-control-label" id="chat-model-label">LLM Model</div>
@@ -483,6 +437,12 @@
                                     </div>
                                 </div>
                             </div>
+                            </div>
+                    </details>
+                    <details class="chat-fold" data-fold="context" open>
+                        <summary><span class="chatbox-control-label">Context</span></summary>
+                        <div class="chat-fold-body">
+                            <span class="chatbox-control-label" id="visual-context">Visual context</span>
                             <!-- The original per-save Vanilla Dialogue switch. It stays disabled until the plugin reports the
                                  value it uses, so the row never shows a guess. -->
                             <div class="focus-chatbox-capture-controls">
@@ -493,11 +453,46 @@
                                 <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
                                 <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context. When off, neither is captured; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
                             </div>
+                            </div>
+                    </details>
+                    <details class="chat-fold" data-fold="actions" open>
+                        <summary><span class="chatbox-control-label">Actions</span></summary>
+                        <div class="chat-fold-body">
                             <div class="chat-drawer-actions">
                                 <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
                                 <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Add BGL</button>
                                 <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
                                 <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow Me</button>
+                            </div>
+                            <div id="chat-soulgaze-selector" class="focus-chatbox-soulgaze">
+                                <button id="chat-soulgaze-toggle" class="focus-btn focus-btn-soulgaze " type="button" aria-expanded="false" aria-controls="chat-soulgaze-options" aria-describedby="chat-soulgaze-note" disabled title="Soulgaze is unavailable here.">
+                                    <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> Soulgaze<span class="sr-only">Soulgaze</span>
+                                    <span id="chat-soulgaze-status-dot" class="soulgaze-status-dot is-unknown" aria-hidden="true"></span>
+                                </button>
+                                <span id="chat-soulgaze-note" class="sr-only">Soulgaze is unavailable here.</span>
+                                <span id="chat-soulgaze-status-text" class="sr-only" aria-live="polite">The server has not said whether this location has a stored visual description.</span>
+                                <div id="chat-soulgaze-options" class="chatbox-tile-options soulgaze-options hidden" role="group" aria-label="Soulgaze actions">
+                                    <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a visual description of the current location.">Capture Visual Description</button>
+                                    <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Targeted NPC Portrait</button>
+                                    <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
+                                </div>
+                            </div>
+                            <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
+                                <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
+                                <div class="chatbox-tile-selector chat-delete-selector">
+                                    <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
+                                        <span id="chat-delete-current" class="mode-badge off">Last 5</span>
+                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                    </button>
+                                    <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
+                                    </div>
+                                </div>
+                                <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
                             </div>
                         </div>
                     </details>
@@ -515,7 +510,6 @@
                 </div>
             </aside>
 
-            <button id="chat-advanced-edge" class="chat-edge chat-edge-advanced" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced: model, rechat, narrator, history (Ctrl+])"><span class="chat-edge-label"><span class="chat-edge-text">Advanced</span></span><span class="chat-edge-arrow" aria-hidden="true">&#9654;</span></button>
         </div>
     </div>
     <script src="chat.js"></script>

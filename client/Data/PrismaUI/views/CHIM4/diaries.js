@@ -99,6 +99,15 @@
             var meta = document.createElement('span');
             meta.className = 'diaries-author-meta';
             meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries') + (author.latest ? ' · ' + author.latest : '');
+            if (typeof author.portrait === 'string' && author.portrait.startsWith('http://')) {
+                var portrait = document.createElement('img');
+                portrait.alt = '';
+                portrait.className = 'list-portrait';
+                portrait.loading = 'lazy';
+                portrait.addEventListener('error', function () { this.remove(); });
+                portrait.src = author.portrait;
+                button.appendChild(portrait);
+            }
             button.appendChild(name);
             button.appendChild(meta);
             button.addEventListener('click', function () { readBook(author.id, 0); });

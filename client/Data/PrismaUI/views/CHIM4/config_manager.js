@@ -79,15 +79,15 @@
     var CONNECTOR_LABELS = {'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
-        conflict: 'It changed on the server meanwhile. Press Reload, check the value and save again.',
+        conflict: 'It changed on the server meanwhile. Press Refresh, check the value and save again.',
         refused: 'The server refused this value.',
         not_sent: 'The request was not sent. Press Save to try again.',
         too_large: 'This batch is too large. Shorten or undo some edits, then save again.',
-        unknown: 'The server did not confirm the save; it may or may not be stored. Press Reload to see the stored value.',
-        unreconciled: 'An earlier save was not confirmed. Press Reload to see the stored value first.',
+        unknown: 'The server did not confirm the save; it may or may not be stored. Press Refresh to see the stored value.',
+        unreconciled: 'An earlier save was not confirmed. Press Refresh to see the stored value first.',
         unavailable: 'This plugin version cannot save settings.',
         busy: 'Another save was still running. Press Save to try again.',
-        invalid: 'The plugin did not accept this change. Press Reload and try again.'
+        invalid: 'The plugin did not accept this change. Press Refresh and try again.'
     };
 
     // Receipts of the plugin; '' before the first opening.
@@ -501,7 +501,8 @@
             wrapper.appendChild(caption);
             wrapper.appendChild(control.node);
         }
-        var help = spec.note || spec.description;
+        if (spec.description) { wrapper.dataset.help = spec.description; }
+        var help = spec.note;
         if (help) {
             var box = isCheck ? el('div', 'field') : wrapper;
             if (isCheck) {
@@ -522,7 +523,7 @@
         if (setting.control === 'readonly') {
             spec.note = (setting.description ? setting.description + ' ' : '') + (setting.withheld ? 'Not shown in the game. ' : '') + WEB_NOTE;
         }
-        if (extraNote) { spec.note = (spec.note || spec.description || '') + ' ' + extraNote; }
+        if (extraNote) { spec.note = spec.note ? spec.note + ' ' + extraNote : extraNote; }
         return spec;
     }
 
@@ -586,7 +587,8 @@
         control.node.disabled = !canEdit || !current.present;
         var box = el('div', 'field');
         box.appendChild(control.node);
-        box.appendChild(el('small', '', spec.note || spec.description || ''));
+        if (spec.description) { row.dataset.help = spec.description; }
+        if (spec.note) { box.appendChild(el('small', '', spec.note)); }
         row.appendChild(box);
         if (scope.indexOf('profile:') === 0 && typeof setting.revision === 'string') {
             // Copies the stored override (or its absence) of this profile to every other profile.
@@ -627,7 +629,8 @@
         toggle.setAttribute('data-fid', scope + '|' + field);
         toggle.setAttribute('aria-label', labelOf(setting.key));
         var caption = el('span', 'toggle-label', labelOf(setting.key));
-        caption.title = setting.description || setting.key;
+        caption.title = setting.key;
+        if (setting.description) { card.dataset.help = setting.description; }
         var inherit = el('button', 'inherit-button' + (current.present ? '' : ' inherited'), current.present ? 'Inherit' : 'Inherited');
         inherit.type = 'button';
         inherit.disabled = !canEdit || !current.present;
@@ -811,9 +814,26 @@
     function isLoading(what) { return view.status === 'loading' && view.what === what; }
     function isBroken(what) { return view.status === 'error' && view.what === what; }
 
+    // Dynamic settings are rebuilt on a read. Keep help on the shell and clear stale anchors.
+    var settingsTip = new window.ChimHelpTip(byId('settings-shell'), true);
+    var editorTip = new window.ChimHelpTip(byId('editor-modal'), true);
+    [settingsTip, editorTip].forEach(function (tip) {
+        ['mouseover', 'focusin'].forEach(function (eventName) {
+            tip.root.addEventListener(eventName, function (event) {
+                var field = event.target.closest('[data-help]');
+                if (field) { tip.show(field, field.dataset.help); } else { tip.hide(); }
+            });
+        });
+        ['mouseleave', 'focusout'].forEach(function (eventName) {
+            tip.root.addEventListener(eventName, function () { tip.hide(); });
+        });
+    });
+
     // Draws every part again from the last state and the kept edits, and keeps the keyboard where it
     // was when the same control still exists.
     function render() {
+        settingsTip.hide();
+        editorTip.hide();
         var focused = document.activeElement;
         var focusKey = focused && focused.getAttribute ? (focused.getAttribute('data-fid') || focused.id) : '';
         wrappers = {};
@@ -854,8 +874,8 @@
         if (page === 'mcm') {
             line.parentNode.classList.toggle('error', mcm.status === 'error');
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
-                : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Reload to try again.'
-                : 'The options of CHIM\'s Mod Configuration Menu page. Each change is saved to chim.ini as soon as you make it.';
+                : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
+                : 'Changes save automatically. Keys and Rechat apply immediately. Restart Skyrim for other changes.';
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
             return;
@@ -863,9 +883,9 @@
         var names = {globals: 'global settings', profiles: 'profiles', profile: 'profile', npcs: 'NPCs', npc: 'NPC'};
         line.parentNode.classList.toggle('error', view.status === 'error');
         line.textContent = view.status === 'loading' ? 'Loading ' + names[view.what] + '...'
-            : view.status === 'error' ? 'The CHIM server could not be read. Press Reload to try again.'
+            : view.status === 'error' ? 'The CHIM server could not be read. Press Refresh to try again.'
             : saving ? 'Saving...'
-            : canSave ? 'Showing what the CHIM server holds. Edits are saved only when you press Save.' : 'Showing what the CHIM server holds.';
+            : canSave ? 'Changes require Save.' : 'Read only.';
         byId('editor-reload').disabled = !!saving || view.status === 'loading';
         byId('save-notice').hidden = canSave;
     }
@@ -1141,7 +1161,7 @@
         var message = typeof result.message === 'string' && result.message ? ' ' + result.message : '';
         profileAct.pending = '';
         if (result.outcome !== 'done') {
-            var why = (result.outcome === 'conflict' ? 'It changed on the server meanwhile. Press Reload and try again.'
+            var why = (result.outcome === 'conflict' ? 'It changed on the server meanwhile. Press Refresh and try again.'
                 : OUTCOME_TEXT[result.outcome] || OUTCOME_TEXT.unknown) + message;
             if (op === 'presets') {
                 profileAct.presetsStatus = 'error';
@@ -1336,6 +1356,7 @@
     function renderEditor() {
         var backdrop = byId('editor-backdrop');
         backdrop.classList.toggle('hidden', !editorNpc);
+        byId('settings-shell').classList.toggle('direct-editor', direct && !!editorNpc);
         byId('settings-shell').setAttribute('aria-hidden', editorNpc ? 'true' : 'false');
         if (!editorNpc) { return; }
         var npc = store.npc && store.npc.id === editorNpc ? store.npc : null;
@@ -1354,9 +1375,9 @@
         });
         var loading = byId('editor-loading');
         loading.hidden = !busy;
-        loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Reload to try again.' : 'Loading NPC...';
+        loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Refresh to try again.' : 'Loading NPC...';
         byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
-        byId('editor-subtitle').textContent = npc ? 'NPC ' + npc.id + ' - ' + profileLabel(npc.profileId) : '';
+        byId('editor-subtitle').textContent = npc ? [npc.shown.race, profileLabel(npc.profileId)].filter(Boolean).join(' · ') : '';
         showPortrait(byId('editor-portrait'), npc);
         if (busy) {
             byId('save-button').disabled = true;
@@ -2649,7 +2670,8 @@
         var values = mcm.values;
         var box = el('div', 'field mcm-row');
         var caption = el('span', '', row.label);
-        caption.title = row.setting;
+        box.dataset.help = mcmHelp(row);
+        caption.setAttribute('aria-description', row.help);
         var line = el('div', 'mcm-control');
         var stored;
         var defaultValue;
@@ -2739,7 +2761,9 @@
         }
         box.appendChild(caption);
         box.appendChild(line);
-        box.appendChild(el('small', '', mcmHelp(row)));
+        if (row.setting === 'Voice.OpenMicKey') {
+            box.appendChild(el('small', '', 'Restart Skyrim after unbinding Open Mic.'));
+        }
         var rowNote = mcm.notes[row.setting];
         if (rowNote && rowNote.text) {
             box.appendChild(el('p', 'field-note' + (rowNote.kind ? ' ' + rowNote.kind : ''), rowNote.text));
@@ -2758,7 +2782,7 @@
             var box = el('div', 'field mcm-row');
             box.appendChild(el('span', '', item[0]));
             box.appendChild(el('strong', 'mcm-status-value', item[1]));
-            box.appendChild(el('small', '', item[2] + ' Checked when this tab was read; press Reload to check again.'));
+            box.dataset.help = item[2] + ' Press Refresh to check again.';
             section.appendChild(box);
         });
     }
@@ -2845,7 +2869,7 @@
     function mcmOutcomeNote(result) {
         var row = mcmRow(result.setting);
         if (result.outcome === 'not_sent') { return {text: 'Not changed: the window lost its game or its keyboard. Close any game menu and try again.', kind: 'error'}; }
-        if (result.outcome !== 'done') { return {text: 'The plugin did not accept this change. Press Reload and try again.', kind: 'error'}; }
+        if (result.outcome !== 'done') { return {text: 'The plugin did not accept this change. Press Refresh and try again.', kind: 'error'}; }
         var code = result.code;
         if (result.op === 'setKey') {
             if (code < 0) { return {text: 'chim.dll refused this key. Check chim.log.', kind: 'error'}; }
@@ -2949,7 +2973,7 @@
             tabs.appendChild(tab);
         });
         if (mcm.status !== 'ready' || !mcm.values) {
-            sections.appendChild(el('p', 'loading-row', mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Reload to try again.' : 'Loading the CHIM MCM settings...'));
+            sections.appendChild(el('p', 'loading-row', mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.' : 'Loading the CHIM MCM settings...'));
             return;
         }
         var shownGroup = MCM_PAGES.filter(function (group) { return group.id === mcm.group; })[0] || MCM_PAGES[0];

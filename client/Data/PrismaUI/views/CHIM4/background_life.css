@@ -22,7 +22,7 @@ body {
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 1180px;
+    width: clamp(1080px, var(--chim-roster-width, 1180px), 1500px);
     max-width: 92vw;
     height: 84vh;
     max-height: 940px;
@@ -637,3 +637,8 @@ button:disabled {
         max-height: 30vh;
     }
 }
+
+.bgl-name .list-portrait { width: 34px; height: 38px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 9px; }
+.bgl-name strong { display: inline; vertical-align: middle; }
+.bgl-roster .btn-action { padding: 5px 8px; min-height: 28px; }
+.bgl-state-badge { padding: 3px 7px; font-weight: 600; }

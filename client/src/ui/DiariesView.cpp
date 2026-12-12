@@ -3,6 +3,7 @@
 #include "ui/DiariesView.h"
 #include "core/Text.h"
 #include "net/ApiClient.h"
+#include "ui/BrowserView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 #ifndef UNICODE
@@ -158,7 +159,8 @@ namespace chim {
                             return;
                         }
                         diarists.insert(id);
-                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"entries", entries}, {"latest", Text::limit(latest, 80)}});
+                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"portrait", BrowserView::portraitUrl(item)},
+                            {"entries", entries}, {"latest", Text::limit(latest, 80)}});
                     }
                     sendState("ready", "diarists", list.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
                 });

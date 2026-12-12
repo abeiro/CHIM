@@ -1,9 +1,8 @@
 /*
  * CHIM 4 Interact chooser: a framed CHIM panel centred over a dimmed game, listing the actions native
  * code allows for the looked-at target. Colours and type come from the shared theme tokens, with the
- * default theme's values as fallbacks, so a theme pack restyles this page with the others. The kit art is
- * named here directly: the theme's image tokens are written relative to theme/, so they do not resolve
- * from this file. A pack can still replace it with #chim-interact rules in theme/override.css.
+ * default theme's values as fallbacks, so a theme pack restyles this page with the others. The theme stylesheet
+ * resolves pack artwork, with local kit art below as a fallback.
  * Focus is always visible, because the keyboard is the main way to choose.
  */
 

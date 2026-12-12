@@ -181,7 +181,7 @@
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
  * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
  * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
- * from the edge tabs, the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
+ * from the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
  * never sent. More holds Direct, Scene Note and Cancel reply. A chip set away from its default is lit.
  * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
  * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
@@ -390,18 +390,17 @@
     // The focused window; hidden while the game has the keyboard.
     var chat = document.getElementById('focus-chatbox-modal');
     var chatShell = document.getElementById('focus-chatbox-shell');
-    // Page version 31: where the conversation shows while the window is open, the two drawers with their
-    // openers, and the More menu of the action row.
+    // The open chat owns the conversation and both drawer toggles.
     var chatLogSlot = document.getElementById('chat-log-slot');
     var DRAWERS = {
         scene: {
             panel: document.getElementById('chat-scene-drawer'),
-            openers: [document.getElementById('chat-scene-toggle'), document.getElementById('chat-scene-edge')],
+            opener: document.getElementById('chat-scene-toggle'),
             storageKey: 'chim4_chat_drawer_scene'
         },
         advanced: {
             panel: document.getElementById('chat-advanced-drawer'),
-            openers: [document.getElementById('chat-advanced-toggle'), document.getElementById('chat-advanced-edge')],
+            opener: document.getElementById('chat-advanced-toggle'),
             storageKey: 'chim4_chat_drawer_advanced'
         }
     };
@@ -1072,6 +1071,9 @@
             groupFocusTarget(focusRid, focusIndex).focus();
         }
         var active = members > 0;
+        groupLabel.parentElement.hidden = !active && !groupPicking;
+        groupNote.hidden = !active && !groupPicking;
+        groupStart.title = choices.length ? 'Choose nearby NPCs' : GROUP_EMPTY;
         groupStart.hidden = active || groupPicking;
         groupStart.disabled = choices.length === 0;
         groupAdd.hidden = !active;
@@ -1764,6 +1766,10 @@
             'The server has not said whether ' + place + ' has a stored visual description.';
         soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
         soulgazeStatusText.textContent = status;
+        var contextLabel = document.getElementById('visual-context');
+        var descriptions = {stored: 'Stored', missing: 'None'};
+        contextLabel.textContent = 'Visual context · ' + (descriptions[visualContextState] || 'Unknown');
+        contextLabel.title = status;
         soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Visual Description' : 'Capture Visual Description';
         var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
@@ -2097,15 +2103,9 @@
         var drawer = DRAWERS[name];
         var active = document.activeElement;
         drawer.panel.hidden = !open;
-        drawer.openers.forEach(function (opener) {
-            opener.setAttribute('aria-expanded', open ? 'true' : 'false');
-        });
-        // The edge tab hides while its drawer is open, and a closed drawer holds no focus: focus that would be lost
-        // moves to the drawer's close arrow, or back to the title bar button.
-        if (open && active === drawer.openers[1]) {
-            drawer.panel.querySelector('.chat-drawer-close').focus();
-        } else if (!open && active && drawer.panel.contains(active)) {
-            drawer.openers[0].focus();
+        drawer.opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open && active && drawer.panel.contains(active)) {
+            drawer.opener.focus();
         }
         try {
             window.localStorage.setItem(drawer.storageKey, open ? '1' : '0');
@@ -2836,6 +2836,7 @@
     function showTargets(targets) {
         targetList.textContent = '';
         var anyChosen = targets.some(function (target) { return target.chosen; });
+        document.getElementById('chat-target-rail-row').hidden = anyChosen;
         var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
             return {rid: target.rid, name: target.name, note: Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
         }));
@@ -3632,20 +3633,17 @@
         showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
     };
 
-    // Page version 31: the drawers open from their edge tabs, title bar buttons, close arrows, Ctrl+[ and Ctrl+],
-    // and start as they were last left. More opens its menu; a choice in it closes the menu.
+    // The title bar and keyboard shortcuts share the remembered drawer state.
     Object.keys(DRAWERS).forEach(function (name) {
-        DRAWERS[name].openers.forEach(function (opener) {
-            opener.addEventListener('click', function () {
-                setDrawerOpen(name, DRAWERS[name].panel.hidden);
-            });
+        DRAWERS[name].opener.addEventListener('click', function () {
+            setDrawerOpen(name, DRAWERS[name].panel.hidden);
         });
         setDrawerOpen(name, drawerWasOpen(name));
     });
     Array.prototype.slice.call(document.querySelectorAll('.chat-drawer-close')).forEach(function (button) {
         button.addEventListener('click', function () {
             setDrawerOpen(button.dataset.drawer, false);
-            DRAWERS[button.dataset.drawer].openers[0].focus();
+            DRAWERS[button.dataset.drawer].opener.focus();
         });
     });
     document.addEventListener('keydown', function (event) {

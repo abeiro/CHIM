@@ -254,7 +254,7 @@ body {
 
 .tools-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -723,3 +723,29 @@ body.utilities-place .layout-card:not(#place-card),
 body:not(.utilities-place) #place-card {
     display: none;
 }
+
+/* One action column keeps Start and Stop at the same position as progress changes. */
+#utilities-modal { width: min(clamp(690px, var(--chim-tools-width, 870px), 1100px), 94vw); }
+body:not(.utilities-place) #tools-list .layout-card:not(#place-card) {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
+    align-items: center;
+    gap: 14px;
+}
+body:not(.utilities-place) #tools-list .setting-btn { grid-area: 1 / 3; }
+body:not(.utilities-place) #tools-list .tool-readback { display: contents; }
+body:not(.utilities-place) #tools-list .tool-status { grid-area: 1 / 2; min-height: 0; margin: 0; }
+body:not(.utilities-place) #tools-list .tool-readback-head, body:not(.utilities-place) #tools-list .tool-progress,
+body:not(.utilities-place) #tools-list .running .setting-btn, body:not(.utilities-place) #tools-list .layout-label { display: none; }
+#tools-list .tool-counts { grid-column: 1 / -1; }
+#tools-list .tool-counts:empty { display: none; }
+body:not(.utilities-place) #tools-list .running .tool-progress { display: block; grid-area: 2 / 1 / 3 / 4; }
+body:not(.utilities-place) #tools-list .running .tool-readback-head { display: flex; grid-area: 1 / 3; }
+body:not(.utilities-place) #tools-list .layout-reset-btn { width: 100%; }
+body:not(.utilities-place) #tools-list .quest-stop-row { margin-top: 12px; }
+@media (max-width: 630px) {
+    body:not(.utilities-place) #tools-list .layout-card:not(#place-card) { grid-template-columns: 1fr auto; gap: 6px; }
+    body:not(.utilities-place) #tools-list .tool-status { grid-area: 2 / 1 / 3 / 4; }
+    body:not(.utilities-place) #tools-list .running .tool-progress { grid-area: 3 / 1 / 4 / 4; }
+}
+body.utilities-place #place-card-title { display: none; }
