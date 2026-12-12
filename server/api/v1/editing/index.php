@@ -195,6 +195,27 @@ try {
         return;
     }
 
+    if ($editEntity === 'quickstart') {
+        require_once __DIR__ . '/quickstart.php';
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['POST']);
+        if (!LocalAccess::allows($_SERVER) || !SameOriginRequest::check($_SERVER, 'quickstart')) {
+            sendJsonResponse(403, ['error' => 'Open Quickstart on the local CHIM server.']);
+            return;
+        }
+        if ($editKey !== [] || $_GET !== []) {
+            throw EditError::invalid('Unknown Quickstart option.');
+        }
+        try {
+            sendJsonResponse(200, Quickstart::run($editor, readEditBody(8192)));
+        } catch (EditError $error) {
+            throw $error;
+        } catch (Throwable) {
+            // Provider, database and key errors may contain private values.
+            sendJsonResponse(502, ['error' => 'Setup failed. Check the selected services and API key.']);
+        }
+        return;
+    }
     // The Soulgaze gallery and NPC portraits (Roleplay › Soulgaze); the leaf checks access and origin itself.
     if ($editEntity === 'gallery') {
         require_once __DIR__ . '/gallery.php';

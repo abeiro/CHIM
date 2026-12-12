@@ -5,6 +5,8 @@
  */
 declare(strict_types=1);
 
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\ConfigSetting;
 use Chim\Lib\DashboardGlobalKeys;
 use Chim\Managers\PluginManager\Api\PluginWebRequest;
 use Chim\Managers\PluginManager\PluginHost;
@@ -408,6 +410,19 @@ $render = static function (
     $onConfiguration = $path === $uiBasePath . '/configuration';
     $onRoot = in_array($path, [$uiBasePath, $uiBasePath . '/'], true);
 
+    // Only the bare dashboard entry opens setup. Explicit Home and deep links always stay reachable.
+    if ($onRoot && $query === [] && \Chim\Lib\LocalAccess::allows($request->getServerParams())) {
+        try {
+            Database::boot();
+            if (ConfigSetting::isStored('internal.quickstart.pending')) {
+                return $response->withStatus(302)
+                    ->withHeader('Location', $uiBasePath . '/?section=home&quickstart=1')
+                    ->withHeader('Cache-Control', 'no-store');
+            }
+        } catch (Throwable) {
+            // Home can still display diagnostics while the database is unavailable or being installed.
+        }
+    }
     // Choose the page. Every other route, including an unknown section or tab, falls back to the existing editor, and
     // its hub section is Configuration.
     $page = $editorPage;
@@ -418,7 +433,9 @@ $render = static function (
         $page = $sectionPages['home'];
         $currentSection = 'home';
     } elseif ($onRoot && is_string($section) && isset($sectionPages[$section])) {
-        $page = $sectionPages[$section];
+        $page = $section === 'home' && ($query['quickstart'] ?? null) === '1'
+            ? ['template' => 'quickstart.twig', 'no_store' => true]
+            : $sectionPages[$section];
         $currentSection = $section;
     }
     $template = $page['template'];

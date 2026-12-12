@@ -98,10 +98,11 @@ final class Version20261029110000 extends AbstractMigration
             . 'ORDER BY id LIMIT 1 ON CONFLICT (config_key) DO NOTHING'
         );
 
-        // Pause Background Life without setting a task override. Player TTS stays off.
-        // Speech input is chosen later, after core_stt_connector exists. Rechat stays the built-in game choice. MiniMe stays off.
+        // Only new installs get the pending flag. Upgrades have already run this seed.
+        // Speech input is chosen later, after core_stt_connector exists.
         $this->addSql(
             'INSERT INTO public.core_config_setting (config_key, config_value) VALUES '
+            . "('internal.quickstart.pending', 'true'::jsonb), "
             . "('dialogue.connector.global_only', 'true'::jsonb), "
             . "('bgl.llm_enabled', 'false'::jsonb) "
             . 'ON CONFLICT (config_key) DO NOTHING'
@@ -113,6 +114,7 @@ final class Version20261029110000 extends AbstractMigration
      */
     public function down(Schema $schema): void
     {
+        $this->addSql("DELETE FROM public.core_config_setting WHERE config_key = 'internal.quickstart.pending'");
         foreach ([
             'dialogue.connector.standard' => ['deepseek/deepseek-v4-flash', self::OPENROUTER],
             'dialogue.connector.fast' => ['google/gemini-3.1-flash-lite', self::OPENROUTER],
