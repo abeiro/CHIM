@@ -1900,12 +1900,13 @@ final class ConfigManager
             'description' => "Most memories the search for the player's line adds to a prompt.",
         ],
         self::MINIME_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Uses MiniMe for embeddings and action triggers.',
         ],
         self::MINIME_URL => [
-            'type' => 'url', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Base address of MiniMe, such as http://127.0.0.1:8000.',
+            // MiniMe v2 (memory and action triggers, embeddings) on its local port; tests/memory-eval.php recalls best with it on.
+            'type' => 'url', 'default' => 'http://127.0.0.1:8092', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Base address of MiniMe v2, such as http://127.0.0.1:8092.',
         ],
         self::MINIME_ACTION_TRIGGER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,

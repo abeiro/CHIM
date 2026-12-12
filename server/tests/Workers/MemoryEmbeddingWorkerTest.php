@@ -160,6 +160,8 @@ final class MemoryEmbeddingWorkerTest extends TestCase
      */
     public function testIdleWithoutMiniMe(): void
     {
+        // MiniMe is on by default; this worker run has it switched off.
+        (new ConfigManager())->set(ConfigManager::MINIME_ENABLED, false);
         $this->database->connection->executeStatement(
             "INSERT INTO core_config_setting (config_key, config_value, updated_at) VALUES ('memory.embedding.enabled', 'true'::jsonb, NOW())"
         );

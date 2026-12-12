@@ -651,8 +651,8 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `minime.enabled` | boolean | `false` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
-| `minime.url` | URL | `''` | Base address of MiniMe, such as `http://127.0.0.1:8000`; http or https, trailing `/` removed. |
+| `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
+| `minime.url` | URL | `http://127.0.0.1:8092` | Base address of MiniMe v2; http or https, trailing `/` removed. On by default because memory recall is best with its vectors (`tests/memory-eval.php`); without a MiniMe at the address each call fails at once and the line uses full-text search. |
 | `minime.action_trigger` | boolean | `true` | With MiniMe on, a `NO_TRIGGER` answer from `/action-trigger` leaves the line without actions. Off, the action answer is dropped and actions are always offered; MiniMe still drives memories and embeddings. |
 | `memory.recall.enabled` | boolean | `true` | Recalls long-term memories into the prompt and keeps the one recalled after a reply. Off adds no recalled memories. |
 | `memory.recall.limit` | integer 1 to 20 | `3` | Most memories the search for the player's line adds to a prompt. |
