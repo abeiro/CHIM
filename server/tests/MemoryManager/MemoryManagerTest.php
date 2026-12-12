@@ -163,9 +163,9 @@ final class MemoryManagerTest extends TestCase
     }
 
     /**
-     * When the player asks to remember, a weak but best hybrid match passes from the trigger floor; otherwise it needs the threshold.
+     * A remember answer does not lower the cutoff: a weak match stays out either way.
      */
-    public function testTriggerTrustsTheOrderAboveTheFloor(): void
+    public function testTriggerDoesNotLowerTheCutoff(): void
     {
         $this->embedAll();
         $memories = new MemoryManager(null, false);
@@ -177,7 +177,7 @@ final class MemoryManagerTest extends TestCase
         $asked = $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', new DialogueIntent(true, null, $embedding)));
         $unsure = $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', new DialogueIntent(null, null, $embedding)));
 
-        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $asked);
+        $this->assertSame([], $asked);
         $this->assertSame([], $unsure);
     }
 
@@ -212,16 +212,19 @@ final class MemoryManagerTest extends TestCase
     }
 
     /**
-     * When MiniMe says the line needs no memory, none is searched.
+     * MiniMe saying a line needs no memory does not stop the search.
      */
-    public function testNoTriggerSkipsTheSearch(): void
+    public function testNoTriggerStillSearches(): void
     {
         $this->embedAll();
         $memories = new MemoryManager(new FakeMiniMe(memoryTrigger: false));
         $intent = $memories->intentFor('Remember the dragon at the watchtower?');
 
-        $this->assertFalse($intent->searchesMemories());
-        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Remember the dragon at the watchtower?', $intent)));
+        $this->assertTrue($intent->searchesMemories());
+        $this->assertSame(
+            [['text' => self::DRAGON, 'gamets' => 1000]],
+            $memories->memoriesFor($this->lydia, 5000, $this->query('Remember the dragon at the watchtower?', $intent))
+        );
     }
 
     /**
@@ -236,7 +239,7 @@ final class MemoryManagerTest extends TestCase
         $intent = $memories->intentFor('take a seat meanwhile');
 
         $this->assertFalse($intent->offersActions(), 'NO_TRIGGER is kept.');
-        $this->assertFalse($intent->searchesMemories(), 'The memory trigger still applies.');
+        $this->assertTrue($intent->searchesMemories(), "MiniMe's memory answer is not used.");
         $this->assertNotNull($intent->embedding, 'The embedding is kept.');
         $this->assertSame(['take a seat meanwhile'], $miniMe->embedded);
 
@@ -257,7 +260,7 @@ final class MemoryManagerTest extends TestCase
         (new ConfigManager())->set(ConfigManager::MINIME_ACTION_TRIGGER, false);
         $unfiltered = (new MemoryManager(new FakeMiniMe(memoryTrigger: false, actionTrigger: false)))->intentFor('take a seat meanwhile');
         $this->assertTrue($unfiltered->offersActions());
-        $this->assertFalse($unfiltered->searchesMemories());
+        $this->assertTrue($unfiltered->searchesMemories());
         $this->assertNotNull($unfiltered->embedding);
     }
 
@@ -436,7 +439,7 @@ final class MemoryManagerTest extends TestCase
 
     /**
      * An older memory needs a stronger match: its threshold rises by Fibonacci game-day tiers, slower when it
-     * mattered more, and not at all when the player asks to remember.
+     * mattered more.
      */
     public function testOlderMemoriesNeedAStrongerMatch(): void
     {
@@ -450,14 +453,11 @@ final class MemoryManagerTest extends TestCase
 
         $old = $this->database->addMemory(self::NOW - 60 * self::DAY, self::STRONG, [$this->lydia], null, '', ['importance' => 0.5]);
         $memories = new MemoryManager(null, false);
-        $search = fn (bool $triggered): array => array_column($memories->scoreCandidates(
-            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, self::TROLL_LINE, null, triggered: $triggered,
-            scene: $this->scene(self::TROLL_LINE)
+        $scored = array_column($memories->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, self::TROLL_LINE, null, scene: $this->scene(self::TROLL_LINE)
         ), null, 'id')[$old];
 
-        $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $search(false)['threshold'], 0.0000001);
-        $this->assertSame(MemoryManager::FTS_THRESHOLD, $search(true)['threshold']);
-        $this->assertSame(0.0, $search(true)['age_penalty']);
+        $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $scored['threshold'], 0.0000001);
     }
 
     /**

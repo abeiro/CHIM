@@ -8,8 +8,10 @@
  * 2. the memory recalled after the NPC's previous reply: only the latest
  *    memory.recall event of that NPC, never a pile of them, so a wrong recall
  *    cannot keep feeding itself (poisoning);
- * 3. memories found now for the player's line, when MiniMe says the line
- *    needs one, or on every line when MiniMe is off or did not answer.
+ * 3. memories found now for the player's line, on every line the player
+ *    speaks. MiniMe's memory answer is not used: on tests/memory-eval.php it
+ *    said a line needed no memory for 16 of 39 questions that had one, and
+ *    lowering the cutoff when it said yes let unrelated memories in.
  *
  * A search ranks the memories the NPC remembers by a score from 0 to 1:
  * 0.7 x vector similarity + 0.3 x full-text rank when both the line and the
@@ -70,16 +72,12 @@ final class MemoryManager implements MemoryManagerInterface
     private const MAX_QUERY_WORDS = 32;
     // Words this long or longer also match longer forms ("farm" finds "farms" and "farmer").
     private const PREFIX_MIN_LENGTH = 4;
-    // When the player asks to remember, a memory must score at least this share of the best one.
-    public const TRIGGER_MARGIN = 0.6;
     // Lowest hybrid score before the LLM call, and the stricter one after the reply.
     // tests/memory-eval.php chose 0.45 with AGE_TIER_STEP 0.01: more answers than 0.55 without age, and no more noise.
     public const HYBRID_THRESHOLD = 0.45;
     public const POST_HYBRID_THRESHOLD = 0.65;
     // Lowest full-text rank when the memory or the line has no embedding.
     public const FTS_THRESHOLD = 0.55;
-    // Lowest hybrid score when MiniMe says the player asks to remember.
-    public const TRIGGER_FLOOR = 0.25;
     // Game days for the recency bonus to halve before importance stretches it.
     public const RECENCY_HALF_LIFE_DAYS = 30;
     // Ages in game days, Fibonacci numbers; each one a memory's age has passed raises its cutoff by AGE_TIER_STEP.
@@ -141,6 +139,9 @@ final class MemoryManager implements MemoryManagerInterface
     /**
      * Asks MiniMe about the player's line; without MiniMe the intent has no answers, which keeps the plain behaviour.
      *
+     * MiniMe's memory answer is dropped, so every line searches memories at
+     * the usual cutoffs (see the class comment); its embedding is kept for
+     * that search.
      * MiniMe's action answer is kept while MiniMe is on and minime.action_trigger is on (the default).
      * With that switch off the action answer is dropped, so actions are offered. No answer still offers actions.
      * An empty line and a disabled MiniMe make no call.
@@ -156,10 +157,10 @@ final class MemoryManager implements MemoryManagerInterface
             $intent = $miniMe->analyze($playerText);
             if ($intent->actionTrigger !== null
                 && (new ConfigManager())->get(ConfigManager::MINIME_ACTION_TRIGGER) === false) {
-                return new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
+                return new DialogueIntent(null, null, $intent->embedding);
             }
 
-            return $intent;
+            return new DialogueIntent(null, $intent->actionTrigger, $intent->embedding);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
             return new DialogueIntent();
@@ -203,7 +204,6 @@ final class MemoryManager implements MemoryManagerInterface
                     $recall->intent->embedding,
                     self::HYBRID_THRESHOLD,
                     array_column($found, 'id'),
-                    $recall->intent->memoryTrigger === true,
                     $recall
                 );
                 $found = [...$found, ...array_slice($fresh, 0, ConfigManager::getMemoryRecallLimit())];
@@ -282,7 +282,6 @@ final class MemoryManager implements MemoryManagerInterface
                 $embedding,
                 self::POST_HYBRID_THRESHOLD,
                 $this->lastPromptMemoryIds,
-                false,
                 $this->afterReplyScene($playthroughId, $replyMood)
             )[0] ?? null;
             if ($best === null) {
@@ -448,15 +447,12 @@ final class MemoryManager implements MemoryManagerInterface
      * or a vector stored under another model name) gets its full-text rank,
      * compared with FTS_THRESHOLD. The other vector is not compared.
      *
-     * When MiniMe said the player asks to remember ($triggered), the order is
-     * trusted more than the score: a hybrid score passes from TRIGGER_FLOOR
-     * if it is within TRIGGER_MARGIN of the best one, never needing more than
-     * the usual threshold. The NPC's and the player's names are left out of
-     * the full-text query, because nearly all of the NPC's memories contain them.
+     * The NPC's and the player's names are left out of the full-text query,
+     * because nearly all of the NPC's memories contain them.
      *
      * Every threshold rises with the memory's age (agePenalty()), counted from
      * the scene's game time, or $newestGamets without a scene, up to
-     * MAX_THRESHOLD. When the player asks to remember, age raises nothing.
+     * MAX_THRESHOLD.
      * At the threshold before the reply, a clear best match passes even
      * below it (acceptClearBest()).
      *
@@ -479,7 +475,6 @@ final class MemoryManager implements MemoryManagerInterface
         ?array $embedding,
         float $hybridThreshold = self::HYBRID_THRESHOLD,
         array $excludeIds = [],
-        bool $triggered = false,
         ?MemoryRecallQuery $scene = null
     ): array {
         $dimensions = Memory::EMBEDDING_DIMENSIONS;
@@ -499,8 +494,8 @@ final class MemoryManager implements MemoryManagerInterface
         $textThreshold = self::FTS_THRESHOLD;
         $now = $scene?->gamets ?? $newestGamets;
 
-        $scored = array_map(static function (array $candidate) use ($hybridThreshold, $textThreshold, $now, $triggered): array {
-            $agePenalty = $triggered ? 0.0 : self::agePenalty($now - $candidate['gamets'], $candidate['importance']);
+        $scored = array_map(static function (array $candidate) use ($hybridThreshold, $textThreshold, $now): array {
+            $agePenalty = self::agePenalty($now - $candidate['gamets'], $candidate['importance']);
             $scored = $candidate + ['age_penalty' => $agePenalty] + ($candidate['similarity'] === null
                 ? ['score' => $candidate['text_rank'], 'threshold' => min(self::MAX_THRESHOLD, $textThreshold + $agePenalty)]
                 : [
@@ -510,9 +505,7 @@ final class MemoryManager implements MemoryManagerInterface
 
             return $scored + ['passes' => $scored['score'] >= $scored['threshold']];
         }, $candidates);
-        if ($triggered) {
-            $scored = self::relaxForTrigger($scored, $hybridThreshold);
-        } elseif ($hybridThreshold === self::HYBRID_THRESHOLD) {
+        if ($hybridThreshold === self::HYBRID_THRESHOLD) {
             $scored = self::acceptClearBest($scored);
         }
         $scored = self::withRank($scored, $scene, $characterId);
@@ -642,31 +635,6 @@ final class MemoryManager implements MemoryManagerInterface
     }
 
     /**
-     * Lowers the hybrid threshold to the trigger floor, or to TRIGGER_MARGIN of the best hybrid score if that is higher.
-     *
-     * Full-text-only candidates keep their own threshold: their rank is on
-     * another scale, and a single shared word would otherwise pass.
-     *
-     * @param array<int, array<string, mixed>> $scored
-     * @return array<int, array<string, mixed>>
-     */
-    private static function relaxForTrigger(array $scored, float $hybridThreshold): array
-    {
-        $hybridScores = array_column(array_filter($scored, static fn (array $memory): bool => $memory['similarity'] !== null), 'score');
-        if ($hybridScores === []) {
-            return $scored;
-        }
-        $threshold = min(
-            $hybridThreshold,
-            max(self::TRIGGER_FLOOR, self::TRIGGER_MARGIN * max($hybridScores))
-        );
-
-        return array_map(static fn (array $memory): array => $memory['similarity'] === null
-            ? $memory
-            : ['threshold' => $threshold, 'passes' => $memory['score'] >= $threshold] + $memory, $scored);
-    }
-
-    /**
      * Returns the names every memory of this NPC tends to contain: its own and the player's.
      *
      * @return array<int, string>
@@ -692,11 +660,10 @@ final class MemoryManager implements MemoryManagerInterface
         ?array $embedding,
         float $hybridThreshold,
         array $excludeIds,
-        bool $triggered = false,
         ?MemoryRecallQuery $scene = null
     ): array {
         $scored = $this->scoreCandidates(
-            $playthroughId, $characterId, $newestGamets, $text, $embedding, $hybridThreshold, $excludeIds, $triggered, $scene
+            $playthroughId, $characterId, $newestGamets, $text, $embedding, $hybridThreshold, $excludeIds, $scene
         );
         self::logScores($characterId, $text, $scored);
 

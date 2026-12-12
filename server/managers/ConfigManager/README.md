@@ -668,8 +668,8 @@ the actions section empty, and no answer still offers actions. The dialogue
 route still authorizes which actions a line may offer. MiniMe is not called
 while it is off.
 
-The hybrid cutoffs (0.55 before the reply, 0.65 after it), the explicit-recall
-floor (0.25), the full-text cutoff (0.55), the bonus weights (recency 0.10,
+The hybrid cutoffs (0.45 before the reply, 0.65 after it, both raised with a
+memory's age), the full-text cutoff (0.55), the bonus weights (recency 0.10,
 people 0.10, place 0.05 with half credit for the same hold, mood 0.05,
 importance 0.10) and the 30-game-day recency half-life are fixed in
 `MemoryManager`. Recalled memories always say when they happened. History

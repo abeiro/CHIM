@@ -138,8 +138,6 @@ foreach ($client?->lastDurationsMs() ?? [] as $endpoint => $milliseconds) {
 }
 $afterReply = isset($options['after-reply']);
 $hybridThreshold = $afterReply ? MemoryManager::POST_HYBRID_THRESHOLD : MemoryManager::HYBRID_THRESHOLD;
-// Like the dialogue: only the search before the LLM call trusts the order when the player asks to remember.
-$triggered = !$afterReply && $intent->memoryTrigger === true;
 
 $names = [$npc->getCanonicalName(), PlayerName::configured()];
 echo "Terms: {$terms}\n";
@@ -147,8 +145,6 @@ echo 'Full-text query: ' . (MemoryManager::textQuery($terms, $names) ?: '(no mea
     . '  (left out: ' . implode(', ', array_filter($names)) . ")\n";
 echo 'MiniMe: ' . ($noMiniMe ? 'left out' : (ConfigManager::getMiniMeUrl() ?? 'off')
     . ' (budget ' . ($client?->budgetMs() ?? MiniMeClient::DIALOGUE_BUDGET_MS) . ' ms per line)') . "\n";
-echo '  memory trigger: ' . triggerLabel($intent->memoryTrigger)
-    . ($intent->searchesMemories() ? '' : '  (a dialogue line would not search memories)') . "\n";
 echo '  action trigger: ' . triggerLabel($intent->actionTrigger) . "\n";
 echo '  embedding: ' . ($intent->embedding === null ? 'none, so full-text rank only' : count($intent->embedding) . ' numbers') . "\n";
 printf(
@@ -158,13 +154,7 @@ printf(
     MemoryManager::FTS_THRESHOLD,
     ConfigManager::getMemoryRecallLimit()
 );
-echo $triggered
-    ? sprintf(
-        "Mode: TRIGGER, so a hybrid score passes from %.2f if it is within %d%% of the best (never above the threshold).\n\n",
-        MemoryManager::TRIGGER_FLOOR,
-        (int) round(100 * MemoryManager::TRIGGER_MARGIN)
-    )
-    : "Mode: threshold.\n\n";
+echo "\n";
 
 $newestGamets = isset($options['at']) ? (int) $options['at'] : PHP_INT_MAX;
 // The scene the candidates are ordered for, as the dialogue request would give it.
@@ -200,7 +190,6 @@ $scored = timed($timings, 'search and scoring (SQL)', static fn (): array => $ma
     $intent->embedding,
     $hybridThreshold,
     [],
-    $triggered,
     $scene
 ));
 if ($scored === []) {

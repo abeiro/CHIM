@@ -45,9 +45,11 @@ All of it runs after the DLL already has its HTTP answer.
    A call that fails, times out or answers `INVALID` counts as no answer.
    MiniMe is not called while it is off. An embedding must match the bundled
    model’s 384-value format.
-2. The prompt is built. If `/memory-trigger` said `NO_TRIGGER`, no memory is
-   searched; otherwise (including no answer, or MiniMe off) the NPC's memories
-   are searched. If `/action-trigger` said `NO_TRIGGER`, the actions section
+2. The prompt is built. The NPC's memories are searched on every line the
+   player speaks: the `/memory-trigger` answer is not used, because on
+   `tests/memory-eval.php` it said `NO_TRIGGER` for 16 of 39 lines that needed
+   a memory, and lowering the cutoff on `TRIGGER` let unrelated memories in.
+   If `/action-trigger` said `NO_TRIGGER`, the actions section
    stays empty. No answer still offers actions. The dialogue route still
    authorizes which actions a line may offer.
    Without an embedding the search uses full-text ranking.
@@ -100,12 +102,6 @@ The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
 they answered 23 of 39 questions instead of 21, with the same share of
 unrelated memories; the clear best match (floor 0.30, margin 0.08) raised that
 to 29, with no wrong memory and fewer unrelated ones.
-
-When MiniMe's `/memory-trigger` says `TRIGGER` (the player asks the NPC to
-remember), the search before the LLM call trusts the order more than the
-score: a hybrid score passes from 0.25 if it is at least 60% of the best
-hybrid score, and never needs more than 0.45. Full-text-only candidates keep
-0.55. Age raises no cutoff then: the player is reaching back on purpose.
 
 These cutoffs are fixed. Rows still stored under the old
 `memory.recall.threshold`, `memory.recall.post_threshold`,
