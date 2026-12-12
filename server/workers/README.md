@@ -235,14 +235,28 @@ the Memories page or counted as an individual-memory window, and the next
 window still gets the newest summarized window as its previous memory. Quest
 lines of such a window are still stored as their own memory.
 
-Each closed window with dialogue is sent, with the previous summarized window's memories as reference,
-to the positive connector ID stored in `memory.summary.llm_connector_id`.
-An unset or zero ID leaves the run idle, even with a default background
-model. The summary connector answers 1 to 12
-episodes as JSON. They are stored together as `source_type = context`,
-`source_key = <first event id>-<last event id>`, with the characters present
-or in the party as `character_ids`. Windows are stored in order, so the whole
+Every memory belongs to one NPC. The NPCs of a closed window are grouped by
+the exact events each could see or hear, by the same rule as the individual
+bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
+locations and other switched types by presence or party, time skips for
+everyone). Each group that heard something said is sent once, with only its
+own events and the previous window's memories that every member remembers,
+to the memory summary connector: a saved `memory.summary.llm_connector_id`
+row, else the large background model (`ConfigManager::memorySummaryConnectorId()`).
+At most 6 groups are sent per window, the ones that saw the most first; NPCs
+past that get no memory of the window. A saved zero, or no row and no large
+background model, leaves the run idle. The summary connector answers
+1 to 12 episodes as JSON. Every member of the group gets its own copy of each
+episode, stored as `source_type = context`,
+`source_key = <first event id>-<last event id>`, with the member as
+`owner_character_id` and the group as `character_ids`, so only that member
+recalls it. An NPC that arrived late is in a different group and never owns
+what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
+
+Context memories stored before memories had one owner list everyone who was
+in the window. The migration `Version20261226090000` keeps in their
+`character_ids` only the NPCs present at every spoken line of the window.
 
 `memory.summary.enabled` (default true) switches new summaries off when it is
 stored as `false`; a missing row counts as on. It is read fresh, with no lock,
@@ -314,7 +328,8 @@ memories (`managers/MemoryManager/README.md`).
 
 Gives each long-term memory the installed MiniMe embedding that memory search
 uses (`managers/MemoryManager/README.md`): 384 numbers stored as
-`minime-384`. A memory is pending while both vector columns are empty and
+`minime-384`, made from the memory's text and, when it has any, a `Tags:`
+line with its tags. A text or tag edit meanwhile stores nothing. A memory is pending while both vector columns are empty and
 `embedding_model` is either empty or already `minime-384`. A row named for another model, including a vector in
 `embedding_768`, is not embedded again and is not searched as `minime-384`.
 Saved `memory.embedding.dimensions` and `memory.embedding.enabled` rows are

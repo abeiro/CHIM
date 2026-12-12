@@ -142,9 +142,10 @@ final class MemoryEmbeddingWorker implements WorkerInterface
      *
      * The queue spans every playthrough, as before. Right before each embed
      * the raw timeline control values and the memory's own row (ID,
-     * playthrough, text) are captured in one short transaction; the vector is
+     * playthrough, text, tags) are captured in one short transaction; the
+     * vector, made from the text and its tags (Memory::embeddingInput()), is
      * stored only while those control values hold and the exact row still
-     * has that text and no other model's vector, so a load, a deletion, an
+     * has that text and those tags and no other model's vector, so a load, a deletion, an
      * edit or a foreign vector meanwhile stores nothing and never recreates
      * a row; such a stale memory is counted as skipped, not done, and the
      * run stops. A memory gone before its capture is skipped without calling
@@ -165,7 +166,7 @@ final class MemoryEmbeddingWorker implements WorkerInterface
             if ($work === null) {
                 continue;
             }
-            $embedding = $miniMe->embed($work['text']);
+            $embedding = $miniMe->embed(Memory::embeddingInput($work['text'], $work['tags']));
             if ($embedding === null || count($embedding) !== Memory::EMBEDDING_DIMENSIONS) {
                 $error = 'MiniMe returned no embedding of ' . Memory::EMBEDDING_DIMENSIONS . ' dimensions';
                 $recorded = Playthrough::withCurrentWorkerCapture(

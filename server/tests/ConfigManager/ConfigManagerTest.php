@@ -376,13 +376,13 @@ final class ConfigManagerTest extends TestCase
         $manager->set(ConfigManager::PLAYER_TTS, 'true');
     }
 
-    public function testMiniMeIsOffUntilEnabledWithAUrl(): void
+    public function testMiniMeIsOnByDefaultAndOffWithoutAUrl(): void
     {
         $manager = new ConfigManager();
 
-        self::assertNull(ConfigManager::getMiniMeUrl());
-        $manager->set(ConfigManager::MINIME_ENABLED, true);
-        self::assertNull(ConfigManager::getMiniMeUrl(), 'Enabled without a URL is still off.');
+        self::assertSame('http://127.0.0.1:8092', ConfigManager::getMiniMeUrl(), 'MiniMe v2 is on by default at its local port.');
+        $manager->set(ConfigManager::MINIME_URL, '');
+        self::assertNull(ConfigManager::getMiniMeUrl(), 'Enabled without a URL is off.');
         self::assertSame('http://127.0.0.1:8000', $manager->set(ConfigManager::MINIME_URL, ' http://127.0.0.1:8000/ '));
         self::assertSame('http://127.0.0.1:8000', ConfigManager::getMiniMeUrl());
         $manager->set(ConfigManager::MINIME_ENABLED, false);
@@ -535,7 +535,9 @@ final class ConfigManagerTest extends TestCase
         ]));
         self::assertContains(ConfigManager::MINIME_ENABLED, $definitions);
         self::assertContains(ConfigManager::MINIME_URL, $definitions);
-        self::assertFalse($manager->get(ConfigManager::MINIME_ENABLED));
+        // MiniMe v2 is on by default at its local port.
+        self::assertTrue($manager->get(ConfigManager::MINIME_ENABLED));
+        self::assertSame('http://127.0.0.1:8092', $manager->get(ConfigManager::MINIME_URL));
     }
 
     public function testUnknownKeyIsRejected(): void

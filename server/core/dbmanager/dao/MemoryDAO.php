@@ -126,12 +126,14 @@ final class MemoryDAO
      * of every event's raw stored values (type, times, status, location,
      * payload, characters present, party), or null when an event is gone or
      * belongs elsewhere; the characters' names as stored (null when missing);
-     * where the last stored window ends; and that window's episodes, used as
-     * the previous memory. commitContextWork() compares all of them again.
+     * where the last stored window ends; and that window's episodes, each with
+     * who remembers it, used as the previous memory. commitContextWork()
+     * compares all of them again.
      *
      * @param array<int, int> $eventIds
      * @param array<int, int> $characterIds Characters whose names the summary's prompt uses.
-     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array, previous: array<int, string>}
+     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array,
+     *     previous: list<array{text: string, owner: ?int, characters: list<int>}>}
      */
     public static function captureContextWork(string $playthroughId, array $eventIds, array $characterIds): array
     {
@@ -169,7 +171,8 @@ final class MemoryDAO
             : ['gamets' => (int) $endRow['gamets'], 'gametm' => (int) $endRow['gametm'], 'event_id' => (int) $endRow['source_id_to']];
         // The previous memory is the newest window that was summarized, so a skipped window does not lose the reference.
         $previousRows = $connection->fetchAllAssociative(
-            'SELECT id, episode, text, tags FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :context AND source_key = ('
+            'SELECT id, episode, text, tags, owner_character_id, character_ids::text AS characters FROM core_memory '
+            . 'WHERE playthrough_id = :playthrough AND source_type = :context AND source_key = ('
             . 'SELECT source_key FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :context AND status <> :skipped '
             . 'ORDER BY gamets DESC, gametm DESC, source_id_to DESC LIMIT 1) ORDER BY id FOR SHARE',
             ['playthrough' => $playthroughId, 'context' => self::SOURCE_CONTEXT, 'skipped' => self::STATUS_SKIPPED]
@@ -181,7 +184,11 @@ final class MemoryDAO
             'names' => $names,
             'end' => $end,
             'previous' => array_values(array_map(
-                static fn (array $row): string => (string) $row['text'],
+                static fn (array $row): array => [
+                    'text' => (string) $row['text'],
+                    'owner' => $row['owner_character_id'] === null ? null : (int) $row['owner_character_id'],
+                    'characters' => self::characterIds((string) $row['characters']),
+                ],
                 array_filter($previousRows, static fn (array $row): bool => $row['tags'] !== self::QUEST_PROGRESS_TAGS)
             )),
         ];
@@ -198,7 +205,8 @@ final class MemoryDAO
      * catch it outside that transaction, never inside.
      *
      * @param array{event_ids: array<int, int>, name_ids: array<int, int>, fingerprint: ?string, names: array<int, ?string>,
-     *     end: ?array, previous: array<int, string>, first_id: int, last_id: int, from_gamets: int, gamets: int, gametm: int,
+     *     end: ?array, previous: list<array{text: string, owner: ?int, characters: list<int>}>, first_id: int, last_id: int,
+     *     from_gamets: int, gamets: int, gametm: int,
      *     character_ids: array<int, int>, location_id: ?int} $work
      * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string}> $episodes
      * @throws UnexpectedValueException When the window is already stored.
@@ -234,10 +242,12 @@ final class MemoryDAO
      * Inserts one context window's episodes in the caller's transaction; throws when any is already stored.
      *
      * An episode without an emotion, importance or type gets the neutral defaults.
-     * One that names its own character_ids is remembered by those instead of the window's.
+     * One that names its own character_ids lists those instead of the window's,
+     * and one with an owner is remembered by that NPC alone.
      *
      * @param array<int, int> $characterIds
-     * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string, character_ids?: list<int>}> $episodes
+     * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string,
+     *     character_ids?: list<int>, owner?: int}> $episodes
      * @throws UnexpectedValueException When another run stored this window first; the caller's transaction must roll back.
      */
     private static function insertContextEpisodes(
@@ -263,7 +273,7 @@ final class MemoryDAO
                 'sourceIdFrom' => $firstEventId,
                 'sourceIdTo' => $lastEventId,
                 'episode' => $index + 1,
-                'owner' => null,
+                'owner' => $episode['owner'] ?? null,
                 'characters' => json_encode(array_values($episode['character_ids'] ?? $characterIds), JSON_THROW_ON_ERROR),
                 'location' => $locationId,
                 'text' => $episode['text'],
@@ -1203,22 +1213,24 @@ final class MemoryDAO
     public static function captureEmbeddingWork(int $memoryId): ?array
     {
         $row = self::getInstance()->connection()->fetchAssociative(
-            "SELECT id, playthrough_id, text FROM core_memory WHERE id = :id AND btrim(text) <> '' FOR SHARE",
+            "SELECT id, playthrough_id, text, tags FROM core_memory WHERE id = :id AND btrim(text) <> '' FOR SHARE",
             ['id' => $memoryId]
         );
 
-        return $row === false ? null : ['id' => (int) $row['id'], 'playthrough_id' => (string) $row['playthrough_id'], 'text' => (string) $row['text']];
+        return $row === false ? null : [
+            'id' => (int) $row['id'], 'playthrough_id' => (string) $row['playthrough_id'], 'text' => (string) $row['text'], 'tags' => (string) $row['tags'],
+        ];
     }
 
     /**
      * Stores a captured embedding in the worker's guarded publication, only on the exact unchanged memory row.
      *
      * Transaction-neutral. Returns false, writing nothing, when the memory
-     * was deleted, its playthrough or text changed since the capture, or it
+     * was deleted, its playthrough, text or tags changed since the capture, or it
      * already has a vector or another model's name. A deleted memory is never
      * recreated, and a different model's vector is never replaced.
      *
-     * @param array{id: int, playthrough_id: string, text: string} $work
+     * @param array{id: int, playthrough_id: string, text: string, tags: string} $work
      * @param array<int, float> $embedding
      */
     public static function commitEmbedding(array $work, int $dimensions, array $embedding, string $model): bool
@@ -1229,9 +1241,12 @@ final class MemoryDAO
 
         return self::getInstance()->connection()->executeStatement(
             "UPDATE core_memory SET {$column} = CAST(:vector AS vector), embedding_model = :model, embedded_at = NOW() "
-            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND {$column} IS NULL AND embedding_768 IS NULL "
+            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND tags = :tags AND {$column} IS NULL AND embedding_768 IS NULL "
             . 'AND (embedding_model IS NULL OR embedding_model = :model)',
-            ['vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $work['id'], 'playthrough' => $work['playthrough_id'], 'text' => $work['text']]
+            [
+                'vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $work['id'],
+                'playthrough' => $work['playthrough_id'], 'text' => $work['text'], 'tags' => $work['tags'],
+            ]
         ) > 0;
     }
 

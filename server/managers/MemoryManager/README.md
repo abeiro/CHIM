@@ -39,15 +39,18 @@ Chat scene episodes are chosen as if the NPC had no summary yet.
 
 All of it runs after the DLL already has its HTTP answer.
 
-1. `intentFor()` sends the player's line to MiniMe's `/memory-trigger`,
-   `/action-trigger` and `/embed` in parallel, within a 400 ms budget. A
+1. `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
+   `/embed` in parallel, within a 400 ms budget (`/memory-trigger` is not
+   asked: every line searches memories). A
    caller may pass a tighter remaining limit or a longer background timeout.
    A call that fails, times out or answers `INVALID` counts as no answer.
    MiniMe is not called while it is off. An embedding must match the bundled
    model’s 384-value format.
-2. The prompt is built. If `/memory-trigger` said `NO_TRIGGER`, no memory is
-   searched; otherwise (including no answer, or MiniMe off) the NPC's memories
-   are searched. If `/action-trigger` said `NO_TRIGGER`, the actions section
+2. The prompt is built. The NPC's memories are searched on every line the
+   player speaks: the `/memory-trigger` answer is not used, because on
+   `tests/memory-eval.php` it said `NO_TRIGGER` for 16 of 39 lines that needed
+   a memory, and lowering the cutoff on `TRIGGER` let unrelated memories in.
+   If `/action-trigger` said `NO_TRIGGER`, the actions section
    stays empty. No answer still offers actions. The dialogue route still
    authorizes which actions a line may offer.
    Without an embedding the search uses full-text ranking.
@@ -73,14 +76,33 @@ The candidates are the 20 best by vector distance and the 20 best by
 full-text rank. Each gets a score from 0 to 1:
 
 - with a compatible `minime-384` vector: `0.7 × cosine similarity + 0.3 × full-text rank`,
-  compared with 0.55 before the LLM call or 0.65 after the reply;
+  compared with 0.45 before the LLM call or 0.65 after the reply;
 - with a missing or differently tagged vector: the full-text rank, compared with 0.55.
 
-When MiniMe's `/memory-trigger` says `TRIGGER` (the player asks the NPC to
-remember), the search before the LLM call trusts the order more than the
-score: a hybrid score passes from 0.25 if it is at least 60% of the best
-hybrid score, and never needs more than 0.55. Full-text-only candidates keep
-0.55.
+Older memories are harder to pull. Each cutoff rises by 0.01 for every
+Fibonacci number of game days (1, 2, 3, 5, 8, 13, 21, 34, 55, 89) the
+memory's age has passed, up to +0.10 at 89 days and never above 0.95, so a
+weak match from long ago stays out while a strong one still comes back. The
+tiers grow further apart, so memories fade quickly in the first days and
+slowly after. The age is divided by `0.5 + importance`, like the recency
+bonus: an important memory reaches each tier later, a minor one sooner. Age
+is counted from the scene's game time (`MemoryManager::agePenalty()`).
+
+| Age at importance 0.5 | under 1 day | 1 | 3 | 7 | 14 | 30 | 60 | 89+ |
+|---|---|---|---|---|---|---|---|---|
+| Cutoff before the reply | 0.45 | 0.46 | 0.48 | 0.49 | 0.51 | 0.52 | 0.54 | 0.55 |
+
+When nothing reaches its cutoff before the reply, the best hybrid match
+still passes if it scores at least 0.30 (plus its age rise) and leads the next
+hybrid match by 0.08: the search usually ranks the right memory first even
+when it scores a little under the cutoff. The after-reply search and
+full-text-only matches do not use this.
+
+The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
+(a year of memories with graded questions): against 0.55 with no age rise
+they answered 23 of 39 questions instead of 21, with the same share of
+unrelated memories; the clear best match (floor 0.30, margin 0.08) raised that
+to 29, with no wrong memory and fewer unrelated ones.
 
 These cutoffs are fixed. Rows still stored under the old
 `memory.recall.threshold`, `memory.recall.post_threshold`,
@@ -163,7 +185,9 @@ pgvector extension:
 - `search_fts`, a `tsvector` PostgreSQL generates from `text` and `tags`;
 - `embedding_384` and `embedding_768` (`vector`), with `embedding_model` and
   `embedded_at`. The `memory-embedding` worker fills `embedding_384` for
-  `minime-384` only. `embedding_768` stays in place and is not searched or
+  `minime-384` only, from the memory's text followed by a `Tags:` line when
+  it has tags (`Memory::embeddingInput()`; migration `Version20261227090000`
+  makes the older text-only vectors of tagged memories again). `embedding_768` stays in place and is not searched or
   rewritten; a 768-number model needs its own stable name and storage kept
   apart from these vectors;
 - a GIN index on `search_fts` and HNSW indexes on both vectors.
