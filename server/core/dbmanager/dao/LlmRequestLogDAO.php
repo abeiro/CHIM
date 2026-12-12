@@ -235,6 +235,32 @@ class LlmRequestLogDAO
     }
 
     /**
+     * Returns the newest Turbo race reports of one connector since $since, newest first.
+     *
+     * Each report is the "turbo" object a raced request stored in its response envelope.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function recentTurboReports(int $connectorId, DateTimeImmutable $since, int $limit): array
+    {
+        $reports = self::getInstance()->manager()->getConnection()->fetchFirstColumn(<<<'SQL'
+            SELECT response_envelope -> 'turbo'
+            FROM core_llm_request_log
+            WHERE created_at >= :since AND connector_id = :id AND response_envelope -> 'turbo' IS NOT NULL
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit
+            SQL,
+            ['since' => $since, 'id' => $connectorId, 'limit' => max(1, $limit)],
+            ['since' => Types::DATETIMETZ_IMMUTABLE, 'id' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+        );
+
+        return array_values(array_filter(
+            array_map(static fn (mixed $report): mixed => is_string($report) ? json_decode($report, true) : null, $reports),
+            'is_array'
+        ));
+    }
+
+    /**
      * Stores the outcome of a request on its entry. Returns false when the entry no longer exists.
      *
      * @param array<string, mixed>|null $responseData

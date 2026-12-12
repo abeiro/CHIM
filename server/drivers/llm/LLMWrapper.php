@@ -436,6 +436,7 @@ final class LLMWrapper
             jsonSchema: $connector->getJsonSchema() === 1,
             reasoningModel: $connector->getReasoningModel() === 1,
             metadata: $connector->getMetadata() ?? [],
+            turbo: $connector->getTurbo() === 1,
         );
     }
 

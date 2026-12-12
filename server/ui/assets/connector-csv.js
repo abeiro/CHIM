@@ -42,7 +42,7 @@ window.ChimConnectorCSV = (() => {
                 else if (field.type === 'json') { try { value = JSON.parse(value); } catch { throw new Error('Invalid JSON in ' + name); } }
                 else if (field.type === 'integer') {
                     const boolean = {true:1,false:0,yes:1,no:0,on:1,off:0,y:1,n:0}[value.trim().toLowerCase()];
-                    value = ['enforce_json','json_schema','prefill_json','reasoning_model'].includes(name) && boolean !== undefined ? boolean : Number(value);
+                    value = ['enforce_json','json_schema','prefill_json','reasoning_model','turbo'].includes(name) && boolean !== undefined ? boolean : Number(value);
                     if (!Number.isSafeInteger(value)) throw new Error('Invalid integer in ' + name);
                 } else if (['decimal','number'].includes(field.type)) {
                     if (!value.trim() || !Number.isFinite(Number(value))) throw new Error('Invalid number in ' + name);
