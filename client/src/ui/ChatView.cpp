@@ -404,7 +404,7 @@ namespace chim {
                 cuePage.available = false;
                 cuePage.active = 0;
             }
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("chat_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -436,7 +436,7 @@ namespace chim {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep. The game
             // being played and the page load are noted now, so a command that waits across a game load
             // or a page load is refused.
-            ViewSupport::onGameThread([json, originEpoch, generation]() {
+            UiHost::postFromPageCallback([json, originEpoch, generation]() {
                 onCommand(json, originEpoch, generation);
             });
         });
@@ -522,7 +522,7 @@ namespace chim {
         // the version ("14/3"); an answer for a page replaced since is ignored.
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
                 auto answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {

@@ -6,6 +6,7 @@
 #include "core/Log.h"
 #include "core/Text.h"
 #include "features/context/ActionEvents.h"
+#include "skyrim/EffectList.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameEvents.h"
 #include "skyrim/GameTask.h"
@@ -123,7 +124,7 @@ namespace chim {
     std::optional<Reanimations::Effect> Reanimations::effectOn(RE::Actor& argActor) {
         // A dispelled, inactive or expired entry stays in the list for a while, so each is checked.
         auto* target = argActor.AsMagicTarget();
-        auto* list = target ? target->GetActiveEffectList() : nullptr;
+        const auto list = EffectList::read(target);
         if (!list) {
             return std::nullopt;
         }

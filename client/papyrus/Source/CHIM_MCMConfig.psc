@@ -67,6 +67,7 @@ int rowCount
 
 ; The Send All Factions option of the Status page, or -1 on other pages.
 int sendFactionsOption = -1
+int exportVoicesOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
 int pageGeneration
 
@@ -124,6 +125,7 @@ event OnPageReset(string a_page)
 	rowZeroTexts = new string[32]
 	rowCount = 0
 	sendFactionsOption = -1
+	exportVoicesOption = -1
 	pageGeneration += 1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
@@ -201,6 +203,12 @@ endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
+	if a_option == exportVoicesOption && exportVoicesOption >= 0
+		if ShowMessage("Send game voice samples to your CHIM server?\n\nThe export continues after you close this menu.", true, "$Yes", "$No")
+			ShowMessage(CHIM_Functions.startVoiceExport(), false)
+		endif
+		return
+	endif
 	if a_option == sendFactionsOption && sendFactionsOption >= 0
 		SendAllFactions(a_option)
 		return
@@ -354,6 +362,8 @@ function ShowStatus()
 
 	AddHeaderOption("Server Catalog")
 	int[] progress = CHIM_Functions.getFactionExportProgress()
+	exportVoicesOption = AddTextOption("Export Game Voices", "Send")
+	AddHelp(exportVoicesOption, "Sends one available sample per voice type to your CHIM server. Use TTS Studio to prepare provider voices after the export finishes.")
 	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))
 	AddHelp(sendFactionsOption, "Sends every faction of your load order, all plugins, so the server's Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.")
 

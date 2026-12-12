@@ -1,7 +1,7 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
 // replies cancelled) -> speech held quiet -> recording -> key up -> upload. NPC text goes to the
 // guarded gameplay poll. Narrator text uses the worker and its frozen admission.
-// Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
+// Desktop focus protects open mic and keyboard input unless the user allows background VR hotkeys.
 
 #include "features/dialogue/PushToTalk.h"
 
@@ -29,6 +29,8 @@
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 
+#include "skyrim/VrInput.h"
+
 #include <Windows.h>
 
 #include <format>
@@ -39,6 +41,14 @@ namespace chim {
         const auto window = GetForegroundWindow();
         DWORD      processId = 0;
         return window && GetWindowThreadProcessId(window, &processId) != 0 && processId == GetCurrentProcessId();
+    }
+
+    namespace {
+        // Headset input is independent of the desktop window. Keep open mic and ordinary keyboard takes protected.
+        bool allowsBackgroundTalk() {
+            const auto& config = Config::get();
+            return config.vr && (Config::key(Hotkey::PushToTalk) >= Config::FIRST_VR_KEY || config.vrBackgroundKeyboard);
+        }
     }
 
     PushToTalk& PushToTalk::get() {
@@ -141,7 +151,7 @@ namespace chim {
     void PushToTalk::queueKeyDown() {
         const auto generation = currentTake.load();
         const auto epoch = LoadEpoch::ready();
-        if (!running || epoch == 0 || !gameInForeground()) {
+        if (!running || epoch == 0 || (!allowsBackgroundTalk() && !gameInForeground())) {
             return;
         }
         std::lock_guard lock(mutex);
@@ -172,12 +182,12 @@ namespace chim {
             spdlog::info("push_to_talk_press_refused reason=ui_blocked");
             return;
         }
-        if (argPress && (!LoadEpoch::isReady(argPress->epoch) || !gameInForeground() ||
+        if (argPress && (!LoadEpoch::isReady(argPress->epoch) || (!allowsBackgroundTalk() && !gameInForeground()) ||
                          std::chrono::steady_clock::now() >= argPress->expires)) {
             return;
         }
         const auto* main = RE::Main::GetSingleton();
-        if (argPress && main && !main->gameActive) {
+        if (argPress && !allowsBackgroundTalk() && main && !main->gameActive) {
             return;
         }
         const auto previousTake = cancelTake("new_take", 0, false, argPress);
@@ -555,11 +565,15 @@ namespace chim {
                     if (!takeCurrent(argTake)) {
                         return Microphone::Control::DISCARD;
                     }
-                    if (!gameInForeground()) {
+                    if (!allowsBackgroundTalk() && !gameInForeground()) {
                         focusLost = true;
                         return Microphone::Control::DISCARD;
                     }
-                    return releasedTake.load() == argTake.id ? Microphone::Control::FINISH : Microphone::Control::KEEP_RECORDING;
+                    if (releasedTake.load() == argTake.id) {
+                        return Microphone::Control::FINISH;
+                    }
+                    // If VR stops sending entire batches there is no game-thread release poll to stop capture.
+                    return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
                 argTake.maxLength);
         }
@@ -640,7 +654,7 @@ namespace chim {
         {
             std::jthread observer([this, &argTake, &uploadFocusLost, stop](std::stop_token argStop) mutable {
                 while (!argStop.stop_requested()) {
-                    if (!gameInForeground()) {
+                    if ((argTake.openMic != 0 || !allowsBackgroundTalk()) && !gameInForeground()) {
                         uploadFocusLost = true;
                         stop.request_stop();
                         return;
@@ -669,7 +683,7 @@ namespace chim {
             spdlog::info("push_to_talk_discarded take={} reason=stale_transcript", argTake.id);
             return std::nullopt;
         }
-        if (uploadFocusLost || !gameInForeground()) {
+        if (uploadFocusLost || ((openMic || !allowsBackgroundTalk()) && !gameInForeground())) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
             tell("The game lost focus; your words were not sent.", false);
             return std::nullopt;
@@ -720,12 +734,14 @@ namespace chim {
         std::string              message;
         std::uint64_t            takeId;
         bool                     active;
+        bool                     openMic;
         {
             std::lock_guard lock(mutex);
             if (narratorTakeAdmission != 0) {
                 return;
             }
             takeId = currentTake.load();
+            openMic = openMicTake != 0;
             active = pending.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == takeId);
             completed.swap(transcript);
             message.swap(notice);
@@ -743,7 +759,7 @@ namespace chim {
         }
 
         const auto* main = RE::Main::GetSingleton();
-        const bool  focusLost = !gameInForeground() || (main && !main->gameActive);
+        const bool  focusLost = (openMic || !allowsBackgroundTalk()) && (!gameInForeground() || (main && !main->gameActive));
         if (focusLost || inputBlocked()) {
             cancel(focusLost ? "focus_lost" : "menu");
             return;
@@ -870,10 +886,10 @@ namespace chim {
 
     std::optional<bool> PushToTalk::postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
         ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId, ApiClient::PrepareBody argPrepareBody) {
-        if (!gameInForeground()) {
+        std::lock_guard lock(mutex);
+        if ((openMicTake != 0 || !allowsBackgroundTalk()) && !gameInForeground()) {
             return std::nullopt;
         }
-        std::lock_guard lock(mutex);
         if (!isCurrent(argTakeId) || !LoadEpoch::matches(argSession)) {
             return std::nullopt;
         }

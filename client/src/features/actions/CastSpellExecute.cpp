@@ -12,6 +12,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/references/ReferenceResolver.h"
+#include "skyrim/EffectList.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/ActorEffects.h"
@@ -122,7 +123,7 @@ namespace chim {
                 return false;
             }
             auto* magicTarget = argTarget->AsMagicTarget();
-            auto* list = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+            const auto list = EffectList::read(magicTarget, 1);
             return list && list->empty();
         }
 

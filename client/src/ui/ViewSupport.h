@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include "core/Config.h"
 #include "skyrim/GameTask.h"
 #include "ui/UiHost.h"
 
 #include <cstdint>
 #include <functional>
 #include <utility>
+#include <vector>
 
 namespace chim {
     // Small helpers with no PrismaUI dependency, so each view keeps its own PrismaUI code.
@@ -22,26 +24,34 @@ namespace chim {
                 ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
         }
 
-        // Runs argWork on the game thread; the UI host calls back on its own thread. Inside a Magelight page
-        // callback the work goes through Magelight, as SKSE's queue must not be used there.
+        // Non-page work such as HTTP completions goes directly to SKSE, even on VR.
         static void onGameThread(std::function<void()> argWork) {
-            if (UiHost::postFromPageCallback(argWork)) {
-                return;
-            }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 GameTask::add(tasks, std::move(argWork));
             }
         }
 
-        // Calls argOnKeyDown with the DirectInput code of every keyboard key pressed. The game keeps a
+        // Calls argOnKeyDown with the keyboard or controller code of a pressed key. The game keeps a
         // pointer to the listener and the plugin is never unloaded, so it lives for the whole process.
         static void listenForKeys(std::function<void(std::uint32_t)> argOnKeyDown) {
-            if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+            if (Config::get().vr) {
+                // The VR sink delivers only bound codes, on the game thread after view initialization.
+                vrListeners.push_back(std::move(argOnKeyDown));
+            } else if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
                 input->AddEventSink<RE::InputEvent*>(new KeySink(std::move(argOnKeyDown)));
             }
         }
 
+        // GameEvents routes one down edge per VR press to the same listeners as desktop input.
+        static void onVrKeyDown(std::uint32_t argCode) {
+            for (const auto& listener : vrListeners) {
+                listener(argCode);
+            }
+        }
+
     private:
+        static inline std::vector<std::function<void(std::uint32_t)>> vrListeners;
+
         // Reports key-downs of the keyboard. Called by the game on the main thread for every batch of input events.
         class KeySink : public RE::BSTEventSink<RE::InputEvent*> {
         public:

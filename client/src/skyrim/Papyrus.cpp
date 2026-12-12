@@ -39,6 +39,7 @@
 #include "features/speech/MouthBusy.h"
 #include "features/plugins/PluginApi.h"
 #include "features/factions/FactionExport.h"
+#include "features/voices/VoiceExport.h"
 #include "features/plugins/NpcOverrides.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
@@ -609,6 +610,7 @@ namespace chim {
         argVm->RegisterFunction("isServerConnected", SCRIPT_NAME, isServerConnected, true);
         argVm->RegisterFunction("isDependencyLoaded", SCRIPT_NAME, isDependencyLoaded, true);
         // The faction export's state is kept on the game thread, so these are not callable from tasklets.
+        argVm->RegisterFunction("startVoiceExport", SCRIPT_NAME, startVoiceExport, false);
         argVm->RegisterFunction("startFactionExport", SCRIPT_NAME, startFactionExport, false);
         argVm->RegisterFunction("getFactionExportProgress", SCRIPT_NAME, getFactionExportProgress, false);
         argVm->RegisterFunction("getFactionExportMessage", SCRIPT_NAME, getFactionExportMessage, false);
@@ -1438,6 +1440,13 @@ namespace chim {
         }
         spdlog::warn("papyrus_dependency_check_refused dependency={}", argDependency);
         return false;
+    }
+
+    std::string Papyrus::startVoiceExport(RE::StaticFunctionTag*) {
+        // The shared exporter handles repeat clicks and notifies the player when uploads finish.
+        auto& voiceExport = VoiceExport::get();
+        voiceExport.start();
+        return voiceExport.getProgress().message;
     }
 
     std::int32_t Papyrus::startFactionExport(RE::StaticFunctionTag*) {

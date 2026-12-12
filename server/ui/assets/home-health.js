@@ -194,7 +194,14 @@
         action('locations', 'warn', reasons[data.reason] ?? 'Locations need a sync', 'Load a save so the game sends its location export again.', '/configuration?tab=locations', 'Locations');
     });
 
-    Promise.all([server, connectors, keys, locations, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+    // Only a confirmed missing import explains blocked dialogue. Older servers may lack the status route.
+    const catalog = quiet(read(apiEdit + '/oghma-catalog/status')).then(result => {
+        if (result?.ok && result.data?.status === 'oghma_catalog_not_imported') {
+            action('oghma', 'error', 'The Oghma catalog is missing', 'NPCs may receive your lines without replying. Open Oghma Infinium and use Sync Stock Catalog to review and import it.', '/configuration?tab=oghma', 'Oghma Infinium');
+        }
+    });
+
+    Promise.all([server, connectors, keys, locations, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
     // Test LLM: one short request to the saved dialogue model, only when pressed.
     const test = root.querySelector('[data-health-test]'), testResult = root.querySelector('[data-health-test-result]');

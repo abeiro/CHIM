@@ -13,6 +13,7 @@
 #include "ui/ConfigManagerView.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "core/Text.h"
 #include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/OpenMic.h"
@@ -75,9 +76,8 @@ namespace chim {
             "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours"};
         constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
-        // Highest keyboard code a CHIM key may have (Config::setKey refuses more), and the longest text
-        // setting the page may send, in bytes.
-        constexpr std::int64_t MAX_KEY_CODE = 255;
+        // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
+        constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
         constexpr std::size_t  MAX_MCM_TEXT_LENGTH = 512;
 
         // True when argSetting is one of argNames, written exactly as listed.
@@ -540,7 +540,7 @@ namespace chim {
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("config_manager_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -559,7 +559,7 @@ namespace chim {
                 spdlog::warn("config_manager_command_ignored reason=too_long");
                 return;
             }
-            ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+            UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
         });
         spdlog::info("config_manager_view_created path={}", VIEW_PATH);
     }
@@ -575,7 +575,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4ConfigVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
@@ -1727,7 +1727,8 @@ namespace chim {
             // Reads change nothing; the values below are the answer.
         } else if (!argCurrent) {
             outcome = "not_sent";
-        } else if (op == "setKey" && isMcmSetting(MCM_KEYS, setting) && keyCode && *keyCode >= 0 && *keyCode <= MAX_KEY_CODE) {
+        } else if (op == "setKey" && isMcmSetting(MCM_KEYS, setting) && keyCode && *keyCode >= 0 &&
+                   (*keyCode <= MAX_KEYBOARD_CODE || (Config::get().vr && *keyCode >= Config::FIRST_VR_KEY && *keyCode <= Config::LAST_VR_KEY))) {
             code = Papyrus::setConfigKey(nullptr, setting, static_cast<std::int32_t>(*keyCode));
         } else if (op == "setFlag" && isMcmSetting(MCM_FLAGS, setting) && value.is_boolean()) {
             code = Papyrus::setConfigFlag(nullptr, setting, value.get<bool>()) ? 1 : 0;
@@ -1777,7 +1778,7 @@ namespace chim {
         // SkyUI's key dialog does.
         auto controls = Json::object();
         if (const auto* controlMap = RE::ControlMap::GetSingleton()) {
-            for (std::uint32_t keyCode = 1; keyCode <= static_cast<std::uint32_t>(MAX_KEY_CODE); ++keyCode) {
+            for (std::uint32_t keyCode = 1; keyCode <= static_cast<std::uint32_t>(MAX_KEYBOARD_CODE); ++keyCode) {
                 const auto control = controlMap->GetUserEventName(keyCode, RE::INPUT_DEVICE::kKeyboard);
                 if (!control.empty()) {
                     controls[std::to_string(keyCode)] = Text::limit(std::string(control), MAX_LABEL_LENGTH);

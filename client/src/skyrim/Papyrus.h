@@ -328,6 +328,9 @@ namespace chim {
         // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
 
+        // Starts the Utilities voice export from the MCM on the game thread.
+        static std::string startVoiceExport(RE::StaticFunctionTag*);
+
         // CHIM_Functions.startFactionExport(): the MCM's Send All Factions. Starts the faction export
         // (FactionExport) unless one runs; a running automatic one becomes the player's. Game thread.
         // Returns the number of factions it sends, 0 when none are loaded (the export ended at once).
