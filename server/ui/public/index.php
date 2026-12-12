@@ -211,7 +211,6 @@ $configurationPages = [
     'prompts' => ['template' => 'prompts-manager.twig', 'loader' => 'promptCatalog'],
     'locations' => ['template' => 'locations.twig'],
     'factions' => ['template' => 'factions.twig'],
-    'triggers' => ['template' => 'triggers.twig'],
 ];
 $sectionPages = [
     'home' => ['template' => 'home.twig'],

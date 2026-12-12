@@ -144,7 +144,6 @@ use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
 use Chim\Managers\PromptManager\PromptContextSelection;
 use Chim\Managers\ReferenceResolver\RuntimeId;
-use Chim\Managers\TriggerManager\TriggerNarration;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use DateTimeImmutable;
@@ -553,13 +552,6 @@ final class NarratorCheckpoints
                     return ['skip' => 'unknown_turn'];
                 }
                 $settings['random_prompt'] = $turn['instruction'];
-            }
-            // A waiting narrator-line rule of this load (managers/TriggerManager) steers this random or bored line as its cue.
-            if ($ambient && $turnId === null) {
-                $ruleCue = TriggerNarration::claim($playthrough, $session, $operation);
-                if ($ruleCue !== null) {
-                    $settings[$trigger . '_prompt'] = $ruleCue;
-                }
             }
             // An object, a book reading and a book summary never read the player's biography.
             $background = !isset($entry['object']) && $book === null && $summary === null ? self::background($playthrough, $settings) : '';

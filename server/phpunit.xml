@@ -88,9 +88,6 @@
             <directory>tests/Plugins</directory>
             <exclude>tests/Plugins/Fixtures</exclude>
         </testsuite>
-        <testsuite name="triggers">
-            <directory>tests/TriggerManager</directory>
-        </testsuite>
     </testsuites>
     <php>
         <!-- Keep driver configuration log messages out of the test output. -->

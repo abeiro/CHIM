@@ -3606,18 +3606,15 @@ queued or spoken:
   published in the last two minutes), `player_recent` (the player spoke within
   `director.auto.quiet_seconds`), `unprompted_gap`, `gap`
   (`director.auto.min_gap_seconds` since the last offered scene), `hour_cap`
-  (`director.auto.max_per_hour` scenes in the last hour), then, when no rule
-  fired, `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
+  (`director.auto.max_per_hour` scenes in the last hour), then
+  `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
   (`director.auto.max_judgements_per_hour`), `no_judgement` (no usable
   Decisions model, or Decisions off) and `declined`.
 - `200 {"type": …, "status": "scene", "moment_id": "<uuid>", "roster": [rid, …]}`:
   the server offers a scene for those NPCs, closest first.
 - `400` for a malformed request, `503 {"error": …}` on a server failure.
 
-Waiting `npc_comment` and `scene` [trigger rule](../../managers/TriggerManager/README.md)
-fires of the load, and the `idle` rules, go first: the best by priority becomes
-the moment with the rule's text as the direction. Otherwise a chance-gated,
-hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
+A chance-gated, hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
 with a 2.5-second limit. It never runs under the dialogue lock, and every gate
 is checked again before the moment is offered. Offered, claimed and declined
 moments are stored in `core_director_moment` (migration
