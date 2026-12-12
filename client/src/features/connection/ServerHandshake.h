@@ -111,8 +111,6 @@ namespace chim {
             bool        chatDeliveryExtras = false;
             // server.capabilities.player_compliance: dialogue.request accepts dialogue.compliance "obey".
             bool        playerCompliance = false;
-            // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
-            bool        cheatConsole = false;
             // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
             bool        takeHeldItem = false;
             // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
@@ -322,8 +320,6 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.compliance "obey" (the chat's Cheat Mode).
         bool playerCompliance() const;
 
-        // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
-        std::optional<std::uint64_t> cheatConsoleGeneration() const;
 
         // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
         std::optional<std::uint64_t> narratorActionsGeneration() const;

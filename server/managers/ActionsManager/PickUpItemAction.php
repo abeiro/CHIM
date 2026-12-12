@@ -126,20 +126,6 @@ final class PickUpItemAction
     }
 
     /**
-     * Keeps only this action's frozen choice from the line's movement choices.
-     *
-     * Used on a one-call reply (Cheat Mode's console line): a named action still goes through the resolver, which
-     * picks the object from this closed choice. Travel to, move to and set pace stay on the two-step line only.
-     *
-     * @param array<string, list<mixed>> $choices What movementChoices() returned for the line.
-     * @return array<string, list<mixed>>
-     */
-    public static function oneCallChoices(array $choices): array
-    {
-        return array_intersect_key($choices, [self::ACTION => true]);
-    }
-
-    /**
      * The row with the frozen names as its closed choice, and how far away each object lies.
      *
      * @param array<string, mixed> $row

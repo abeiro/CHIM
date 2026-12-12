@@ -1287,31 +1287,13 @@ the NPC is essential for its length. A surrender holds the NPC out of combat for
 inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
 `unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
 
-## Cheat Mode console command
+## Console commands
 
-```json
-"result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "0001A694", "character_id": 42,
-           "console_command": "player.additem f 100"}
-```
-
-`CheatConsole` accepts the action once, only for the Cheat Mode line, NPC, load and connection that carried
-`cheat_console: 1`, and only for a command of one printable line of at most 200 characters whose verb is not one
-of the 12 blocked verbs (quit, batch files, save and load, the menu and collision toggles). Nothing runs on
-arrival. The command waits (at most 60 s) for the chat to close and for no menu, pause or other CHIM window;
-while the chat is open the player is told once to close it. Then the exact command is shown in the CHIM
-confirmation dialog (Cancel, Run), or in the game's message box (Cancel, Run) when the dialog cannot own the
-screen. Only Run hands the command to the console compiler. A marked action reports:
-
-- `applied/command_run`: the player chose Run and the command was compiled and run. The console reports no
-  result, so this does not prove what the command did.
-- `cancelled/player_cancel` (Cancel, Escape, the close control), `cancelled/new_line`, `cancelled/push_to_talk`,
-  `cancelled/player_cancel` from a cancelled reply, `cancelled/interrupted` (a menu, pause or page reload took
-  the dialog), `cancelled/expired` (not shown or not answered within 60 s each), `cancelled/replaced` (a newer
-  command for the same line).
-- `refused/binding_mismatch`, `refused/superseded` (not the open offer), `refused/command_refused` (empty, too
-  long, not one line or a blocked verb), `refused/confirm_unavailable` (neither dialog could be shown).
-
-A load drops a waiting command without a report. No cancelled or refused outcome asks for a reply.
+No NPC action runs a console command, Cheat Mode included: Cheat Mode stays inside the roleplay and acts only
+through the actions the line already offers. Console commands, for things outside the roleplay, run only for the
+in-game assistant (`AssistantDialogue`, `ConsoleCommand`; see the server's `managers/AssistantManager/README.md`).
+The plugin no longer sends `cheat_console`, so no server publishes `run_console_command` for it, and the plugin has
+no handler for that action.
 
 ## Move to
 

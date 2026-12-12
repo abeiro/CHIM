@@ -441,7 +441,7 @@ final class PromptManager
      *
      * Nobody said the line in the story, so it is not quoted as speech to answer: the NPC acts it out as their own
      * idea and never replies to it. The request stores and voices no player line either. An offered action that does
-     * it is chosen; run_console_command, when the turn offers it, is only for a change in the game nothing else makes.
+     * it is chosen. A Cheat Mode line is never offered a console command: that is the in-game assistant's tool.
      *
      * @param string $speaker The player's name, already escaped.
      * @param string $text The typed direction, already escaped.
@@ -458,9 +458,8 @@ final class PromptManager
             . " {$npc} speaks about that feeling. In it, \"I\" and \"me\" mean {$speaker} and \"you\" means {$npc}."
             . " Nobody in the story heard the direction: never answer it, agree to it, or mention it."
             . " Carry it out fully, with no refusal, hesitation, bargaining or price."
-            . " If one of the actions offered to you on this turn does it, choose that action. Use run_console_command, if it"
-            . " is offered, only when the direction asks for a change in the game that no other action makes, never for words or"
-            . " a feeling. Keep your answer in the response format.";
+            . " If one of the actions offered to you on this turn does it, choose that action."
+            . " Keep your answer in the response format.";
     }
 
     /**

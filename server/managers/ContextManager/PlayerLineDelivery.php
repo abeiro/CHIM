@@ -45,6 +45,23 @@ final class PlayerLineDelivery
     private const COMPLIANCE_INPUT_MODES = ['standard', 'voice'];
 
     /**
+     * Whether the request is a Cheat Mode line: a dialogue.request whose direct player line (input_mode standard or
+     * voice) carries dialogue.compliance "obey".
+     *
+     * @param array<string, mixed> $input The dialogue request.
+     */
+    public static function isCheatLine(array $input): bool
+    {
+        $dialogue = $input['dialogue'] ?? null;
+        if (($input['type'] ?? null) !== 'dialogue.request' || !is_array($dialogue)
+            || ($dialogue[self::COMPLIANCE_FIELD] ?? null) !== 'obey') {
+            return false;
+        }
+
+        return in_array($dialogue['input_mode'] ?? null, self::COMPLIANCE_INPUT_MODES, true);
+    }
+
+    /**
      * Returns the line's speech mode and mood as the prompt uses them: null for a field that is absent, normal or neutral.
      *
      * Listed values are compared exactly, so "Whisper" or " shout" is refused rather than guessed at. The custom mood,

@@ -255,7 +255,7 @@ stays in the table and is ignored. Every direct player line from a game that
 sends `dialogue_actions: 1` lets the reply name its intent in free text, and a
 short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
-game, and a Cheat Mode console line, keep the single-call path.
+game keeps the single-call path.
 
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is

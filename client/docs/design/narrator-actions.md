@@ -1,7 +1,7 @@
 # Typed narrator actions
 
 The private narrator can grant the player one bounded effect after its reply to the player's own
-line. These replace the main Cheat Mode console uses with typed actions that the player confirms:
+line. These are typed actions that the player confirms:
 
 | Action | Effect | Checked again in the game |
 |---|---|---|

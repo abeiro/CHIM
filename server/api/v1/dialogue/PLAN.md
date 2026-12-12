@@ -249,11 +249,11 @@ Validation rules:
   or price, using an offered action when one does it
   (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With the console command
-  below it is resolved in one step; otherwise, with
+  actions, whatever the action trigger decided. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
-  rule and the resolver maps the intent as usual. See "Cheat Mode console
-  command". A whispered, close or shouted
+  rule and the resolver maps the intent as usual. Cheat Mode stays inside
+  the roleplay: it is never offered a console command (see "Console
+  commands"). A whispered, close or shouted
   line and a mood are named after the quoted line of the ordinary turn
   (`managers/PromptManager/README.md`, "The line the turn answers"); scene
   turns and Rechat do not use them. They are kept only in the stored request
@@ -3095,43 +3095,19 @@ message. The instruction itself is still never stored or spoken. A failed,
 refused or cancelled line falls back to `director_no_action`. A late loss of a
 Follow or Wait claim still publishes `director_no_action` with no line.
 
-## Cheat Mode console command
+## Console commands
 
-On a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode` `standard`
-or `voice`) the game may also send the integer flag `cheat_console: 1`, held
-off the body like the other action flags, once health reports
-`server.capabilities.cheat_console`. The flag binds only when it is the
-integer 1 on that exact original line, which also offers dialogue actions to
-the same NPC; a rewritten line, a dropped mark, a Rechat continuation or any
-other input mode loses it.
+No dialogue line is offered a Skyrim console command, Cheat Mode
+included. Cheat Mode is a direction the NPC acts out inside the roleplay,
+with the actions the line already offers. Console commands, for things
+outside the roleplay, belong to the in-game assistant (Assistant Mode),
+which has its own `console` tool (see
+`managers/AssistantManager/README.md`, "Game").
 
-Such a line lists `run_console_command` after the actions it already offers,
-adds the reply field `console_command` and is always resolved in one step. A
-reply that names the action, with the same `console_command` in the model's
-reply and after plugins, publishes:
-
-```json
-{"type": "dialogue.action", "result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "FF000014", "character_id": 7, "console_command": "player.additem f 1000"}}
-```
-
-The command is trimmed and must be one line of 1 to 200 characters, valid
-UTF-8, without control characters. Its verb (the first word after an
-optional `reference.` prefix) may not be `qqq`, `quitgame`, `bat`,
-`runbatchscript`, `save`, `load`, `saveini`, `reloadallini`, `tm`,
-`togglemenus`, `tcl` or `togglecollision`. Anything else publishes nothing and
-the spoken reply stays. The game binds it to the offered line, accepts it at
-most once, and shows the exact command to the player before it runs (CHIM
-confirmation dialog or the game's message box, Cancel / Run). When the line
-carried `action_receipts: 1` the message is marked with `action_receipt: 1`
-(its `ActionDefinitions` receipt shape, `CheatConsoleAction::coversReceipt()`,
-accepts exactly one `console_command` that passes `acceptCommand()`), and the
-player's answer comes back as a receipt:
-`applied/command_run`, `cancelled/player_cancel` (also `new_line`,
-`push_to_talk`, `interrupted`, `expired`, `replaced`) or `refused`
-(`binding_mismatch`, `superseded`, `command_refused`, `confirm_unavailable`).
-The next ordinary turn shows the outcome in
-`<action_outcomes>`; no outcome asks for a reply. The command is logged when
-chosen, when confirmed and when run.
+The former Cheat Mode console action (`run_console_command`, request flag
+`cheat_console`, health capability `server.capabilities.cheat_console`) is
+retired: health no longer reports the capability, the flag is ignored and no
+`dialogue.action` names that action.
 
 ## Take the held item
 
