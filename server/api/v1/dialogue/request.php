@@ -1058,6 +1058,11 @@ try {
     }
 
     Database::boot();
+    // MiniMe reads only the player's line, so it is asked now and answers while the line is admitted and stored.
+    // processDialogue() collects it through MemoryManager::intentFor() of the same line, within the same budget.
+    if ($observation === null && is_string($input['dialogue']['text'] ?? null)) {
+        MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
+    }
     // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
     // dialogue.rechat.strict_reply only when on; every follow-up of the exchange reads both from the root.
     if (isset($input['rechat_mode'])) {
@@ -4283,20 +4288,27 @@ function processDialogue(
             && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
             && $npcId !== null && ($journalOrigin !== null || $activeQuestsOrigin !== null || $factionOrigin !== null || $nearbyItemOrigin !== null)) {
             $deadline = hrtime(true) + DIALOGUE_OBSERVATION_BUDGET_NS;
+            // Every read is sent first, so the game answers them together; each answer is then collected within the shared deadline.
+            $pendingReads = [];
             if ($listener->rid === ($journalOrigin['owner_rid'] ?? null)) {
-                $journalFact = readJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline);
+                $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline);
             }
             if ($listener->rid === ($factionOrigin['owner_rid'] ?? null)) {
-                $factionFact = readListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
             }
             if ($listener->rid === ($nearbyItemOrigin['owner_rid'] ?? null)) {
-                $nearbyItems = readNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
             }
             // Automatic objectives: the same scoped one-use read, only while the follower's current inherited opt-in is on.
             if ($listener->rid === ($activeQuestsOrigin['owner_rid'] ?? null) && $config->activeQuestsEnabled($npcId)) {
-                $activeQuestsFact = readJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
+                $pendingReads['active_quests'] = startJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
                     $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO));
             }
+            $journalFact = isset($pendingReads['journal']) ? $pendingReads['journal']() : $journalFact;
+            $factionFact = isset($pendingReads['faction']) ? $pendingReads['faction']() : $factionFact;
+            $nearbyItems = isset($pendingReads['items']) ? $pendingReads['items']() : $nearbyItems;
+            $activeQuestsFact = isset($pendingReads['active_quests']) ? $pendingReads['active_quests']() : $activeQuestsFact;
+            unset($pendingReads);
         }
         DialogueStageTiming::mark('game_reads');
         // Relative strength, decided before Oghma routing: only the admitted NPC's own reading, on its direct
@@ -6828,26 +6840,39 @@ function processDialogue(
 }
 
 /**
- * Redeems the private journal reading once within the normal optional observation budget.
+ * Sends the private journal reading within the normal optional observation budget; the returned function redeems it once.
  * A non-null $activeQuestsMarkdown renders it as the automatic active_quests section instead of the grounded answer.
+ *
+ * @return Closure(): ?string
  */
-function readJournalFact(
+function startJournalFact(
     array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null
-): ?string {
+): Closure {
     if (!mayUseJournal($origin, $requestId, $characterId, $dialogueId)) {
-        return null;
+        return static fn (): ?string => null;
     }
+    $failed = static function (Throwable $exception): ?string {
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the quest journal from the game', $exception);
+        return null;
+    };
     try {
         unset($origin['text']);
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->callUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
-        return $activeQuestsMarkdown === null ? JournalObservation::render($reply, $binding)
-            : JournalObservation::renderActiveQuests($reply, $binding, $activeQuestsMarkdown);
+            ->startUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
     } catch (Throwable $exception) {
-        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the quest journal from the game', $exception);
-        return null;
+        $failed($exception);
+        return static fn (): ?string => null;
     }
+
+    return static function () use ($reply, $binding, $activeQuestsMarkdown, $failed): ?string {
+        try {
+            return $activeQuestsMarkdown === null ? JournalObservation::render($reply(), $binding)
+                : JournalObservation::renderActiveQuests($reply(), $binding, $activeQuestsMarkdown);
+        } catch (Throwable $exception) {
+            return $failed($exception);
+        }
+    };
 }
 
 /**
@@ -7018,40 +7043,56 @@ function attachThoughtInTurn(array $owner, MessageHandler $messages, MessageRequ
         && (Playthrough::withCurrentWorkerCapture($owner['control'], $attach)['result']['result'] ?? false) === true);
 }
 
-/** A stale, disabled or unavailable observation leaves ordinary dialogue intact. */
-function readListenerFactionFact(
+/**
+ * Sends the listener's faction reading; the returned function gives it, or '' when it is stale, disabled or unavailable.
+ * A stale, disabled or unavailable observation leaves ordinary dialogue intact.
+ *
+ * @return Closure(): string
+ */
+function startListenerFactionFact(
     array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
-): string
+): Closure
 {
+    $failed = static function (Throwable $exception): string {
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading faction observations', $exception);
+        // The optional read, settings and freshness checks can fail independently of the turn.
+        return '';
+    };
     try {
         // The captured timeline must still hold when the reading is used in the prompt.
         $captured = Playthrough::captureWorkerControl(static fn (array $control): bool =>
             isListenerFactionTimeline($origin, $control));
         if ($captured['input'] !== true
             || !mayUseDialogueObservation($origin, $requestId, $characterId, $dialogueId, $config, nearby: false)) {
-            return '';
+            return static fn (): string => '';
         }
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->callUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
-        $factions = FactionObservation::validateReply($reply, $binding);
-        if ($factions !== null) {
-            // A guild hidden on the Factions page reaches no prompt through this reading either.
-            $factions['guilds'] = array_filter(
-                $factions['guilds'],
-                static fn (int|string $localId): bool => !NpcFactions::isHidden((string) $localId),
-                ARRAY_FILTER_USE_KEY
-            );
-        }
-        if ($factions === null || !listenerFactionTimelineHolds($origin, $captured)) {
-            return '';
-        }
-        return FactionObservation::render($factions);
+            ->startUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
     } catch (Throwable $exception) {
-        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading faction observations', $exception);
-        // The optional read, settings and freshness checks can fail independently of the turn.
-        return '';
+        $failed($exception);
+        return static fn (): string => '';
     }
+
+    return static function () use ($reply, $binding, $origin, $captured, $failed): string {
+        try {
+            $factions = FactionObservation::validateReply($reply(), $binding);
+            if ($factions !== null) {
+                // A guild hidden on the Factions page reaches no prompt through this reading either.
+                $factions['guilds'] = array_filter(
+                    $factions['guilds'],
+                    static fn (int|string $localId): bool => !NpcFactions::isHidden((string) $localId),
+                    ARRAY_FILTER_USE_KEY
+                );
+            }
+            if ($factions === null || !listenerFactionTimelineHolds($origin, $captured)) {
+                return '';
+            }
+            return FactionObservation::render($factions);
+        } catch (Throwable $exception) {
+            return $failed($exception);
+        }
+    };
 }
 
 /** The active playthrough and its load must be the ones the line was spoken in; call it under the timeline lock. */
@@ -7081,23 +7122,38 @@ function listenerFactionTimelineHolds(array $origin, array $captured): bool
     }
 }
 
-/** Reads a nearby item sample within the time left for this turn's optional observations. */
-function readNearbyItemObservation(
+/**
+ * Sends a nearby item read within the time left for this turn's optional observations; the returned function gives the sample.
+ *
+ * @return Closure(): ?array
+ */
+function startNearbyItemObservation(
     array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
-): ?array {
+): Closure {
     if (hrtime(true) >= $deadline || !mayUseDialogueObservation($origin, $requestId, $characterId, $dialogueId, $config, nearby: true)) {
-        return null;
+        return static fn (): ?array => null;
     }
-    try {
-        $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
-        $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->callUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
-        return NearbyItemObservation::validateReply($reply, $binding);
-    } catch (Throwable $exception) {
+    $failed = static function (Throwable $exception): ?array {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading nearby items from the game', $exception);
         // Missing, stale or malformed optional scene data leaves ordinary dialogue available.
         return null;
+    };
+    try {
+        $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
+        $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
+            ->startUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+    } catch (Throwable $exception) {
+        $failed($exception);
+        return static fn (): ?array => null;
     }
+
+    return static function () use ($reply, $binding, $failed): ?array {
+        try {
+            return NearbyItemObservation::validateReply($reply(), $binding);
+        } catch (Throwable $exception) {
+            return $failed($exception);
+        }
+    };
 }
 
 /** Checks the current listener, pending turn and inherited setting before disclosure. */
