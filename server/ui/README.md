@@ -866,17 +866,6 @@ At the document root the page is `/ui/configuration?tab=locations` and calls
 `/api/v1/edit/locations`; under a subpath install it is
 `/chim/ui/configuration?tab=locations` and calls `/chim/api/v1/edit/locations`.
 
-### Triggers
-
-Configuration → World & Behavior → Triggers (`/ui/configuration?tab=triggers`,
-also under World › Places & Lore) renders `triggers.twig` with
-`triggers.js`/`triggers.css` on the page shell with a `page_head` bar. It lists
-the trigger rules with when each last fired, edits a rule in a dialog and
-shows the newest rule fires and automatic director moments. It reads and
-writes `api_base_path` + `/trigger-rules`, which `api/index.php` answers before
-any plugin hook and before the generic edit route (see
-[TriggerManager](../managers/TriggerManager/README.md#editor-api)).
-
 ### Oghma catalog management
 
 Oghma Infinium → Catalog Management opens the fixed bundled catalog's status and

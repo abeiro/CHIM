@@ -21,7 +21,7 @@ use Chim\Core\DbManager\Dao\UseSoulGazeClaimDAO;
 use Chim\Core\DbManager\Dao\CompanionReadingDAO;
 use Chim\Core\DbManager\Dao\DirectorSceneNoteDAO;
 use Chim\Core\DbManager\Dao\DirectorScenePlanDAO;
-use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Dao\DirectorMomentDAO;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Dao\PrismaHistoryReadDAO;
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
@@ -125,7 +125,7 @@ final class Database
         DialogueResponseDAO::class,
         DirectorSceneNoteDAO::class,
         DirectorScenePlanDAO::class,
-        TriggerDAO::class,
+        DirectorMomentDAO::class,
         PluginDAO::class,
         PluginDataDAO::class,
         PluginGameDAO::class,

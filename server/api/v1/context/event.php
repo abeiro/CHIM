@@ -9,8 +9,7 @@
  * settings (SpellCastPolicy) is answered as ignored and not stored. A quest objective is checked and stored
  * by QuestObjectiveIngress before a plugin filter can see or change it. An identified time skip is
  * shown to the plugin filter, which may drop it but not change it, and WaitIngress then stores it; it
- * may queue automatic diaries. A stored event then fires the trigger
- * rules that watch its type (managers/TriggerManager).
+ * may queue automatic diaries.
  */
 declare(strict_types=1);
 
@@ -22,7 +21,6 @@ use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\QuestObjectiveIngress;
 use Chim\Managers\ContextManager\SpellCastPolicy;
 use Chim\Managers\Diary\WaitIngress;
-use Chim\Managers\TriggerManager\TriggerEngine;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
@@ -109,8 +107,6 @@ try {
 
     $event = ContextManager::createDefault()->record($input);
     sendJsonResponse(200, recordedReceipt($event));
-    // Trigger rules run after the event is stored and answered; a broken rule never refuses the event.
-    (new TriggerEngine())->afterEvent($event);
 } catch (JsonException|InvalidArgumentException $exception) {
     sendJsonResponse(400, ['error' => $exception->getMessage()]);
 } catch (Throwable $exception) {

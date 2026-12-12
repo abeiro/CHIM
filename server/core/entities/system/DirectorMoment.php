@@ -11,17 +11,17 @@ declare(strict_types=1);
 
 namespace Chim\Core\Entities\System;
 
-use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Dao\DirectorMomentDAO;
 use Chim\Core\Entities\Base\AbstractDirectorMoment;
 
 class DirectorMoment extends AbstractDirectorMoment
 {
-    public const OFFERED = TriggerDAO::OFFERED;
-    public const CLAIMED = TriggerDAO::CLAIMED;
-    public const DECLINED = TriggerDAO::DECLINED;
+    public const OFFERED = DirectorMomentDAO::OFFERED;
+    public const CLAIMED = DirectorMomentDAO::CLAIMED;
+    public const DECLINED = DirectorMomentDAO::DECLINED;
 
     /**
-     * Stores one moment the director acted on (TriggerDAO::insertMoment()).
+     * Stores one moment the director acted on (DirectorMomentDAO::insertMoment()).
      *
      * @param list<array<string, mixed>> $roster
      */
@@ -30,7 +30,6 @@ class DirectorMoment extends AbstractDirectorMoment
         string $playthroughId,
         string $sessionId,
         string $source,
-        ?int $fireId,
         bool $judged,
         string $status,
         array $roster,
@@ -38,7 +37,7 @@ class DirectorMoment extends AbstractDirectorMoment
         ?string $reason,
         int $lifetimeSeconds,
     ): void {
-        TriggerDAO::insertMoment($id, $playthroughId, $sessionId, $source, $fireId, $judged, $status, $roster, $direction, $reason, $lifetimeSeconds);
+        DirectorMomentDAO::insertMoment($id, $playthroughId, $sessionId, $source, $judged, $status, $roster, $direction, $reason, $lifetimeSeconds);
     }
 
     /**
@@ -46,26 +45,26 @@ class DirectorMoment extends AbstractDirectorMoment
      */
     public static function exists(string $id): bool
     {
-        return TriggerDAO::momentExists($id);
+        return DirectorMomentDAO::momentExists($id);
     }
 
     /**
-     * The playthrough's moment counters (TriggerDAO::momentBudget()).
+     * The playthrough's moment counters (DirectorMomentDAO::momentBudget()).
      *
      * @return array{since_last_scene: ?float, scenes_last_hour: int, judgements_last_hour: int}
      */
     public static function budget(string $playthroughId): array
     {
-        return TriggerDAO::momentBudget($playthroughId);
+        return DirectorMomentDAO::momentBudget($playthroughId);
     }
 
     /**
-     * Claims an offered moment of the load once (TriggerDAO::claimMoment()).
+     * Claims an offered moment of the load once (DirectorMomentDAO::claimMoment()).
      *
-     * @return array{roster: list<array<string, mixed>>, direction: string, source: string, fire_id: ?int}|null
+     * @return array{roster: list<array<string, mixed>>, direction: string, source: string}|null
      */
     public static function claim(string $id, string $playthroughId, string $sessionId): ?array
     {
-        return TriggerDAO::claimMoment($id, $playthroughId, $sessionId);
+        return DirectorMomentDAO::claimMoment($id, $playthroughId, $sessionId);
     }
 }

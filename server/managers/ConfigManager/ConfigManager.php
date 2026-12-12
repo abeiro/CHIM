@@ -49,7 +49,7 @@ final class ConfigManager
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
     public const DIRECTOR_ENABLED = 'director.enabled';
-    // Automatic director (managers/TriggerManager/DirectorMoments.php): quiet moments may start short NPC scenes and rule speech.
+    // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
     public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
     public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
     public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
@@ -887,11 +887,11 @@ final class ConfigManager
         ],
         self::DIRECTOR_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets quiet moments start short scenes between nearby NPCs, and lets trigger rules speak through them. Needs Director Mode and a Director model; the model judgement also needs a Decisions model.',
+            'description' => 'Lets quiet moments start short scenes between nearby NPCs. Requires a Director model and a Decisions model.',
         ],
         self::DIRECTOR_AUTO_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chance in percent that a quiet moment with no waiting rule asks the Decisions model whether to start a scene. 0 leaves only rules.',
+            'description' => 'Chance in percent that a quiet moment asks the Decisions model whether to start a scene. 0 disables automatic scenes.',
         ],
         self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
             'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,

@@ -5,23 +5,20 @@
  *
  * Order: the master switches, the caller's quiet check (live work, combat,
  * open scenes, the player's recent lines, the shared unprompted gate), the
- * scene budget, then the idle rules and the waiting rule fires, and only then
- * a chance-gated, budget-capped model judgement among pairs of the nearest
- * NPCs. An answer is either a skip with a reason or an offered moment: a
+ * scene budget, then a model judgement among nearby pairs of NPCs.
+ * An answer is either a skip with a reason or an offered moment: a
  * roster and a direction the game may turn into one scene, once, within
  * LIFETIME_SECONDS (api/v1/dialogue/director-scene.php with moment_id).
  *
- * The model call never runs under the caller's lock: rules are decided inside
- * it, the judgement outside it, and the quiet check and budget are read again
- * inside it before a judged moment is offered.
+ * The model runs outside the dialogue lock. Before offering a scene, the
+ * director checks the quiet conditions and budget again under the lock.
  */
 declare(strict_types=1);
 
-namespace Chim\Managers\TriggerManager;
+namespace Chim\Managers\DialogueManager;
 
-use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Dao\DirectorMomentDAO;
 use Chim\Core\Entities\System\DirectorMoment;
-use Chim\Core\Entities\System\TriggerFire;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
@@ -33,8 +30,6 @@ final class DirectorMoments
     public const MAX_ROSTER = 6;
     // How many pairs of the nearest NPCs a judgement compares.
     public const ASKED_PAIRS = 4;
-    // At most this many NPCs take part in a rule scene.
-    public const RULE_SCENE_CAST = 3;
 
     public const SKIPPED = 'skipped';
     public const SCENE = 'scene';
@@ -57,8 +52,6 @@ final class DirectorMoments
     /** @var Closure(list<int>): array<int, string> */
     private Closure $names;
 
-    private TriggerEngine $engine;
-
     /**
      * @param Closure(string): mixed $setting Reads a global setting.
      * @param Closure(string, string): ?string $quiet Why the load is not quiet now, or null when it is.
@@ -75,15 +68,13 @@ final class DirectorMoments
         ?Closure $judge,
         ?Closure $roll = null,
         ?Closure $names = null,
-        ?TriggerEngine $engine = null,
     ) {
         $this->setting = $setting;
         $this->quiet = $quiet;
         $this->withLock = $withLock;
         $this->judge = $judge ?? static fn (): ?string => null;
         $this->roll = $roll ?? static fn (int $chance): bool => $chance >= 100 || ($chance > 0 && random_int(1, 100) <= $chance);
-        $this->names = $names ?? TriggerDAO::npcNames(...);
-        $this->engine = $engine ?? new TriggerEngine();
+        $this->names = $names ?? DirectorMomentDAO::npcNames(...);
     }
 
     /**
@@ -101,7 +92,7 @@ final class DirectorMoments
         usort($roster, static fn (array $a, array $b): int => $a['distance'] <=> $b['distance']);
         $roster = array_slice($roster, 0, self::MAX_ROSTER);
 
-        $ruled = ($this->withLock)(function () use ($playthroughId, $sessionId, $momentId, $gamets, $roster): array {
+        $decision = ($this->withLock)(function () use ($playthroughId, $sessionId, $momentId): array {
             if (DirectorMoment::exists($momentId)) {
                 return self::skip('repeated');
             }
@@ -109,44 +100,13 @@ final class DirectorMoments
             if ($refusal !== null) {
                 return self::skip($refusal);
             }
-            $characters = array_column($roster, 'character_id');
-            $this->engine->forMoment($playthroughId, $sessionId, $characters, TriggerDAO::currentLocationName($playthroughId), $gamets);
-
-            return $this->fromRules($playthroughId, $sessionId, $momentId, $roster) ?? ['status' => 'judge'];
+            return ['status' => 'judge'];
         });
-        if (($ruled['status'] ?? null) !== 'judge') {
-            return $ruled;
+        if (($decision['status'] ?? null) !== 'judge') {
+            return $decision;
         }
 
         return $this->fromJudgement($playthroughId, $sessionId, $momentId, $gamets, $roster);
-    }
-
-    /**
-     * Offers the best waiting rule fire this roster can play, or returns null.
-     *
-     * @param list<array{rid: string, character_id: int, distance: float, follower: bool}> $roster
-     * @return array<string, mixed>|null
-     */
-    private function fromRules(string $playthroughId, string $sessionId, string $momentId, array $roster): ?array
-    {
-        $fires = TriggerFire::waiting(
-            $playthroughId,
-            $sessionId,
-            [TriggerRuleDefinition::NPC_COMMENT, TriggerRuleDefinition::SCENE]
-        );
-        foreach ($fires as $fire) {
-            $cast = self::castFor($fire, $roster);
-            if ($cast === null || !TriggerFire::use($fire['id'], $playthroughId, $sessionId, 'moment ' . $momentId)) {
-                continue;
-            }
-            $names = ($this->names)(array_column($cast, 'character_id'));
-            $direction = self::ruleDirection($fire['action'], $fire['text'], $cast, $names);
-            $this->offer($playthroughId, $sessionId, $momentId, 'rule', $fire['id'], false, $cast, $direction, 'rule ' . $fire['rule_id']);
-
-            return self::scene($momentId, $cast);
-        }
-
-        return null;
     }
 
     /**
@@ -181,14 +141,14 @@ final class DirectorMoments
             ];
         }
         $context = [
-            'location' => TriggerDAO::currentLocationName($playthroughId),
+            'location' => DirectorMomentDAO::currentLocationName($playthroughId),
             'hour_of_day' => \Chim\Managers\BglManager\BglNeeds::hour($gamets),
             'nearby' => array_map(static fn (array $actor): array => [
                 'name' => $names[$actor['character_id']] ?? 'Someone',
                 'travels_with_player' => $actor['follower'],
                 'distance' => (int) round($actor['distance']),
             ], $roster),
-            'recent_events' => TriggerDAO::recentEventTexts($playthroughId, 5),
+            'recent_events' => DirectorMomentDAO::recentEventTexts($playthroughId, 5),
         ];
         $chosen = ($this->judge)($context, $options);
 
@@ -200,7 +160,7 @@ final class DirectorMoments
                 return self::skip('no_judgement');
             }
             if (preg_match('/\Ap([1-9])\z/', $chosen, $match) !== 1 || !isset($pairs[(int) $match[1] - 1])) {
-                $this->offer($playthroughId, $sessionId, $momentId, 'judgement', null, true, [], null, 'none', DirectorMoment::DECLINED);
+                $this->offer($playthroughId, $sessionId, $momentId, [], null, 'none', DirectorMoment::DECLINED);
 
                 return self::skip('declined');
             }
@@ -216,7 +176,7 @@ final class DirectorMoments
                 $names[$cast[0]['character_id']] ?? 'Someone',
                 $names[$cast[1]['character_id']] ?? 'someone'
             );
-            $this->offer($playthroughId, $sessionId, $momentId, 'judgement', null, true, $cast, $direction, 'judged');
+            $this->offer($playthroughId, $sessionId, $momentId, $cast, $direction, 'judged');
 
             return self::scene($momentId, $cast);
         });
@@ -252,9 +212,6 @@ final class DirectorMoments
         string $playthroughId,
         string $sessionId,
         string $momentId,
-        string $source,
-        ?int $fireId,
-        bool $judged,
         array $cast,
         ?string $direction,
         string $reason,
@@ -264,9 +221,8 @@ final class DirectorMoments
             $momentId,
             $playthroughId,
             $sessionId,
-            $source,
-            $fireId,
-            $judged,
+            'judgement',
+            true,
             $status,
             array_map(static fn (array $actor): array => ['rid' => $actor['rid'], 'character_id' => $actor['character_id']], $cast),
             $direction,
@@ -274,62 +230,6 @@ final class DirectorMoments
             self::LIFETIME_SECONDS
         );
         Logger::log(Logger::INFO, 'DirectorMoments', sprintf('Moment %s %s (%s, %d actors)', $momentId, $status, $reason, count($cast)));
-    }
-
-    /**
-     * The cast a rule fire needs from this roster, or null when the roster cannot play it now.
-     *
-     * A comment is one speaker: the rule's NPC, else the nearest. A scene is the
-     * rule's NPC first, then the nearest others, two to RULE_SCENE_CAST actors.
-     *
-     * @param array<string, mixed> $fire
-     * @param list<array{rid: string, character_id: int, distance: float, follower: bool}> $roster Nearest first.
-     * @return list<array{rid: string, character_id: int, distance: float, follower: bool}>|null
-     */
-    public static function castFor(array $fire, array $roster): ?array
-    {
-        $wanted = $fire['character_id'] ?? null;
-        $first = null;
-        $others = [];
-        foreach ($roster as $actor) {
-            if ($first === null && is_int($wanted) && $actor['character_id'] === $wanted) {
-                $first = $actor;
-            } else {
-                $others[] = $actor;
-            }
-        }
-        if (is_int($wanted) && $first === null) {
-            return null;
-        }
-        if ($first === null) {
-            $first = array_shift($others);
-        }
-        if ($first === null) {
-            return null;
-        }
-        if ($fire['action'] === TriggerRuleDefinition::NPC_COMMENT) {
-            return [$first];
-        }
-        $cast = array_merge([$first], array_slice($others, 0, self::RULE_SCENE_CAST - 1));
-
-        return count($cast) >= 2 ? $cast : null;
-    }
-
-    /**
-     * The direction of a rule scene or comment, naming the cast; the rule text is the author's steer.
-     *
-     * @param list<array{rid: string, character_id: int, distance: float, follower: bool}> $cast
-     * @param array<int, string> $names
-     */
-    public static function ruleDirection(string $action, string $text, array $cast, array $names): string
-    {
-        $who = array_map(static fn (array $actor): string => $names[$actor['character_id']] ?? 'Someone', $cast);
-        $direction = $action === TriggerRuleDefinition::NPC_COMMENT
-            ? sprintf('%s says one short line to the player. Direction: %s', $who[0], $text)
-            : sprintf('%s share a brief exchange among themselves, not with the player, in two to four short lines. Direction: %s',
-                self::listNames($who), $text);
-
-        return mb_substr($direction, 0, 1000);
     }
 
     /**
@@ -352,18 +252,6 @@ final class DirectorMoments
         }
 
         return $pairs;
-    }
-
-    /**
-     * Names joined as "A, B and C".
-     *
-     * @param list<string> $names
-     */
-    private static function listNames(array $names): string
-    {
-        $last = array_pop($names);
-
-        return $names === [] ? (string) $last : implode(', ', $names) . ' and ' . $last;
     }
 
     /**

@@ -5,7 +5,7 @@
  *
  * An offered moment names a roster and a direction the game may turn into a
  * scene once; a declined one records a model judgement that chose nothing.
- * Rows are written only by TriggerDAO's SQL. Migration Version20261208230000
+ * Rows are written only by DirectorMomentDAO's SQL. Migration Version20261208230000
  * creates the table with its checks.
  */
 declare(strict_types=1);
@@ -33,9 +33,6 @@ class AbstractDirectorMoment
 
     #[ORM\Column(type: 'string', length: 16)]
     protected string $source;
-
-    #[ORM\Column(name: 'fire_id', type: 'bigint', nullable: true)]
-    protected ?int $fireId = null;
 
     #[ORM\Column(type: 'boolean')]
     protected bool $judged = false;

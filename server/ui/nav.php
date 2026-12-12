@@ -45,7 +45,6 @@ $navigation = [
             ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'entity' => 'prompts', 'href' => '/configuration?tab=prompts'],
             ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'entity' => 'locations', 'href' => '/configuration?tab=locations'],
             ['key' => 'factions', 'icon' => '🛡️', 'label' => 'Factions', 'entity' => 'factions', 'href' => '/configuration?tab=factions'],
-            ['key' => 'triggers', 'icon' => '⚡', 'label' => 'Triggers', 'entity' => 'trigger-rules', 'href' => '/configuration?tab=triggers'],
         ]],
     ],
 
@@ -168,7 +167,7 @@ $navigation['chim'] = [
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
-        ['locations', 'oghma', 'items', 'animations', 'actions', 'triggers'])],
+        ['locations', 'oghma', 'items', 'animations', 'actions'])],
     // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => array_merge(

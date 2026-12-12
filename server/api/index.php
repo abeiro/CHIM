@@ -329,16 +329,6 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
     return;
 }
 
-// Trigger rules are answered here too: the leaf runs its own access checks and no plugin replaces a rule.
-if ($route === 'edit/trigger-rules' || str_starts_with($route, 'edit/trigger-rules/')) {
-    $triggerRuleKey = $route === 'edit/trigger-rules'
-        ? []
-        : array_map('rawurldecode', explode('/', substr($route, strlen('edit/trigger-rules/'))));
-    require __DIR__ . '/v1/editing/trigger-rules.php';
-    handleTriggerRuleEdit($method, $triggerRuleKey);
-    return;
-}
-
 // The private thought behind one Event Log line is answered here as well, ahead
 // of the generic edit route: no plugin, edit entity or MCP tool sees it, and
 // the leaf runs its own access checks. An alias of the path (empty, dot or
