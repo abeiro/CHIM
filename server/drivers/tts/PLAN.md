@@ -928,13 +928,17 @@ the dry key.
 
 The rules are the global settings `tts.pronunciation.rules` and
 `tts.pronunciation.defaults` (on by default). TTS Studio's Pronunciations tab
-and dialogue share 100 built-in spellings. The original 48 from HerikaServer
-`origin/aiagent` `deaeba56` are joined by 52 character, location and lore terms.
+and dialogue share 155 English spellings for characters, places and lore.
+Whole-word forms such as `Jarl` and `Jarls` have separate entries.
 Use the text preview to check replacements and audition the spoken spelling
-with the intended voice. Matching
-follows HerikaServer: whole words in any script, case ignored, the longest rule
-first, one left-to-right pass so replaced text is never matched again, and the
-spoken text inserted literally. `’` and `'` are the same in a rule and any run
+with the intended voice.
+
+An active custom pronunciation for part of a built-in phrase takes priority.
+For example, a custom `Dagon` applies inside `Mehrunes Dagon`. A custom entry
+for the full phrase still wins. Matching ignores case and uses whole words
+in any script. The longest remaining match at each word wins. The dictionary
+inserts spoken text literally in one pass without matching it again.
+`’` and `'` are the same in a rule and any run
 of spaces matches one space. It is a lookup over the text's words, not a regular
 expression built from the rules, so its cost is bounded by the text (at most 64
 KiB, before and after) and the rules (at most 256, 120 and 240 characters). A

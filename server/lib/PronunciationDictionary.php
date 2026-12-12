@@ -7,13 +7,13 @@
  * history and the queued payloads keep the line as it was written. TTSWrapper
  * is the one place that applies a dictionary, once per request.
  *
- * Matching follows HerikaServer's dictionary (lib/tts_pronunciation.php):
+ * Matching builds on HerikaServer's dictionary (lib/tts_pronunciation.php):
  *
  * - a rule matches whole words only, ignoring case: "Jarl" matches "jarl" and
  *   "Jarl's", never "Jarlsberg". Letters, combining marks, digits and "_" make
  *   up words, in any script;
- * - the longest rule wins where several start at the same word, so
- *   "Mehrunes Dagon" is replaced before "Dagon";
+ * - a built-in phrase yields to a custom pronunciation inside it. Among
+ *   matches starting at the same word in the same list, the longest wins;
  * - the text is read once from left to right and replaced text is never read
  *   again, so a rule "A" → "B" next to a rule "B" → "C" gives "B", not "C";
  * - the spoken text is inserted exactly as written, never read as a pattern.
@@ -62,45 +62,57 @@ final class PronunciationDictionary
     private const WORD_PATTERN = '/([\p{L}\p{M}\p{N}_]+)/u';
 
     /**
-     * The first 48 Skyrim pronunciations are copied unchanged from HerikaServer
-     * origin/aiagent deaeba56, lib/tts_pronunciation.php
-     * (chimDefaultTtsPronunciationEntries(), after its 20260901001 update that
-     * removed the hyphens; "Aetherius" and "Balgruuf" were retired there).
+     * English voice hints, adapted from HerikaServer's lib/tts_pronunciation.php.
+     * Keep names together unless a word break helps the voice read a difficult sound.
      *
      * @var list<array{0: string, 1: string}>
      */
     public const DEFAULT_RULES = [
         ['Jorrvaskr', 'Yorvaskr'], ['Ysgramor', 'Eesgramor'], ['Aela', 'Ayeella'], ['Mjoll', 'Meeyoll'],
         ['Sovngarde', 'Sovngard'], ["Thu'um", 'Thoom'], ['Jarl', 'Yarl'], ['Brynjolf', 'Brinyolf'],
-        ['Eorlund', 'Yorlund'], ['Hjaalmarch', 'Yahlmarch'], ['Njada', 'Nyahdah'], ['Skjor', 'Skeeyor'],
-        ['Arngeir', 'Arngeer'], ['Dovahkiin', 'Dohvahkeen'], ['Paarthurnax', 'Parthurnax'], ['Odahviing', 'Ohdahving'],
+        ['Eorlund', 'Yorlund'], ['Hjaalmarch', 'Yahl March'], ['Njada', 'Nyahdah'], ['Skjor', 'Skeeyor'],
+        ['Arngeir', 'Arn Gear'], ['Dovahkiin', 'Dohvahkeen'], ['Paarthurnax', 'Parthurnax'], ['Odahviing', 'Ohdahving'],
         ['Alduin', 'Aldooin'], ['Fus Ro Dah', 'Foos Roh Dah'], ['Falkreath', 'Fallkreeth'], ['Ivarstead', 'Eyevarstead'],
         ['Kynesgrove', 'Kinesgrove'], ['Rorikstead', 'Roarikstead'], ['Saarthal', 'Sarthall'], ['Solstheim', 'Soulstime'],
         ['Skaal', 'Skahl'], ['Miraak', 'Meerack'], ['Stalhrim', 'Stahlreem'], ['Riekling', 'Reekling'],
-        ['Dwemer', 'Dwehmer'], ['Draugr', 'Drawger'], ['Khajiit', 'Kahjeet'], ['Daedra', 'Daydra'],
+        ['Dwemer', 'Dwemmer'], ['Draugr', 'Drawgur'], ['Khajiit', 'Kahjeet'], ['Daedra', 'Daydra'],
         ['Daedric', 'Daydrick'], ['Aedra', 'Aydra'], ['Cyrodiil', 'Sirohdill'], ['Akatosh', 'Ahkahtosh'],
         ['Kynareth', 'Kinahreth'], ['Sheogorath', 'Sheeohgorath'], ['Mehrunes Dagon', 'Mehroons Daygon'], ['Hermaeus Mora', 'Hermayus Moreah'],
         ['Molag Bal', 'Moelag Ball'], ['Peryite', 'Pereyeite'], ['Vaermina', 'Vairmeenah'], ['Hircine', 'Herseen'],
         ['Psijic', 'Sighjick'], ['Volkihar', 'Volkeehar'], ['Auriel', 'Awreeel'], ['Gelebor', 'Gehlehbor'],
 
-        // Companions, townsfolk and other characters.
-        ['Faendal', 'Fayn Dahl'], ['Ulfric', 'Oolfrick'], ['Serana', 'Seh Rah Nah'], ["J'zargo", 'Juh Zargo'],
-        ['Vilkas', 'Vil Kass'], ['Farkas', 'Far Kass'], ['Kodlak', 'Kode Lack'], ['Vignar', 'Vig Nar'],
-        ['Uthgerd', 'Ooth Gerd'], ['Ysolda', 'Ee Soldah'], ['Belethor', 'Bell Eh Thor'], ['Nazeem', 'Nah Zeem'],
-        ['Farengar', 'Fair En Gar'], ['Irileth', 'Ear Ih Leth'], ['Karliah', 'Kar Lie Ah'], ['Delphine', 'Dell Feen'],
-        ['Tullius', 'Tull Ee Us'], ['Rikke', 'Rick Uh'], ['Cicero', 'Siss Eh Roh'], ['Harkon', 'Har Kon'],
+        // Characters and followers.
+        ['Faendal', 'Fayndahl'], ['Ulfric', 'Oolfrick'], ["J'zargo", 'Juh Zargo'], ['Uthgerd', 'Oothgurd'],
+        ['Ysolda', 'Eesolda'], ['Irileth', 'Irilleth'], ['Rikke', 'Rikkah'], ['Cicero', 'Sisseroh'],
+        ['Teldryn', 'Teldrin'], ['Kharjo', 'Karjo'], ['Frea', 'Frayah'], ['Erandur', 'Erandurr'],
+        ['Brelyna', 'Brelina'], ['Neloth', 'Nelloth'], ['Isran', 'Izrahn'], ['Elisif', 'Ellissif'],
+        ['Torygg', 'Torigg'], ['Esbern', 'Esburn'], ['Ancano', 'Ankahno'], ['Galmar', 'Gahlmar'],
+        ['Ralof', 'Raloff'], ['Morvayn', 'Morvane'], ['Roggvir', 'Rogveer'], ['Madanach', 'Madanack'],
+        ['Sabjorn', 'Sah Bjorn'], ['Calcelmo', 'Kalselmo'], ['Siddgeir', 'Siddgheer'], ['Hrongar', 'Hrongahr'],
+        ['Hlaalu', 'Lahloo'], ["M'aiq", 'Muh Eek'], ["Ri'saad", 'Ree Sahd'], ['Ahkari', 'Ahkahree'],
+        ["Ma'dran", 'Mahdrahn'], ['Jordis', 'Yordiss'], ['Joric', 'Yorick'], ['Jonna', 'Yonna'],
+        ['Hjorunn', 'Yorunn'], ['Arnbjorn', 'Arn Bjorn'], ['Athis', 'Athiss'], ['Jyrik', 'Yirrick'],
+        ['Jurgen', 'Yurghen'], ['Geirmund', 'Gearmund'], ['Hjalti', 'Yaltee'],
 
         // Settlements, holds and landmarks.
-        ['Whiterun', 'White Run'], ['Windhelm', 'Wind Helm'], ['Markarth', 'Mar Karth'], ['Riften', 'Rift En'],
-        ['Morthal', 'Mor Thal'], ['Dawnstar', 'Dawn Star'], ['Winterhold', 'Winter Hold'], ['Riverwood', 'River Wood'],
-        ['Helgen', 'Hel Gun'], ['Hrothgar', 'Hroth Gar'], ['Dragonsreach', 'Dragons Reach'], ['Blackreach', 'Black Reach'],
-        ['Karthwasten', 'Karth Wast En'], ["Shor's Stone", "Shore's Stone"], ['Haafingar', 'Hah Fing Gar'], ['Eastmarch', 'East March'],
-        ['Skuldafn', 'Skool Dahfn'], ['Labyrinthian', 'Lab Uh Rinth Ee An'], ['Ustengrav', 'Oos Ten Grav'], ['Ragnvald', 'Rag En Vald'],
+        ['Helgen', 'Helgun'], ['Hrothgar', 'Rothgar'], ['Dragonsreach', 'Dragons Reach'], ['Haafingar', 'Hahfingar'],
+        ['Eastmarch', 'East March'], ['Skuldafn', 'Skooldahfn'], ['Ustengrav', 'Oostengrav'], ['Cidhna', 'Sidna'],
+        ['Mithryn', 'Mithrin'], ['Irkngthand', 'Irkingthand'], ['Mzulft', 'Mizulft'], ['Avanchnzel', 'Avanchanzel'],
+        ['Bthardamz', 'Bithardamz'], ['Nchuand-Zel', 'Enchuand Zell'], ['Nchardak', 'Enchardak'], ['Kagrenzel', 'Kagrinzel'],
+        ['Nchuanthumz', 'Enchooanthumz'], ['Valthume', 'Valthoom'], ['Yngol', 'Ingol'], ['Yngvild', 'Ingvild'],
+        ['Hjerim', 'Yerrim'], ['Hroldan', 'Roldan'], ['Rkund', 'Ruhkund'], ['Raldbthar', 'Raldbithar'],
+        ['Mzark', 'Mizark'], ['Mzund', 'Mizund'], ['Bthar-zel', 'Bithar Zell'], ['Mzinchaleft', 'Mizinchaleft'],
 
-        // Peoples, artifacts and lore.
-        ['Tamriel', 'Tam Ree El'], ['Morrowind', 'Morrow Wind'], ['Elsweyr', 'Elsewhere'], ['Valenwood', 'Valen Wood'],
-        ['Altmer', 'Alt Mer'], ['Dunmer', 'Dun Mer'], ['Bosmer', 'Boss Mer'], ['Orsimer', 'Or Sih Mer'],
-        ['Thalmor', 'Thall Mor'], ['Falmer', 'Fal Mer'], ['Wuuthrad', 'Woo Thrad'], ['Wabbajack', 'Wab Ah Jack'],
+        // Peoples, religion and lore.
+        ['Morrowind', 'Morrow Wind'], ['Elsweyr', 'Elsewhere'], ['Wuuthrad', 'Woothrad'], ['Talos', 'Tahloss'],
+        ['Arkay', 'Ar Kay'], ['Boethiah', 'Boethia'], ['Malacath', 'Malakath'], ['Azura', 'Azurah'],
+        ['Sithis', 'Sithiss'], ['Mephala', 'Meffala'], ['Clavicus', 'Klavikuss'], ['Jyggalag', 'Jiggahlag'],
+        ['Dibella', 'Debella'], ['Stendarr', 'Stendar'], ['Shor', 'Shore'], ['Kyne', 'Kine'],
+        ['Tsun', 'Tsoon'], ['Aetherium', 'Eetherium'], ['Chaurus', 'Korus'], ['Telvanni', 'Telvahnee'],
+        ['Redoran', 'Redorahn'], ['Aldmeri', 'Aldmeeri'], ['Tsaesci', 'Saysee'], ['Akavir', 'Akaveer'],
+        ['Ysmir', 'Eesmeer'], ['Vivec', 'Veeveck'], ['Sujamma', 'Soojamma'], ['Atronach', 'Atronack'],
+        ['Jarls', 'Yarls'], ['Rieklings', 'Reeklings'], ['Psijics', 'Sighjicks'], ['Auri-El', 'Awree El'],
+        ['Aedric', 'Aydrick'], ['Dremora', 'Dremorah'], ['Atronachs', 'Atronacks'], ['Dwemeri', 'Dwemmeri'],
     ];
 
     /**
@@ -330,6 +342,9 @@ final class PronunciationDictionary
             if ($rule['spoken'] === null) {
                 continue;
             }
+            if ($rule['priority'] === 0 && count($rule['parts']) > 1 && self::containsCustomRule($rule['parts'], $winners)) {
+                continue;
+            }
             $spoken[$rule['key']] = $rule['spoken'];
             $prefix = $rule['parts'][0];
             $count = count($rule['parts']);
@@ -340,6 +355,23 @@ final class PronunciationDictionary
         }
 
         return ['spoken' => $spoken, 'prefixes' => $prefixes];
+    }
+
+    // Check only the short built-in phrases, after resolving this speaker's overrides.
+    private static function containsCustomRule(array $parts, array $winners): bool {
+        // Step over separators so a custom "Dagon" can take effect inside "Mehrunes Dagon".
+        $count = count($parts);
+        for ($start = 0; $start < $count; $start += 2) {
+            for ($end = $start; $end < $count; $end += 2) {
+                $key = implode('', array_slice($parts, $start, $end - $start + 1));
+                $match = $winners[$key] ?? null;
+                if ($match !== null && $match['priority'] >= self::CUSTOM_PRIORITY && $match['spoken'] !== null) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
