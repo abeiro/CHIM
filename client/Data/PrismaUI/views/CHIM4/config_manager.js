@@ -122,7 +122,7 @@
     // True when this opening came from [Npcs] EditKey: the plugin opened the editor of one NPC, and
     // closing that editor closes the whole window.
     var direct = false;
-    var editorTab = 'general';
+    var editorTab = 'roleplay';
     var editorSaved = false;
     var npcQuery = {offset: 0, search: '', profile: 0};
     var searchTimer = 0;
@@ -1305,7 +1305,9 @@
             card.type = 'button';
             card.id = 'npc-card-' + npc.id;
             card.disabled = !!saving;
-            card.appendChild(el('span', 'npc-card-portrait', npc.name.charAt(0).toUpperCase() || '?')).setAttribute('aria-hidden', 'true');
+            var cardPortrait = card.appendChild(el('span', 'npc-card-portrait'));
+            cardPortrait.setAttribute('aria-hidden', 'true');
+            showPortrait(cardPortrait, npc);
             var copy = el('span', 'npc-card-copy');
             copy.appendChild(el('span', 'npc-card-name', npc.name || 'NPC ' + npc.id)).style.display = 'block';
             copy.appendChild(el('span', 'npc-card-meta', npc.occupation || 'NPC ' + npc.id)).style.display = 'block';
@@ -1355,7 +1357,7 @@
         loading.textContent = isBroken('npc') ? 'This NPC is unavailable. Press Reload to try again.' : 'Loading NPC...';
         byId('editor-title').textContent = npc ? npc.name || 'NPC ' + npc.id : 'NPC Profile';
         byId('editor-subtitle').textContent = npc ? 'NPC ' + npc.id + ' - ' + profileLabel(npc.profileId) : '';
-        byId('editor-portrait').textContent = npc ? npc.name.charAt(0).toUpperCase() : '';
+        showPortrait(byId('editor-portrait'), npc);
         if (busy) {
             byId('save-button').disabled = true;
             return;
@@ -1681,6 +1683,25 @@
     }
 
     // Shows one tab of the NPC editor.
+    // The NPC's picture from the CHIM server (its gallery portrait or race art); its initial while there is none or it
+    // does not load.
+    var PORTRAIT_PATTERN = /^http:\/\/[^\s"'<>]+$/;
+    function showPortrait(holder, npc) {
+        var initial = npc && npc.name ? npc.name.charAt(0).toUpperCase() : (npc ? '?' : '');
+        holder.textContent = initial;
+        if (!npc || typeof npc.portrait !== 'string' || !PORTRAIT_PATTERN.test(npc.portrait)) {
+            return;
+        }
+        var image = document.createElement('img');
+        image.alt = '';
+        image.className = 'npc-portrait-image';
+        image.addEventListener('load', function () {
+            holder.textContent = '';
+            holder.appendChild(image);
+        });
+        image.src = npc.portrait;
+    }
+
     function showEditorTab(name) {
         editorTab = name;
         render();
@@ -2045,7 +2066,7 @@
     function openEditor(id) {
         if (saving) { return; }
         editorNpc = id;
-        editorTab = 'general';
+        editorTab = 'roleplay';
         editorSaved = false;
         note('npc:' + id, '', '');
         requestRead('npc', {id: id});
@@ -2267,7 +2288,7 @@
             if (direct) {
                 page = 'npcs';
                 editorNpc = Number(state.id);
-                editorTab = 'general';
+                editorTab = 'roleplay';
                 editorSaved = false;
             } else {
                 byId('tab-globals').focus();
