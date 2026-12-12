@@ -4,7 +4,7 @@
  * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
  *
  * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
- * two-step action, a Cheat Mode direction, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * two-step action, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
  * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
  * show its turn is unchanged:
  *
@@ -142,6 +142,23 @@ final class DialogueTurnHarnessTest extends TestCase
         $next = $this->harness->run(['llm' => self::reply()]);
         $this->assertSame('player_line', $next['messages'][0]['kind'], $next['answer'] . $next['log']);
         $this->assertStringNotContainsString($direction, implode("\n", $next['llm_bodies']));
+    }
+
+    /**
+     * An actor the game sends without a name, such as a house mannequin, gets no row among the nearby actors.
+     */
+    public function testNamelessActorIsNotListedNearby(): void
+    {
+        $turn = $this->harness->run(['llm' => self::reply()], ['actors' => ['present' => [
+            ['rid' => DialogueTurnHarness::NPC_RID, 'name' => DialogueTurnHarness::NPC_NAME, 'distance' => 100.0],
+            ['rid' => '1B00EA37', 'name' => '', 'distance' => 1583.48],
+            ['rid' => '1B00EC67', 'name' => ' ', 'distance' => 1443.64],
+            ['rid' => '0001A670', 'name' => 'Nenya', 'distance' => 93.0],
+        ]]]);
+
+        $prompt = $turn['llm_bodies'][0] ?? '';
+        $this->assertStringContainsString('Nenya (93 units away)', $prompt, $turn['answer'] . $turn['log']);
+        $this->assertSame(1, substr_count($prompt, 'units away)'), $prompt);
     }
 
     /**

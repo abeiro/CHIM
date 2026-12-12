@@ -8707,7 +8707,9 @@ function buildPromptMessages(
     $presentRows = is_array($sceneActors['present'] ?? null) ? $sceneActors['present'] : [];
     $identities = observedIdentities($presentRows);
     foreach ($presentRows as $actor) {
-        if (!is_array($actor) || !is_string($actor['name'] ?? null) || ($actor['rid'] ?? null) === $listenerRid || ($actor['rid'] ?? null) === speakerRid($input)) {
+        // An actor without a name, such as a house mannequin, would be a row that says only a distance.
+        if (!is_array($actor) || !is_string($actor['name'] ?? null) || trim($actor['name']) === ''
+            || ($actor['rid'] ?? null) === $listenerRid || ($actor['rid'] ?? null) === speakerRid($input)) {
             continue;
         }
         if ($markCombat && in_array($actor['rid'] ?? null, $presentCombat, true)) {
@@ -9305,9 +9307,10 @@ function observedSceneArguments(array $input, int $npcId, string $requestId): ar
     try {
         $speakerRid = (string) ($input['speaker_rid'] ?? '');
         $actors = is_array($observed['actors'] ?? null) ? $observed['actors'] : [];
+        // An actor without a name is left out, as on a direct line.
         $present = array_values(array_filter(
             $actors['present'] ?? [],
-            static fn (array $actor): bool => $actor['rid'] !== $speakerRid
+            static fn (array $actor): bool => $actor['rid'] !== $speakerRid && trim((string) $actor['name']) !== ''
         ));
         $identities = observedIdentities($present);
         $location = is_array($observed['location'] ?? null) ? $observed['location'] : [];
