@@ -886,7 +886,8 @@ final class PromptManager
      *
      * Older lines stored no emotion_intensity or lang: the emotion falls back
      * to neutral, the intensity to medium, and lang is left out. The action is
-     * not stored and is always empty.
+     * not stored, so it is left out too: an empty one would claim the NPC only
+     * talked, and teach the model to agree to an order without acting on it.
      *
      * @param array<string, mixed> $line
      */
@@ -904,7 +905,6 @@ final class PromptManager
         if (is_string($line['lang'] ?? null) && $line['lang'] !== '') {
             $answer['lang'] = $line['lang'];
         }
-        $answer['action'] = '';
         $answer['message'] = $line['text'];
 
         return json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

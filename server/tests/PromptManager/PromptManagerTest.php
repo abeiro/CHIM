@@ -375,11 +375,11 @@ final class PromptManagerTest extends TestCase
 
         $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[1]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
-            . '"emotion_intensity":"strong","gesture":"","lang":"en","action":"","message":"Greetings! Well met."}'], $messages[2]);
+            . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[2]);
         // A vanilla line stays as the game wrote it.
         $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[3]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
-            . '"emotion_intensity":"medium","gesture":"","action":"","message":"Old line."}'], $messages[4]);
+            . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[4]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[5]);
         $this->assertStringContainsString('Dialogue turn for Nodie', $messages[6]['content']);
         $this->assertCount(8, $messages);
