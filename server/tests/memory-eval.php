@@ -15,8 +15,9 @@
  * day, through MemoryManager's own search, scoring and thresholds. A question
  * counts as answered when a gold memory is among the memories the prompt
  * would get (the passing ones, best first, up to memory.recall.limit).
- * MiniMe's memory trigger decides, as in dialogue, whether a line searches at
- * all and whether the trigger floor applies.
+ * MiniMe's answers reach MemoryManager::intentFor() as in dialogue, so each
+ * code version decides for itself what its memory trigger does: whether a
+ * line searches at all, and whether scoreCandidates() takes the trigger.
  *
  * Outcomes of a question with gold memories:
  *   hit      a gold memory is returned (top when it is returned first)
@@ -59,6 +60,7 @@ use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Managers\MemoryManager\MemoryManager;
 use Chim\Managers\MemoryManager\MemoryRecallQuery;
 use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Chim\Managers\MemoryManager\MiniMe\MiniMeClientInterface;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Tests\Workers\Support\WorkerDatabase;
 
@@ -136,19 +138,26 @@ try {
     }
 
     $manager = new MemoryManager(null, false);
+    $takesTrigger = in_array('triggered', array_map(
+        static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+        (new ReflectionMethod(MemoryManager::class, 'scoreCandidates'))->getParameters()
+    ), true);
     $limit = ConfigManager::getMemoryRecallLimit();
     $rerankUrl = is_string($options['rerank'] ?? null) ? $options['rerank'] : null;
     $rerankPasses = array_map('floatval', explode(',', (string) ($options['rerank-pass'] ?? '0.1,0.3,0.5,0.7')));
     $results = [];
     $reranked = [];
     foreach ($dataset['questions'] as $question) {
-        $intent = cachedIntent($cache, $client, $question['text']);
+        $answer = cachedIntent($cache, $client, $question['text']);
+        $intent = (new MemoryManager(answeringMiniMe($answer)))->intentFor($question['text']);
         $scored = [];
         if ($intent->searchesMemories()) {
             $scene = new MemoryRecallQuery(WorkerDatabase::PLAYTHROUGH, $now, 0, $question['text'], $intent, $now);
+            // Older versions take the memory trigger, which lowers their cutoff; newer ones have no such parameter.
+            $trigger = $takesTrigger ? ['triggered' => $intent->memoryTrigger === true] : [];
             $scored = $manager->scoreCandidates(
                 WorkerDatabase::PLAYTHROUGH, $subject, $now, $question['text'], $intent->embedding,
-                MemoryManager::HYBRID_THRESHOLD, [], $intent->memoryTrigger === true, $scene
+                MemoryManager::HYBRID_THRESHOLD, [], ...$trigger, scene: $scene
             );
         }
         $results[$question['id']] = grade($question, $scored, $keys, $limit, $intent);
@@ -339,6 +348,45 @@ function withRerank(array $scored, array $scores, float $pass, string $mode): ar
     usort($reranked, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
 
     return $reranked;
+}
+
+/**
+ * Returns a MiniMe client that gives the cached answers of one line, so intentFor() treats them as in dialogue.
+ */
+function answeringMiniMe(DialogueIntent $answer): MiniMeClientInterface
+{
+    return new class ($answer) implements MiniMeClientInterface {
+        /**
+         * Keeps the answers to give.
+         */
+        public function __construct(private readonly DialogueIntent $answer)
+        {
+        }
+
+        /**
+         * Returns the cached answers.
+         */
+        public function analyze(string $text): DialogueIntent
+        {
+            return $this->answer;
+        }
+
+        /**
+         * Returns the cached embedding of the line.
+         */
+        public function embed(string $text): ?array
+        {
+            return $this->answer->embedding;
+        }
+
+        /**
+         * Names the installed model.
+         */
+        public function modelName(): string
+        {
+            return Memory::EMBEDDING_MODEL;
+        }
+    };
 }
 
 /**
