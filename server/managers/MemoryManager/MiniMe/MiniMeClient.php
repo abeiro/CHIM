@@ -131,7 +131,7 @@ final class MiniMeClient implements MiniMeClientInterface
                     $whileWaiting();
                 }
                 // Shorter waits while a callback runs between them, so it is called soon after it has work to do.
-                curl_multi_select($multi, min($whileWaiting === null ? 0.05 : 0.01, $remaining));
+                curl_multi_select($multi, min($whileWaiting === null ? 0.05 : 0.002, $remaining));
             } while (true);
             // Past the budget, an answer already received is read without waiting for more.
             for ($reads = 0; $running > 0 && $status === CURLM_OK && $reads < 100 && curl_multi_select($multi, 0.0) > 0; $reads++) {
