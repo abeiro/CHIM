@@ -784,6 +784,8 @@ final class ConfigManager
     // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
     // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
+    public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
@@ -2067,6 +2069,10 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Writes a private note to the NPC history when it notices something notable in its line of sight, such as a body or a hostile; once per game day for each sighting.',
         ],
+        self::DIARY_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Diary model for NPC and player diaries whose profile has no Diary Connector. Leave empty to use the large background model.',
+        ],
         self::DIARY_COOLDOWN_SECONDS => [
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
@@ -3033,6 +3039,7 @@ final class ConfigManager
         return [
             self::MIDDLE_TERM_LLM_CONNECTOR_ID => 'llm',
             self::BGL_LLM_CONNECTOR_ID => 'llm',
+            self::DIARY_CONNECTOR_ID => 'llm',
             ...array_fill_keys(self::LLM_ROUTING_KEYS, 'llm'),
             self::LLM_DIRECTOR => 'llm',
             self::LLM_BACKGROUND_SMALL => 'llm',
@@ -3129,6 +3136,16 @@ final class ConfigManager
         $parts = parse_url(trim((string) $connector->getUrl()));
 
         return LLMWrapper::isDecisionOnly($connector->getModel(), is_array($parts) ? $parts : []) ? $id : null;
+    }
+
+    /**
+     * Returns the diary model a profile without a Diary Connector uses: diary.connector_id, else the large background model.
+     *
+     * Null when neither is set. A profile's own Diary Connector always comes first (see the diary DAOs).
+     */
+    public static function diaryConnectorId(): ?int
+    {
+        return self::resolveTaskConnector(self::DIARY_CONNECTOR_ID, self::LLM_BACKGROUND_LARGE)['connector_id'];
     }
 
     /**
