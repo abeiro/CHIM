@@ -107,9 +107,6 @@ try {
             return 'The Director scene belongs to an old game or was already received.';
         }
         $config = new ConfigManager();
-        if (!$config->isOn(ConfigManager::DIRECTOR_ENABLED)) {
-            return 'Director Mode is off in Global Settings.';
-        }
         $connectorId = $config->get(ConfigManager::LLM_DIRECTOR);
         try {
             LLMWrapper::forDialogue(is_int($connectorId) ? $connectorId : null, new DatabaseLlmRequestRecorder());
@@ -282,7 +279,7 @@ try {
         }
         $config = new ConfigManager();
 
-        return $config->isOn(ConfigManager::DIRECTOR_ENABLED) && $config->get(ConfigManager::LLM_DIRECTOR) === $connectorId;
+        return $config->get(ConfigManager::LLM_DIRECTOR) === $connectorId;
     };
     try {
         if (!$current()) {

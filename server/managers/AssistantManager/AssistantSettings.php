@@ -20,7 +20,7 @@ use Throwable;
 
 final class AssistantSettings
 {
-    public const DEFAULT_NAME = 'Distro Assistant';
+    public const DEFAULT_NAME = 'Assistant';
     private const PUBLIC_FILE = __DIR__ . '/../../cache/assistant-public.json';
     private const KEYS = [
         'enabled' => ConfigManager::ASSISTANT_ENABLED,

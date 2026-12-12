@@ -219,8 +219,7 @@
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
  * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
- * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box; the Recent Context is
- * its own section under the window, with its toggle.
+ * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
  */
 (function () {
     'use strict';
@@ -1821,7 +1820,6 @@
     // Shows the Recent Context minimised to its header, or whole, and labels its toggle to match.
     function applyContextCollapsed(collapsed) {
         context.classList.toggle('collapsed', collapsed);
-        chatLogSlot.classList.toggle('is-collapsed', collapsed);
         contextToggle.textContent = collapsed ? '+' : '\u2212';
         contextToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         contextToggle.title = collapsed ? 'Expand recent context' : 'Minimize recent context';

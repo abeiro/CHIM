@@ -148,7 +148,7 @@ window.ChimSettingsConnectors = (() => {
             + `<a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#setting-global-dialogue-connector-rotate">Rotate chat models</a> is on, and Standard elsewhere.</p>` : '';
         // A reply whose chat model fails, or is silent past the deadline, tries the profile's fallback, else this one.
         const chat = take('llm.conversation_mode') + rotateRow + rotateNote + CHAT.map(take).join('') + take(CHAT_FALLBACK) + take(FIRST_TEXT)
-            + legacyAnchor('Director-Mode') + take('director.enabled') + take(DIRECTOR);
+            + legacyAnchor('Director-Mode') + take(DIRECTOR);
 
         // LLM › Background: each workload default is followed by its own Overrides. Nothing here is a shared catch-all.
         const overrides = (sectionId, context, body, note = '') => more(sectionId,'Overrides',body,context,note);

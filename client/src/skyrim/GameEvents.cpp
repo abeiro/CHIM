@@ -727,6 +727,10 @@ namespace chim {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                     });
+                    // The Recent Context starts with the save's latest lines.
+                    if (session) {
+                        ChatView::showRecentLines(*session);
+                    }
                     // Object NPCs of this save are registered again, before anything else unfinished is resent.
                     ObjectNpcs::registerAll();
                     ObjectNpcs::grantPower();

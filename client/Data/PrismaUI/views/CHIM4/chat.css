@@ -2311,6 +2311,15 @@ body {
 }
 
 
+#focus-chatbox-shell .chat-log-slot > #chim-chatbox .focus-chatbox-context-header {
+    display: none;
+}
+
+/* In the window the conversation is never minimised to its header; the idle viewer keeps that choice. */
+#focus-chatbox-shell .chat-log-slot > #chim-chatbox.collapsed .focus-chatbox-context-body {
+    display: flex;
+}
+
 /* The composer: chips, message box with Send, status line, scene note and the quiet action row. */
 .chat-a2 .chat-composer {
     flex: 0 0 auto;
@@ -3168,38 +3177,6 @@ body {
     text-align: center;
 }
 
-/* Page version 41: the window and the Recent Context stack in one column. The window holds the title bar and the
-   composer; the Recent Context is its own section under it, with its header and the toggle that hides its lines. */
-.chat-a2 .chat-main-column {
-    width: min(700px, 92vw);
-    flex: 0 1 700px;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.chat-a2 .chat-main-column > .focus-chatbox-panel {
-    width: 100%;
-    flex: 0 0 auto;
-}
-
-.chat-a2 .chat-main-column > .chat-log-slot {
-    flex: 1 1 auto;
-    min-height: 0;
-}
-
-#focus-chatbox-shell .chat-log-slot > #chim-chatbox {
-    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
-    border-radius: 8px;
-    background: rgba(8, 8, 13, 0.94);
-}
-
-/* Hidden lines leave only the header, so the section shrinks to it. */
-.chat-a2 .chat-main-column > .chat-log-slot.is-collapsed {
-    flex: 0 0 auto;
-}
-
 /* Delete Events and Halt AI Actions, at the end of the row under the message box. */
 .chat-toolbar-danger {
     display: flex;
@@ -3263,11 +3240,4 @@ body {
     border-radius: 50%;
     background: var(--chim-good-text, #a6e3b6);
     vertical-align: middle;
-}
-
-@media (max-width: 1240px) {
-    .chat-a2 .chat-main-column {
-        width: 100%;
-        flex: 1 1 auto;
-    }
 }

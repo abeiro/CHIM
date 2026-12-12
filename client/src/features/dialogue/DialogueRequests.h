@@ -191,6 +191,10 @@ namespace chim {
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
+        // How far the player's next line carries, by the chat's Speech mode, as the previous CHIM's hearing did:
+        // MAX_LISTENER_DISTANCE times 0.35 for a whisper, 0.2 for close talk and 2 for a shout, halved while
+        // sneaking, never beyond [Context] ListenDistance. Who answers is chosen within it; a group keeps its own reach.
+        static float hearingRange();
         // routing.source: names this routing rule for the server's records.
         static constexpr auto ROUTING_SOURCE = "chim4_nearest_npc";
         static constexpr auto CANCEL_PATH = "/api/v1/dialogue/cancel";

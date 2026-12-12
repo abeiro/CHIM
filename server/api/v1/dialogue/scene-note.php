@@ -62,7 +62,7 @@ try {
         }
     }
     sendJsonResponse(200, ['type' => 'scene.note', 'text' => DirectorSceneNote::standing($playthrough),
-        'director' => (new ConfigManager())->isOn(ConfigManager::DIRECTOR_ENABLED)]);
+        'director' => true]);
 } catch (InvalidArgumentException | JsonException) {
     sendJsonResponse(400, ['error' => 'Invalid scene note request.']);
 } catch (DomainException) {

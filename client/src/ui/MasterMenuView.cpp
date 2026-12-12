@@ -47,6 +47,10 @@ namespace chim {
         // The item Make this an NPC binds: the one under the crosshair when the menu opened. The type belongs to the
         // narrator feature, so it stays out of the header. Game thread only.
         std::optional<NarratorObjectSelection> objectNpcTarget;
+        // The item the chat handed over and when, for the opening that follows its title press.
+        std::optional<NarratorObjectSelection> handedObject;
+        std::chrono::steady_clock::time_point handedAt;
+        constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
     }
 
     void MasterMenuView::init() {
@@ -168,7 +172,18 @@ namespace chim {
         objectNpcItem.clear();
         objectNpcReason.clear();
         NarratorObjectSelection selection;
-        if (!NarratorObject::capture(objectNpcReason, &selection).is_null()) {
+        bool found = !NarratorObject::capture(objectNpcReason, &selection).is_null();
+        // Nothing under the crosshair now: the item the chat noted, while it is fresh and still in the world.
+        if (!found && handedObject && std::chrono::steady_clock::now() - handedAt < HANDED_OBJECT_LIFETIME) {
+            const auto* handed = RE::TESForm::LookupByID<RE::TESObjectREFR>(handedObject->reference);
+            if (handed && !handed->IsDeleted() && handed->Is3DLoaded()) {
+                selection = *handedObject;
+                found = true;
+            }
+        }
+        handedObject.reset();
+        if (found) {
+            objectNpcReason.clear();
             auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(selection.reference);
             objectNpcItem = reference ? Text::limit(Text::from(reference->GetDisplayFullName()), 128) : std::string();
             if (objectNpcItem.empty()) {
@@ -191,6 +206,14 @@ namespace chim {
     void MasterMenuView::openAfterHandoff() {
         // The window that asked has closed and given up the keyboard; its pause lifts a little later.
         afterPauseLifts("menu", []() { openFromWindow(); });
+    }
+
+    void MasterMenuView::handObject(const NarratorObjectSelection* argSelection) {
+        handedObject.reset();
+        if (argSelection) {
+            handedObject = *argSelection;
+            handedAt = std::chrono::steady_clock::now();
+        }
     }
 
     void MasterMenuView::openForObjectNpc() {
