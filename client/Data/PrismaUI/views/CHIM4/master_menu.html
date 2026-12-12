@@ -28,6 +28,8 @@
                 <img class="master-menu-icon" src="images/chim-icon.png" alt="">
                 <span id="master-menu-title">CHIM</span>
             </h1>
+            <!-- CHIM 4: whether the plugin is connected to the CHIM server, under the title. -->
+            <p id="master-menu-server" class="master-menu-server" role="status"></p>
             <button type="button" id="menu-close" class="close-btn" aria-label="Close menu"
                     title="Close (Esc)" data-help-id="close-help">&times;</button>
         </header>
@@ -46,24 +48,20 @@
                     <div class="primary-actions-row">
                         <button type="button" class="setting-btn primary-panel-btn" id="chim-chat-button"
                                 aria-describedby="chat-help" data-help-id="chat-help">CHIM Chat</button>
-                        <button type="button" class="setting-btn primary-panel-btn" id="actions-button"
-                                aria-describedby="actions-help" data-help-id="actions-help">CHIM Actions</button>
                         <button type="button" class="setting-btn primary-panel-btn" id="interact-button"
                                 aria-describedby="interact-help" data-help-id="interact-help">Interact</button>
+                        <button type="button" class="setting-btn primary-panel-btn" id="object-npc-button"
+                                aria-describedby="object-npc-help" data-help-id="object-npc-help">Make this an NPC</button>
                     </div>
                     <!-- Reading and server pages, in the original's order. Background Life is CHIM's own page;
-                         Diaries are CHIM's own reading page; AI Quest Manager opens the server's own page in the Server browser. -->
+                         Diaries are CHIM's own reading page. -->
                     <div class="secondary-actions-row">
                         <button type="button" class="setting-btn" id="diaries-button" aria-describedby="diaries-help"
                                 data-help-id="diaries-help">Diaries</button>
                         <button type="button" class="setting-btn" id="background-life-button"
                                 aria-describedby="background-life-help" data-help-id="background-life-help">Background Life</button>
-                        <button type="button" class="setting-btn" id="quest-manager-button"
-                                aria-describedby="quest-manager-help" data-help-id="quest-manager-help">AI Quest Manager</button>
                         <button type="button" class="setting-btn" id="browser-home-button"
                                 aria-describedby="browser-home-help" data-help-id="browser-home-help">Server home</button>
-                        <button type="button" class="setting-btn" id="request-logs-button"
-                                aria-describedby="request-logs-help" data-help-id="request-logs-help">Request logs</button>
                     </div>
                     <!-- CHIM 4: the passive displays together on one row, each saying On or Off. -->
                     <div class="displays-block">
@@ -92,6 +90,23 @@
                     </div>
                 </div>
             </div>
+
+            <!-- CHIM 4: Make this an NPC, for the item under the crosshair when the menu opened. It replaces the
+                 menu's buttons until Back; the Make this an NPC power opens the menu here. -->
+            <section id="object-npc-panel" class="settings-group object-npc-panel" aria-labelledby="object-npc-title" hidden>
+                <h2 id="object-npc-title" class="group-title">Make this an NPC</h2>
+                <p class="object-npc-item"><span class="object-npc-item-label">Item</span> <strong id="object-npc-item"></strong></p>
+                <label class="object-npc-field">Name
+                    <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+                </label>
+                <label class="object-npc-field">Short bio
+                    <textarea id="object-npc-bio" rows="4" maxlength="2000" spellcheck="true"></textarea>
+                </label>
+                <div class="object-npc-actions">
+                    <button type="button" class="setting-btn" id="object-npc-create">Make this an NPC</button>
+                    <button type="button" class="setting-btn" id="object-npc-back">Back</button>
+                </div>
+            </section>
         </div>
 
         <!-- Footer: help for the control under the mouse or with keyboard focus, as in the original. -->
@@ -103,13 +118,11 @@
         <!-- Help texts: shown in the footer by master_menu.js and read out with their control. -->
         <div class="visually-hidden">
             <p id="chat-help">Open CHIM Chat to type a line</p>
+            <p id="object-npc-help">Turn the item under your crosshair into an NPC you can talk to</p>
             <p id="diaries-help">Read the diaries NPCs have written in the loaded game</p>
             <p id="background-life-help">See Background Life NPCs, where they are and what they're doing</p>
-            <p id="quest-manager-help">Generate and manage AI quests on the server's AI Quest Manager page</p>
             <p id="browser-home-help">Open the CHIM server home page</p>
-            <p id="request-logs-help">Read the server's request logs</p>
             <p id="info-hud-help">Show or hide the CHIM Info HUD</p>
-            <p id="actions-help">Open CHIM Actions</p>
             <p id="interact-help">Choose an interaction with what you are looking at</p>
             <p id="settings-help">Open CHIM Settings</p>
             <p id="context-help">Hide the Recent Context window</p>

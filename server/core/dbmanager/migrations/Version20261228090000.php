@@ -17,7 +17,7 @@ namespace Chim\Migrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20261223090000 extends AbstractMigration
+final class Version20261228090000 extends AbstractMigration
 {
     /**
      * Describes the migration in the status list.

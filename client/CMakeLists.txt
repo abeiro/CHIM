@@ -309,7 +309,7 @@ add_commonlibsse_plugin(
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
 		src/ui/InteractView.cpp src/ui/InteractView.h
-		src/ui/SettingsView.cpp src/ui/SettingsView.h
+		src/features/vision/SoulgazeHandoff.cpp src/features/vision/SoulgazeHandoff.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
 		src/ui/ViewSupport.h
 		src/ui/UiHost.cpp src/ui/UiHost.h
@@ -527,13 +527,17 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
-	# output (docs/design/interact-records.md); only its result is packaged.
+	# output (docs/design/interact-records.md), and plugin/build_object_npc_records.py the Make this an NPC
+	# power; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
+	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${ordersPlugin}"
-		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${consolidatedPlugin}" --base "${interactPlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
+			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
 		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM
 	)

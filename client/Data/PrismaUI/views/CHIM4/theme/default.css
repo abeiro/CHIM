@@ -104,8 +104,8 @@
     --chim-mark-error: #c94e58;
 
     /*
-     * The footer help line of the CHIM menu, Utilities and CHIM Actions. Before a menu first opens the
-     * line uses --chim-text-muted. The error tone matches what CHIM Actions has shown so far.
+     * The footer help line of the CHIM menu and Utilities. Before a menu first opens the
+     * line uses --chim-text-muted.
      */
     --chim-help-idle: #999;
     --chim-help-active: #e8e8e8;
@@ -144,8 +144,7 @@
 }
 
 #master-modal,
-#utilities-modal,
-#settings-modal {
+#utilities-modal {
     font-family: var(--chim-font-body, 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif);
 }
 
@@ -182,7 +181,6 @@
 #narrator-panel .profile-menu-select,
 #master-modal .setting-btn,
 #utilities-modal .setting-btn,
-#settings-modal .setting-btn,
 #master-modal .layout-toggle-btn,
 #utilities-modal .layout-toggle-btn,
 #utilities-modal .layout-reset-btn {
@@ -223,7 +221,6 @@
 #narrator-panel,
 #master-modal,
 #utilities-modal,
-#settings-modal,
 #chim-confirmation .confirmation-panel,
 #chim-diaries-panel,
 #bgl-panel,
@@ -653,10 +650,9 @@
     box-shadow: inset 0 0 0 1px var(--chim-input-focus-ring);
 }
 
-/* ===== Menu family: CHIM menu, Utilities and CHIM Actions share the original menu classes ===== */
+/* ===== Menu family: the CHIM menu and Utilities share the original menu classes ===== */
 #master-modal,
-#utilities-modal,
-#settings-modal {
+#utilities-modal {
     background: var(--chim-surface);
     border-image-width: 14px;
     border-image-outset: 5px;
@@ -664,22 +660,19 @@
 }
 
 #master-modal .modal-header,
-#utilities-modal .modal-header,
-#settings-modal .modal-header {
+#utilities-modal .modal-header {
     border-bottom-color: var(--chim-frame-dim);
     background: var(--chim-backdrop-band) var(--chim-divider-image) no-repeat center bottom / 114px 22px;
 }
 
 /* The Utilities title is the CHIM menu button, so it keeps the page font and its width, as the chat title does. */
-#master-modal .breadcrumb,
-#settings-modal .breadcrumb {
+#master-modal .breadcrumb {
     font-family: var(--chim-font-display);
     letter-spacing: 0.18em;
 }
 
 #master-modal .breadcrumb,
-#utilities-modal .breadcrumb,
-#settings-modal .breadcrumb {
+#utilities-modal .breadcrumb {
     color: var(--chim-heading);
 }
 
@@ -693,46 +686,35 @@
 }
 
 #master-modal .close-btn,
-#utilities-modal .close-btn,
-#settings-modal .close-btn {
+#utilities-modal .close-btn {
     background: var(--chim-close-image) no-repeat center / contain;
     color: var(--chim-text-strong);
 }
 
 #master-modal .close-btn:hover,
-#utilities-modal .close-btn:hover,
-#settings-modal .close-btn:hover {
+#utilities-modal .close-btn:hover {
     background-image: var(--chim-close-hover-image);
     color: var(--chim-text-strong);
 }
 
 /* Headings are written in sentence case, so they keep only a light spacing. */
 #master-modal .group-title,
-#utilities-modal .group-title,
-#settings-modal .group-title {
+#utilities-modal .group-title {
     color: var(--chim-heading);
     font-family: var(--chim-font-display);
     letter-spacing: 0.04em;
 }
 
-#settings-modal .group-subtitle {
-    color: var(--chim-text-muted);
-    font-family: var(--chim-font-display);
-    letter-spacing: 0.04em;
-}
 
 #master-modal .group-title-row,
-#utilities-modal .group-title-row,
-#settings-modal .group-title-row {
+#utilities-modal .group-title-row {
     border-bottom-color: var(--chim-frame-dim);
 }
 
 #master-modal .setting-btn,
 #utilities-modal .setting-btn,
-#settings-modal .setting-btn,
 #master-modal .layout-toggle-btn,
-#utilities-modal .layout-toggle-btn,
-#settings-modal .layout-toggle-btn {
+#utilities-modal .layout-toggle-btn {
     border-color: var(--chim-frame);
     border-radius: 3px;
     background: var(--chim-button-fill);
@@ -741,10 +723,8 @@
 
 #master-modal .setting-btn:hover,
 #utilities-modal .setting-btn:hover,
-#settings-modal .setting-btn:hover,
 #master-modal .layout-toggle-btn:hover,
-#utilities-modal .layout-toggle-btn:hover,
-#settings-modal .layout-toggle-btn:hover {
+#utilities-modal .layout-toggle-btn:hover {
     border-color: var(--chim-frame-bright);
     background: var(--chim-button-fill-hover);
     color: var(--chim-text-strong);
@@ -752,9 +732,7 @@
 }
 
 #master-modal .setting-btn:disabled:hover,
-#utilities-modal .setting-btn:disabled:hover,
-#settings-modal .setting-btn:disabled:hover,
-#settings-modal .setting-btn.is-unavailable:hover {
+#utilities-modal .setting-btn:disabled:hover {
     border-color: var(--chim-frame);
     background: var(--chim-button-fill);
     box-shadow: none;
@@ -763,34 +741,29 @@
 /* The Context Window switch: On is written out and marked by a quieter silver fill and frame, so it is
    never mistaken for the bright external keyboard focus ring below. */
 #master-modal .setting-btn[aria-pressed="true"],
-#utilities-modal .setting-btn[aria-pressed="true"],
-#settings-modal .setting-btn[aria-pressed="true"] {
+#utilities-modal .setting-btn[aria-pressed="true"] {
     border-color: var(--chim-toggle-on-border);
     background: var(--chim-toggle-on-fill);
 }
 
 #master-modal .setting-btn[aria-pressed="true"]:hover,
-#utilities-modal .setting-btn[aria-pressed="true"]:hover,
-#settings-modal .setting-btn[aria-pressed="true"]:hover {
+#utilities-modal .setting-btn[aria-pressed="true"]:hover {
     border-color: var(--chim-toggle-on-border);
     background: var(--chim-toggle-on-fill-hover);
 }
 
 #master-modal .panel-state,
-#utilities-modal .panel-state,
-#settings-modal .panel-state {
+#utilities-modal .panel-state {
     color: var(--chim-text-muted);
 }
 
 #master-modal .setting-btn[aria-pressed="true"] .panel-state,
-#utilities-modal .setting-btn[aria-pressed="true"] .panel-state,
-#settings-modal .setting-btn[aria-pressed="true"] .panel-state {
+#utilities-modal .setting-btn[aria-pressed="true"] .panel-state {
     color: var(--chim-text-strong);
 }
 
 #master-modal .layout-dropdown,
-#utilities-modal .layout-dropdown,
-#settings-modal .layout-dropdown {
+#utilities-modal .layout-dropdown {
     border-color: var(--chim-frame-dim);
     border-radius: 3px;
     background: var(--chim-surface-sunken);
@@ -798,106 +771,72 @@
 
 #master-modal .modal-content::-webkit-scrollbar-track,
 #utilities-modal .modal-content::-webkit-scrollbar-track,
-#settings-modal .modal-content::-webkit-scrollbar-track,
 #master-modal .menu-footer::-webkit-scrollbar-track,
-#utilities-modal .menu-footer::-webkit-scrollbar-track,
-#settings-modal .menu-footer::-webkit-scrollbar-track {
+#utilities-modal .menu-footer::-webkit-scrollbar-track {
     background: var(--chim-surface-sunken);
 }
 
 #master-modal .modal-content::-webkit-scrollbar-thumb,
 #utilities-modal .modal-content::-webkit-scrollbar-thumb,
-#settings-modal .modal-content::-webkit-scrollbar-thumb,
 #master-modal .menu-footer::-webkit-scrollbar-thumb,
-#utilities-modal .menu-footer::-webkit-scrollbar-thumb,
-#settings-modal .menu-footer::-webkit-scrollbar-thumb {
+#utilities-modal .menu-footer::-webkit-scrollbar-thumb {
     background: var(--chim-frame);
 }
 
 #master-modal .menu-footer,
-#utilities-modal .menu-footer,
-#settings-modal .menu-footer {
+#utilities-modal .menu-footer {
     border-top-color: var(--chim-frame-dim);
     background: var(--chim-backdrop-band);
 }
 
 #master-modal .hint-text,
-#utilities-modal .hint-text,
-#settings-modal .hint-text {
+#utilities-modal .hint-text {
     color: var(--chim-text-muted);
 }
 
 /*
  * The footer help line's states, set by the menus' scripts: is-help-idle while it shows the resting
- * line, is-help-active while it shows help or a status, and error (CHIM Actions only) for a refused
+ * line, is-help-active while it shows help or a status, and error for a refused
  * action or save. The words change with the state, so the colour is never the only sign.
  */
 #master-modal .hint-text.is-help-idle,
-#utilities-modal .hint-text.is-help-idle,
-#settings-modal .hint-text.is-help-idle {
+#utilities-modal .hint-text.is-help-idle {
     color: var(--chim-help-idle);
 }
 
 #master-modal .hint-text.is-help-active,
-#utilities-modal .hint-text.is-help-active,
-#settings-modal .hint-text.is-help-active {
+#utilities-modal .hint-text.is-help-active {
     color: var(--chim-help-active);
 }
 
-#settings-modal .hint-text.error {
-    color: var(--chim-help-error);
-}
 
 /* Keyboard focus: the same white ring and halo. Mouse focus hides it, as utilities.css does. */
 #master-modal .close-btn:focus,
 #utilities-modal .close-btn:focus,
-#settings-modal .close-btn:focus,
 #master-modal .setting-btn:focus,
 #utilities-modal .setting-btn:focus,
-#settings-modal .setting-btn:focus,
 #master-modal .layout-toggle-btn:focus,
-#utilities-modal .layout-toggle-btn:focus,
-#settings-modal .layout-toggle-btn:focus {
+#utilities-modal .layout-toggle-btn:focus {
     outline: 2px solid var(--chim-focus);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px var(--chim-focus-halo);
 }
 
 #master-modal .menu-footer:focus,
-#utilities-modal .menu-footer:focus,
-#settings-modal .menu-footer:focus {
+#utilities-modal .menu-footer:focus {
     outline: 2px solid var(--chim-focus);
     outline-offset: -2px;
 }
 
 #master-modal .close-btn:focus:not(:focus-visible),
 #utilities-modal .close-btn:focus:not(:focus-visible),
-#settings-modal .close-btn:focus:not(:focus-visible),
 #master-modal .setting-btn:focus:not(:focus-visible),
 #utilities-modal .setting-btn:focus:not(:focus-visible),
-#settings-modal .setting-btn:focus:not(:focus-visible),
 #master-modal .layout-toggle-btn:focus:not(:focus-visible),
 #utilities-modal .layout-toggle-btn:focus:not(:focus-visible),
-#settings-modal .layout-toggle-btn:focus:not(:focus-visible),
 #master-modal .menu-footer:focus:not(:focus-visible),
-#utilities-modal .menu-footer:focus:not(:focus-visible),
-#settings-modal .menu-footer:focus:not(:focus-visible) {
+#utilities-modal .menu-footer:focus:not(:focus-visible) {
     outline: none;
-    box-shadow: none;
-}
-
-/* CHIM Actions: the group rule, the NPC name and the profile names lose the page's orange and green. */
-#settings-modal .group-title {
-    border-bottom-color: var(--chim-frame-dim);
-}
-
-#settings-modal .npc-highlight,
-#settings-modal .profile-name {
-    color: var(--chim-speaker-player);
-}
-
-/* The active mode or profile is marked by the On fill above; the page's orange glow is dropped. */
-#settings-modal .setting-btn.is-active {
     box-shadow: none;
 }
 

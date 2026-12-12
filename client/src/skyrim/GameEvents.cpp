@@ -113,7 +113,7 @@
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
-#include "ui/SettingsView.h"
+#include "features/vision/SoulgazeHandoff.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
@@ -678,7 +678,6 @@ namespace chim {
                 ConfirmationView::init();
                 InteractView::init();
                 InteractActions::get().setCompletionHandler(InteractView::notifyCompletion);
-                SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
                     // Every epoch move reaches here, including revert and reactivate. Those two do not
@@ -706,7 +705,7 @@ namespace chim {
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
                             InteractView::onGameEnding();
-                            SettingsView::onGameEnding();
+                            SoulgazeHandoff::onGameEnding();
                             ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
                         }
@@ -730,6 +729,7 @@ namespace chim {
                     });
                     // Object NPCs of this save are registered again, before anything else unfinished is resent.
                     ObjectNpcs::registerAll();
+                    ObjectNpcs::grantPower();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -1300,6 +1300,13 @@ namespace chim {
             if (InteractPower::isPower(argEvent.spell)) {
                 if (caster && caster->IsPlayerRef()) {
                     InteractPower::get().onPowerCast();
+                }
+                return;
+            }
+            // So does the Make this an NPC power, which opens the CHIM menu on Make this an NPC.
+            if (const auto* objectPower = ObjectNpcs::powerSpell(); objectPower && argEvent.spell == objectPower->GetFormID()) {
+                if (caster && caster->IsPlayerRef()) {
+                    ViewSupport::onGameThread([]() { MasterMenuView::openForObjectNpc(); });
                 }
                 return;
             }

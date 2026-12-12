@@ -35,7 +35,7 @@ namespace chim {
         static void init();
         // The CHIM menu releases its focus before this view takes it.
         static void openFromMenu();
-        // For a window that has already closed itself and given up focus, such as CHIM Actions.
+        // For a window that has already closed itself and given up focus.
         static void openAfterHandoff();
         // Save invalidation retires every response and removes all displayed rows.
         static void onGameEnding();

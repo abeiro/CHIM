@@ -2,7 +2,7 @@
  * The compact help tip of help_tip.js: a small box beside the control under the mouse or with keyboard
  * focus. It uses the theme tokens of theme/default.css with plain fallbacks, so it matches the window
  * and a theme pack restyles it with the same tokens or with the tip's own ID (#master-modal-help-tip,
- * #utilities-modal-help-tip, #settings-modal-help-tip). It never takes the mouse.
+ * #utilities-modal-help-tip). It never takes the mouse.
  */
 
 .chim-help-tip {

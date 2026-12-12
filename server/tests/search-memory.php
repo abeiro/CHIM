@@ -8,7 +8,8 @@
  * It asks MiniMe about the terms like the dialogue (memory trigger, action
  * trigger and embedding), runs MemoryManager's own search, and marks which
  * candidates reach their threshold, so the result is what the prompt would
- * get. Each candidate shows its relevance score, the bonuses of the scene
+ * get. Each candidate shows its relevance score, its threshold and how much
+ * the memory's age raised it (Fibonacci game-day tiers), the bonuses of the scene
  * (recency, people, place, emotion, importance, each 0 to 1) and the rank
  * that orders it: the score plus each bonus times its weight.
  * It only reads: nothing is written, and no memory.recall event is made.
@@ -125,20 +126,18 @@ if ($listing) {
     exit(0);
 }
 
-// The same three MiniMe calls a dialogue line makes, with the dialogue's time budget, unless MiniMe is left out.
+// The same MiniMe calls a dialogue line makes, with the dialogue's time budget, unless MiniMe is left out.
 $noMiniMe = isset($options['no-minime']);
 $client = $noMiniMe ? null : MiniMeClient::fromConfig();
 $manager = new MemoryManager($client, false);
 $intent = $client === null
     ? new DialogueIntent()
-    : timed($timings, 'MiniMe (3 calls in parallel)', static fn (): DialogueIntent => $manager->intentFor($terms));
+    : timed($timings, 'MiniMe (2 calls in parallel)', static fn (): DialogueIntent => $manager->intentFor($terms));
 foreach ($client?->lastDurationsMs() ?? [] as $endpoint => $milliseconds) {
     $callTimings['/' . ($endpoint === 'embed' ? 'embed' : "{$endpoint}-trigger")] = $milliseconds;
 }
 $afterReply = isset($options['after-reply']);
 $hybridThreshold = $afterReply ? MemoryManager::POST_HYBRID_THRESHOLD : MemoryManager::HYBRID_THRESHOLD;
-// Like the dialogue: only the search before the LLM call trusts the order when the player asks to remember.
-$triggered = !$afterReply && $intent->memoryTrigger === true;
 
 $names = [$npc->getCanonicalName(), PlayerName::configured()];
 echo "Terms: {$terms}\n";
@@ -146,8 +145,6 @@ echo 'Full-text query: ' . (MemoryManager::textQuery($terms, $names) ?: '(no mea
     . '  (left out: ' . implode(', ', array_filter($names)) . ")\n";
 echo 'MiniMe: ' . ($noMiniMe ? 'left out' : (ConfigManager::getMiniMeUrl() ?? 'off')
     . ' (budget ' . ($client?->budgetMs() ?? MiniMeClient::DIALOGUE_BUDGET_MS) . ' ms per line)') . "\n";
-echo '  memory trigger: ' . triggerLabel($intent->memoryTrigger)
-    . ($intent->searchesMemories() ? '' : '  (a dialogue line would not search memories)') . "\n";
 echo '  action trigger: ' . triggerLabel($intent->actionTrigger) . "\n";
 echo '  embedding: ' . ($intent->embedding === null ? 'none, so full-text rank only' : count($intent->embedding) . ' numbers') . "\n";
 printf(
@@ -157,13 +154,7 @@ printf(
     MemoryManager::FTS_THRESHOLD,
     ConfigManager::getMemoryRecallLimit()
 );
-echo $triggered
-    ? sprintf(
-        "Mode: TRIGGER, so a hybrid score passes from %.2f if it is within %d%% of the best (never above the threshold).\n\n",
-        MemoryManager::TRIGGER_FLOOR,
-        (int) round(100 * MemoryManager::TRIGGER_MARGIN)
-    )
-    : "Mode: threshold.\n\n";
+echo "\n";
 
 $newestGamets = isset($options['at']) ? (int) $options['at'] : PHP_INT_MAX;
 // The scene the candidates are ordered for, as the dialogue request would give it.
@@ -199,7 +190,6 @@ $scored = timed($timings, 'search and scoring (SQL)', static fn (): array => $ma
     $intent->embedding,
     $hybridThreshold,
     [],
-    $triggered,
     $scene
 ));
 if ($scored === []) {
@@ -212,7 +202,7 @@ $passing = count(array_filter($scored, static fn (array $memory): bool => $memor
 echo count($scored) . " candidates, {$passing} pass; the best {$show}:\n\n";
 foreach (array_slice($scored, 0, $show) as $rank => $memory) {
     printf(
-        "%2d. %s #%d  rank %.3f  score %.3f / %.2f  sim %s  fts %.3f  gamets %d\n"
+        "%2d. %s #%d  rank %.3f  score %.3f / %.3f (age +%.3f)  sim %s  fts %.3f  gamets %d\n"
             . "    bonuses: %s  (%s, %s, importance %.2f)\n    %s\n",
         $rank + 1,
         $memory['passes'] ? 'PASS' : '    ',
@@ -220,6 +210,7 @@ foreach (array_slice($scored, 0, $show) as $rank => $memory) {
         $memory['rank'],
         $memory['score'],
         $memory['threshold'],
+        $memory['age_penalty'],
         $memory['similarity'] === null ? '  -  ' : sprintf('%.3f', $memory['similarity']),
         $memory['text_rank'],
         $memory['gamets'],

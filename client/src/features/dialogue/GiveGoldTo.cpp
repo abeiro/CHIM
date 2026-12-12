@@ -23,7 +23,6 @@
 #include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
 
 #include <spdlog/spdlog.h>
@@ -173,7 +172,7 @@ namespace chim {
         // those menus; this action does not open it.
         bool screenBusy() {
             if (ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
-                BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible() || ConfirmationView::isVisible() ||
+                BrowserView::isVisible() || ConfigManagerView::isVisible() || ConfirmationView::isVisible() ||
                 InteractView::isVisible()) {
                 return true;
             }

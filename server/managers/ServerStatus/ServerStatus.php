@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ServerStatus;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\LegacyMigrationNames;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Memory;
@@ -316,6 +317,21 @@ final class ServerStatus
     private function checkMigrations(): bool
     {
         try {
+            // A database that came from chevo still records its migrations as Chevo\Migrations.
+            $legacy = LegacyMigrationNames::count(Database::getEntityManager()->getConnection());
+            if ($legacy > 0) {
+                $this->add(
+                    'Database',
+                    'Migrations',
+                    self::PENDING,
+                    "{$legacy} applied migrations are still recorded under their chevo name.",
+                    'Run migrations renames them to chim; none of them runs again.',
+                    ['label' => 'Run migrations', 'url' => '?run=migrations']
+                );
+
+                return false;
+            }
+
             $factory = self::migrationsFactory();
             $calculator = $factory->getMigrationStatusCalculator();
             $pending = [];
@@ -387,6 +403,8 @@ final class ServerStatus
         require_once self::AUTOLOAD_FILE;
         try {
             Database::boot();
+            // Before Doctrine compares versions, so a database from chevo does not run every migration again.
+            LegacyMigrationNames::rename(Database::getEntityManager()->getConnection());
             $factory = self::migrationsFactory();
             $factory->getMetadataStorage()->ensureInitialized();
 
@@ -518,8 +536,8 @@ final class ServerStatus
     {
         $config = new ConfigManager();
         $connectors = [
-            'Summary connector' => [ConfigManager::storedMemorySummaryConnectorId() ?? 0,
-                'Turn off Memory summaries in Settings to pause generation while the saved connector is missing.'],
+            'Summary connector' => [ConfigManager::memorySummaryConnectorId() ?? 0,
+                'Choose a large background model (' . ConfigManager::LLM_BACKGROUND_LARGE . ') in the settings of /ui/.'],
             'Middle-term connector' => [ConfigManager::resolveTaskConnector(
                 ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID,
                 ConfigManager::LLM_BACKGROUND_LARGE

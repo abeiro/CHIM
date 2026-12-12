@@ -46,7 +46,7 @@ body {
 
 .interact-panel {
     position: relative;
-    width: min(540px, calc(100vw - 48px));
+    width: min(620px, calc(100vw - 48px));
     max-height: calc(100vh - 48px);
     display: flex;
     flex-direction: column;
@@ -315,7 +315,7 @@ body {
 
 .interact-intent {
     width: 100%;
-    min-height: 64px;
+    min-height: 96px;
     max-height: 160px;
     padding: 8px 10px;
     resize: vertical;
@@ -336,27 +336,71 @@ body {
     outline-offset: 2px;
 }
 
+/* Item and Magic sit side by side as two full-width dropdowns, the amount beside Item when it has one. */
 .interact-describe-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+    gap: 10px;
 }
 
 .interact-chip {
-    max-width: 220px;
-    min-height: 30px;
-    padding: 4px 10px;
+    position: relative;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 32px 8px 12px;
     overflow: hidden;
+    text-align: left;
     border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
     border-radius: 3px;
     background: var(--chim-button-fill, linear-gradient(180deg, rgba(44, 47, 51, 0.9), rgba(18, 19, 22, 0.9)));
     color: var(--chim-text-strong, #f6f2e9);
     font-family: var(--chim-font-control, inherit);
-    font-size: 13px;
+    font-size: 15px;
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
+}
+
+/* The dropdown caret, so the control reads as a list to open. */
+.interact-chip::after {
+    content: '\25BE';
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    font-size: 14px;
+    opacity: 0.8;
+}
+
+#interact-item {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+#interact-magic {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+#interact-count-wrap {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+#interact-bytes {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+}
+
+.interact-chip:hover {
+    border-color: var(--chim-frame-bright, rgba(220, 224, 230, 0.8));
+}
+
+.interact-chip[aria-expanded="true"] {
+    border-color: var(--chim-frame-bright, rgba(220, 224, 230, 0.8));
+    background: var(--chim-primary-fill, rgba(206, 210, 216, 0.2));
 }
 
 .interact-chip:focus {
@@ -406,17 +450,17 @@ body {
 }
 
 .interact-picker-search {
-    padding: 5px 8px;
+    padding: 9px 10px;
     border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
     border-radius: 3px;
     background: var(--chim-wash, rgba(212, 215, 219, 0.1));
     color: var(--chim-text, #e9e5dc);
-    font-size: 14px;
+    font-size: 15px;
     user-select: text;
 }
 
 .interact-picker-list {
-    max-height: 220px;
+    max-height: 300px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -427,7 +471,8 @@ body {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 6px 8px;
+    padding: 10px 12px;
+    font-size: 15px;
     border-radius: 3px;
     cursor: pointer;
 }
@@ -459,5 +504,20 @@ body {
     .interact-picker {
         margin-left: 12px;
         margin-right: 12px;
+    }
+}
+
+/* Narrow screens stack Item, Magic and the amount; kept last so it wins over the placement above. */
+@media (max-width: 420px) {
+    .interact-describe-row {
+        grid-template-columns: 1fr;
+    }
+
+    #interact-item,
+    #interact-magic,
+    #interact-count-wrap,
+    #interact-bytes {
+        grid-column: 1;
+        grid-row: auto;
     }
 }

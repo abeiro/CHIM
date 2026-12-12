@@ -16,7 +16,6 @@ namespace Chim\Managers\AssistantManager;
 use Chim\Core\Entities\System\AssistantStore;
 use Chim\Lib\Logger;
 use Chim\Workers\TextCompletion;
-use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
@@ -33,12 +32,8 @@ final class AssistantService
 
     /** @var \Closure(string, array<mixed>, array<string, mixed>): array{summary: string, text: string, game_action?: array<string, mixed>, console?: list<string>} */
     private readonly \Closure $tools;
-    // The game action a tool returned in the current turn, if any.
-    private ?array $gameAction = null;
-    /** @var list<string> The console commands the turn's console calls returned, in order. */
-    private array $consoleCommands = [];
-    // Whether a change tool ran in the current turn.
-    private bool $changed = false;
+    /** @var array{game_action: ?array<string, mixed>, console: list<string>, changed: bool} What the current turn's tools collected (AssistantTools::step). */
+    private array $collected = ['game_action' => null, 'console' => [], 'changed' => false];
 
     /**
      * Creates the service; tools are replaced in tests.
@@ -75,8 +70,8 @@ final class AssistantService
 
             return ['state' => 'cancelled', 'text' => '', 'spoken' => '', 'action' => null, 'console' => []];
         }
-        $result['action'] = $result['state'] === 'completed' ? $this->gameAction : null;
-        $result['console'] = $result['state'] === 'completed' ? $this->consoleCommands : [];
+        $result['action'] = $result['state'] === 'completed' ? $this->collected['game_action'] : null;
+        $result['console'] = $result['state'] === 'completed' ? $this->collected['console'] : [];
         // The lines are stored before the turn finishes, so a client that sees "completed" finds them.
         if ($result['text'] !== '') {
             AssistantStore::addMessage($conversationId, $turnId, 'assistant', $result['text'], ['spoken' => $result['spoken'], 'failed' => $result['state'] === 'failed']);
@@ -127,7 +122,7 @@ final class AssistantService
             }
             if (isset($decoded['answer']) && is_string($decoded['answer'])) {
                 // Only a change tool changes anything: an answer that claims a change no tool made is sent back once.
-                if (!$this->changed && !$claimChecked && !$last && self::claimsChange($decoded['answer'])) {
+                if (!$this->collected['changed'] && !$claimChecked && !$last && self::claimsChange($decoded['answer'])) {
                     $claimChecked = true;
                     $messages[] = ['role' => 'assistant', 'content' => mb_substr($reply, 0, 2000, 'UTF-8')];
                     $messages[] = ['role' => 'user', 'content' => 'Nothing was changed: no change tool ran in this turn. '
@@ -154,50 +149,17 @@ final class AssistantService
     }
 
     /**
-     * Runs one tool, records its step and returns its text for the model; keeps the first game action of the turn
-     * and every console command, up to AssistantTools::MAX_CONSOLE_COMMANDS.
+     * Runs one tool through AssistantTools::step and returns its text for the model.
      *
      * @param array<mixed> $args
      * @param array{surface: string, page?: ?string, game_actions?: bool, console?: bool} $context
      */
     private function runTool(string $conversationId, string $turnId, string $tool, array $args, array $context): string
     {
-        $definitions = AssistantTools::definitions($context);
-        if (!array_key_exists($tool, $definitions)) {
-            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Asked for an unknown tool');
+        $step = AssistantTools::step($conversationId, $turnId, $tool, $args, $context, $this->collected, $this->tools);
+        $this->collected = $step['collected'];
 
-            return 'Unknown tool. Use one of: ' . implode(', ', array_keys($definitions)) . '.';
-        }
-        if ($tool === 'game_action' && $this->gameAction !== null) {
-            return 'Refused: one game action per answer, and this answer already has one.';
-        }
-        if ($tool === 'console' && is_array($args['commands'] ?? null)
-            && count($this->consoleCommands) + count($args['commands']) > AssistantTools::MAX_CONSOLE_COMMANDS) {
-            return 'Refused: at most ' . AssistantTools::MAX_CONSOLE_COMMANDS . ' console commands per answer; ' . count($this->consoleCommands) . ' are already sent.';
-        }
-        try {
-            $result = ($this->tools)($tool, $args, $context);
-        } catch (InvalidArgumentException $exception) {
-            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Refused: ' . mb_substr($exception->getMessage(), 0, 200, 'UTF-8'));
-
-            return 'Refused: ' . $exception->getMessage();
-        } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'AssistantService', 'tool_failed (' . $tool . ', ' . $exception::class . ')');
-            AssistantStore::addMessage($conversationId, $turnId, 'tool', 'Could not read ' . $tool);
-
-            return 'The tool could not be read right now.';
-        }
-        $change = in_array($tool, AssistantTools::CHANGE_TOOLS, true);
-        $this->changed = $this->changed || $change;
-        if (isset($result['game_action'])) {
-            $this->gameAction = $result['game_action'];
-        }
-        if (isset($result['console'])) {
-            $this->consoleCommands = [...$this->consoleCommands, ...$result['console']];
-        }
-        AssistantStore::addMessage($conversationId, $turnId, 'tool', ($change ? 'Did: ' : 'Checked: ') . mb_substr($result['summary'], 0, 200, 'UTF-8'), ['tool' => $tool]);
-
-        return $result['text'];
+        return $step['text'];
     }
 
     /**
@@ -216,7 +178,7 @@ final class AssistantService
      *
      * @return array{state: string, text: string, spoken: string}
      */
-    private static function answer(string $text, ?string $spoken): array
+    public static function answer(string $text, ?string $spoken): array
     {
         $text = trim($text);
         if (mb_strlen($text, 'UTF-8') > self::MAX_ANSWER_CHARS) {

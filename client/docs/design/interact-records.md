@@ -75,3 +75,10 @@ duration to the step's duration.
 ```
 python plugin/build_interact_records.py <Skyrim.esm> <output CHIM.esp> --base <CHIM.esp from build_companion_orders.py>
 ```
+
+## Make this an NPC power
+
+`plugin/build_object_npc_records.py` runs after `build_interact_records.py` and appends two records built exactly as the
+Interact power and its effect, with their own names: `0x8B1` SPEL `CHIM_ObjectNpcPower` (lesser power "Make this an
+NPC") and `0x8B2` MGEF `CHIM_ObjectNpcPowerEffect`. The header's next object ID becomes `0x8B3`. chim.dll grants the
+power on each ready load (`ObjectNpcs::grantPower`) and opens the CHIM menu on Make this an NPC when the player casts it.

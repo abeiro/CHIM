@@ -25,10 +25,11 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "10";
+        static constexpr auto PAGE_VERSION = "13";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
-        // Longest command the page may send; a longer one is malformed and ignored.
-        static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
+        // Longest command the page may send; a longer one is malformed and ignored. Make this an NPC carries a name
+        // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
+        static constexpr std::size_t MAX_COMMAND_LENGTH = 8192;
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
@@ -49,6 +50,10 @@ namespace chim {
 
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
+
+        // The Make this an NPC power (game thread): opens the menu as openFromWindow() does, on its Make this an NPC
+        // section for the item under the crosshair.
+        static void openForObjectNpc();
 
         // Closes an open menu and says whether it still owned focus in this game. A child may open only
         // after a true result, and must still check for another focus owner or game menu. While a
@@ -71,9 +76,13 @@ namespace chim {
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
-        // Tells the page its opening, whether the Recent Context and the Info HUD are on, and the plugin
-        // version for the footer.
+        // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
+        // footer, and the item Make this an NPC would turn into an NPC.
         static void sendState();
+
+        // Make this an NPC (game thread): the item noted when the menu opened becomes an NPC named argName with argBio.
+        // A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio);
 
         // How often, and for how long, a handoff waits for the released pause to lift.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
@@ -102,6 +111,11 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
+        // Make this an NPC: the item under the crosshair when the menu opened (its name, or why there is none), and
+        // whether the menu opens on that section. Game thread only.
+        static inline std::string objectNpcItem;
+        static inline std::string objectNpcReason;
+        static inline bool objectNpcOpen = false;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
         // True only while a settled button handoff calls its child, so releaseFocus() answers for it.

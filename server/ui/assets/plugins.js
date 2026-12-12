@@ -359,14 +359,15 @@ ChimUi.page('plugins', ctx => {
     });
 
     // Open: ?plugin=<id> shows that plugin's own page inside this page, under the CHIM menu. The page keeps its own
-    // look in a same-origin frame that grows with its content; All Plugins returns to the list.
+    // look in a same-origin frame that grows with its content; All Plugins returns to the list. chim_embed=1 tells the
+    // "shell" frame not to draw chim's menus a second time inside the frame.
     const embedded = new URLSearchParams(location.search).get('plugin');
     const showPlugin = item => {
         const view = document.createElement('section');
         view.className = 'plugin-embed';
         view.innerHTML = '<div class="plugins-toolbar"><a class="btn-base btn-secondary" href="' + escape(ctx.url.ui('/configuration',{tab:'serverplugins'})) + '">← All Plugins</a>'
             + '<span class="plugins-toolbar-note"><strong>' + escape(item.name || item.id) + '</strong> ' + escape(item.version || '') + '</span></div>'
-            + '<iframe class="plugin-embed-frame" title="' + escape(item.name || item.id) + '" src="' + escape(ctx.url.ui('/' + item.page.path)) + '"></iframe>';
+            + '<iframe class="plugin-embed-frame" title="' + escape(item.name || item.id) + '" src="' + escape(ctx.url.ui('/' + item.page.path,{chim_embed:'1'})) + '"></iframe>';
         const frame = view.querySelector('iframe');
         // Shrinks the frame first, so a page sized in vh units measures its content instead of the frame it already got.
         const fit = () => { try { frame.style.height = '0'; frame.style.height = frame.contentDocument.documentElement.scrollHeight + 'px'; } catch { /* a page on another origin keeps the default height */ } };

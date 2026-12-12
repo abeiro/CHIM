@@ -4,8 +4,9 @@
  * Starts and finishes distro assistant turns for the web and game routes.
  *
  * accept() checks the switches, rate limits and the one-open-turn rule and stores the user's line and a
- * queued turn. execute() then runs it under the installation-wide assistant lock (one model turn at a
- * time), with the configured connector, and never throws: failures become a failed turn with fixed text.
+ * queued turn. With the DwemerDistro assistant (the default brain) the routes hand it to AssistantRelay. With the
+ * local brain, execute() runs it under the installation-wide assistant lock (one model turn at a time), with the
+ * configured connector, and never throws: failures become a failed turn with fixed text.
  */
 declare(strict_types=1);
 
@@ -39,7 +40,8 @@ final class AssistantRunner
         if (!$settings['enabled'] || ($surface === 'game' && !$settings['in_game'])) {
             throw new DomainException('disabled');
         }
-        if (AssistantSettings::connector() === null) {
+        // Only the local model loop needs a CHIM 4 connector; the DwemerDistro assistant brings its own engine.
+        if ($settings['brain'] === 'local' && AssistantSettings::connector() === null) {
             throw new DomainException('no_connector');
         }
         if (AssistantStore::recentTurns($surface, self::WINDOW_SECONDS) >= self::LIMITS[$surface]) {
@@ -105,7 +107,13 @@ final class AssistantRunner
      */
     public static function cancel(string $turnId): bool
     {
-        return AssistantStore::moveTurn($turnId, ['queued', 'running'], 'cancelled');
+        if (!AssistantStore::moveTurn($turnId, ['queued', 'running'], 'cancelled')) {
+            return false;
+        }
+        // A DwemerDistro-answered turn also stops its Core request (a short loopback call).
+        AssistantRelay::cancelCore(AssistantStore::turn($turnId));
+
+        return true;
     }
 
     /**

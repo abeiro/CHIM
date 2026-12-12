@@ -2,7 +2,7 @@
 // answers when the chat opens, it shows and changes the assigned profile, the profile's Random LLM switch,
 // the NPC's Middle Term Memory switch and the configured connectors, and adds the NPC to Background Life
 // or removes them. ChatView owns the page and the opening; this class owns only these server reads and
-// writes, which use the same routes as CHIM Actions (profile) and the Background Life page (rules).
+// writes, which use the edit routes (profile) and the same route as the Background Life page (rules).
 
 #pragma once
 
@@ -59,7 +59,7 @@ namespace chim {
         static void fetch(const std::string& argPath, std::function<void(const nlohmann::json&)> argOnBody);
         // Writes one profile or NPC setting override at the revision last read, then reads everything again.
         static void writeSetting(const std::string& argEntity, std::int64_t argId, const char* argKey, bool argEnabled, const std::string& argRevision);
-        // Assigns argProfile to the NPC, as CHIM Actions does, then reads everything again.
+        // Assigns argProfile to the NPC, then reads everything again.
         static void assign(std::int64_t argProfile);
         // Adds the NPC to Background Life (true) or removes them (false), as the Background Life page does.
         static void writeBgl(bool argEnabled);

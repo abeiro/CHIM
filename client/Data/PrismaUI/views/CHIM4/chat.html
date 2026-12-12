@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window (page version 38). While the game has the keyboard only the Recent Context viewer shows, at the
+    CHIM 4 chat window (page version 40). While the game has the keyboard only the Recent Context viewer shows, at the
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
@@ -8,8 +8,8 @@
     The Scene drawer (left) is about who is here: the target, the NPCs and Narrator tabs (the group conversation; the
     narrators to talk to and Manage narrators), the NPC's Profile menu, Add BGL and Wait Here. The Advanced drawer
     (right) holds the server settings (LLM Model, Rechat Mode, Vanilla Dialogue), the window position and the two risky actions, Delete Events and Halt AI
-    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note, Cancel reply
-    and Clear Text. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
+    Actions, which stay red and ask for a second press. More, beside Wait Here, holds Direct, Scene Note and Cancel
+    reply. The window's title opens the CHIM menu. Behaviour is in chat.js and chat-profile.js (Profile menu
     and Add BGL); the element IDs are part of their wiring.
 -->
 <html lang="en">
@@ -53,17 +53,18 @@
                 <div class="chat-drawer-body">
                     <section class="chat-drawer-section" aria-labelledby="chat-targets-label">
                         <div id="chat-targets-label" class="chatbox-control-label">Who answers</div>
-                        <div class="chatbox-target-item active" aria-label="Current target">
-                            <span class="chatbox-target-meta">
-                                <span id="chat-target-rail" class="chatbox-target-name">No target</span>
-                            </span>
-                            <span class="chatbox-target-distance">Current</span>
-                        </div>
                         <!-- CHIM 4 addition: NPCs and Narrator tabs. The Narrator tab picks the narrator to talk to; the
                              full narrator editor stays behind Manage narrators. -->
                         <div class="chatbox-target-tabs" role="tablist" aria-label="Who answers">
                             <button id="chat-tab-npcs" class="chatbox-target-tab" type="button" role="tab" aria-selected="true" aria-controls="chat-tabpanel-npcs">NPCs</button>
                             <button id="chat-tab-narrator" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-narrator" tabindex="-1">Narrator</button>
+                            <button id="chat-tab-description" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-description" tabindex="-1">Description</button>
+                        </div>
+                        <div class="chatbox-target-item active" aria-label="Current target">
+                            <span class="chatbox-target-meta">
+                                <span id="chat-target-rail" class="chatbox-target-name">No target</span>
+                            </span>
+                            <span class="chatbox-target-distance">Current</span>
                         </div>
                         <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
                         <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
@@ -180,6 +181,18 @@
                                 </div>
                             </div>
                         </div>
+                        <!-- CHIM 4 addition: the scene description, the playthrough's one standing scene note. Every NPC of this
+                             game reads it until it is cleared. -->
+                        <div id="chat-tabpanel-description" class="chatbox-target-tabpanel scene-note" role="tabpanel" aria-labelledby="chat-tab-description" hidden>
+                            <textarea id="scene-note-input" class="scene-note-input" rows="4" maxlength="500"
+                                aria-labelledby="chat-tab-description" aria-describedby="scene-note-status" spellcheck="true"
+                                placeholder="Describe the scene every NPC here should know about."></textarea>
+                            <div class="scene-note-actions">
+                                <button id="scene-note-save" class="focus-btn focus-btn-primary focus-btn-compact" type="button" title="Save the description (Ctrl+Enter)">Save</button>
+                                <button id="scene-note-clear" class="focus-btn focus-btn-compact" type="button" title="Remove the description">Clear</button>
+                            </div>
+                            <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
+                        </div>
                     </section>
                     <section class="chat-drawer-section" aria-labelledby="profile-toggle-label">
                         <!-- The original's Profile menu toggle, beside the CHIM 4 private narrator; chat-profile.js fills it. -->
@@ -234,11 +247,13 @@
                             <!-- The original's Add BGL button; chat-profile.js shows it for an NPC target only. -->
                             <button id="chat-bgl" class="chatbox-bgl-add" type="button" hidden>Add BGL</button>
                             <button id="chat-wait" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Wait Here</button>
+                            <button id="chat-follow" class="focus-btn" type="button" disabled title="Look at an AI-enabled NPC, then open the chat">Follow Me</button>
                         </div>
                     </section>
                 </div>
             </aside>
 
+            <div class="chat-main-column">
             <div class="focus-chatbox-panel">
                 <div class="focus-chatbox-header">
                     <button id="chat-menu" class="focus-chatbox-title" type="button" aria-label="CHIM Chat: open the CHIM menu" title="Open the CHIM menu"><span id="chat-title">CHIM Chat</span></button>
@@ -246,13 +261,13 @@
                         <span class="chat-target-dot" aria-hidden="true"></span>
                         <span id="chat-target" class="target-name no-target">No target</span>
                     </span>
+                    <!-- Continue Speaking sits beside who answers: the NPC goes on talking and the chat closes. -->
+                    <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
                     <span class="chat-header-spacer"></span>
                     <button id="chat-scene-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene drawer (Ctrl+[)">&#9664; Scene</button>
                     <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
                     <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
                 </div>
-                <!-- chat.js moves the Recent Context here while the window is open. -->
-                <div id="chat-log-slot" class="chat-log-slot"></div>
                 <div class="focus-chatbox-main chat-composer">
                     <!-- The choices for your next line, beside the message box, as icon chips: the icon is the choice in use
                          (copied by chat.js from its tile) and a click opens the list with each choice's icon and name.
@@ -366,31 +381,8 @@
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
                         <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
                     </div>
-                    <!-- CHIM 4 addition: a public Director scene note, written in its own box so a message or a private
-                         narrator draft is never posted by it. Opened by the Scene Note button; Post is the only way to send it. -->
-                    <section id="scene-note" class="scene-note" aria-labelledby="scene-note-title" hidden>
-                        <div class="scene-note-header">
-                            <span id="scene-note-title" class="scene-note-title">Public scene note</span>
-                        </div>
-                        <p id="scene-note-audience" class="scene-note-audience">Every eligible NPC in this loaded game can see this note for five minutes.</p>
-                        <textarea
-                            id="scene-note-input"
-                            class="scene-note-input"
-                            rows="2"
-                            maxlength="500"
-                            aria-labelledby="scene-note-title"
-                            aria-describedby="scene-note-audience scene-note-hint"
-                            spellcheck="true"></textarea>
-                        <div class="scene-note-actions">
-                            <button id="scene-note-post" class="focus-btn focus-btn-primary focus-btn-compact" type="button">Post scene note</button>
-                            <button id="scene-note-close" class="focus-btn focus-btn-compact" type="button">Close</button>
-                            <span id="scene-note-hint" class="scene-note-hint">Ctrl+Enter posts. Esc closes.</span>
-                        </div>
-                        <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
-                    </section>
                     <!-- One quiet row: what you do most besides talking. More holds the rest of the chat actions. -->
                     <div class="focus-chatbox-actions chat-toolbar">
-                        <button id="chat-continue" class="focus-btn chat-icon-btn" type="button" aria-label="Continue Speaking" title="Continue Speaking: the NPC keeps talking without you saying anything"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
                         <!-- The original Soulgaze menu: Capture Visual Description, Update Targeted NPC Portrait and Describe
                              Scene. The dot is filled when the current location has a stored visual description, a hollow ring
                              when it has none, and dim while the server has not said. chat.js enables each action only when
@@ -409,18 +401,42 @@
                             </div>
                         </div>
                         <div class="chat-more">
-                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-more-menu" aria-label="More chat actions" title="More: Direct, Scene Note, Cancel reply, Clear Text"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
+                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-more-menu" aria-label="More chat actions" title="More: Direct, Cancel reply"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
                             <div id="chat-more-menu" class="chat-more-menu" role="group" aria-label="More chat actions" hidden>
                                 <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
-                                <button id="chat-scene-note" class="focus-btn" type="button" aria-expanded="false" aria-controls="scene-note" title="Write a public scene note that eligible NPCs in this game can see for five minutes">Scene Note</button>
                                 <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
-                                <button id="chat-clear" class="focus-btn focus-btn-compact" type="button" title="Clear the message you are typing">Clear Text</button>
                             </div>
                         </div>
                         <span class="chat-header-spacer"></span>
+                        <!-- The risky actions, red and pressed twice: Delete Events and Halt AI Actions. -->
+                        <div class="chat-toolbar-danger">
+                        <!-- The original's Delete Events: the newest saved conversation lines of this game, pressed twice. -->
+                        <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
+                            <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
+                            <div class="chatbox-tile-selector chat-delete-selector">
+                                <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
+                                    <span id="chat-delete-current" class="mode-badge off">Last 5</span>
+                                    <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
+                                </button>
+                                <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
+                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
+                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
+                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
+                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
+                                    <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
+                                </div>
+                            </div>
+                            <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
+                        </div>
+                        <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
+                        </div>
                         <span class="chat-shortcut-hint" aria-hidden="true"><kbd>Ctrl [</kbd> scene <kbd>Ctrl ]</kbd> advanced</span>
                     </div>
                 </div>
+            </div>
+            <!-- chat.js moves the Recent Context here while the window is open: its own section under the window, with
+                 its header and the toggle that shows or hides it. -->
+            <div id="chat-log-slot" class="chat-log-slot"></div>
             </div>
 
             <aside id="chat-advanced-drawer" class="chatbox-targets-window chat-drawer chat-drawer-advanced" aria-labelledby="chat-advanced-title" hidden>
@@ -481,58 +497,17 @@
                             </div>
                         </div>
                     </details>
-                    <!-- CHIM 4 addition (page version 36): the in-game assistant toggle. Hidden unless the server offers the
-                         assistant; its text names the assistant the server configured. -->
-                    <div id="assistant-block" class="focus-chatbox-capture-controls" hidden>
-                        <button type="button" id="assistant-target" class="focus-btn focus-btn-compact" title="Ask out of character for help with CHIM and DwemerDistro (? at the start of a line)">Talk to the assistant</button>
-                    </div>
-                    <!-- CHIM 4 addition: turns the single object aimed at when the chat opened into a real NPC (page version 37). -->
-                    <details class="chat-fold" data-fold="object-npc">
-                        <summary><span class="chatbox-control-label">Make this an NPC</span></summary>
-                        <div class="chat-fold-body">
-                            <form id="object-npc-form" class="profile-menu-section narrator-form" autocomplete="off">
-                                <label class="profile-menu-label">Name <input id="object-npc-name" required maxlength="120"></label>
-                                <label class="profile-menu-label">Short bio <textarea id="object-npc-bio" maxlength="2000" rows="3"></textarea></label>
-                                <p class="narrator-web-note">Aim at one object, then open chat. The name cannot be changed later.</p>
-                                <div class="narrator-actions">
-                                    <button type="submit" class="focus-btn focus-btn-compact">Make this an NPC</button>
-                                </div>
-                            </form>
-                        </div>
-                    </details>
-                    <details class="chat-fold" data-fold="window" open>
-                        <summary><span class="chatbox-control-label">Window &amp; history</span><span class="chat-fold-summary" id="chat-fold-window"></span></summary>
-                        <div class="chat-fold-body">
-                            <!-- The original's window position: top, centre or bottom of the screen, kept by this page. -->
-                            <div class="focus-chatbox-position-picker">
-                                <span class="focus-chatbox-position-label" id="chat-position-label">Position</span>
-                                <div class="focus-chatbox-position-buttons" role="group" aria-labelledby="chat-position-label">
-                                    <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move chatbox to top">&#8593;</button>
-                                    <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center chatbox">&#8722;</button>
-                                    <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move chatbox to bottom">&#8595;</button>
-                                </div>
+                </div>
+                <div class="chat-drawer-footer">
+                        <!-- The original's window position: top, centre or bottom of the screen, kept by this page. -->
+                        <div class="focus-chatbox-position-picker">
+                            <span class="focus-chatbox-position-label" id="chat-position-label">Position</span>
+                            <div class="focus-chatbox-position-buttons" role="group" aria-labelledby="chat-position-label">
+                                <button class="focus-chatbox-position-btn" type="button" data-position="top" aria-pressed="false" title="Move chatbox to top" aria-label="Move chatbox to top">&#8593;</button>
+                                <button class="focus-chatbox-position-btn" type="button" data-position="center" aria-pressed="true" title="Center chatbox" aria-label="Center chatbox">&#8722;</button>
+                                <button class="focus-chatbox-position-btn" type="button" data-position="bottom" aria-pressed="false" title="Move chatbox to bottom" aria-label="Move chatbox to bottom">&#8595;</button>
                             </div>
-                            <!-- The original's Delete Events: the newest saved conversation lines of this game, pressed twice. -->
-                            <div class="chat-delete-events" role="group" aria-labelledby="chat-delete-label">
-                                <span class="chat-delete-label" id="chat-delete-label">Delete Events</span>
-                                <div class="chatbox-tile-selector chat-delete-selector">
-                                    <button id="chat-delete-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-delete-options" aria-labelledby="chat-delete-label chat-delete-current" title="Choose how many recent events to delete">
-                                        <span id="chat-delete-current" class="mode-badge off">Last 5</span>
-                                        <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
-                                    </button>
-                                    <div id="chat-delete-options" class="chatbox-tile-options chat-delete-options hidden" role="listbox" aria-labelledby="chat-delete-label">
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="true" data-count="5">Last 5</button>
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="10">Last 10</button>
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="20">Last 20</button>
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="50">Last 50</button>
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-count="100">Last 100</button>
-                                    </div>
-                                </div>
-                                <button id="chat-delete-events" class="focus-btn focus-btn-compact focus-btn-danger chat-delete-confirm" type="button" title="Delete the selected number of recent events. Press twice to confirm.">Delete</button>
-                            </div>
-                            <button id="chat-halt" class="focus-btn focus-btn-compact focus-btn-danger chat-halt" type="button" title="Stop replies and end every order CHIM gave an NPC. Press twice to confirm.">Halt AI Actions</button>
                         </div>
-                    </details>
                 </div>
             </aside>
 

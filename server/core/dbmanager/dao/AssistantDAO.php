@@ -166,6 +166,75 @@ final class AssistantDAO
     }
 
     /**
+     * Returns the turn that runs as a DwemerDistro Core request, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function turnByCoreRequest(string $coreRequestId): ?array
+    {
+        $row = self::connection()->fetchAssociative('SELECT * FROM core_assistant_turn WHERE core_request_id = :r', ['r' => $coreRequestId]);
+
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Lists the open turns answered by the DwemerDistro assistant, oldest first, with their conversation's surface
+     * and Core conversation.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function distroTurns(int $limit): array
+    {
+        return self::connection()->fetchAllAssociative(
+            'SELECT t.*, c.surface, c.core_conversation_id, c.playthrough_id FROM core_assistant_turn t '
+            . 'JOIN core_assistant_conversation c ON c.id = t.conversation_id '
+            . "WHERE t.state IN ('queued', 'running') AND t.data IS NOT NULL ORDER BY t.created_at LIMIT " . max(1, min(50, $limit))
+        );
+    }
+
+    /**
+     * Stores a turn's Core link data and, once known, its Core request id.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function saveTurnData(string $id, array $data, ?string $coreRequestId = null): void
+    {
+        self::connection()->executeStatement(
+            'UPDATE core_assistant_turn SET data = CAST(:d AS JSONB), core_request_id = COALESCE(CAST(:r AS UUID), core_request_id) WHERE id = :id',
+            ['id' => $id, 'r' => $coreRequestId, 'd' => json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)]
+        );
+    }
+
+    /**
+     * Changes a turn's data under a row lock, so parallel tool callbacks of one turn never lose each other's game
+     * action or console commands. $change gets the decoded data and returns the new data; nothing else runs inside.
+     *
+     * @param \Closure(array<string, mixed>): array<string, mixed> $change
+     */
+    public static function changeTurnData(string $id, \Closure $change): void
+    {
+        self::connection()->transactional(static function (Connection $connection) use ($id, $change): void {
+            $raw = $connection->fetchOne('SELECT data FROM core_assistant_turn WHERE id = :id FOR UPDATE', ['id' => $id]);
+            $data = is_string($raw) ? json_decode($raw, true) : null;
+            $connection->executeStatement(
+                'UPDATE core_assistant_turn SET data = CAST(:d AS JSONB) WHERE id = :id',
+                ['id' => $id, 'd' => json_encode($change(is_array($data) ? $data : []), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)]
+            );
+        });
+    }
+
+    /**
+     * Records the DwemerDistro Core conversation a conversation continues in.
+     */
+    public static function setCoreConversation(string $id, string $coreConversationId): void
+    {
+        self::connection()->executeStatement(
+            'UPDATE core_assistant_conversation SET core_conversation_id = CAST(:c AS UUID) WHERE id = :id',
+            ['id' => $id, 'c' => $coreConversationId]
+        );
+    }
+
+    /**
      * Moves a turn from one of $from to $to. Returns whether it moved.
      *
      * @param list<string> $from

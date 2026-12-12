@@ -1479,6 +1479,9 @@ namespace chim {
     }
 
     std::shared_ptr<const WavData> SpeakerManager::download(const SpeechLine& argLine) const {
+        if (argLine.audio) {
+            return argLine.audio;
+        }
         // The path comes from the server; it is used only below /cache/audio/ on the configured API.
         if (argLine.audioPath.empty()) {
             return nullptr;

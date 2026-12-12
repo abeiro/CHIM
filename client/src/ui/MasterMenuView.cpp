@@ -13,11 +13,14 @@
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/SettingsView.h"
 #include "core/Config.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "net/ServerSocket.h"
+#include "features/narrator/NarratorCheckpoint.h"
+#include "features/narrator/NarratorObject.h"
+#include "features/npcs/ObjectNpcs.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -28,6 +31,7 @@
 
 #include <nlohmann/json.hpp>
 #include <format>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -39,6 +43,10 @@ namespace chim {
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
+
+        // The item Make this an NPC binds: the one under the crosshair when the menu opened. The type belongs to the
+        // narrator feature, so it stays out of the header. Game thread only.
+        std::optional<NarratorObjectSelection> objectNpcTarget;
     }
 
     void MasterMenuView::init() {
@@ -155,6 +163,21 @@ namespace chim {
         handoffTicket.fetch_add(1);
         ++openingSequence;
         openEpoch = LoadEpoch::current();
+        // The item under the crosshair now is the one Make this an NPC offers, named as the game shows it.
+        objectNpcTarget.reset();
+        objectNpcItem.clear();
+        objectNpcReason.clear();
+        NarratorObjectSelection selection;
+        if (!NarratorObject::capture(objectNpcReason, &selection).is_null()) {
+            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(selection.reference);
+            objectNpcItem = reference ? Text::limit(Text::from(reference->GetDisplayFullName()), 128) : std::string();
+            if (objectNpcItem.empty()) {
+                objectNpcItem = "this item";
+            }
+            objectNpcTarget = std::move(selection);
+        } else if (objectNpcReason.empty()) {
+            objectNpcReason = "Aim at one item, then open the CHIM menu.";
+        }
         sendState();
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
@@ -168,6 +191,18 @@ namespace chim {
     void MasterMenuView::openAfterHandoff() {
         // The window that asked has closed and given up the keyboard; its pause lifts a little later.
         afterPauseLifts("menu", []() { openFromWindow(); });
+    }
+
+    void MasterMenuView::openForObjectNpc() {
+        // The page opens on the section for this opening only; close() clears the flag again.
+        if (isOpen) {
+            return;
+        }
+        objectNpcOpen = true;
+        openFromWindow();
+        if (!isOpen) {
+            objectNpcOpen = false;
+        }
     }
 
     bool MasterMenuView::releaseFocus() {
@@ -203,6 +238,8 @@ namespace chim {
         }
         isOpen = false;
         ++openingSequence;
+        objectNpcOpen = false;
+        objectNpcTarget.reset();
     }
 
     void MasterMenuView::sendState() {
@@ -213,6 +250,10 @@ namespace chim {
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
+            // A socket client id means the plugin is connected to the CHIM server now.
+            {"server", !ServerSocket::get().clientId().empty()},
+            // Make this an NPC: the item's name, or why there is none, and whether the page opens on that section.
+            {"objectNpc", {{"item", objectNpcItem}, {"reason", objectNpcTarget ? std::string() : objectNpcReason}, {"open", objectNpcOpen}}},
             {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -266,18 +307,14 @@ namespace chim {
             handOff("utilities", []() { UtilitiesView::openFromMenu(); });
         } else if (action == "browserHome") {
             handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::HOME); });
-        } else if (action == "requestLogs") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS); });
         } else if (action == "diaries") {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
-        } else if (action == "questManager") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER); });
         } else if (action == "infoHud") {
+            // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();
-        } else if (action == "actions") {
-            handOff("actions", []() { SettingsView::openFromMenu(); });
+            sendState();
         } else if (action == "interact") {
             handOff("interact", []() {
                 if (releaseFocus()) {
@@ -286,6 +323,8 @@ namespace chim {
             });
         } else if (action == "settings") {
             handOff("settings", []() { ConfigManagerView::openFromMenu(); });
+        } else if (action == "objectNpcCreate") {
+            createObjectNpc(readText("name"), readText("bio"));
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -356,5 +395,29 @@ namespace chim {
         }
         handoffTicket.fetch_add(1);
         argOpen();
+    }
+
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio) {
+        // The item noted at opening is checked again now; a talking object keeps its private definition.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !objectNpcTarget || !NarratorObject::revalidate(*objectNpcTarget)) {
+            RE::DebugNotification("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
+            return;
+        }
+        if (const auto view = NarratorCheckpoint::view(*session)) {
+            for (const auto& entry : view->narrators) {
+                if (entry.is_object() && entry.contains("object") && entry["object"] == objectNpcTarget->binding) {
+                    RE::DebugNotification("CHIM: this item is a talking object already.", nullptr, false);
+                    return;
+                }
+            }
+        }
+        const auto problem = ObjectNpcs::create(*session, objectNpcTarget->binding, argName, argBio);
+        if (!problem.empty()) {
+            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+            return;
+        }
+        close();
+        RE::DebugNotification(("CHIM: making " + argName + " an NPC...").c_str(), nullptr, false);
     }
 }

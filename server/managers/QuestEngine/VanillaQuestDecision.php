@@ -258,6 +258,7 @@ final class VanillaQuestDecision
                 confidenceFloor: self::CONFIDENCE_FLOOR,
                 meta: ['request_id' => $exchange['request_id']],
                 maxOptions: ChoiceQuestion::EXTENDED_MAX_OPTIONS,
+                noneDescription: 'The player\'s words do not clearly mean any listed menu line: small talk, a different request, or unsure.',
             ), $connectorId);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'QuestEngine', 'Vanilla quest decision could not ask the model: ' . $exception::class);

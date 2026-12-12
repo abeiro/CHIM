@@ -42,6 +42,11 @@ if (in_array($route, ['dialogue/request', 'dialogue/observe', 'dialogue/director
     return;
 }
 
+if ($route === 'dialogue/scene-note' && $method === 'POST') {
+    require __DIR__ . '/v1/dialogue/scene-note.php';
+    return;
+}
+
 if ($route === 'dialogue/spoken' && $method === 'POST') {
     require __DIR__ . '/v1/dialogue/spoken.php';
     return;

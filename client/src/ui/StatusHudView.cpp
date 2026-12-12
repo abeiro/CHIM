@@ -8,11 +8,8 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/Text.h"
-#include "features/dialogue/OpenMic.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
-#include "net/ServerSocket.h"
-#include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
 #ifndef UNICODE
@@ -140,11 +137,8 @@ namespace chim {
     }
 
     void StatusHudView::toggleFromMenu() {
-        // The menu's own focus is the proof that the player asked. Nothing is focused in its place:
-        // the HUD is passive, and the game simply goes on. The choice lasts until the game is closed.
-        if (!MasterMenuView::releaseFocus()) {
-            return;
-        }
+        // The CHIM menu checked its own focus before calling, which is the proof that the player asked.
+        // The menu stays open; the HUD is passive and takes nothing. The choice lasts until the game is closed.
         if (enabled) {
             enabled = false;
             hide(status);
@@ -225,17 +219,14 @@ namespace chim {
     }
 
     void StatusHudView::refresh() {
-        // One short read per call: the crosshair pick, one registry lookup by rid, the socket's client
-        // id and the audio player's line id. Nothing is scanned, and nothing is read while masked.
+        // One short read per call: the crosshair pick, one registry lookup by rid and the audio player's
+        // line id. Nothing is scanned, and nothing is read while masked.
         auto* ui = RE::UI::GetSingleton();
         const bool masked = ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused());
         nlohmann::json facts;
         std::int64_t character = 0;
         if (!masked) {
-            facts = {{"connected", !ServerSocket::get().clientId().empty()}, {"speaking", AudioManager::get().playingId() != 0},
-                {"target", nullptr}};
-            // Open mic's state, only when open mic is installed ([Voice] OpenMicKey); the pages hide it otherwise.
-            facts["mic"] = OpenMic::get().installed() ? nlohmann::json(OpenMic::get().stateName()) : nlohmann::json();
+            facts = {{"speaking", AudioManager::get().playingId() != 0}, {"target", nullptr}};
             if (const auto ref = crosshairActor()) {
                 facts["target"] = {{"name", Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES)},
                     {"registration", registrationOf(*ref, session)}};
@@ -263,7 +254,7 @@ namespace chim {
             if (status.masked) {
                 api(prisma)->Show(status.view);
                 status.masked = false;
-                // Back from behind a menu, such as CHIM Actions where the mode may have changed.
+                // Back from behind a menu, such as the chat where the mode may have changed.
                 readWanted = true;
             }
         }
@@ -301,7 +292,7 @@ namespace chim {
                 if (!current()) {
                     return;
                 }
-                // Only the five mode words CHIM Actions offers are shown; anything else shows nothing.
+                // Only the five mode words the chat's LLM Model offers are shown; anything else shows nothing.
                 const auto item = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("item", nlohmann::json()) : nlohmann::json();
                 const auto value = textOf(item, "value");
                 const bool known = textOf(item, "key") == MODE_KEY &&

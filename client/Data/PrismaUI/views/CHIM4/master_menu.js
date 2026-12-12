@@ -8,18 +8,12 @@
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens
- *   {"action": "requestLogs", "opening"}  the Request Logs button: the menu closes and the server's
- *                                       request logs open
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
  *                                       Diaries page opens
- *   {"action": "questManager", "opening"}  the AI Quest Manager button: the menu closes and that
- *                                       server page opens in the Server browser
  *   {"action": "backgroundLife", "opening"}  the Background Life button: the menu closes and CHIM's
  *                                       Background Life page opens
- *   {"action": "infoHud", "opening"}    the Info HUD button: the menu closes and the passive Info
- *                                       HUD is turned on or off
- *   {"action": "actions", "opening"}    the CHIM Actions button: the menu closes and CHIM Actions
- *                                       opens
+ *   {"action": "infoHud", "opening"}    the Info HUD switch: the passive Info HUD is turned on or
+ *                                       off; the menu stays open and shows the new state
  *   {"action": "interact", "opening"}   the Interact button: the menu closes and the plugin opens the
  *                                       chooser for the reference under the crosshair
  *   {"action": "settings", "opening"}   the Settings button: the menu closes and Settings opens
@@ -29,7 +23,12 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "version"}
+ *   {"action": "objectNpcCreate", "opening", "name", "bio"}  Make this an NPC's button: the item under the crosshair
+ *                                       when the menu opened becomes an NPC; the menu closes once it is queued
+ *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
+ *     "objectNpc": {"item", "reason", "open"}}: the item's name, or why there is none, and whether the menu opens on
+ *     the Make this an NPC section (the power).
+ *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
  *     plugin version for the footer. A malformed state, or one of an earlier opening, is ignored.
@@ -38,7 +37,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 10;
+    window.chim4MasterMenuVersion = 13;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -55,6 +54,29 @@
     var utilitiesButton = document.getElementById('utilities-button');
     var footerHelp = document.getElementById('hover-description');
     var versionLine = document.getElementById('plugin-version');
+    var serverLine = document.getElementById('master-menu-server');
+    // Make this an NPC: its section replaces the menu's buttons until Back.
+    var menuGroup = document.querySelector('#master-modal .modal-content > .settings-group');
+    var objectPanel = document.getElementById('object-npc-panel');
+    var objectItem = document.getElementById('object-npc-item');
+    var objectName = document.getElementById('object-npc-name');
+    var objectBio = document.getElementById('object-npc-bio');
+    var objectCreate = document.getElementById('object-npc-create');
+    var objectState = {item: '', reason: ''};
+
+    // Shows the Make this an NPC section, or the menu's buttons again.
+    function showObjectNpc(open) {
+        objectPanel.hidden = !open;
+        menuGroup.hidden = open;
+        if (open) {
+            objectItem.textContent = objectState.item || objectState.reason;
+            objectItem.classList.toggle('is-missing', !objectState.item);
+            objectCreate.disabled = !objectState.item;
+            (objectState.item ? objectName : document.getElementById('object-npc-back')).focus();
+        } else {
+            document.getElementById('object-npc-button').focus();
+        }
+    }
     // The passive displays besides the Recent Context, each with its On/Off word and spoken help.
     var displayButtons = {
         infoHud: {
@@ -160,23 +182,47 @@
             return;
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
-            || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean'
-            || typeof data.version !== 'string') {
+            || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean' || typeof data.server !== 'boolean'
+            || typeof data.version !== 'string' || !data.objectNpc || typeof data.objectNpc.item !== 'string'
+            || typeof data.objectNpc.reason !== 'string' || typeof data.objectNpc.open !== 'boolean') {
             return;
         }
+        objectState = {item: data.objectNpc.item.slice(0, 128), reason: data.objectNpc.reason.slice(0, 200)};
         if (isNewerOpening(data.opening, opening)) {
             opening = data.opening;
             handedOver = false;
+            objectName.value = '';
+            objectBio.value = '';
             chatButton.focus();
+            showObjectNpc(data.objectNpc.open);
         } else if (data.opening !== opening) {
             return;
         }
         showContextVisible(data.contextVisible);
         showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
+        serverLine.textContent = data.server ? 'Server: connected' : 'Server: not connected';
+        serverLine.classList.toggle('is-offline', !data.server);
         // Shown as text only; an empty or over-long value leaves the line blank.
         versionLine.textContent = data.version !== '' && data.version.length <= MAX_VERSION_LENGTH ? 'CHIM ' + data.version : '';
         showHelpFor(focusedControl);
     };
+
+    document.getElementById('object-npc-button').addEventListener('click', function () { showObjectNpc(true); });
+    document.getElementById('object-npc-back').addEventListener('click', function () { showObjectNpc(false); });
+    objectCreate.addEventListener('click', function () {
+        if (handedOver || !objectState.item) {
+            return;
+        }
+        if (objectName.value.trim() === '') {
+            objectName.focus();
+            return;
+        }
+        if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
+            return;
+        }
+        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening,
+            name: objectName.value.trim(), bio: objectBio.value.trim()}));
+    });
 
     chatButton.addEventListener('click', function () {
         handOver('chat');
@@ -187,18 +233,19 @@
     });
 
 
-    // Server Home and Request Logs are server pages, handed over once per opening like the panels above.
+    // Server Home is a server page, handed over once per opening like the panels above.
     document.getElementById('browser-home-button').addEventListener('click', function () { handOver('browserHome'); });
-    document.getElementById('request-logs-button').addEventListener('click', function () { handOver('requestLogs'); });
-    // Diaries and Background Life are CHIM's own pages and AI Quest Manager the server's own page, each
-    // handed over once per opening like the panels above.
+    // Diaries and Background Life are CHIM's own pages, each handed over once per opening like the panels above.
     document.getElementById('diaries-button').addEventListener('click', function () { handOver('diaries'); });
     document.getElementById('background-life-button').addEventListener('click', function () { handOver('backgroundLife'); });
-    document.getElementById('quest-manager-button').addEventListener('click', function () { handOver('questManager'); });
-    // The Info HUD is a passive overlay: the native toggle releases the menu without focusing it.
-    document.getElementById('info-hud-button').addEventListener('click', function () { handOver('infoHud'); });
-    // CHIM Actions and Settings are child windows, handed over once per opening like the panels above.
-    document.getElementById('actions-button').addEventListener('click', function () { handOver('actions'); });
+    // The Info HUD is a passive overlay: like the Context Window switch it waits for the plugin's answer and
+    // the menu stays open.
+    document.getElementById('info-hud-button').addEventListener('click', function () {
+        if (!handedOver) {
+            sendCommand('infoHud');
+        }
+    });
+    // Settings is a child window, handed over once per opening like the panels above.
     // Interact hands over once per opening; the plugin reads the crosshair reference and opens the chooser.
     document.getElementById('interact-button').addEventListener('click', function () { handOver('interact'); });
     document.getElementById('settings-button').addEventListener('click', function () { handOver('settings'); });

@@ -29,7 +29,7 @@
 #include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
 #include "ui/MasterMenuView.h"
-#include "ui/SettingsView.h"
+#include "features/vision/SoulgazeHandoff.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -199,8 +199,8 @@ namespace chim {
         std::uint64_t objectLifetimeAtOpen = 0;
 
         // Game-thread only. The NPC who would answer a Soulgaze scene when this opening began, with
-        // its actor pinned, and why Soulgaze is not offered when it is not. Read once per opening, as
-        // the CHIM Actions menu does; the Soulgaze button never chooses anyone else.
+        // its actor pinned, and why Soulgaze is not offered when it is not. Read once per opening; the
+        // Soulgaze button never chooses anyone else.
         std::optional<DialogueTarget> soulgazeListener;
         std::string soulgazeProblem;
         // Game-thread only. Why Capture Visual Description is not offered in this opening, empty when it is.
@@ -754,32 +754,6 @@ namespace chim {
         return true;
     }
 
-    bool ChatView::openFromWindow(OpenMode argMode) {
-        // The caller released its own focus first. If the chat cannot open, the game simply goes on.
-        // The mode is the player's choice of who to talk to, so it is kept even then.
-        if (isOpen) {
-            return false;
-        }
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        const char* refusal = nullptr;
-        if (session && argMode == OpenMode::NARRATOR) {
-            refusal = narratorUnready(*session);
-            if (!refusal && !NarratorDialogue::isTarget(*session)) {
-                switchTarget(*session, TalkTarget::NARRATOR, {});
-            }
-        } else if (session && (argMode == OpenMode::NPC || argMode == OpenMode::DIRECTOR) &&
-                   (NarratorDialogue::isTarget(*session) || AssistantDialogue::isTarget(*session))) {
-            switchTarget(*session, TalkTarget::NPC, {});
-        }
-        directPending = argMode == OpenMode::DIRECTOR;
-        open();
-        directPending = false;
-        if (isOpen && refusal) {
-            setStatus(refusal);
-        }
-        return isOpen;
-    }
-
     void ChatView::cancelPlayerWork(std::uint64_t argEpoch) {
         // The same work as Cancel reply, refused for a game other than the one being played.
         if (!LoadEpoch::isReady(argEpoch)) {
@@ -793,16 +767,6 @@ namespace chim {
         if (onCancel) {
             onCancel();
         }
-    }
-
-    const char* ChatView::narratorUnready(const LoadSession& argSession) {
-        // The checks of "Talk to narrator": a checkpoint with a selected narrator must exist.
-        const auto view = NarratorCheckpoint::view(argSession);
-        if (!view) {
-            NarratorDialogue::onLoad(argSession);
-            return "Create or select a ready narrator first.";
-        }
-        return view->narratorId.empty() ? "Create or select a ready narrator first." : nullptr;
     }
 
     void ChatView::switchTarget(const LoadSession& argSession, TalkTarget argTarget, const std::string& argObject) {
@@ -832,21 +796,24 @@ namespace chim {
             setStatus("Halting every CHIM order. The NPCs return to their own behaviour when the game resumes.");
             return;
         }
-        // Wait Here goes to the NPC who would answer when the chat opened, pinned like Soulgaze's.
+        // Wait Here and Follow Me go to the NPC who would answer when the chat opened, pinned like Soulgaze's.
+        const bool wait = argAction == "wait";
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
         const auto actor = soulgazeListener ? soulgazeListener->listenerHandle.get() : RE::NiPointer<RE::Actor>();
         if (!session || !actor) {
-            setStatus("Look at an AI-enabled NPC, then open the chat to tell it to wait.");
+            setStatus(wait ? "Look at an AI-enabled NPC, then open the chat to tell it to wait."
+                           : "Look at an AI-enabled NPC, then open the chat to tell it to follow you.");
             return;
         }
         const std::string name = Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH);
-        if (!CompanionOrders::get().queuePlayerOrder(*actor, CompanionOrderCommand::Verb::WAIT, *session)) {
+        const auto verb = wait ? CompanionOrderCommand::Verb::WAIT : CompanionOrderCommand::Verb::FOLLOW;
+        if (!CompanionOrders::get().queuePlayerOrder(*actor, verb, *session)) {
             setStatus(name + " can't take that order right now.");
             return;
         }
         // The order applies on the next player update, so the chat gives the game back at once.
         close();
-        const auto notice = "CHIM: " + name + " will wait here.";
+        const auto notice = "CHIM: " + name + (wait ? " will wait here." : " will follow you.");
         RE::DebugNotification(notice.c_str(), nullptr, false);
     }
 
@@ -875,6 +842,8 @@ namespace chim {
             // An NPC turn is newer than a narrator reading still waiting to start, as after a typed line.
             NarratorDialogue::retireBook("npc_turn");
             spdlog::info("chat_continue_speaking_queued");
+            // Like a sent line, the chat closes so the player watches the reply in the game; it is not reopened.
+            close();
         }
     }
 
@@ -966,8 +935,8 @@ namespace chim {
     }
 
     void ChatView::onModelCommand(const std::string& argMode) {
-        // The server changes the mode only while the value this opening read is still stored, as the
-        // CHIM Actions settings menu does, so two editors never overwrite each other unseen.
+        // The server changes the mode only while the value this opening read is still stored, so two
+        // editors never overwrite each other unseen.
         if (std::ranges::find(MODEL_MODES, argMode) == MODEL_MODES.end()) {
             spdlog::warn("chat_command_ignored action=llmMode reason=unknown_mode");
             showModelMode({});
@@ -1142,9 +1111,8 @@ namespace chim {
                              {"portrait", offersSoulgaze}, {"portraitReason", soulgazeProblem}}},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
-            // Director Mode from CHIM Actions arms Direct for this opening only. Wait Here names the
-            // NPC it would go to (empty when nobody would answer). The Rechat mode is shown, not stored.
-            {"director", directPending},
+            // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
+            // Rechat mode is shown, not stored.
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
             {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
@@ -1226,6 +1194,8 @@ namespace chim {
         readModelMode();
         // So is whether this place has a stored visual description: a capture may have stored one since.
         readVisualContext();
+        // And the standing scene note, which another opening or the server's page may have changed.
+        sendStandingNote("scene.note.read");
         publishGroup(currentEpoch);
         publishNarratorWeb(currentEpoch);
         // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
@@ -1314,8 +1284,20 @@ namespace chim {
             } else {
                 cancelPlayerWork(argOriginEpoch);
             }
-        } else if (action == "wait" || action == "halt") {
+        } else if (action == "wait" || action == "follow" || action == "halt") {
             onOrderCommand(action, token, argOriginEpoch);
+        } else if (action == "standingNoteSave" || action == "standingNoteClear") {
+            // The standing scene note of the opening's game. The chat stays open; the page shows the answer.
+            if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
+                setStatus("The game changed. Open the chat again to change the scene note.");
+                return;
+            }
+            const auto text = readText("text");
+            if (action == "standingNoteSave" && (text.empty() || text.size() > 500)) {
+                setStatus("Write a scene note of up to 500 bytes first.");
+                return;
+            }
+            sendStandingNote(action == "standingNoteSave" ? "scene.note.save" : "scene.note.clear", action == "standingNoteSave" ? text : std::string());
         } else if (action == "continue") {
             onContinue(token, argOriginEpoch, readText("page"), LoadEpoch::parseToken(readText("note")));
         } else if (action == "smartWait") {
@@ -1357,34 +1339,6 @@ namespace chim {
         } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
                    action == "narratorWebDecline") {
             onNarratorWeb(action, command, token, argOriginEpoch);
-        } else if (action == "objectNpcCreate") {
-            // Make this an NPC: only the object this opening was aimed at, revalidated while the game is paused.
-            if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
-                return;
-            }
-            const auto session = LoadEpoch::sessionOf(argOriginEpoch);
-            const auto* selection = objectSelection();
-            if (!session || !selection || !NarratorObject::revalidate(*selection)) {
-                setStatus(openingObjectReason.empty() ? "Aim at one object, then open chat to make it an NPC." : openingObjectReason);
-                return;
-            }
-            // A talking object keeps its private definition; the two are never the same object.
-            if (const auto view = NarratorCheckpoint::view(*session)) {
-                for (const auto& entry : view->narrators) {
-                    if (entry.is_object() && entry.contains("object") && entry["object"] == selection->binding) {
-                        setStatus("This object is a talking object already.");
-                        return;
-                    }
-                }
-            }
-            const auto name = readText("name");
-            const auto problem = ObjectNpcs::create(*session, selection->binding, name, readText("bio"));
-            if (!problem.empty()) {
-                setStatus(problem);
-                return;
-            }
-            RE::DebugNotification(("CHIM: making " + name + " an NPC...").c_str(), nullptr, false);
-            close();
         } else if (action == "narratorTarget" || action == "narratorPick" || action == "narratorSelect" || action == "narratorEdit" ||
                    action == "narratorCommentary" || action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
@@ -1617,14 +1571,14 @@ namespace chim {
             return;
         }
         // The chat gives up the keyboard and asks its page to hide the focused window first. The
-        // listener is copied before close() forgets it. The CHIM Actions handoff then waits for the
+        // listener is copied before close() forgets it. SoulgazeHandoff then waits for the
         // game to run again and checks the pinned actor once more before anything is captured. It
         // carries this opening and page load, so a later opening or page load ends it. The passive
         // Recent Context viewer stays on screen, as it does for the Soulgaze key.
         // A capture of the place needs no NPC, so it may go on without one.
         const auto listener = soulgazeListener;
         close();
-        SettingsView::handOffSoulgaze(isPlace ? *session : listener->session, listener ? &*listener : nullptr, openingSequence, domGeneration, capture);
+        SoulgazeHandoff::start(isPlace ? *session : listener->session, listener ? &*listener : nullptr, openingSequence, domGeneration, capture);
     }
 
     void ChatView::onVanillaDialogue(const nlohmann::json& argEnabled) {
@@ -1674,6 +1628,46 @@ namespace chim {
         }, session->localEpoch);
         if (!queued) {
             showVisualContext("unknown", name);
+        }
+    }
+
+    void ChatView::sendStandingNote(const char* argType, const std::string& argText) {
+        // One note per playthrough, kept until cleared. The page shows "loading" until the answer, and the answer
+        // counts only for this opening of this page load; a refusal keeps what the page holds.
+        const auto page = domGeneration;
+        const auto opening = openingSequence;
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto show = [](const char* argStatus, const nlohmann::json& argText, bool argDirector) {
+            callPage(SET_STANDING_NOTE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}, {"status", argStatus},
+                                                     {"text", argText}, {"director", argDirector}}
+                                                     .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        };
+        if (!session) {
+            show("error", nullptr, false);
+            return;
+        }
+        auto body = nlohmann::json{{"type", argType}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}};
+        if (!argText.empty()) {
+            body["text"] = argText;
+        }
+        const bool queued = ApiClient::get().post("/api/v1/dialogue/scene-note", body, [page, opening, show](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, opening, show, status = argResponse.status, answer = argResponse.body]() {
+                if (page != domGeneration || opening != openingSequence || !isOpen) {
+                    return;
+                }
+                const auto text = answer.is_object() ? answer.value("text", nlohmann::json()) : nlohmann::json();
+                const auto director = answer.is_object() ? answer.value("director", nlohmann::json()) : nlohmann::json();
+                if (status != 200 || answer.value("type", std::string()) != "scene.note" || !(text.is_null() || text.is_string()) ||
+                    !director.is_boolean()) {
+                    spdlog::info("chat_standing_note_failed status={}", status);
+                    show("error", nullptr, false);
+                    return;
+                }
+                show("ready", text.is_string() ? nlohmann::json(Text::limit(text.get<std::string>(), 500)) : nlohmann::json(), director.get<bool>());
+            });
+        }, session->localEpoch);
+        if (!queued) {
+            show("error", nullptr, false);
         }
     }
 
