@@ -927,12 +927,18 @@ changed is never reused for the new spelling. The voice filter key follows from
 the dry key.
 
 The rules are the global settings `tts.pronunciation.rules` and
-`tts.pronunciation.defaults` (the 48 built-in Skyrim spellings copied from
-HerikaServer `origin/aiagent` `deaeba56`, on by default), edited through the
-generic configuration API; see `managers/ConfigManager/README.md`. Matching
-follows HerikaServer: whole words in any script, case ignored, the longest rule
-first, one left-to-right pass so replaced text is never matched again, and the
-spoken text inserted literally. `’` and `'` are the same in a rule and any run
+`tts.pronunciation.defaults` (on by default). TTS Studio's Pronunciations tab
+and dialogue share 155 English spellings for characters, places and lore.
+Whole-word forms such as `Jarl` and `Jarls` have separate entries.
+Use the text preview to check replacements and audition the spoken spelling
+with the intended voice.
+
+An active custom pronunciation for part of a built-in phrase takes priority.
+For example, a custom `Dagon` applies inside `Mehrunes Dagon`. A custom entry
+for the full phrase still wins. Matching ignores case and uses whole words
+in any script. The longest remaining match at each word wins. The dictionary
+inserts spoken text literally in one pass without matching it again.
+`’` and `'` are the same in a rule and any run
 of spaces matches one space. It is a lookup over the text's words, not a regular
 expression built from the rules, so its cost is bounded by the text (at most 64
 KiB, before and after) and the rules (at most 256, 120 and 240 characters). A
@@ -940,5 +946,5 @@ text that is too long, or not valid UTF-8, is spoken as written. Rules that
 cannot be read are logged and the text is spoken as written. Unicode
 normalization (NFC/NFD) is not applied.
 
-Not ported from HerikaServer: per-NPC, race and Oghma tag filters, its database
-table and its preview page. There is no web editor.
+The editor supports custom rules scoped by speaking NPC, race and Oghma tags.
+Edit a built-in entry to override its spelling or disable it for all speakers.
