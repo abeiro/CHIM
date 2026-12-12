@@ -164,7 +164,7 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 ## Layout and menu icons
 
 The loose mod folder uses the default three-column layout. The [installer](../build-and-deploy.md#build-the-pictured-installer)
-offers Classic and twelve optional styles. Classic installs the empty override. Each alternate
+offers Classic and six optional CHIM styles named for their visual references. Classic installs the empty override. Each alternate
 combines `installer/themes/shared.css` with its own stylesheet in a single override.
 Only the selected file is installed. The pictures in `installer/previews` stay in the installer.
 When changing a style, refresh its matching picture from the master menu.

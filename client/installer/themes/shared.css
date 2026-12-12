@@ -52,11 +52,6 @@
     color: var(--chim-accent);
 }
 
-#master-modal .master-menu-icon {
-    filter: grayscale(1) brightness(1.5);
-    width: 30px;
-}
-
 #master-modal .prisma-panels-layout .setting-btn {
     background: transparent;
     color: var(--chim-text);
