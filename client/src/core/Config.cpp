@@ -489,6 +489,8 @@ namespace chim {
                 readKey(key, value, config.npcResetKey);
             } else if (section == "npcs" && key == "editkey") {
                 readKey(key, value, config.npcEditKey);
+            } else if (section == "inventory" && key == "grabkey") {
+                readKey(key, value, config.inventoryGrabKey);
             } else if (section == "chat" && key == "togglekey") {
                 readKey(key, value, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
@@ -668,6 +670,7 @@ namespace chim {
             config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
+        spdlog::info("config_inventory grab_key={}", config.inventoryGrabKey);
     }
 
     void Config::number(const std::string& argKey, const std::string& argValue, float argMin, float argMax, float& argTarget) {
