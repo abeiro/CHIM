@@ -35,7 +35,7 @@ namespace chim {
 
         // A suspended input stream cannot signal release. Let the microphone worker discard the take itself.
         static bool stalled() {
-            return Clock::now() - lastBatch.load() >= std::chrono::seconds(1);
+            return Clock::now() - lastBatch.load() >= STALL_TIMEOUT;
         }
 
         RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
@@ -47,17 +47,25 @@ namespace chim {
             {
                 std::lock_guard lock(mutex);
                 const auto now = Clock::now();
-                lastBatch.store(now);
                 const auto epoch = LoadEpoch::current();
                 if (epoch != inputEpoch) {
                     inputEpoch = epoch;
+                    cancelTalk = false;
                     states = {};
                     pending.clear();
                 }
                 const bool acceptKeyboard = Config::get().vrBackgroundKeyboard || foreground();
                 if (!acceptKeyboard) {
                     // The game may miss a keyboard release while the desktop is elsewhere.
-                    std::erase_if(pending, [](const Key& argKey) { return argKey.code < Config::FIRST_VR_KEY; });
+                    std::erase_if(pending, [this](const Key& argKey) {
+                        if (argKey.code >= Config::FIRST_VR_KEY) {
+                            return false;
+                        }
+                        if (argKey.binding == Hotkey::PushToTalk && argKey.up) {
+                            cancelTalk = true;
+                        }
+                        return true;
+                    });
                 }
                 for (std::size_t i = 0; i < states.size(); ++i) {
                     const auto binding = static_cast<Hotkey>(i);
@@ -82,6 +90,10 @@ namespace chim {
                         update(binding, state, keyboardHeld(code), now);
                         continue;
                     }
+                    // Expire the previous hold before a new press can overwrite its last repeat.
+                    if (state.held && code >= Config::FIRST_VR_KEY && now - state.last >= RELEASE_GAP) {
+                        update(binding, state, false, state.last);
+                    }
                     for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                         if (event->GetEventType() != RE::INPUT_EVENT_TYPE::kButton) {
                             continue;
@@ -91,15 +103,12 @@ namespace chim {
                             update(binding, state, button->IsPressed(), now);
                         }
                     }
-                    // Some controllers never send an up event. A missing repeat is the only release signal.
-                    if (state.held && code >= Config::FIRST_VR_KEY && now - state.last >= RELEASE_GAP) {
-                        update(binding, state, false, state.last);
-                    }
                 }
                 if (scheduled) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 scheduled = true;
+                scheduledAt = now;
             }
             // Even an empty batch services voice and dialogue when the player update hook is unavailable.
             GameTask::add(tasks, [this]() {
@@ -113,6 +122,13 @@ namespace chim {
                     if (inputEpoch != LoadEpoch::current()) {
                         return;
                     }
+                    // Count delivered batches only. Input can keep arriving while the game queue is stalled.
+                    const auto now = Clock::now();
+                    if (now - scheduledAt >= STALL_TIMEOUT) {
+                        cancel = true;
+                        batch.clear();
+                    }
+                    lastBatch.store(now);
                 }
                 handler(batch, cancel);
             });
@@ -121,6 +137,7 @@ namespace chim {
 
     private:
         using Clock = std::chrono::steady_clock;
+        static constexpr auto STALL_TIMEOUT = std::chrono::seconds(1);
         static constexpr auto RELEASE_GAP = std::chrono::milliseconds(150);
         static constexpr std::size_t MAX_EVENTS = 64;
         struct State {
@@ -178,6 +195,7 @@ namespace chim {
         std::array<State, static_cast<std::size_t>(Hotkey::Count)> states{};
         std::vector<Key> pending;
         std::uint64_t inputEpoch = 0;
+        Clock::time_point scheduledAt{};
         bool scheduled = false;
         bool cancelTalk = false;
     };

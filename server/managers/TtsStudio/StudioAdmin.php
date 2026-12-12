@@ -764,9 +764,14 @@ final class StudioAdmin
         if ($mode === 'account') {
             $rows = $this->ledger()[(string) $connector->getId()] ?? [];
             $scope = StudioVoiceBindings::scope($connector);
-            foreach ($localIds as $voice) {
+            // Account-only links need the same scoped cache controls as local samples.
+            $voices = $provider === 'inworld' ? array_unique([...$localIds, ...$remote]) : $localIds;
+            foreach ($voices as $voice) {
                 $row = $rows[$voice] ?? null;
                 if (!is_array($row) || ($row['scope'] ?? null) !== $scope || !is_string($row['provider_voice_id'] ?? null)) {
+                    continue;
+                }
+                if (!isset($localSet[$voice]) && ($row['managed'] ?? false) === true) {
                     continue;
                 }
                 $bindings[$voice] = [
@@ -1159,12 +1164,13 @@ final class StudioAdmin
             throw new DomainException('unknown_sample');
         }
         if ($operation === 'unsync') {
-            if (!$local) {
+            // Forget only a real, scoped link. A local sample is still required for managed voices.
+            if (!$local && ($provider !== 'inworld' || ($this->binding($connector, $voiceId)['managed'] ?? true) !== false)) {
                 throw new DomainException('unknown_sample');
             }
             $this->forgetBinding($connector, $voiceId);
 
-            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'cache_forgotten', true, false, null, 'The cached voice ID was forgotten. The account voice was not deleted.');
+            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'cache_forgotten', $local, false, null, 'The cached voice ID was forgotten. The account voice was not deleted.');
         }
         if ($operation === 'delete') {
             return $this->deleteManaged($connector, $provider, $voiceId, $local);

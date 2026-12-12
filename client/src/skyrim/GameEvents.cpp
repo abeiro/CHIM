@@ -409,7 +409,7 @@ namespace chim {
 
             // VR actions run from one game task, even when another plugin owns the player update slot.
             static void onVrInput(std::span<const VrInput::Key> argKeys, bool argCancelTalk) {
-                if (argCancelTalk) {
+                if (argCancelTalk && PushToTalk::get().keyTakeActive()) {
                     PushToTalk::get().cancel("vr_input_reset");
                 }
                 process(nullptr, argKeys);
@@ -453,6 +453,10 @@ namespace chim {
                         const auto& press = argKeys.front();
                         argKeys = argKeys.subspan(1);
                         if (Config::key(press.binding) != press.code) {
+                            // A rebind between input and dispatch must not swallow the old take's release.
+                            if (press.binding == Hotkey::PushToTalk && press.up && ptt.keyTakeActive()) {
+                                ptt.cancel("vr_key_changed");
+                            }
                             continue;
                         }
                         key = press.code;

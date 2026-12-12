@@ -551,7 +551,8 @@
                 if (row.remote === null && !cloud && supports(state, 'sync') && !remoteKnown) buttons.append(tileButton('sync-btn', '↻', `Sync ${row.voice} to ${label}`, () => runVoice(state, row.voice, 'sync'), off));
             }
             if (!byReference && row.remote === true) {
-                if (cloud && row.local && supports(state, 'unsync')) buttons.append(tileButton('unsync-btn', '×', `Forget the cached ${label} voice ID of ${row.voice}…`, () => confirmVoice(state, row.voice, 'unsync'), off));
+                const linkedOnly = state.key === 'inworld' && row.binding?.managed === false;
+                if (cloud && (row.local || linkedOnly) && supports(state, 'unsync')) buttons.append(tileButton('unsync-btn', '×', `Forget the cached ${label} voice ID of ${row.voice}…`, () => confirmVoice(state, row.voice, 'unsync'), off));
                 if (supports(state, 'delete') && (!cloud || row.binding?.managed || !state.report?.bindingsKnown)) {
                     buttons.append(tileButton('delete-provider-btn', cloud ? '🗑' : '×', cloud ? `Delete the ${label} voice of ${row.voice}…` : `Remove ${row.voice} from ${label}…`, () => confirmVoice(state, row.voice, 'delete'), off));
                 }
@@ -748,7 +749,7 @@
         if (operation === 'sync' || operation === 'resync') remote.add(voice);
         if (operation === 'delete' || operation === 'unsync') {
             // Forgetting a cloud ID keeps the account voice; it is no longer bound to this sample.
-            remote.delete(voice);
+            if (operation === 'delete' || state.key !== 'inworld' || state.report.local.includes(voice)) remote.delete(voice);
             delete state.report.bindings[voice];
         }
         if ((operation === 'sync' || operation === 'resync') && typeof body.managed === 'boolean') {
@@ -875,7 +876,8 @@
         try {
             const { blob, prepared } = await api.test(connector.raw, voice, languageOf(state), testController.signal);
             result = { voice, connector: connectorText(connector), ok: true, seconds: (performance.now() - started) / 1000, prepared, url: URL.createObjectURL(blob) };
-            if (prepared === 'uploaded' || prepared === 'cloned' || prepared === 'linked') applyResult(state, voice, 'sync', { success: true });
+            if (prepared === 'linked') applyResult(state, voice, 'sync', { success: true, managed: false });
+            else if (prepared === 'uploaded' || prepared === 'cloned') applyResult(state, voice, 'sync', { success: true });
         } catch (error) {
             if (error.name === 'AbortError') { state.busyVoice = null; render(); return; }
             result = { voice, connector: connectorText(connector), ok: false, error: errorText(error) };
