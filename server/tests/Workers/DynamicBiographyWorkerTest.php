@@ -681,7 +681,7 @@ Core identity", $completion->promptText(1));
     }
 
     /**
-     * An NPC set to Inherit follows biography.dynamic.npc_default: its Profile, then NPC defaults, then Global, else on; its own Yes or No wins.
+     * An NPC set to Inherit follows biography.dynamic.npc_default: its Profile, then NPC defaults, then Global, else off; its own Yes or No wins.
      */
     public function testInheritedDynamicProfileResolvesLevelByLevel(): void
     {
@@ -695,15 +695,15 @@ Core identity", $completion->promptText(1));
         };
         $worker = $this->worker($this->script([]));
         NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
-        // Nothing set: on by default.
-        $this->assertSame(1, $worker->pendingUnits());
-        $this->assertTrue($status()['dynamic_profile']);
+        // Nothing set: off by default.
+        $this->assertSame(0, $worker->pendingUnits());
+        $this->assertFalse($status()['dynamic_profile']);
         $this->assertSame('default', $status()['inherited']['source']);
 
-        // Global off.
-        (new ConfigManager())->set(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, false);
-        $this->assertSame(0, $worker->pendingUnits());
-        $this->assertSame(['value' => false, 'source' => 'global'], array_intersect_key($status()['inherited'], ['value' => 0, 'source' => 0]));
+        // Global on.
+        (new ConfigManager())->set(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, true);
+        $this->assertSame(1, $worker->pendingUnits());
+        $this->assertSame(['value' => true, 'source' => 'global'], array_intersect_key($status()['inherited'], ['value' => 0, 'source' => 0]));
 
         // The NPC defaults profile says off, so it wins over Global; SQL and ConfigManager agree.
         $defaults = $this->npcDefaultsProfileId();
