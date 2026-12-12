@@ -240,14 +240,14 @@
     var logEmpty = document.getElementById('focus-chatbox-story-empty');
     var logNewButton = document.getElementById('focus-chatbox-story-new');
     var sendButton = document.getElementById('chat-send');
-    var directButton = document.getElementById('chat-direct');
+    // Director instructions (> or Director Mode) need an NPC target and someone listening.
+    var directBlocked = true;
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
     var targetRail = document.getElementById('chat-target-rail');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
     var statusFromNarrator = false;
-    var cancelButton = document.getElementById('chat-cancel');
     var waitButton = document.getElementById('chat-wait');
     var followButton = document.getElementById('chat-follow');
     var haltButton = document.getElementById('chat-halt');
@@ -390,8 +390,6 @@
             storageKey: 'chim4_chat_drawer_advanced'
         }
     };
-    var moreToggle = document.getElementById('chat-more-toggle');
-    var moreMenu = document.getElementById('chat-more-menu');
     // The Recent Context panel and the idle viewer it lives in while the chat is closed.
     var context = document.getElementById('chim-chatbox');
     var contextViewer = document.getElementById('chim-chatbox-viewer');
@@ -662,13 +660,13 @@
         }
     }
 
-    // Send and Direct need someone to answer. A line still waited on keeps Send, which then asks about it.
+    // Send and Director instructions need someone to answer. A line still waited on keeps Send, which then asks about it.
     function updateTalkControls() {
         var silent = nobodyListening && !pending;
         sendButton.disabled = silent;
-        directButton.disabled = draftTarget !== 'npc' || silent;
+        directBlocked = draftTarget !== 'npc' || silent;
         continueButton.disabled = draftTarget !== 'npc' || nobodyListening;
-        if (directButton.disabled && directArmed) {
+        if (directBlocked && directArmed) {
             setDirectArmed(false);
         }
     }
@@ -757,7 +755,7 @@
         autoChat = mode === 'auto_chat';
         setHypnosisArmed(mode === 'hypnosis');
         if (mode === 'director') {
-            if (directButton.disabled) {
+            if (directBlocked) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
             } else {
                 setDirectArmed(true);
@@ -2018,11 +2016,9 @@
         }
     }
 
-    // Arms or disarms Director Mode for this opening: Enter then sends with Direct, which shows as pressed.
+    // Arms or disarms Director Mode for this opening: Enter then gives a Director instruction, as the chip shows.
     function setDirectArmed(armed) {
         directArmed = armed;
-        directButton.classList.toggle('is-armed', armed);
-        directButton.setAttribute('aria-pressed', armed ? 'true' : 'false');
         directorChip.hidden = !armed;
         input.classList.toggle('is-director', armed);
         updatePlaceholder();
@@ -2109,15 +2105,6 @@
             return window.localStorage.getItem(DRAWERS[name].storageKey) === '1';
         } catch (error) {
             return false;
-        }
-    }
-
-    // Opens or closes the More menu of the action row; closing by keyboard gives focus back to its button.
-    function setMoreOpen(open, returnFocus) {
-        moreMenu.hidden = !open;
-        moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (!open && returnFocus) {
-            moreToggle.focus();
         }
     }
 
@@ -2781,6 +2768,38 @@
     // Shows the group conversation list of this opening and game. Anything malformed, or meant for another
     // page, opening or game token, is ignored, so a late list never replaces a newer one. The NPC target
     // shown is updated too, since members decide who answers; a narrator target is left as it is.
+    // Lists the NPCs the player can choose to talk to: Auto first, then each NPC in reach with their distance in metres.
+    var targetList = document.getElementById('chat-target-list');
+    var UNITS_PER_METRE = 70;
+    function showTargets(targets) {
+        targetList.textContent = '';
+        var anyChosen = targets.some(function (target) { return target.chosen; });
+        var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
+            return {rid: target.rid, name: target.name, note: Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
+        }));
+        entries.forEach(function (entry) {
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            var name = document.createElement('span');
+            var note = document.createElement('span');
+            button.type = 'button';
+            button.className = 'chatbox-target-item' + (entry.chosen ? ' active' : '');
+            button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
+            button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
+            name.className = 'chatbox-target-name';
+            name.textContent = entry.name;
+            note.className = 'chatbox-target-distance';
+            note.textContent = entry.note;
+            button.appendChild(name);
+            button.appendChild(note);
+            button.addEventListener('click', function () {
+                sendCommand({action: 'chooseTarget', rid: entry.rid, token: draftToken, opening: opening});
+            });
+            item.appendChild(button);
+            targetList.appendChild(item);
+        });
+    }
+
     window.chim4ChatSetGroup = function (json) {
         var data = parse(json);
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
@@ -2800,6 +2819,11 @@
         if (draftTarget === 'npc' && typeof data.target === 'string') {
             showTargetName(data.target);
         }
+        var targets = Array.isArray(data.targets) && data.targets.length <= 10 ? data.targets.filter(function (target) {
+            return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'
+                && typeof target.distance === 'number' && typeof target.chosen === 'boolean';
+        }) : [];
+        showTargets(targets);
         groupConnection = data.connection;
         groupCell = data.cell;
         settleGroupStatus();
@@ -2946,7 +2970,7 @@
             showStatus('Talking to your narrator now. Press Enter to send the line.');
             return true;
         }
-        if (shortcut.kind === 'direct' && directButton.disabled) {
+        if (shortcut.kind === 'direct' && directBlocked) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
             return true;
         }
@@ -3015,7 +3039,7 @@
             }
         } else if (nobodyListening && lineTarget !== 'assistant') {
             showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
-        } else if (kind === 'direct' && directButton.disabled) {
+        } else if (kind === 'direct' && directBlocked) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
@@ -3243,7 +3267,6 @@
 
     // The Send button sends the typed line.
     sendButton.addEventListener('click', function () { submitLine('send'); });
-    directButton.addEventListener('click', function () { submitLine('direct'); });
 
     // Enter sends and Shift+Enter starts a new line, as in the original chatbox; in an opening that
     // Director Mode made, Enter gives the Director instruction instead. The key code is checked as well
@@ -3251,7 +3274,7 @@
     input.addEventListener('keydown', function (event) {
         if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
-            submitLine(directArmed && !directButton.disabled ? 'direct' : 'send');
+            submitLine(directArmed && !directBlocked ? 'direct' : 'send');
         }
     });
 
@@ -3266,10 +3289,6 @@
             })[0];
             if (openSelector) {
                 closeTileMenu(openSelector, true);
-                return;
-            }
-            if (!moreMenu.hidden) {
-                setMoreOpen(false, true);
                 return;
             }
             if (!moodCustomForm.classList.contains('hidden')) {
@@ -3331,9 +3350,6 @@
             !narratorToggle.contains(event.target)) {
             setNarratorPanelOpen(false, false);
         }
-        if (!moreMenu.hidden && !moreMenu.parentNode.contains(event.target)) {
-            setMoreOpen(false, false);
-        }
         TILE_SELECTORS.forEach(function (selector) {
             if (!selector.list.classList.contains('hidden') && !selector.list.parentNode.contains(event.target)) {
                 closeTileMenu(selector, false);
@@ -3355,12 +3371,6 @@
     // The title opens the CHIM menu: the plugin closes the chat first. A typed draft is kept as on close.
     document.getElementById('chat-menu').addEventListener('click', function () {
         sendCommand({action: 'menu', opening: opening});
-    });
-
-    // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.
-    cancelButton.addEventListener('click', function () {
-        sendCommand({action: 'cancel', token: draftToken, opening: opening});
-        input.focus();
     });
 
     // Wait Here closes the chat once the plugin took it; Halt keeps it open and says what happens.
@@ -3583,17 +3593,6 @@
         if (name !== '') {
             event.preventDefault();
             setDrawerOpen(name, DRAWERS[name].panel.hidden);
-        }
-    });
-    moreToggle.addEventListener('click', function () {
-        setMoreOpen(moreMenu.hidden, false);
-        if (!moreMenu.hidden) {
-            moreMenu.querySelector('button:not(:disabled)').focus();
-        }
-    });
-    moreMenu.addEventListener('click', function (event) {
-        if (event.target.closest('button')) {
-            setMoreOpen(false, false);
         }
     });
     refreshFoldSummaries();

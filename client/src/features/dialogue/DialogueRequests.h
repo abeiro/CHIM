@@ -191,6 +191,8 @@ namespace chim {
         static constexpr auto OBSERVE_PATH = "/api/v1/dialogue/observe";
         // Farthest an NPC can be and still answer, in game units (about 15 metres).
         static constexpr float MAX_LISTENER_DISTANCE = 1024.0f;
+        // Most NPCs the Scene drawer offers to talk to.
+        static constexpr std::size_t MAX_TARGET_CHOICES = 10;
         // How far the player's next line carries, by the chat's Speech mode, as the previous CHIM's hearing did:
         // MAX_LISTENER_DISTANCE times 0.35 for a whisper, 0.2 for close talk and 2 for a shout, halved while
         // sneaking, never beyond [Context] ListenDistance. Who answers is chosen within it; a group keeps its own reach.
@@ -325,6 +327,14 @@ namespace chim {
         // conversation's connection epoch and player cell as decimal text. Members that left are dropped first,
         // and a group of another session, server connection or player cell is ended, with a chat line each.
         static nlohmann::json groupChoices(const LoadSession& argSession);
+
+        // The NPCs the player can choose to talk to, nearest first and within hearingRange(): an array of {"rid",
+        // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES. Game thread only.
+        static nlohmann::json targetChoices();
+
+        // Makes the NPC argRid the one who answers, while they can still hear the player; "" goes back to the NPC
+        // looked at, then the nearest. Lasts for this load. Returns false with argProblem when refused. Game thread only.
+        static bool chooseTarget(const std::string& argRid, std::string& argProblem);
 
         // Game thread. Adds the NPC argRid to the group conversation of argSession (argSelected true) or
         // removes it. argConnection and argCell are those of the list the choice was made in; a choice from

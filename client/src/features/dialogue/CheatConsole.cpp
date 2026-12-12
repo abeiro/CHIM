@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <sstream>
 #include <format>
 #include <memory>
 #include <utility>
@@ -81,6 +83,52 @@ namespace chim {
             }
             std::transform(first.begin(), first.end(), first.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
             return first;
+        }
+
+        // Most references one placeatme may create.
+        constexpr std::int32_t MAX_PLACED = 10;
+
+        // Runs "[player.]placeatme <form ID in hex> [count]" with PlaceObjectAtMe on the player. The console compiler
+        // crashed the game compiling placeatme from the plugin, so this verb never reaches it. Any other reference,
+        // an editor ID or a form that cannot be placed is refused. Game thread only.
+        bool placeAtPlayer(const std::string& argCommand) {
+            std::istringstream words(argCommand);
+            std::string        verb;
+            std::string        formText;
+            std::string        countText;
+            words >> verb >> formText >> countText;
+            if (const auto dot = verb.rfind('.'); dot != std::string::npos) {
+                auto prefix = verb.substr(0, dot);
+                std::transform(prefix.begin(), prefix.end(), prefix.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+                if (prefix != "player") {
+                    spdlog::warn("cheat_console_refused verb=placeatme reason=not_player");
+                    return false;
+                }
+            }
+            if (formText.starts_with("0x") || formText.starts_with("0X")) {
+                formText.erase(0, 2);
+            }
+            RE::FormID formId = 0;
+            const auto parsed = std::from_chars(formText.data(), formText.data() + formText.size(), formId, 16);
+            std::int32_t count = 1;
+            if (!countText.empty()) {
+                const auto parsedCount = std::from_chars(countText.data(), countText.data() + countText.size(), count);
+                if (parsedCount.ec != std::errc() || parsedCount.ptr != countText.data() + countText.size()) {
+                    count = 1;
+                }
+            }
+            count = std::clamp(count, 1, MAX_PLACED);
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* base = parsed.ec == std::errc() && parsed.ptr == formText.data() + formText.size() ? RE::TESForm::LookupByID<RE::TESBoundObject>(formId) : nullptr;
+            if (!player || !base || !player->GetParentCell()) {
+                spdlog::warn("cheat_console_refused verb=placeatme reason=no_form form={}", Text::limit(formText, 16));
+                return false;
+            }
+            for (std::int32_t index = 0; index < count; ++index) {
+                player->PlaceObjectAtMe(base, false);
+            }
+            spdlog::info("cheat_console_placed form={:08X} count={}", formId, count);
+            return true;
         }
 
         // True while a CHIM window other than the chat, a pause or a game menu owns the screen.
@@ -152,6 +200,9 @@ namespace chim {
     }
 
     bool CheatConsole::execute(const std::string& argCommand) {
+        if (verbOf(argCommand) == "placeatme") {
+            return placeAtPlayer(argCommand);
+        }
         const auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
         const auto created = factory ? factory->Create() : nullptr;
         auto* script = created ? created->As<RE::Script>() : nullptr;

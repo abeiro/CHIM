@@ -67,6 +67,9 @@
                             </span>
                             <span class="chatbox-target-distance">Current</span>
                         </div>
+                        <!-- The NPCs your voice reaches, nearest first: choosing one makes them answer; Auto goes back to the
+                             NPC you look at, then the nearest. chat.js fills it from chim4ChatSetGroup. -->
+                        <ul id="chat-target-list" class="chatbox-group-list chatbox-target-list" aria-label="Talk to"></ul>
                         <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
                              added, the members are listed with Add people and End beside them. chat.js fills the list. -->
                         <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
@@ -353,7 +356,6 @@
                                 </div>
                             </div>
                         </div>
-                        <span class="chat-shortcut-hint" role="note" aria-label="Start a line with % to whisper, %% to talk close, !! to shout, @ to talk to your narrator, or &gt; to give a Director instruction"><kbd title="% whispers the line (%% talks close)">%</kbd> <kbd title="!! shouts the line">!!</kbd> <kbd title="@ talks to your private narrator">@</kbd> <kbd title="&gt; gives the NPCs a Director instruction">&gt;</kbd></span>
                     </div>
                     <div class="chat-input-row">
                         <div class="chat-input-wrap">
@@ -369,7 +371,22 @@
                             <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
                             <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
                         </div>
-                        <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
+                        <div class="chat-send-col">
+                            <span class="chatbox-mode-help chat-shortcut-help" tabindex="0" aria-label="Special commands" aria-describedby="chat-shortcut-list">?</span>
+                            <div id="chat-shortcut-list" class="chatbox-mode-shortcuts chat-shortcut-list" role="tooltip">
+                                <strong>Start a line with</strong>
+                                <ul>
+                                    <li><kbd>%</kbd> whisper, <kbd>%%</kbd> talk close, <kbd>!!</kbd> shout</li>
+                                    <li><kbd>@</kbd> talk to your narrator</li>
+                                    <li><kbd>?</kbd> ask the assistant</li>
+                                    <li><kbd>&gt;</kbd> give the NPCs a Director instruction</li>
+                                    <li><kbd>#</kbd> Cheat Mode, <kbd>**</kbd> Auto Chat</li>
+                                    <li><kbd>((text))</kbd> scene note</li>
+                                    <li><kbd>(text)</kbd> scene note, then the NPC reacts</li>
+                                </ul>
+                            </div>
+                            <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
+                        </div>
                     </div>
                     <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                         <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
@@ -393,13 +410,6 @@
                                 <button id="chat-soulgaze-capture" class="chatbox-option-tile" type="button" data-soulgaze-action="capture" disabled title="Store a visual description of the current location.">Capture Visual Description</button>
                                 <button id="chat-soulgaze-portrait" class="chatbox-option-tile" type="button" data-soulgaze-action="portrait" disabled title="Refresh the portrait of the NPC you are looking at.">Update Targeted NPC Portrait</button>
                                 <button id="chat-soulgaze-describe" class="chatbox-option-tile" type="button" data-soulgaze-action="describe" disabled title="Describe what you are looking at right now.">Describe Scene</button>
-                            </div>
-                        </div>
-                        <div class="chat-more">
-                            <button id="chat-more-toggle" class="focus-btn chat-more-toggle chat-icon-btn" type="button" aria-expanded="false" aria-controls="chat-more-menu" aria-label="More chat actions" title="More: Direct, Cancel reply"><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
-                            <div id="chat-more-menu" class="chat-more-menu" role="group" aria-label="More chat actions" hidden>
-                                <button id="chat-direct" class="focus-btn" type="button" aria-pressed="false" title="Give the current companion a Director instruction">Direct</button>
-                                <button id="chat-cancel" class="focus-btn focus-btn-compact" type="button" title="Stop the reply being prepared or spoken">Cancel reply</button>
                             </div>
                         </div>
                         <span class="chat-header-spacer"></span>

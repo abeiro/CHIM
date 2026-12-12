@@ -1553,6 +1553,20 @@ namespace chim {
                 setStatus(problem);
             }
             publishGroup(argOriginEpoch);
+        } else if (action == "chooseTarget") {
+            // The Scene drawer's NPC list: "" goes back to the NPC looked at, then the nearest. Only for this game.
+            if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
+                setStatus("The game changed since the chat opened. Reopen the chat to choose who you talk to.");
+                return;
+            }
+            const auto rid = readText("rid");
+            std::string problem;
+            if (rid.size() > MAX_RID_LENGTH || !DialogueRequests::chooseTarget(rid, problem)) {
+                setStatus(problem.empty() ? std::string("That NPC cannot be chosen.") : problem);
+            }
+            // Who answers, Wait Here, Follow Me and the list are shown again; the chat stays open.
+            prepareOpening();
+            publishGroup(argOriginEpoch);
         } else if (action == "send" || action == "direct" || action == "query") {
             // A request is a positive decimal number, unique and increasing within one page.
             const auto page = readText("page");
@@ -1955,6 +1969,8 @@ namespace chim {
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
         data["target"] = describeTarget ? describeTarget() : std::string();
+        // The NPCs the Scene drawer offers to talk to.
+        data["targets"] = DialogueRequests::targetChoices();
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
