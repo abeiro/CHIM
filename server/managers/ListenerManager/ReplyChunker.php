@@ -13,8 +13,12 @@ final class ReplyChunker
 {
     // Built-in line lengths. ReplyLineLimits carries the values in use; callers may pass other limits.
 
-    /** Characters the first line of a reply needs before the end of a sentence can close it. */
-    public const FIRST_LINE_MIN_CHARACTERS = 30;
+    /**
+     * Characters the first line of a reply needs before the end of a sentence can close it. Short enough that an
+     * opening such as "Dangerous work, eh?" is voiced on its own instead of waiting for the next sentence, and long
+     * enough that its audio outlasts the time the second line needs to be written and voiced.
+     */
+    public const FIRST_LINE_MIN_CHARACTERS = 15;
 
     /** Characters every later line needs: the game is already speaking, so these lines can be longer. */
     public const LATER_LINE_MIN_CHARACTERS = 120;

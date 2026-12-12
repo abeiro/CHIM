@@ -51,8 +51,8 @@ final class ReplyChunkerTest extends TestCase
         self::assertSame([$first, $text], self::cut("{$first} {$text}"));
     }
 
-    /** The first line closes at the first sentence end of any kind once it has 30 characters. */
-    public function testFirstLineClosesAtAnySentenceEndAfterThirtyCharacters(): void
+    /** The first line closes at the first sentence end of any kind once it has 15 characters. */
+    public function testFirstLineClosesAtAnySentenceEndAfterFifteenCharacters(): void
     {
         $first = 'Hey! What do you want from me, stranger?';
         $rest = "I'm busy today. Come back later!";
@@ -114,7 +114,7 @@ final class ReplyChunkerTest extends TestCase
         self::assertSame(["{$ending} Next"], array_column($chunker->finish(), 'text'));
     }
 
-    /** A first line that closes at the end of a whole sentence of 30 characters or more may go out early. */
+    /** A first line that closes at the end of a whole sentence of 15 characters or more may go out early. */
     public function testFirstLineAtASentenceEndMayGoEarly(): void
     {
         $chunker = new ReplyChunker((new ListenerRouter())->listenerPicker([new Listener('Varek', '00000014')]));
@@ -169,19 +169,19 @@ final class ReplyChunkerTest extends TestCase
         self::assertSame([$first, $second], self::cut("{$first} {$second}"));
     }
 
-    /** The first line closes at the first sentence end with 30 characters or more. */
-    public function testFirstLineClosesAtPeriodAfterThirtyCharacters(): void
+    /** The first line closes at the first sentence end with 15 characters or more. */
+    public function testFirstLineClosesAtPeriodAfterFifteenCharacters(): void
     {
-        $first = self::sentence(10) . ' ' . self::sentence(10);
+        $first = self::sentence(4) . ' ' . self::sentence(4);
         $rest = self::sentence(2);
 
         self::assertSame([$first, $rest], self::cut("{$first} {$rest}"));
     }
 
-    /** A sentence end before 30 characters does not close the line. */
+    /** A sentence end before 15 characters does not close the line. */
     public function testFirstLineWaitsForEnoughCharacters(): void
     {
-        $text = self::sentence(7) . ' ' . self::sentence(7) . ' Ok then?';
+        $text = self::sentence(3) . ' ' . self::sentence(3) . ' Ok then?';
 
         self::assertSame([$text], self::cut($text));
     }
@@ -338,7 +338,7 @@ final class ReplyChunkerTest extends TestCase
         $later = self::sentence(30);
         $text = "{$first} {$later} {$later} Bye then?";
 
-        self::assertSame([30, 120, 200, 30], [$defaults->firstLineMin, $defaults->laterLineMin, $defaults->max, $defaults->minCut]);
+        self::assertSame([15, 120, 200, 30], [$defaults->firstLineMin, $defaults->laterLineMin, $defaults->max, $defaults->minCut]);
         self::assertSame([100, 100, 100, 100], [$clamped->firstLineMin, $clamped->laterLineMin, $clamped->max, $clamped->minCut]);
         // 40 characters close the first line; the later one closes at the period that reaches 121.
         self::assertSame([$first, "{$later} {$later}", 'Bye then?'], self::cut($text, $defaults));
@@ -347,10 +347,10 @@ final class ReplyChunkerTest extends TestCase
     /** A lower first-line minimum lets a short opening sentence be the first line. */
     public function testFirstLineMinimumSettingMovesTheFirstCut(): void
     {
-        $text = 'Ok. Fine by me, stranger. Come back later!';
+        $text = 'Ok. Sure. Come back later, stranger!';
 
         self::assertSame([$text], self::cut($text));
-        self::assertSame(['Ok.', 'Fine by me, stranger. Come back later!'], self::cut($text, new ReplyLineLimits(firstLineMin: 3)));
+        self::assertSame(['Ok.', 'Sure. Come back later, stranger!'], self::cut($text, new ReplyLineLimits(firstLineMin: 3)));
     }
 
     /** A lower later-line minimum closes the later lines at earlier periods. */
