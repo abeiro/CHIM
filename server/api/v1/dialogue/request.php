@@ -3715,16 +3715,26 @@ function processDialogue(
     // The message being produced, and the ones queued after it, are cancelled when a step fails.
     $messageIds = [$dialogueId];
     $deferredPlayerSpeech = null;
-    // The player's line voicing while the NPC reply is prepared; it is published right before the NPC's first line.
+    // The player's line voicing while the NPC reply is prepared; null once published, or when there is none.
     $pendingPlayerSpeech = null;
     // The respeech rewrite of the player's line, asked before the NPC reply and used only when the NPC's action allows it.
     $respeechRewrite = null;
+    // Publishes the player's line as soon as its voice is ready. $wait is used right before an NPC line goes out,
+    // so the game always plays the player's line first.
+    $publishPlayerSpeech = static function (bool $wait) use (&$pendingPlayerSpeech): void {
+        $publish = $pendingPlayerSpeech;
+        if ($publish !== null && $publish(!$wait)) {
+            $pendingPlayerSpeech = null;
+        }
+    };
     try {
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
                 || $listener === null || !$listener->isResolved() || characterId($listener) === null
                 || ($presentationControl['playthrough_id'] ?? null) !== $playthroughId) {
                 $pendingPlayerSpeech = startPlayerSpeech($input, $request, $playerSpeechId, $speaker, $listener);
+                // Without a voice, or with one already cached, the line goes out at once.
+                $publishPlayerSpeech(false);
             } else {
                 // The original NPC prompt selects any book control before we style the player's presentation.
                 $deferredPlayerSpeech = $playerSpeechId;
@@ -5161,15 +5171,6 @@ function processDialogue(
                 $input, $request, $speechId, $speaker, $listener, $effective, $originalEventId, $presentationControl
             );
         };
-        // Publishes the player's line once its voice is ready. Called right before an NPC line goes out, so the game plays it first.
-        $publishPlayerSpeech = static function () use (&$pendingPlayerSpeech): void {
-            if ($pendingPlayerSpeech === null) {
-                return;
-            }
-            $publish = $pendingPlayerSpeech;
-            $pendingPlayerSpeech = null;
-            $publish();
-        };
 
         // The narrator voice for this loaded save, looked up once on the first narrator part: false until then, null when the direction stays text.
         $narrationRoute = false;
@@ -5545,7 +5546,7 @@ function processDialogue(
                 if ($moreFollow) {
                     $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
                 }
-                $publishPlayerSpeech();
+                $publishPlayerSpeech(true);
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
@@ -5557,7 +5558,7 @@ function processDialogue(
             if ($moreFollow) {
                 $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
             }
-            $publishPlayerSpeech();
+            $publishPlayerSpeech(true);
             $markPublished();
             // The reply event must exist before complete() notifies the DLL, so a playback report always finds it.
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
@@ -5829,6 +5830,16 @@ function processDialogue(
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
         $loadBoundPrompt = $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
+        // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
+        // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
+        $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
+            $pendingPlayerSpeech === null && $deferredPlayerSpeech === null
+                ? ($cancelled === null ? $llm : withCancelCheck($llm, $cancelled))
+                : withCancelCheck($llm, static function (bool $now = false) use ($cancelled, $publishPlayerSpeech): bool {
+                    $publishPlayerSpeech(false);
+
+                    return $cancelled !== null && $cancelled($now);
+                });
         if ($backupConnectorId === null) {
             // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
             // is dropped quietly, as when its line was cancelled.
@@ -5836,7 +5847,9 @@ function processDialogue(
                 $lineId = $messageIds[0] ?? $dialogueId;
                 throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
-            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run($llmRequest, $onUpdate);
+            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
+                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate
+            );
         } else {
             // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
             $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
@@ -5852,7 +5865,7 @@ function processDialogue(
             // A first attempt silent past the deadline is closed unread and the backup answers instead.
             $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
             $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
-                withCancelCheck($llmRequest, $attemptCancelled),
+                $pollingPlayerSpeech($llmRequest, $attemptCancelled),
                 static function (int $attempt, Closure $commit) use (
                     &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
                     &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
@@ -6368,7 +6381,7 @@ function processDialogue(
         $showPlayerSpeech($action);
         $bookAction = $isBookAction($action);
         if ($bookAction) {
-            $publishPlayerSpeech();
+            $publishPlayerSpeech(true);
             $replyData['message'] = CompanionReading::control(
                 $action,
                 is_string($replyData['action_item'] ?? null) ? $replyData['action_item'] : '',
@@ -6822,9 +6835,7 @@ function processDialogue(
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
         $respeech?->cancelRewrite($respeechRewrite);
-        if ($pendingPlayerSpeech !== null) {
-            $pendingPlayerSpeech();
-        }
+        $publishPlayerSpeech(true);
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
             processPlayerSpeech($input, $request, $deferredPlayerSpeech, $speaker, $listener);
         }
@@ -7159,13 +7170,16 @@ function processPlayerSpeech(
 /**
  * Starts the voice of the player's line and returns the step that publishes it, as processPlayerSpeech() does.
  *
- * The voice generates while the caller prepares the NPC reply. The caller runs
- * the returned step once, before the NPC's first line is published, so the
- * game still plays the player's line first. A failure to start the voice is
- * reported when the step runs, and the line then goes out as text.
+ * The voice generates while the caller prepares the NPC reply. The step waits
+ * for the voice and publishes the line; with $onlyIfReady it publishes only
+ * when the voice is already done, without waiting. It returns true once the
+ * line went out or was dropped. The caller runs it at the latest right before
+ * the NPC's first line is published, so the game plays the player's line first.
+ * A failure to start the voice is reported when the line is published, and the
+ * line then goes out as text.
  *
  * @param array<string, mixed> $input
- * @return Closure(): void
+ * @return Closure(bool): bool
  */
 function startPlayerSpeech(
     array $input,
@@ -7210,12 +7224,19 @@ function startPlayerSpeech(
         }
     } catch (Throwable $exception) {
         // The line could not be prepared; publishing it fails the same way, with the same log line.
-        return static fn () => publishPlayerSpeech($messages, $request, $messageId, static fn () => throw $exception);
+        return static function (bool $onlyIfReady = false) use ($messages, $request, $messageId, $exception): bool {
+            publishPlayerSpeech($messages, $request, $messageId, static fn () => throw $exception);
+
+            return true;
+        };
     }
 
-    return static function () use (
+    return static function (bool $onlyIfReady = false) use (
         $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
-    ): void {
+    ): bool {
+        if ($onlyIfReady && $pendingAudio instanceof PendingPlayerAudio && !$pendingAudio->isReady()) {
+            return false;
+        }
         publishPlayerSpeech($messages, $request, $messageId, static function () use (
             $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
         ): void {
@@ -7245,6 +7266,8 @@ function startPlayerSpeech(
                 processPlayerSpeech($input, $request, $messageId, $speaker, $listener);
             }
         });
+
+        return true;
     };
 }
 

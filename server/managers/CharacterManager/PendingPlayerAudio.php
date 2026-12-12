@@ -56,6 +56,18 @@ final class PendingPlayerAudio
     }
 
     /**
+     * Tells, without waiting, whether finish() would now return at once. Any doubt answers true, so finish() reports it.
+     */
+    public function isReady(): bool
+    {
+        try {
+            return $this->closed || $this->tts->poll($this->job);
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /**
      * Drops the job: its connection is released and its temporary file removed. Safe to call more than once.
      */
     public function close(): void
