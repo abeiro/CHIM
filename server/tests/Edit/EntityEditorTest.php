@@ -1311,6 +1311,11 @@ final class EntityEditorTest extends TestCase
             $cleared['diary_connector_id']['readiness']['status'],
         ]);
         self::assertSame($dialogue['id'], $cleared['Dialogue model']['connector_id']);
+        // Without one on the profile, the global diary model is used.
+        (new \Chim\Managers\ConfigManager\ConfigManager())->set(\Chim\Managers\ConfigManager\ConfigManager::DIARY_CONNECTOR_ID, $other['id']);
+        $global = $this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors']['diary_connector_id'];
+        self::assertSame([$other['id'], 'global'], [$global['connector_id'], $global['source']]);
+        (new \Chim\Managers\ConfigManager\ConfigManager())->set(\Chim\Managers\ConfigManager\ConfigManager::DIARY_CONNECTOR_ID, null, present: false);
 
         $this->editor->update('profile', [(string) $assigned['id']], ['diary_connector_id' => $router['id']]);
         $decision = $this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors']['diary_connector_id'];

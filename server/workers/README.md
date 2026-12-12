@@ -432,11 +432,11 @@ never a field.
 the default (`NpcDynamicBiography::resolveFields()`). A stored retired
 `skills` entry is dropped when read.
 
-**When.** An NPC takes part when `biography.dynamic.enabled` is on (off by
+**When.** An NPC takes part when `biography.dynamic.enabled` is on (on by
 default), it has a dynamic profile, its `lock_profile` is 0 and it is active
 with an actor link. It has a dynamic profile when its own `dynamic_profile` is
 1; when it is NULL ("Inherit") it follows `biography.dynamic.npc_default`: its
-profile level, then the NPC defaults profile, then Global, else off; 0 is an
+profile level, then the NPC defaults profile, then Global, else on; 0 is an
 explicit No. The worker reads that in SQL as ConfigManager resolves it
 (`SettingOverrideSql`), and the capture holds the profile, NPC defaults and
 Global rows, so a change there during the model calls voids the publication.

@@ -5606,8 +5606,9 @@ function processDialogue(
         $streamedText = '';
         // Lines that wait for the validated reply: its last ones, and in Rechat any past the line limit.
         $heldLines = [];
-        // After the first line, one streamed line waits for the next one with its voice already started, so the two
-        // generate together. The first line goes at once, as its voice is what the player waits for.
+        // One streamed line waits with its voice already started, so the stream is read on while it is voiced. It goes as
+        // soon as its voice is ready, or when the next line arrives, which then starts its own voice before this one is
+        // waited for. The first line waits the same way, so its voice no longer stops the stream.
         $streamLineAhead = null;
         $sendStreamLineAhead = static function (?array $next) use (&$streamLineAhead, &$sentLines, $deliverLine): void {
             if ($streamLineAhead === null) {
@@ -5619,7 +5620,7 @@ function processDialogue(
         };
         $onUpdate = static function (StreamResult $update) use (
             &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText, &$heldLines,
-            &$streamLineAhead, $sendStreamLineAhead, $startLineAhead, $voicesAhead,
+            &$streamLineAhead, $sendStreamLineAhead, $startLineAhead, $voicesAhead, &$lineAhead,
             &$rechatRoute, $fieldsBeforeSpeech, $isBookAction, $singleStepJev, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
@@ -5753,7 +5754,7 @@ function processDialogue(
                     $heldLines[] = $line;
                     continue;
                 }
-                if ($sentLines === 0 || !$voicesAhead) {
+                if (!$voicesAhead) {
                     $deliverLine($line, $sentLines++, null, $receivedFields, true);
                     continue;
                 }
@@ -5761,6 +5762,11 @@ function processDialogue(
                 $sendStreamLineAhead($next);
                 $startLineAhead($line, $receivedFields);
                 $streamLineAhead = $next;
+            }
+            // The waiting line goes once its voice is ready (or failed to start), without waiting for the next line.
+            if ($streamLineAhead !== null && $lineAhead !== null && $lineAhead['line'] === $streamLineAhead['line']
+                && (!$lineAhead['audio'] instanceof PendingNpcAudio || $lineAhead['audio']->isReady())) {
+                $sendStreamLineAhead(null);
             }
             if ($messageFinished) {
                 // The chunker never closes the last line early, so the final line waits for the validated reply and its count.
