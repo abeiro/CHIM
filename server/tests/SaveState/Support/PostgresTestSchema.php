@@ -395,7 +395,6 @@ final class PostgresTestSchema
                 . "setweight(to_tsvector('simple'::regconfig, coalesce(text, '')), 'A') || "
                 . "setweight(to_tsvector('simple'::regconfig, coalesce(tags, '')), 'B')) STORED, "
                 . 'ADD COLUMN embedding_384 vector(384) DEFAULT NULL, '
-                . 'ADD COLUMN embedding_768 vector(768) DEFAULT NULL, '
                 . 'ADD COLUMN embedding_model TEXT DEFAULT NULL, '
                 . 'ADD COLUMN embedded_at TIMESTAMP(6) WITH TIME ZONE DEFAULT NULL'
             );

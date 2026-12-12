@@ -536,8 +536,8 @@ final class ServerStatus
     {
         $config = new ConfigManager();
         $connectors = [
-            'Summary connector' => [ConfigManager::storedMemorySummaryConnectorId() ?? 0,
-                'Turn off Memory summaries in Settings to pause generation while the saved connector is missing.'],
+            'Summary connector' => [ConfigManager::memorySummaryConnectorId() ?? 0,
+                'Choose a large background model (' . ConfigManager::LLM_BACKGROUND_LARGE . ') in the settings of /ui/.'],
             'Middle-term connector' => [ConfigManager::resolveTaskConnector(
                 ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID,
                 ConfigManager::LLM_BACKGROUND_LARGE

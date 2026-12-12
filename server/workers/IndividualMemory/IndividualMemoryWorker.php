@@ -30,8 +30,6 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\ContextManager\ContextEventType;
-use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\EventTypeRegistry;
 use Chim\Managers\PromptManager\PromptWording;
 use Chim\Managers\WorldManager\WorldManager;
@@ -127,8 +125,8 @@ final class IndividualMemoryWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no active playthrough');
         }
         if ($this->completion === null && $this->completionFor === null && $this->summaryConnectorId === null
-            && ConfigManager::storedMemorySummaryConnectorId() === null) {
-            return WorkerReport::idle(self::NAME, 'no stored summary connector');
+            && ConfigManager::memorySummaryConnectorId() === null) {
+            return WorkerReport::idle(self::NAME, 'no summary connector');
         }
 
         $report = new WorkerReport(self::NAME);
@@ -419,40 +417,13 @@ final class IndividualMemoryWorker implements WorkerInterface
     }
 
     /**
-     * Returns the event types this NPC can witness, using the same switches as compact scene history.
-     *
-     * Types that must never become memories stay out, so a private thought or a recall cannot enter the bank.
+     * Returns the event types this NPC can witness, by the same rule as the context summaries (MemoryContextWorker::visibility()).
      *
      * @return array{visible: list<string>, party: list<string>, everyone: list<string>}
      */
     private function visibility(int $characterId): array
     {
-        $config = new ConfigManager();
-        $never = array_map(static fn (ContextEventType $type): string => $type->value, ContextEventType::NEVER_SUMMARIZED);
-        $visible = [];
-        foreach (ContextManager::SPOKEN_EVENT_TYPES as $type) {
-            $switch = ContextManager::SPOKEN_SWITCHES[$type] ?? null;
-            if (!in_array($type, $never, true) && ($switch === null || $config->isOn($switch, $characterId))) {
-                $visible[] = $type;
-            }
-        }
-        $party = [];
-        foreach (ContextManager::SWITCHED_EVENT_TYPES as $type => $switch) {
-            if (in_array($type, $never, true) || !$config->isOn($switch, $characterId)) {
-                continue;
-            }
-            $visible[] = $type;
-            $party[] = $type;
-        }
-        foreach (($this->eventTypes ?? EventTypeRegistry::createDefault())->offeredPluginTypes() as $type) {
-            if (!in_array($type, $never, true)) {
-                $visible[] = $type;
-                $party[] = $type;
-            }
-        }
-        $everyone = array_values(array_intersect(ContextManager::EVERYONE_EVENT_TYPES, $visible));
-
-        return ['visible' => array_values(array_unique($visible)), 'party' => array_values(array_unique($party)), 'everyone' => $everyone];
+        return MemoryContextWorker::visibility($characterId, $this->eventTypes ?? EventTypeRegistry::createDefault());
     }
 
     /**
@@ -493,7 +464,7 @@ final class IndividualMemoryWorker implements WorkerInterface
             return ($this->summaryConnectorId)();
         }
 
-        return ConfigManager::storedMemorySummaryConnectorId();
+        return ConfigManager::memorySummaryConnectorId();
     }
 
     /**

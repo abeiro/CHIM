@@ -420,7 +420,8 @@ final class IndividualMemoryBankTest extends TestCase
         $miniMe = new FakeMiniMe();
 
         $this->assertGreaterThan(0, (new MemoryEmbeddingWorker($miniMe))->run(new WorkerLimits(5))->unitsDone);
-        $this->assertContains('Lydia kept her own account.', $miniMe->embedded);
+        // The bank row is embedded from its text, followed by its tags.
+        $this->assertContains('Lydia kept her own account.', array_map(static fn (string $input): string => explode("\n", $input)[0], $miniMe->embedded));
         $this->assertSame(1, $this->database->count('core_memory', "source_type = 'individual' AND embedding_model = 'minime-384'"));
     }
 

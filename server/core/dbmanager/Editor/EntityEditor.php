@@ -2050,11 +2050,16 @@ final class EntityEditor
             ]) + ['enabled' => $switch === null || $manager->get($switch) === true, 'resolved_from' => $chosen === null ? null : $fallbacks[$chosen] ?? null];
         }
         $memory = [];
-        // The summary route is the stored legacy row only: a positive id, otherwise off. The background default is not used.
-        $summaryId = ConfigManager::storedMemorySummaryConnectorId();
+        // A stored legacy row decides; without one the large background model writes the summaries.
+        $storedSummaryId = ConfigManager::storedMemorySummaryConnectorId();
+        $summaryId = ConfigManager::memorySummaryConnectorId();
         $memory['Event summaries'] = $this->connectorSummary('llm', [
             'connector_id' => $summaryId,
-            'source' => $summaryId === null ? 'disabled' : 'global',
+            'source' => match (true) {
+                $summaryId === null => 'disabled',
+                $storedSummaryId !== null => 'global',
+                default => 'large_background',
+            },
             'profile_id' => null,
         ]);
         if ($summaryId !== null && $manager->get(ConfigManager::MEMORY_SUMMARY_ENABLED) === false) {
