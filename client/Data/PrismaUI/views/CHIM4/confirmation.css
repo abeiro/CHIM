@@ -1,5 +1,5 @@
 /*
- * CHIM 4 confirmation: the original CHIM confirmation panel, centred over a dimmed game, asking a
+ * CHIM 4 confirmation: the original CHIM confirmation panel, centred over the game, asking a
  * purchase (Cancel, Buy), a payment (Cancel, Give Gold), an arrest (Cancel, Submit, Resist), an
  * archived save rollback (Later, Delete, Keep) or a Cheat Mode console command (Cancel, Run). Cancel
  * is the resting choice and has keyboard focus, but is drawn quiet (no fill, muted text). Buy, Give
@@ -40,7 +40,7 @@ body {
 .confirmation-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.46);
+    background: transparent;
 }
 
 .confirmation-panel {
