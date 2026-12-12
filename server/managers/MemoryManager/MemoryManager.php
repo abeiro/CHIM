@@ -168,6 +168,16 @@ final class MemoryManager implements MemoryManagerInterface
     }
 
     /**
+     * Returns how long MiniMe's calls of the last intentFor() took in milliseconds (action, embed); empty without a call.
+     *
+     * @return array<string, float>
+     */
+    public function miniMeDurationsMs(): array
+    {
+        return $this->miniMe instanceof MiniMeClient ? $this->miniMe->lastDurationsMs() : [];
+    }
+
+    /**
      * Returns the NPC's memories for a prompt at a game moment, each as {text, gamets}.
      *
      * Without $recall only the middle-term summary is returned; with it,
