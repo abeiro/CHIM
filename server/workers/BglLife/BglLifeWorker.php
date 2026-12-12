@@ -2344,7 +2344,8 @@ final class BglLifeWorker implements WorkerInterface
             ConfigManager::LLM_BACKGROUND_LARGE
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId);
+        // Room for the run's answer, and for a reasoning model's thinking, whatever the connector's own limit.
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => 3000]);
     }
 
     /**

@@ -1133,7 +1133,10 @@ health and replay paths resolve a linked badge with Core's `resolveChim` for
 the provider the badge was bound for, the connector kind and the URL the driver
 calls, right before the call. Any refusal (Core absent, key missing, disabled,
 revoked, provider or origin mismatch, a driver outside the policy) refuses
-the connector with a fixed message; local badges are unchanged. ElevenLabs and
+the connector with a fixed message; local badges are unchanged, except that a
+local badge whose key is empty, like the OpenRouter badge a new install seeds,
+uses the one matching global key a connector with no badge would use, and
+Connector setup reports its badge source as `global_default`. ElevenLabs and
 Cartesia TTS take global keys of their own provider (`elevenlabs`,
 `cartesia`) under the same exact-origin rule. A Jev decision connector takes
 an `openrouter` key only when the URL its driver posts to (a legacy OpenRouter
