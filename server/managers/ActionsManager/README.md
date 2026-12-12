@@ -412,7 +412,7 @@ Whenever the game sends `"dialogue_actions": 1` on the direct player line, the a
 in two calls. This is the only resolution path: the old per-NPC `dialogue.action_resolution`
 setting is retired, and a stored `single` or `two_step` value is kept and ignored. The single-call
 path, where the reply writes the action name and its arguments, remains only for a game that does
-not send that flag and for a Cheat Mode console line, whose command the model writes itself. Like
+not send that flag. Like
 single-call lines, these lines also get the task reminders, the requested diary entry and the
 Background Life drive, all after every plugin hook and never in the resolver's request.
 
@@ -1222,9 +1222,7 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `item_absent`, `out_of_reach`, `interrupted`, `actors_unavailable`, `movement_held`,
   `not_observed`, `unobservable`, `binding_mismatch`, `superseded`, `replaced`,
   `helper_unavailable` or `not_game_thread`. The object names make the turn private, as for
-  `move_to`. Unlike `travel_to`, `move_to` and `set_pace`, it is also offered on Cheat Mode's
-  console line, whose reply is a single call: the action named there still goes through the
-  resolver, which picks the object from the same closed choice.
+  `move_to`.
 
 Each is one `ActionDefinitions` entry (opt-in, bound by hand because its candidate list is frozen
 with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `set_pace`,
@@ -1360,7 +1358,8 @@ An older game sends no flag and sees no mark. An older server does not advertise
 
 ## Narrator actions
 
-Typed, bounded replacements for the common Cheat Mode console uses, owned by `NarratorActions`.
+Typed, bounded effects the private narrator may grant, owned by `NarratorActions`. Cheat Mode is never
+offered a console command; console commands are the in-game assistant's (`AssistantManager`).
 They are offered only on a private narrator reply to the player, and all three ship **disabled**
 (catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions).
 

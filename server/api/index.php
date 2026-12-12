@@ -50,7 +50,6 @@ use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\CheckInventoryDetail;
 use Chim\Managers\ActionsManager\InspectAction;
 use Chim\Managers\ActionsManager\ComeCloserAction;
-use Chim\Managers\ActionsManager\CheatConsoleAction;
 use Chim\Managers\ActionsManager\TakeHeldItemAction;
 use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ActionsManager\UseSoulGazeAction;
@@ -699,7 +698,6 @@ $checkInventoryDetail = null;
 $equipGearBinding = null;
 $equipGearInventory = null;
 $toastBinding = null;
-$cheatConsoleBinding = null;
 $takeHeldItemBinding = null;
 $takeHeldItemSnapshot = null;
 $consumeBinding = null;
@@ -872,7 +870,6 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasLineBoundAction = ActionDefinitions::requestNamesLineFlag($decoded);
         $hasEquipGear = property_exists($decoded, EquipGearAction::CAPABILITY);
         $hasToast = property_exists($decoded, ToastAction::CAPABILITY);
-        $hasCheatConsole = property_exists($decoded, CheatConsoleAction::CAPABILITY);
         $hasTakeHeldItem = property_exists($decoded, TakeHeldItemAction::CAPABILITY)
             || property_exists($decoded, TakeHeldItemAction::FIELD);
         $hasConsume = property_exists($decoded, ConsumeAction::CAPABILITY);
@@ -1108,14 +1105,6 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 $toastBinding = ToastAction::origin($original);
             }
             unset($decoded->{ToastAction::CAPABILITY});
-        }
-        // Cheat Mode's console command is the same kind of offer, and only for a Cheat Mode line: dialogue.compliance
-        // "obey" on a direct typed or spoken line. Only the integer 1 binds; a continuation never carries it.
-        if ($hasCheatConsole) {
-            if (!$privateRechat && ($original[CheatConsoleAction::CAPABILITY] ?? null) === 1 && CheatConsoleAction::cheatLine($original)) {
-                $cheatConsoleBinding = CheatConsoleAction::origin($original);
-            }
-            unset($decoded->{CheatConsoleAction::CAPABILITY});
         }
         // The item the player holds in their hands is the same kind of offer. Only the integer 1 with an exact
         // held_item binds; a continuation never carries it. The native peer moves the captured reference.

@@ -32,7 +32,6 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -215,8 +214,6 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
-            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
-            CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
@@ -853,7 +850,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -905,7 +901,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();

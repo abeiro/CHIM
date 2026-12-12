@@ -391,11 +391,9 @@ Mode) replaces that whole turn. The text is the player's direction, not
 speech, so it is written in `<private_direction>` instead of
 `<speech_to_answer>`: nobody has just spoken, and the NPC makes the direction
 true in their next line as their own idea, without answering, agreeing to or
-mentioning it. An offered action that does it is chosen; `run_console_command`,
-if offered, is only for a change in the game that no other action makes, never
-for words or a feeling. Speech mode and mood are not written.
-The console command itself is offered by the dialogue request
-(`CheatConsoleAction`), not by this rule.
+mentioning it. An offered action that does it is chosen. Cheat Mode stays inside
+the roleplay, so it is never offered a console command; console commands are the
+in-game assistant's. Speech mode and mood are not written.
 
 ## Rechat follow-ups
 

@@ -70,11 +70,12 @@ switch or a new turn drops it, as it drops the answer.
 Console commands give the in-game assistant full Skyrim console access, by owner decision (2026-12-11: a local mod).
 The `console` tool takes a list of 1 to 20 commands; calls in one turn add up to 20. Any verb is allowed, with no
 block list; each command only has to be one printable line of at most 200 characters
-(`CheatConsoleAction::consoleLine`). The plugin sends `console: true` only when health reports `assistant_console`, and
+(`AssistantTools::consoleLine`). The plugin sends `console: true` only when health reports `assistant_console`, and
 runs the `console` list in order, in the same game-thread task that presents the answer and after `action`, through
-the console compiler NPC Cheat Mode uses (`CheatConsole::execute`), with no confirmation. The same cancel rules apply:
+the console compiler (`ConsoleCommand::execute`), with no confirmation. The same cancel rules apply:
 a cancelled or superseded turn runs nothing. Each command is written to the plugin log; console output is not captured.
-NPC Cheat Mode keeps its confirmation and its blocked verbs.
+The assistant is the only place console commands run: NPC dialogue, Cheat Mode included, is never offered one,
+because Cheat Mode stays inside the roleplay and the console is for things outside it.
 
 Form IDs for console commands come from data the server already stores, through `sql_read`: `core_item_description`
 (plugin, local `baseid`, item name) joined with `core_game_files` (`formid_prefix` of the current load order) gives

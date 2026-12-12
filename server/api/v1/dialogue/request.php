@@ -105,7 +105,6 @@ use Chim\Managers\ActionsManager\BoundObservation;
 use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\CheckInventoryDetail;
 use Chim\Managers\ActionsManager\ComeCloserAction;
-use Chim\Managers\ActionsManager\CheatConsoleAction;
 use Chim\Managers\ActionsManager\TakeHeldItemAction;
 use Chim\Managers\ActionsManager\ToastAction;
 use Chim\Managers\ActionsManager\UseSoulGazeAction;
@@ -426,11 +425,6 @@ try {
     $toastOrigin = ($toastBinding ?? null) !== null
         && $toastBinding === ToastAction::origin($input)
         ? $toastBinding : null;
-    // Cheat Mode's console command needs the game's own integer offer on this exact original Cheat Mode line.
-    unset($input[CheatConsoleAction::CAPABILITY]);
-    $cheatConsoleOrigin = ($cheatConsoleBinding ?? null) !== null
-        && $cheatConsoleBinding === CheatConsoleAction::origin($input) && CheatConsoleAction::cheatLine($input)
-        ? $cheatConsoleBinding : null;
     // Taking the item the player holds needs the game's own integer offer and held_item on this exact original line.
     unset($input[TakeHeldItemAction::CAPABILITY], $input[TakeHeldItemAction::FIELD]);
     $takeHeldItemOrigin = ($takeHeldItemBinding ?? null) !== null && ($takeHeldItemSnapshot ?? null) !== null
@@ -786,11 +780,6 @@ try {
         if ($toastOrigin !== ToastAction::origin($input)) {
             $toastOrigin = null;
         }
-        // A plugin that rewrote the line or dropped its Cheat Mode mark loses the console command.
-        unset($input[CheatConsoleAction::CAPABILITY]);
-        if ($cheatConsoleOrigin !== CheatConsoleAction::origin($input) || !CheatConsoleAction::cheatLine($input)) {
-            $cheatConsoleOrigin = null;
-        }
         // A plugin that rewrote the line loses the held item.
         unset($input[TakeHeldItemAction::CAPABILITY], $input[TakeHeldItemAction::FIELD]);
         if ($takeHeldItemOrigin !== TakeHeldItemAction::origin($input)) {
@@ -1099,7 +1088,7 @@ try {
     // A full turn without an as_player line has no player line: its dialogue.text is only the turn's marker.
     // Neither has a Cheat Mode line: it is the player's direction for the NPC, so it is never shown, voiced or recorded.
     $silentTurn = ($pluginTurn !== null && $pluginTurn['as_player'] === null)
-        || ($pluginTurn === null && $observation === null && CheatConsoleAction::cheatLine($input));
+        || ($pluginTurn === null && $observation === null && PlayerLineDelivery::isCheatLine($input));
     $messages = MessageHandler::createDefault();
     // The player's own spoken line is always sent back so the DLL shows its subtitle;
     // player.tts only decides whether it is also voiced.
@@ -1236,7 +1225,6 @@ try {
         giveItemOrigin: $giveItemOrigin,
         giveItemRecipients: $giveItemRecipients,
         giveItemStacks: $giveItemStacks,
-        cheatConsoleOrigin: $cheatConsoleOrigin,
         takeHeldItemOrigin: $takeHeldItemOrigin,
         takeHeldItem: $takeHeldItem,
         followActorOrigin: $followActorOrigin,
@@ -3692,7 +3680,6 @@ function processDialogue(
     ?array $giveItemOrigin = null,
     array $giveItemRecipients = [],
     array $giveItemStacks = [],
-    ?array $cheatConsoleOrigin = null,
     ?array $takeHeldItemOrigin = null,
     ?array $takeHeldItem = null,
     ?array $followActorOrigin = null,
@@ -3833,7 +3820,7 @@ function processDialogue(
             : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $playerSpeechPoll));
         DialogueStageTiming::mark('minime');
         DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
-        if ($playerText !== null && $intent->actionTrigger === false && CheatConsoleAction::cheatLine($input)) {
+        if ($playerText !== null && $intent->actionTrigger === false && PlayerLineDelivery::isCheatLine($input)) {
             // A Cheat Mode line always offers actions: the player asked for something to be done.
             $intent = new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
         }
@@ -3889,19 +3876,13 @@ function processDialogue(
         $readsActions = $dialogueActionsOrigin !== null && $rechat === null && $observation === null && $bookContext === null
             && $playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
             && $listener->rid === $dialogueActionsOrigin['owner_rid'] && $npcId !== null && $intent->offersActions();
-        // Cheat Mode's console command: the exact Cheat Mode line the game offered it on, to that resolved NPC.
-        $offersCheatConsole = $readsActions && $cheatConsoleOrigin !== null && $cheatConsoleOrigin === $dialogueActionsOrigin;
         // Taking the held item: the exact direct line the game offered it on, to that resolved NPC. The player line
         // that opens a Rechat keeps it; a Rechat continuation never carries it ($readsActions needs no $rechat).
         $offersTakeHeldItem = $readsActions && $takeHeldItem !== null
             && $takeHeldItemOrigin !== null && $takeHeldItemOrigin === $dialogueActionsOrigin;
         // Every line that can carry a dialogue.action is resolved the same way: the reply names an intent and the
-        // resolver fills the action. The single-call path is kept only for a game that does not read dialogue.action,
-        // and for Cheat Mode's console line, whose command the model writes itself: the resolver has no free-text argument.
-        $twoStep = $readsActions && !$offersCheatConsole;
-        if ($offersCheatConsole) {
-            $extraFields[CheatConsoleAction::REPLY_FIELD] = CheatConsoleAction::REPLY_INSTRUCTION;
-        }
+        // resolver fills the action. The single-call path is kept only for a game that does not read dialogue.action.
+        $twoStep = $readsActions;
         // Sleep needs the same direct line, plus dialogue actions and a receipt for this actor and load.
         $offersSleep = $offersOrders && $sleepOrders && $readsActions && $actionReceipts
             && $companionOrderOrigin === $dialogueActionsOrigin;
@@ -4125,12 +4106,6 @@ function processDialogue(
         $movementChoices = $readsActions && !isset($input['rechat_child_mode']) && !isset($input['rechat_root'])
             ? movementChoices($movementOffers, $input, $listener->rid, $playthroughId, $npcId, $request->requestId)
             : [];
-        if (!$twoStep) {
-            // Cheat Mode's console line keeps the one-call reply format, but a named action still goes through the
-            // resolver, which picks the object from the closed choice. Pick up item is therefore offered there too,
-            // so the console is not the only way to take a loose object. Travel to, move to and set pace are not.
-            $movementChoices = PickUpItemAction::oneCallChoices($movementChoices);
-        }
         // A known spell uses that same direct line, outside Director. The actor is this
         // resolved listener. The metadata read is the server's enabled decision, not a request field.
         // The offer alone does not list the action. The client must also send integer cast_spell_executor 1
@@ -4662,7 +4637,6 @@ function processDialogue(
                 castKnownSpell: $offersCast,
                 castPolicy: $castPolicy,
                 toast: $offersToast,
-                cheatConsole: $offersCheatConsole,
                 takeHeldItem: $offersTakeHeldItem,
                 forgiveCrime: $offersForgive,
                 addBounty: $offersAddBounty,
@@ -5664,7 +5638,7 @@ function processDialogue(
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
-            || $offersRechatAction || $offersCheatConsole || $offersTakeHeldItem) {
+            || $offersRechatAction || $offersTakeHeldItem) {
             $fieldsBeforeSpeech[] = 'action';
         }
         $receivedFields = [];
@@ -6309,7 +6283,6 @@ function processDialogue(
         } elseif ($rechat !== null && !in_array($replyData['action'] ?? null, $rechatActionNames, true)) {
             $replyData['action'] = '';
         } elseif ($rechat === null && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
-            && !($offersCheatConsole && $replyData['action'] === CheatConsoleAction::ACTION)
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
@@ -6695,21 +6668,6 @@ function processDialogue(
                 : ['action' => $combatChoice, 'fields' => CombatAction::result($combatChoice, $combatSelection)];
             Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: {$combatChoice} "
                 . ($dialogueAction === null ? 'dropped' : 'chosen for ' . $combatSelection['target_rid']));
-        }
-        if ($offersCheatConsole && ($replyData['action'] ?? null) === CheatConsoleAction::ACTION
-            && ($modelData['action'] ?? null) === CheatConsoleAction::ACTION
-            && ($replyData[CheatConsoleAction::REPLY_FIELD] ?? null) === ($modelData[CheatConsoleAction::REPLY_FIELD] ?? null)) {
-            // Cheat Mode: the command the model wrote, when it passes the checks, is this line's one action.
-            $consoleCommand = CheatConsoleAction::acceptCommand($modelData[CheatConsoleAction::REPLY_FIELD] ?? null);
-            if ($consoleCommand !== null) {
-                $dialogueAction = ['action' => CheatConsoleAction::ACTION, 'fields' => CheatConsoleAction::result($consoleCommand)];
-                Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: Cheat Mode console command chosen: "
-                    . $consoleCommand);
-            } else {
-                $dialogueAction = null;
-                Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: Cheat Mode console command refused"
-                    . ' (blocked, empty or malformed).');
-            }
         }
         // Tags stay out of the lines, the history and the recalled reply. A book control is spoken as written.
         $spokenText = $speechTagAllowlist !== [] && !$bookAction
@@ -8622,7 +8580,6 @@ function buildPromptMessages(
     bool $equipGear = false,
     bool $toast = false,
     array $withheldOrders = [],
-    bool $cheatConsole = false,
     bool $takeHeldItem = false,
     bool $forgiveCrime = false,
     ?array $tradePolicy = null,
@@ -8996,10 +8953,6 @@ function buildPromptMessages(
         $offeredRows = CompanionOrders::sleepRowsForOffer($offeredRows, $sleepPolicy);
     }
     $offeredRows = CastKnownSpellAction::rowsForOffer($offeredRows, $castKnownSpell ? $castPolicy : null);
-    if ($cheatConsole && $rechatLines === null && !$guardActionsOnly) {
-        // Cheat Mode's console command is listed last, after the actions the line already offered.
-        array_push($offeredRows, ...CheatConsoleAction::actions());
-    }
     if ($movementChoices !== [] && $rechatLines === null && !$guardActionsOnly) {
         // Travel to, move to and set pace carry the labels the game attested for this line as closed choices.
         $offeredRows = withMovementRows($offeredRows, $movementChoices);
