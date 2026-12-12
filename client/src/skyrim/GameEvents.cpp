@@ -1446,6 +1446,7 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+                BglLetterNotes::onDropped(argEvent.baseObj, argEvent.reference);
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;

@@ -84,6 +84,10 @@ namespace chim {
         // Main thread, when the book menu closed: opens it again with the letter's text, when a letter is waiting.
         void onBookMenuClosed();
 
+        // Any thread: the player dropped argReference, a copy of argBaseId, into the world. A letter that was
+        // placed disabled is enabled, because a disabled reference is invisible on the ground.
+        static void onDropped(RE::FormID argBaseId, const RE::ObjectRefHandle& argReference);
+
         // Any thread (CHIM_Functions.letterNoteHandedOff): the helper gave the note of argToken to the courier.
         void onHandedOff(const std::string& argToken);
 

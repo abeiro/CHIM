@@ -405,6 +405,25 @@ namespace chim {
         });
     }
 
+    void BglLetterNotes::onDropped(RE::FormID argBaseId, const RE::ObjectRefHandle& argReference) {
+        // The drop is still running when the event arrives, so the reference is changed in the next task.
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (argBaseId != NOTE_BOOK || !tasks) {
+            return;
+        }
+        tasks->AddTask([handle = argReference] {
+            const auto note = handle.get();
+            if (!note || note->IsDeleted() || !note->GetParentCell()) {
+                return;
+            }
+            const bool disabled = note->IsDisabled();
+            if (disabled) {
+                note->Enable(false);
+            }
+            spdlog::info("bgl_letter_note_dropped reference={:08X} was_disabled={} disabled={}", note->GetFormID(), disabled, note->IsDisabled());
+        });
+    }
+
     void BglLetterNotes::onHandedOff(const std::string& argToken) {
         // Only the token's own letter is marked; the answer itself is read from the inventories.
         std::lock_guard lock(lettersMutex);
