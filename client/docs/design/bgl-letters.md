@@ -107,5 +107,6 @@ Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. In t
 inventory with its drawn page was checked (no flicker); the rest was not.
 
 A note placed disabled stays disabled in an inventory and is invisible once dropped. New letters are
-enabled before they go into the courier's container; one made earlier is enabled when the player drops it
-(`bgl_letter_note_dropped` in `chim.log`).
+enabled before they go into the courier's container; letters lying disabled within 1024 units of
+the player are enabled when a note is dropped and when the inventory closes (`bgl_letter_note_on_ground`
+and `bgl_letter_note_not_on_ground` in `chim.log`).

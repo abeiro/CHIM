@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -405,22 +406,54 @@ namespace chim {
         });
     }
 
-    void BglLetterNotes::onDropped(RE::FormID argBaseId, const RE::ObjectRefHandle& argReference) {
-        // The drop is still running when the event arrives, so the reference is changed in the next task.
+    void BglLetterNotes::showDropped(const char* argReason) {
+        // The drop is still running when its event arrives, so the letters are looked for in the next task.
         const auto* tasks = SKSE::GetTaskInterface();
-        if (argBaseId != NOTE_BOOK || !tasks) {
+        if (!tasks) {
             return;
         }
-        tasks->AddTask([handle = argReference] {
-            const auto note = handle.get();
-            if (!note || note->IsDeleted() || !note->GetParentCell()) {
+        tasks->AddTask([argReason] {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* cell = player ? player->GetParentCell() : nullptr;
+            if (!cell) {
                 return;
             }
-            const bool disabled = note->IsDisabled();
-            if (disabled) {
-                note->Enable(false);
+            // 1. The visitor holds the cell's lock, so the notes are only collected there. Outdoors a
+            //    persistent reference belongs to the world's persistent cell.
+            std::vector<RE::NiPointer<RE::TESObjectREFR>> notes;
+            const auto collect = [&notes](RE::TESObjectREFR* argReference) {
+                const auto* base = argReference->GetBaseObject();
+                if (base && base->GetFormID() == NOTE_BOOK && !argReference->IsDeleted()) {
+                    notes.emplace_back(argReference);
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            };
+            const auto  origin = player->GetPosition();
+            const auto* world = cell->IsInteriorCell() ? nullptr : player->GetWorldspace();
+            cell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
+            if (world && world->persistentCell && world->persistentCell != cell) {
+                world->persistentCell->ForEachReferenceInRange(origin, DROP_DISTANCE, collect);
             }
-            spdlog::info("bgl_letter_note_dropped reference={:08X} was_disabled={} disabled={}", note->GetFormID(), disabled, note->IsDisabled());
+            // 2. Only a note with a stored text is a letter; another mod's copy keeps its state.
+            for (const auto& note : notes) {
+                const auto title = Text::from(note->GetDisplayFullName());
+                std::error_code error;
+                if (title.empty() || !std::filesystem::is_regular_file(textPath(title), error)) {
+                    continue;
+                }
+                const bool disabled = note->IsDisabled();
+                if (disabled) {
+                    note->Enable(false);
+                }
+                const auto position = note->GetPosition();
+                spdlog::info("bgl_letter_note_on_ground reason={} title=\"{}\" reference={:08X} was_disabled={} disabled={} flags={:08X} loaded_3d={} "
+                             "distance={:.0f} height={:.0f}",
+                    argReason, title, note->GetFormID(), disabled, note->IsDisabled(), note->GetFormFlags(), note->Is3DLoaded(),
+                    origin.GetDistance(position), position.z - origin.z);
+            }
+            if (notes.empty() && std::string_view(argReason) != INVENTORY_CLOSED) {
+                spdlog::warn("bgl_letter_note_not_on_ground reason={}", argReason);
+            }
         });
     }
 

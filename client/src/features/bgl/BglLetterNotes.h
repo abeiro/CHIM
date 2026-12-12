@@ -49,6 +49,10 @@ namespace chim {
         static constexpr int PAGE_VERSION = 2;
         // Pages kept on disk; past it the oldest are deleted. A deleted page is asked for again when its letter is read.
         static constexpr std::size_t MAX_PAGES_KEPT = 200;
+        // The reason showDropped gets when the inventory closed, where finding no letter is usual.
+        static constexpr auto INVENTORY_CLOSED = "inventory_closed";
+        // How far from the player, in game units, a dropped letter is looked for.
+        static constexpr float DROP_DISTANCE = 1024.0f;
 
         // What reportOpenBook should do with the book the menu shows.
         enum class Opening : std::uint8_t {
@@ -84,9 +88,9 @@ namespace chim {
         // Main thread, when the book menu closed: opens it again with the letter's text, when a letter is waiting.
         void onBookMenuClosed();
 
-        // Any thread: the player dropped argReference, a copy of argBaseId, into the world. A letter that was
-        // placed disabled is enabled, because a disabled reference is invisible on the ground.
-        static void onDropped(RE::FormID argBaseId, const RE::ObjectRefHandle& argReference);
+        // Any thread, when the player dropped a note or closed the inventory: enables the letters lying disabled
+        // around the player. A letter placed disabled stays so in an inventory and is invisible once dropped.
+        static void showDropped(const char* argReason);
 
         // Any thread (CHIM_Functions.letterNoteHandedOff): the helper gave the note of argToken to the courier.
         void onHandedOff(const std::string& argToken);
