@@ -13,7 +13,6 @@
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/SettingsView.h"
 #include "core/Config.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
@@ -273,14 +272,10 @@ namespace chim {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
-        } else if (action == "questManager") {
-            handOff("browser", []() { BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER); });
         } else if (action == "infoHud") {
             // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();
             sendState();
-        } else if (action == "actions") {
-            handOff("actions", []() { SettingsView::openFromMenu(); });
         } else if (action == "interact") {
             handOff("interact", []() {
                 if (releaseFocus()) {

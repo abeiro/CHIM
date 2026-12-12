@@ -33,7 +33,7 @@ namespace chim {
         // Longest target name and profile name sent to a page, in bytes.
         static constexpr std::size_t MAX_NAME_BYTES = 128;
         static constexpr std::size_t MAX_PROFILE_BYTES = 64;
-        // The setting CHIM Actions shows as LLM Profiles, read through the same route.
+        // The setting the chat shows as LLM Model, read through the same route.
         static constexpr auto MODE_KEY = "llm.conversation_mode";
 
         // Creates the hidden view. Called once at kDataLoaded, after MasterMenuView::init(). The HUD

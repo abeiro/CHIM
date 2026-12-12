@@ -254,7 +254,7 @@ namespace chim {
             if (status.masked) {
                 api(prisma)->Show(status.view);
                 status.masked = false;
-                // Back from behind a menu, such as CHIM Actions where the mode may have changed.
+                // Back from behind a menu, such as the chat where the mode may have changed.
                 readWanted = true;
             }
         }
@@ -292,7 +292,7 @@ namespace chim {
                 if (!current()) {
                     return;
                 }
-                // Only the five mode words CHIM Actions offers are shown; anything else shows nothing.
+                // Only the five mode words the chat's LLM Model offers are shown; anything else shows nothing.
                 const auto item = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("item", nlohmann::json()) : nlohmann::json();
                 const auto value = textOf(item, "value");
                 const bool known = textOf(item, "key") == MODE_KEY &&

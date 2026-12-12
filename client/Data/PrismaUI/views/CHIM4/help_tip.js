@@ -1,5 +1,5 @@
 /*
- * Compact help tip shared by the CHIM menu, Utilities and CHIM Actions. It shows the help text of the
+ * Compact help tip shared by the CHIM menu and Utilities. It shows the help text of the
  * control under the mouse, or of the control with keyboard focus, in a small box right beside that
  * control, so the player does not have to look down at the footer. Each page still decides which
  * text belongs to which control and keeps its footer line; the tip only repeats that text close to

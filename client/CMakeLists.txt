@@ -309,7 +309,7 @@ add_commonlibsse_plugin(
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
 		src/ui/InteractView.cpp src/ui/InteractView.h
-		src/ui/SettingsView.cpp src/ui/SettingsView.h
+		src/features/vision/SoulgazeHandoff.cpp src/features/vision/SoulgazeHandoff.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
 		src/ui/ViewSupport.h
 		src/ui/UiHost.cpp src/ui/UiHost.h

@@ -17,8 +17,7 @@
     const PAGES = {
         '': 'CHIM server home',
         '?section=roleplay&tab=backgroundlife': 'CHIM Background Life',
-        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history',
-        '?section=roleplay&tab=questgen': 'CHIM AI Quest Manager'
+        '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'CHIM Background Life history'
     };
 
     // Compare native decimal counters without rounding a 64-bit value through a JS number.
