@@ -3759,6 +3759,8 @@ function processDialogue(
         }
         // Without a player line the stage passes here; a player line marks it once it is published.
         DialogueStageTiming::mark('player_speech', $pendingPlayerSpeech === null && $deferredPlayerSpeech === null);
+        // The side calls below poll the player's line while they wait only when it is still voicing.
+        $playerSpeechPoll = $pendingPlayerSpeech === null ? null : $publishReadyPlayerSpeech;
 
         $relationship = RelationshipDialogue::accept(
             $playthroughId, $input['session_id'] ?? null, $relationshipEcho
@@ -3822,7 +3824,7 @@ function processDialogue(
         }
         $intent = $playerText === null
             ? new DialogueIntent(memoryTrigger: false, actionTrigger: false)
-            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $publishReadyPlayerSpeech));
+            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $playerSpeechPoll));
         DialogueStageTiming::mark('minime');
         DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
         if ($playerText !== null && $intent->actionTrigger === false && CheatConsoleAction::cheatLine($input)) {
@@ -4318,20 +4320,20 @@ function processDialogue(
             $pendingReads = [];
             if ($listener->rid === ($journalOrigin['owner_rid'] ?? null)) {
                 $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
-                    whileWaiting: $publishReadyPlayerSpeech);
+                    whileWaiting: $playerSpeechPoll);
             }
             if ($listener->rid === ($factionOrigin['owner_rid'] ?? null)) {
                 $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
-                    $publishReadyPlayerSpeech);
+                    $playerSpeechPoll);
             }
             if ($listener->rid === ($nearbyItemOrigin['owner_rid'] ?? null)) {
                 $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
-                    $publishReadyPlayerSpeech);
+                    $playerSpeechPoll);
             }
             // Automatic objectives: the same scoped one-use read, only while the follower's current inherited opt-in is on.
             if ($listener->rid === ($activeQuestsOrigin['owner_rid'] ?? null) && $config->activeQuestsEnabled($npcId)) {
                 $pendingReads['active_quests'] = startJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
-                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $publishReadyPlayerSpeech);
+                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $playerSpeechPoll);
             }
             $journalFact = isset($pendingReads['journal']) ? $pendingReads['journal']() : $journalFact;
             $factionFact = isset($pendingReads['faction']) ? $pendingReads['faction']() : $factionFact;
@@ -5069,7 +5071,7 @@ function processDialogue(
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
         if ($sceneLane !== null && $prompt !== []) {
             $sceneCue = sceneToneCue(
-                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $publishReadyPlayerSpeech
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll
             );
             if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
