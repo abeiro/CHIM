@@ -130,6 +130,31 @@ namespace chim {
         return argRef && (refs[0].get() == argRef || refs[1].get() == argRef);
     }
 
+    bool PlayerGrab::startGrabKey(RE::TESObjectREFR& argRef) {
+        // The engine grabs what the crosshair pick offers, which it rewrites every frame. Pointing it at argRef
+        // just before the call makes that one call take argRef; the next pick update restores the real target.
+        if (REL::Module::IsVR()) {
+            return false;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* pick = RE::CrosshairPickData::GetSingleton();
+        auto* root = argRef.Get3D();
+        if (!player || !pick || !root) {
+            return false;
+        }
+        pick->grabPickRef = argRef.GetHandle();
+        pick->collisionPoint = argRef.GetPosition();
+        // The spring may attach to the picked body rather than the reference, so the object's own body is offered
+        // too when its root carries one. Without it only the reference is set, and the result check below decides.
+        if (auto* collision = root->GetCollisionObject()) {
+            if (auto* body = skyrim_cast<RE::bhkRigidBody*>(collision->body.get())) {
+                pick->targetCollider = body;
+            }
+        }
+        player->StartGrabObject();
+        return grabKeyRef().get() == &argRef;
+    }
+
     const char* PlayerGrab::handName(Hand argHand) {
         // Log text only.
         switch (argHand) {

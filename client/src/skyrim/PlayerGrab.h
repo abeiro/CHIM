@@ -39,6 +39,12 @@ namespace chim {
         // Game thread. True while the player still holds argRef in a hand or with the grab key.
         static bool holds(const RE::TESObjectREFR* argRef);
 
+        // Game thread, SE/AE only. Starts the engine's grab-key hold on argRef, as if the player had held the
+        // grab key while aiming at it: the crosshair's grab pick is pointed at argRef, then the engine's own
+        // start-grab function runs, so everything after that is vanilla. True when the engine then holds
+        // argRef. Always false on VR, where hands belong to HIGGS.
+        static bool startGrabKey(RE::TESObjectREFR& argRef);
+
         // The hand as text for the log: "flat", "left" or "right".
         static const char* handName(Hand argHand);
     };

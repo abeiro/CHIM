@@ -271,6 +271,7 @@ add_commonlibsse_plugin(
 		src/features/interact/InteractExecutors.cpp src/features/interact/InteractExecutors.h
 		src/features/interact/InteractSnapshot.cpp src/features/interact/InteractSnapshot.h
 		src/features/interact/InteractPower.cpp src/features/interact/InteractPower.h
+		src/features/interact/InventoryGrab.cpp src/features/interact/InventoryGrab.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
