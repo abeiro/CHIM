@@ -218,7 +218,8 @@ Summarizes context events into long-term memories (the old `compact`).
 Events after the last stored window are split by `ContextWindows`: a new
 segment at every `location` event, at every 1000000-gamets time
 bucket, and at 12000 estimated tokens; segments with fewer than
-5 events join the next ones. A window is closed when
+5 events join the next ones. A bucket change does not cut a conversation
+whose last spoken line is under 30 game minutes old. A window is closed when
 the next segment has started and it ended at least
 416667 gamets before the newest event. Those three sizes are fixed.
 Stored `memory.window.*` rows are ignored. Only spoken lines and
@@ -241,7 +242,13 @@ bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
 locations and other switched types by presence or party, time skips for
 everyone). Each group that heard something said is sent once, with only its
 own events and the previous window's memories that every member remembers,
-to the memory summary connector: a saved `memory.summary.llm_connector_id`
+to the memory summary connector, with a `--- Conversation N: ... ---` line
+before each conversation of the group's history: a spoken line starts one
+after 30 game minutes of silence, or when none of its speaking or listening
+NPCs spoke or listened in the conversation before. The summary writes one
+episode per conversation and names the conversations each episode covers;
+that episode's `character_ids` are then the NPCs present in those
+conversations. The connector is a saved `memory.summary.llm_connector_id`
 row, else the large background model (`ConfigManager::memorySummaryConnectorId()`).
 At most 6 groups are sent per window, the ones that saw the most first; NPCs
 past that get no memory of the window. A saved zero, or no row and no large

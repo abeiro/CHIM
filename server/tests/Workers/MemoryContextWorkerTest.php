@@ -104,6 +104,41 @@ final class MemoryContextWorkerTest extends TestCase
     }
 
     /**
+     * Each conversation of a window is marked, an episode lists the NPCs of the conversations it names, and an NPC
+     * that saw only one conversation sees no other's marker or lines.
+     */
+    public function testConversationsBecomeTheirOwnEpisodes(): void
+    {
+        $belethor = $this->database->addNpc('Belethor');
+        $this->database->addLine(1000500, $belethor, 'Everything is for sale, my friend.', [$this->lydia]);
+        $this->database->addLine(1000510, $belethor, 'Come back any time.', [$this->lydia]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1
+            ? '{"memories":[{"summary":"Lydia talked with Faendal.","tags":[],"conversations":[1]},'
+                . '{"summary":"Belethor tried to sell everything.","tags":[],"conversations":["2"]},'
+                . '{"summary":"They walked on.","tags":[],"conversations":[]}]}'
+            : '{"memories":[{"summary":"ANSWER ' . $call . '","tags":[]}]}');
+
+        (new MemoryContextWorker($completion))->run(new WorkerLimits(1));
+
+        // Lydia saw both conversations; Faendal only the first, Belethor only his own.
+        $this->assertCount(3, $completion->calls);
+        $this->assertStringContainsString('--- Conversation 1: Player with Lydia ---', $completion->promptText(0));
+        $this->assertStringContainsString('--- Conversation 2: Player with Belethor ---', $completion->promptText(0));
+        foreach ([1, 2] as $call) {
+            $this->assertStringNotContainsString('--- Conversation 2: Player', $completion->promptText($call));
+        }
+        // The groups run by size: Lydia, then Faendal, then Belethor.
+        $this->assertStringNotContainsString('Everything is for sale', $completion->promptText(1));
+        $this->assertStringNotContainsString('Line 0 at 1000000', $completion->promptText(2));
+        $lydias = array_column(array_map(static fn ($memory): array => [$memory->getText(), $memory->getCharacterIds()],
+            Memory::findRememberedAfter(WorkerDatabase::PLAYTHROUGH, $this->lydia, -1, 10)), 1, 0);
+        $this->assertSame([$this->lydia, $this->faendal], $lydias['Lydia talked with Faendal.']);
+        $this->assertSame([$this->lydia, $belethor], $lydias['Belethor tried to sell everything.']);
+        // An episode about no conversation is listed under the whole group.
+        $this->assertSame([$this->lydia], $lydias['They walked on.']);
+    }
+
+    /**
      * An NPC that arrives late is summarized apart, from what it heard, and never owns what was said before it came.
      */
     public function testLateArrivalRemembersOnlyWhatItHeard(): void
@@ -401,8 +436,8 @@ final class MemoryContextWorkerTest extends TestCase
     {
         $episodes = MemoryContextWorker::parseEpisodes("```json\n" . self::ANSWER . "\n```");
 
-        // Missing fields get the neutral defaults.
-        $neutral = ['emotion' => '', 'importance' => 0.5, 'type' => 'experience'];
+        // Missing fields get the neutral defaults, and no conversation.
+        $neutral = ['emotion' => '', 'importance' => 0.5, 'type' => 'experience', 'conversations' => []];
         $this->assertSame([
             ['text' => 'Lydia swore to protect the Dragonborn.', 'tags' => 'Lydia, Whiterun'] + $neutral,
             ['text' => 'They argued about the road.', 'tags' => 'Road, Argument'] + $neutral,
@@ -410,7 +445,8 @@ final class MemoryContextWorkerTest extends TestCase
 
         $fields = static fn (string $json): array => array_slice(
             MemoryContextWorker::parseEpisodes('{"memories":[{"summary":"S","tags":[],' . $json . '}]}')[0],
-            2
+            2,
+            3
         );
         // Valid fields are kept, whatever their letter case.
         $this->assertSame(

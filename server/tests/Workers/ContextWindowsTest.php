@@ -68,6 +68,18 @@ final class ContextWindowsTest extends TestCase
     }
 
     /**
+     * With a quiet gap, a bucket change does not cut a conversation still going on; silence lets it cut again.
+     */
+    public function testBucketChangeKeepsAConversationWhole(): void
+    {
+        // Two lines straddle the bucket change at 1000; long after, the next bucket's lines start a new window.
+        $events = [...$this->events(990, 2), ...$this->events(1010, 2), ...$this->events(2500, 2)];
+
+        $this->assertSame([[0, 1, 2, 3]], (new ContextWindows(1000, 2, 0, 1000, 300))->closed($events, 2501));
+        $this->assertSame([[0, 1], [2, 3]], (new ContextWindows(1000, 2, 0, 1000))->closed($events, 2501), 'Without a quiet gap the bucket cuts it.');
+    }
+
+    /**
      * The same events always give the same windows.
      */
     public function testSplitIsDeterministic(): void

@@ -39,6 +39,8 @@ final class MiddleTermMemoryWorker implements WorkerInterface
 
     // Memories read for one summary, as in the old system.
     private const MAX_MEMORIES = 100;
+    // Room for a 20 to 25 bullet summary, and for a reasoning model's thinking, whatever the connector's own limit.
+    private const MAX_ANSWER_TOKENS = 3000;
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
 
@@ -363,7 +365,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
             ConfigManager::LLM_BACKGROUND_LARGE
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
     }
 
     /**
