@@ -28,6 +28,7 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use Chim\Managers\Diary\DiaryConsentScope;
+use Chim\Managers\ConfigManager\ConfigManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -122,9 +123,10 @@ final class RequestedDiaryDAO
         }
         $npc = $connection->fetchAssociative(
             'SELECT n.canonical_name, c.id, c.label, c.driver, c.url, c.model, c.provider, c.api_badge_id FROM core_npc n '
-            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id LEFT JOIN core_llm_connector c ON c.id = p.diary_connector_id '
+            . 'LEFT JOIN core_profiles p ON p.id = n.profile_id '
+            . 'LEFT JOIN core_llm_connector c ON c.id = COALESCE(p.diary_connector_id, CAST(? AS integer)) '
             . 'WHERE n.character_id = ?',
-            [$characterId]
+            [ConfigManager::diaryConnectorId(), $characterId]
         );
         if ($npc === false) {
             throw new DomainException('unknown_character');
