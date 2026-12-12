@@ -2891,11 +2891,13 @@ scoped `companion_comment_only` cancel of its chain retire it.
 
 The Director model then gives one bounded instruction, bound to that NPC's exact
 name and to the player as the only listener; any other answer ends the line. Both
-the Director request and the NPC's own prompt carry the last 12 history lines the
-NPC witnessed (`NpcRecentHistory`: dialogue, location, actions, books, time
-skips; oldest first, each cut to 200 characters), so the line follows from the
-recent conversation and place instead of being made up from the profile alone. The
-NPC's own model writes one short speech-only line from it, and its voice is
+the Director request and the NPC's own prompt carry the NPC's dialogue history
+(`CommentHistory`, read like an ordinary dialogue's: the NPC's event switches,
+`context.max_events` up to 30 lines, and `context.max_tokens`), oldest first, with
+each spoken line as `Speaker (to Listener): text`. Furniture use and drawn or
+sheathed weapons are left out, so a busy room does not push the conversation out,
+and the line follows from the recent conversation and place instead of being made
+up from the profile alone. The NPC's own model writes one short speech-only line from it, and its voice is
 added as for a companion comment. The queue, the load and the expiry are checked
 before each provider call, between the two calls, before voice and again under
 the publication lock. The result is delivered as `kind: "companion_comment"`,

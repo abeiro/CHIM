@@ -143,6 +143,7 @@ use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\CharacterManager\PlayerRespeech;
+use Chim\Managers\ContextManager\CommentHistory;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
@@ -2481,10 +2482,10 @@ function eventCommentKnown(array $input): array
  *
  * @return list<string>
  */
-function eventCommentRecentLines(string $playthroughId, int $characterId, int $limit = 6): array
+function eventCommentRecentLines(string $playthroughId, int $characterId): array
 {
     try {
-        $items = NpcRecentHistory::page($playthroughId, $characterId, $limit, 0)['items'] ?? [];
+        $items = NpcRecentHistory::page($playthroughId, $characterId, 6, 0)['items'] ?? [];
     } catch (Throwable $exception) {
         Logger::log(Logger::WARN, 'DialogueApi', 'Event comment history unavailable (' . $exception::class . ').');
         return [];
@@ -2497,6 +2498,26 @@ function eventCommentRecentLines(string $playthroughId, int $characterId, int $l
     }
 
     return array_reverse($lines);
+}
+
+/**
+ * The history an idle NPC's bored line is based on, as CommentHistory writes it; none when it cannot be read, so the
+ * line is then written from the profile and the scene.
+ *
+ * @param array<string, mixed> $input The bored line request: playthrough, game times and speaker.
+ * @return list<string>
+ */
+function boredLineHistory(array $input): array
+{
+    try {
+        return CommentHistory::read(
+            ContextManager::createDefault(), new ConfigManager(),
+            $input['playthrough_id'], $input['gamets'], $input['gametm'], (int) $input['speaker_character_id']
+        );
+    } catch (Throwable $exception) {
+        \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the bored line history', $exception);
+        return [];
+    }
 }
 
 /**
@@ -2583,12 +2604,14 @@ function processCompanionComment(
         $instruction = null;
         $cancelWhen = null;
         $cancelled = false;
-        // An event comment and a bored line also see the last things their speaker witnessed (where they are, what
-        // was said and what just happened, and for an overheard conversation the lines it heard), so the line fits the
-        // moment. A bored line has no event of its own, so it reads a longer window.
-        $recent = $bored || $eventFact !== null
-            ? eventCommentRecentLines($input['playthrough_id'], (int) $input['speaker_character_id'], $bored ? 12 : 6)
-            : [];
+        // An event comment also sees the last things its speaker witnessed (where they are, what was said and what just
+        // happened, and for an overheard conversation the lines it heard), so the line fits the moment. A bored line
+        // has no event of its own, so it reads the speaker's dialogue history.
+        $recent = match (true) {
+            $bored => boredLineHistory($input),
+            $eventFact !== null => eventCommentRecentLines($input['playthrough_id'], (int) $input['speaker_character_id']),
+            default => [],
+        };
         if ($bored) {
             // The cancellation checks are spaced out during each model call; once cancelled the line stays cancelled.
             $checkedAt = 0;
