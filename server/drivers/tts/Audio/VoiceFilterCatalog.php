@@ -3,9 +3,8 @@
 /**
  * The server-owned list of NPC voice filters: fixed ffmpeg filter graphs chosen by ID, never by text.
  *
- * The 19 selectable filters and "none" are copied unchanged (IDs, labels,
- * descriptions and filters) from HerikaServer's catalogue version 3
- * (`lib/core/tts_filter_presets.php`, commit 5fe38b7).
+ * The 19 selectable filters and "none" come from catalogue version 3
+ * (`lib/core/tts_filter_presets.php`, commit 5fe38b7). CHIM tunes combat and sneaking.
  *
  * An NPC stores its choice as the ID in its core_npc.voicefilter column.
  * A missing or unknown stored value means "none", as in the original. Filter
@@ -22,7 +21,7 @@ final class VoiceFilterCatalog
 {
     public const NONE = 'none';
     // Raise when any filter graph below, or how VoiceFilter runs it, changes, so filtered audio is made again.
-    public const REVISION = 1;
+    public const REVISION = 2;
     // The HerikaServer catalogue version the filters were copied from.
     public const SOURCE_VERSION = 3;
 
@@ -270,10 +269,10 @@ final class VoiceFilterCatalog
             'label' => 'Combat',
             'description' => 'Faster, brighter and more forceful speech with tightly controlled peaks.',
             'filters' => [
-                'highpass=f=110',
-                'equalizer=f=2400:t=q:w=1:g=5',
-                'acompressor=threshold=-26dB:ratio=6:attack=2:release=65:makeup=3',
-                'atempo=1.08',
+                'highpass=f=95',
+                'equalizer=f=1850:t=q:w=0.8:g=6',
+                'acompressor=threshold=-26dB:ratio=6:attack=2:release=55:makeup=3',
+                'atempo=1.11',
                 'loudnorm=I=-13:TP=-2:LRA=5',
                 'aresample=24000',
                 'alimiter=limit=0.89:level=false',
@@ -281,13 +280,13 @@ final class VoiceFilterCatalog
         ],
         'sneaking' => [
             'label' => 'Sneaking',
-            'description' => 'Noticeably quieter, darker and slightly slower speech. Softens delivery rather than synthesizing a true whisper.',
+            'description' => 'Quieter speech with less vocal weight and clearer consonants.',
             'filters' => [
-                'highpass=f=160',
-                'lowpass=f=2800',
-                'equalizer=f=900:t=q:w=1:g=-3',
-                'acompressor=threshold=-28dB:ratio=3:attack=12:release=130:makeup=1',
-                'atempo=0.96',
+                'highpass=f=260',
+                'lowpass=f=8000',
+                'equalizer=f=600:t=q:w=0.8:g=-4',
+                'acompressor=threshold=-30dB:ratio=2:attack=5:release=80:makeup=1',
+                'atempo=0.975',
                 'loudnorm=I=-27:TP=-8:LRA=5',
                 'aresample=24000',
                 'alimiter=limit=0.4:level=false',

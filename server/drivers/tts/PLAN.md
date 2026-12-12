@@ -810,13 +810,16 @@ filesystem.
 ### Voice filters
 
 An NPC can have a voice filter: a fixed ffmpeg treatment of its finished
-speech, as in the original CHIM. This stage adds only the shared backend;
-the dialogue call site, the preview and the editor come later.
+speech, as in the original CHIM.
 
 - `Audio/VoiceFilterCatalog.php` holds `none` and the 19 selectable filters,
-  copied unchanged (IDs, labels, descriptions and filter graphs) from
+  originally copied from
   HerikaServer `5fe38b7`, `lib/core/tts_filter_presets.php`, catalogue
-  version 3. Filter graphs exist only in this
+  version 3. CHIM tunes the existing sneaking and combat presets for lighter,
+  clearer quiet speech and faster, more forceful combat speech. Dedicated combat
+  barks use combat when the saved filter is none or sneaking. Other saved
+  effects stay in place because barks carry no live form. No saved choice
+  changes. Filter graphs exist only in this
   class; no request, metadata or import field is ever read as filter text.
 - The saved choice is the NPC column `core_npc.voicefilter` (the original's
   metadata `tts_filter_preset` was copied into it once by migration
@@ -851,10 +854,10 @@ the dialogue call site, the preview and the editor come later.
 - On one 16 MiB line (about 170 s of speech) the slowest filter took 2.5 s.
   The longest output, `drawling`, is about 9 MB.
 
-Planned, not in this stage:
+Integration:
 
 - Dialogue: resolve the filter once per reply from the responding NPC's
-  metadata, apply it after synthesis and before the line is completed, and
+  saved filter and current voice state, apply it after synthesis and before the line is completed, and
   on any filter failure log it and deliver the dry audio unchanged.
 - Editor: the generic edit API accepts for `voicefilter` (or its PATCH alias
   `voice_filter_preset`) only an exact catalogue ID, `none` stored as `none`, and
