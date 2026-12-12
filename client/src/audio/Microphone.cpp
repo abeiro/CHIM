@@ -284,7 +284,8 @@ namespace chim {
         }
     }
 
-    MicrophoneTake Microphone::record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength) {
+    MicrophoneTake Microphone::record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength,
+            const std::function<void(std::string_view)>& argSamples) {
         // 1. Open the device named by argDeviceId, or the current default recording device when it is
         //    empty, in shared mode, converted by Windows to 16 kHz mono 16-bit. Looked up for every take.
         // 2. Every POLL_INTERVAL copy the captured packets, then ask argControl whether to go on.
@@ -320,6 +321,7 @@ namespace chim {
         bool finished = false;
         while (!finished) {
             std::this_thread::sleep_for(POLL_INTERVAL);
+            const auto previousSize = samples.size();
             UINT32 packetFrames = 0;
             while (SUCCEEDED(result = capture->GetNextPacketSize(&packetFrames)) && packetFrames > 0) {
                 BYTE*  data = nullptr;
@@ -354,6 +356,10 @@ namespace chim {
                 break;
             }
             const auto control = argControl();
+            // Hand off only copied samples after releasing the device buffer. The WAV stays complete.
+            if (control != Control::DISCARD && argSamples && samples.size() > previousSize) {
+                argSamples(std::string_view(samples).substr(previousSize));
+            }
             if (control == Control::DISCARD) {
                 take.discarded = true;
                 return take;

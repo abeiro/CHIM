@@ -15,6 +15,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -69,6 +70,24 @@ namespace chim {
         using PrepareBody = std::function<void(nlohmann::json& argBody)>;
         // Extra request headers for postWav(), as name and value pairs.
         using Headers = std::vector<std::pair<std::string, std::string>>;
+
+        // One NPC take. The capture worker only copies PCM. Destruction cancels and joins the upload.
+        class SpeechStream {
+        public:
+            void append(std::string_view argSamples, const Headers& argHeaders);
+            ApiResponse finish(std::stop_token argStop);
+
+        private:
+            void run(std::stop_token argStop, Headers argHeaders);
+            std::mutex                  mutex;
+            std::condition_variable_any ready;
+            std::string                 pending;
+            bool                        released = false;
+            bool                        heard = false;
+            bool                        attempted = false;
+            ApiResponse                 answer;
+            std::jthread                worker;  // Destroyed before the state its stop callback uses.
+        };
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.

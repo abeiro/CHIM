@@ -269,6 +269,102 @@ final class STTWrapper
         return $metadata === [] ? null : $metadata;
     }
 
+    /** Only advertise models for which the live transport is implemented. */
+    public function streamingMode(): ?string
+    {
+        $driver = ($this->createDriver)([]);
+        if ($driver instanceof LocalWhisperDriver || ($driver instanceof OpenAiTranscriptionDriver && $driver->isParakeet())) {
+            return 'local';
+        }
+
+        return $driver instanceof DeepgramTranscriptionDriver && $driver->supportsStreaming() ? 'live' : null;
+    }
+
+    /**
+     * Preserve listener hints and the same final text limit used by recorded speech.
+     * @param resource $input
+     */
+    public function transcribeStream($input, ?string $listenerName): string
+    {
+        $driver = ($this->createDriver)($this->hintTerms($listenerName));
+        if ($driver instanceof LocalWhisperDriver || ($driver instanceof OpenAiTranscriptionDriver && $driver->isParakeet())) {
+            $text = trim($this->localStream($input, $driver));
+        } elseif ($driver instanceof DeepgramTranscriptionDriver && $driver->supportsStreaming()) {
+            $text = trim($driver->transcribeStream($input, $this->language));
+        } else {
+            throw new STTConfigurationException('The selected connector cannot stream speech.');
+        }
+
+        return mb_substr($text, 0, self::MAX_TRANSCRIPT_CHARACTERS, 'UTF-8');
+    }
+
+    /**
+     * Local recognizers take WAVs. Start one tentative decode during a pause, then
+     * discard it if speech resumes. Never concatenate fragments or commit before release.
+     * @param resource $input
+     */
+    private function localStream($input, STTDriverInterface $driver): string
+    {
+        $deadline = microtime(true) + 20;
+        $pcm = '';
+        $scanned = 0;
+        $lastSound = 0;
+        $attempted = false;
+        $candidate = null;
+        $frame = intdiv(SpeechWav::BYTES_PER_SECOND, 50); // 20 ms
+        // Match the client's 100 ms blocks so PHP does not wait for an 8 KiB buffer.
+        $block = 5 * $frame;
+        stream_set_chunk_size($input, $block);
+        while (!feof($input)) {
+            $chunk = @fread($input, $block);
+            if ($chunk === false || ($chunk === '' && !feof($input)) || microtime(true) > $deadline) {
+                throw new STTException('Speech upload interrupted.');
+            }
+            $pcm .= $chunk;
+            if (strlen($pcm) > SpeechWav::MAX_BYTES - SpeechWav::HEADER_BYTES + 8) {
+                throw new \InvalidArgumentException('Speech stream too long.');
+            }
+            // Hold back the release marker until EOF, including across split HTTP chunks.
+            $available = strlen($pcm) - 8;
+            while ($scanned + $frame <= $available) {
+                if (SpeechWav::hasSound(substr($pcm, $scanned, $frame))) {
+                    $lastSound = $scanned + $frame;
+                    $candidate = null;
+                }
+                $scanned += $frame;
+            }
+            if (!$attempted && $lastSound > 0 && $scanned >= SpeechWav::BYTES_PER_SECOND / 2
+                && $scanned - $lastSound >= $block && !feof($input)) {
+                $attempted = true;
+                $candidate = $driver->transcribe(self::localWav(substr($pcm, 0, $scanned)), $this->language);
+            }
+        }
+
+        $length = strlen($pcm) - 8;
+        if ($length < SpeechWav::MIN_SECONDS * SpeechWav::BYTES_PER_SECOND || $length % 2 !== 0
+            || substr($pcm, -8) !== 'END1' . pack('V', $length)) {
+            throw new \InvalidArgumentException('Incomplete speech stream.');
+        }
+        $pcm = substr($pcm, 0, $length);
+        if (SpeechWav::hasSound($pcm, $scanned)) {
+            $candidate = null;
+        } elseif ($lastSound === 0) {
+            return '';
+        }
+
+        return $candidate ?? $driver->transcribe(self::localWav($pcm), $this->language);
+    }
+
+    /** Wrap 16 kHz mono PCM in the same canonical WAV header used by the plugin. */
+    private static function localWav(string $pcm): string
+    {
+        $size = strlen($pcm);
+
+        return 'RIFF' . pack('V', $size + 36) . 'WAVEfmt '
+            . pack('VvvVVvv', 16, 1, 1, SpeechWav::SAMPLE_RATE, SpeechWav::BYTES_PER_SECOND, 2, 16)
+            . 'data' . pack('V', $size) . $pcm;
+    }
+
     /**
      * Returns the recording's words, trimmed and cut to MAX_TRANSCRIPT_CHARACTERS; '' when none were heard.
      *

@@ -85,7 +85,7 @@ final class SpeechWav
             ));
         }
 
-        return new self($seconds, !self::hasSound($bytes));
+        return new self($seconds, !self::hasSound($bytes, self::HEADER_BYTES));
     }
 
     /**
@@ -97,15 +97,15 @@ final class SpeechWav
     }
 
     /**
-     * Looks for one sample at or above SILENCE_PEAK, stopping at the first one found.
+     * Scan raw PCM or skip a WAV header. Looks for one sample at or above SILENCE_PEAK, stopping at the first one found.
      *
      * Samples are signed 16-bit little-endian; unpack('v') reads them unsigned, so
      * values above 32767 are folded back to their negative value.
      */
-    private static function hasSound(string $bytes): bool
+    public static function hasSound(string $bytes, int $start = 0): bool
     {
         $length = strlen($bytes);
-        for ($offset = self::HEADER_BYTES; $offset < $length; $offset += self::SCAN_BYTES) {
+        for ($offset = $start; $offset < $length; $offset += self::SCAN_BYTES) {
             $samples = unpack('v*', substr($bytes, $offset, self::SCAN_BYTES));
             foreach ($samples === false ? [] : $samples as $sample) {
                 $value = $sample > 32767 ? $sample - 65536 : $sample;

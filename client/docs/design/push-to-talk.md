@@ -14,6 +14,26 @@ Scope: one physical NPC listener, chosen like a typed line. Narrators and other 
 are not supported by push-to-talk. Open mic (hands-free) reuses this take pipeline and is described
 in `open-mic.md`. Settings stay in `chim.ini`; there is no MCM page.
 
+## Live recognition for NPCs
+
+Set `StreamPushToTalk=1` under `[Voice]` and restart. Supported connectors are Local Whisper,
+the unkeyed Parakeet preset (`parakeet-tdt-0.6b-v3`), and Deepgram `nova-3`.
+The default is off. Once the take passes 300 ms and has sound, CHIM checks support without
+sending audio. When supported, the capture worker hands off 16 kHz mono PCM to a separate
+upload thread. Audio can reach the server and provider **before release**, including audio
+from a take later discarded. Cancellation prevents dialogue but cannot retract audio.
+Use only on a trusted connection to CHIM. The plugin uses HTTP and the server uses TLS to Deepgram.
+
+Deepgram receives live audio. For Local Whisper and Parakeet, CHIM starts one recognition
+attempt during a quiet pause. If you speak again, CHIM discards the provisional words and
+recognizes the entire recording at release. Continuous speech or background noise can leave
+no time to start early. This works with the existing service versions.
+
+Release finishes recognition. Only the final text enters the normal targeting path.
+Open mic, narrator and assistant input retain their completed-recording paths. A failed stream
+can cause one normal WAV upload and a second provider charge. An empty final or a busy response
+does not trigger a retry. Set the option back to 0 to use completed recordings exclusively.
+
 ## Where the code lives
 
 | File | Responsibility |
@@ -97,8 +117,8 @@ connector; installation and migration choose none. The server no longer reads an
    logs the device it opened (`microphone_device`: how it was chosen, friendly name and endpoint ID)
    and, once the device has really started capturing, `microphone_capture_started`.
 4. **Key up**: the recording ends. Shorter than 0.3 s, silent (peak below 200), at the limit, or
-   failed: the player is told why and nothing is sent.
-5. **Upload**. "CHIM: Transcribing..." is shown. The input poll keeps checking focus and menus.
+   failed: the player is told why and no dialogue is sent. Live audio may already have left the client.
+5. **Finish recognition**. With streaming enabled, wait for the final result. Otherwise use the following upload. "CHIM: Transcribing..." is shown. The input poll keeps checking focus and menus.
    `POST /api/v1/speech/transcribe` with the WAV, unchanged, and the take's headers, up to 30 s; the
    answer is at most 64 KiB, and the text is cut to the chat's 1,000-byte line limit. Empty text is not sent. While the upload blocks, a
    scoped observer thread polls `GetForegroundWindow` every 10 ms; the first time the game is not in

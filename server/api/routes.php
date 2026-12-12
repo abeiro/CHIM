@@ -258,7 +258,8 @@ if ($route === 'vision/equipment' && $method === 'POST') {
     return;
 }
 
-if ($route === 'speech/transcribe' && $method === 'POST') {
+if (($route === 'speech/transcribe' && $method === 'POST')
+    || ($route === 'speech/stream' && in_array($method, ['GET', 'PUT'], true))) {
     // The script lives in v1/speech, not a directory named like the route (see the edit route below).
     require __DIR__ . '/v1/speech/transcribe.php';
     return;
@@ -379,6 +380,7 @@ if (in_array(
         'npc-voice/silent-line',
         'npc-voice/silent-cancel',
         'speech/transcribe',
+        'speech/stream',
         'vision/describe',
         'vision/policy',
         'vision/equipment',
