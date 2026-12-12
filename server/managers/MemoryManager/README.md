@@ -39,8 +39,9 @@ Chat scene episodes are chosen as if the NPC had no summary yet.
 
 All of it runs after the DLL already has its HTTP answer.
 
-1. `intentFor()` sends the player's line to MiniMe's `/memory-trigger`,
-   `/action-trigger` and `/embed` in parallel, within a 400 ms budget. A
+1. `intentFor()` sends the player's line to MiniMe's `/action-trigger` and
+   `/embed` in parallel, within a 400 ms budget (`/memory-trigger` is not
+   asked: every line searches memories). A
    caller may pass a tighter remaining limit or a longer background timeout.
    A call that fails, times out or answers `INVALID` counts as no answer.
    MiniMe is not called while it is off. An embedding must match the bundled

@@ -783,16 +783,16 @@ final class MemoryContextWorker implements WorkerInterface
     /**
      * Returns the completion to use, or null when no positive connector is stored.
      *
-     * An injected completion is used as given. Otherwise only the stored legacy
-     * connector row counts: a valid positive ID keeps that route, and zero or
-     * a missing row stays idle. The background default is not a fallback.
+     * An injected completion is used as given. Otherwise the memory summary
+     * connector (ConfigManager::memorySummaryConnectorId()): a stored legacy
+     * row decides, and without one the large background model writes them.
      */
     private function completion(): ?TextCompletion
     {
         if ($this->completion !== null) {
             return $this->completion;
         }
-        $connectorId = ConfigManager::storedMemorySummaryConnectorId();
+        $connectorId = ConfigManager::memorySummaryConnectorId();
 
         return $connectorId === null ? null : new LlmTextCompletion($connectorId);
     }

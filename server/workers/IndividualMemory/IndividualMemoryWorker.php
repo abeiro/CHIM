@@ -125,8 +125,8 @@ final class IndividualMemoryWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no active playthrough');
         }
         if ($this->completion === null && $this->completionFor === null && $this->summaryConnectorId === null
-            && ConfigManager::storedMemorySummaryConnectorId() === null) {
-            return WorkerReport::idle(self::NAME, 'no stored summary connector');
+            && ConfigManager::memorySummaryConnectorId() === null) {
+            return WorkerReport::idle(self::NAME, 'no summary connector');
         }
 
         $report = new WorkerReport(self::NAME);
@@ -464,7 +464,7 @@ final class IndividualMemoryWorker implements WorkerInterface
             return ($this->summaryConnectorId)();
         }
 
-        return ConfigManager::storedMemorySummaryConnectorId();
+        return ConfigManager::memorySummaryConnectorId();
     }
 
     /**

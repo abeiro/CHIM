@@ -3130,6 +3130,24 @@ final class ConfigManager
     }
 
     /**
+     * Returns the connector that writes memory summaries, or null when none is set.
+     *
+     * A stored legacy memory.summary.llm_connector_id row decides: a valid
+     * positive ID is used, and zero or any other value keeps summaries off.
+     * Without that row the large background model writes them, as it writes
+     * the middle-term summaries, so a server with a background model makes
+     * memories without a memory-only setting.
+     */
+    public static function memorySummaryConnectorId(): ?int
+    {
+        if (array_key_exists(self::MEMORY_SUMMARY_LLM_CONNECTOR_ID, ConfigSetting::readValues([self::MEMORY_SUMMARY_LLM_CONNECTOR_ID]))) {
+            return self::storedMemorySummaryConnectorId();
+        }
+
+        return self::resolveTaskConnector(null, self::LLM_BACKGROUND_LARGE)['connector_id'];
+    }
+
+    /**
      * Returns the stored context-summary connector, or null when that route is off.
      *
      * Reads only the retired memory.summary.llm_connector_id row. Older rows

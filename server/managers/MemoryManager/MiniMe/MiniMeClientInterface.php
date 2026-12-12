@@ -12,7 +12,7 @@ use Chim\Managers\MemoryManager\DialogueIntent;
 interface MiniMeClientInterface
 {
     /**
-     * Asks for both triggers and the embedding of a line at once; any answer that fails is null in the result.
+     * Asks for the triggers and the embedding of a line at once; any answer that fails or is not asked for is null in the result.
      */
     public function analyze(string $text): DialogueIntent;
 

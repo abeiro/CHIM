@@ -241,10 +241,11 @@ bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
 locations and other switched types by presence or party, time skips for
 everyone). Each group that heard something said is sent once, with only its
 own events and the previous window's memories that every member remembers,
-to the positive connector ID stored in `memory.summary.llm_connector_id`.
+to the memory summary connector: a saved `memory.summary.llm_connector_id`
+row, else the large background model (`ConfigManager::memorySummaryConnectorId()`).
 At most 6 groups are sent per window, the ones that saw the most first; NPCs
-past that get no memory of the window. An unset or zero ID leaves the run
-idle, even with a default background model. The summary connector answers
+past that get no memory of the window. A saved zero, or no row and no large
+background model, leaves the run idle. The summary connector answers
 1 to 12 episodes as JSON. Every member of the group gets its own copy of each
 episode, stored as `source_type = context`,
 `source_key = <first event id>-<last event id>`, with the member as

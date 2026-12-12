@@ -635,11 +635,13 @@ is `memory.summary.llm_connector_id`. Settings and preset imports skip these
 keys. Existing rows and preset snapshots stay stored. New preset writes
 that name these keys are refused.
 
-The worker still uses a saved positive summary connector ID, including
-older IDs stored as digit strings. Connector status is visible in Background
-work. An unset or zero ID leaves summaries idle, even when a default
-background model is set. The `memory.summary.enabled` switch pauses
-generation while keeping the saved assignment.
+A saved `memory.summary.llm_connector_id` row still decides, including
+older IDs stored as digit strings: a positive ID is used, and zero keeps
+summaries off. Without that row the large background model
+(`llm.background.large_connector_id`) writes the summaries, as it writes the
+middle-term summaries (`ConfigManager::memorySummaryConnectorId()`).
+Connector status is visible in Background work. The `memory.summary.enabled`
+switch pauses generation while keeping the saved assignment.
 To delete its connector, pause Memory summaries first. Deleting the connector
 then also clears the saved assignment.
 

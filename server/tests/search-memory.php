@@ -126,13 +126,13 @@ if ($listing) {
     exit(0);
 }
 
-// The same three MiniMe calls a dialogue line makes, with the dialogue's time budget, unless MiniMe is left out.
+// The same MiniMe calls a dialogue line makes, with the dialogue's time budget, unless MiniMe is left out.
 $noMiniMe = isset($options['no-minime']);
 $client = $noMiniMe ? null : MiniMeClient::fromConfig();
 $manager = new MemoryManager($client, false);
 $intent = $client === null
     ? new DialogueIntent()
-    : timed($timings, 'MiniMe (3 calls in parallel)', static fn (): DialogueIntent => $manager->intentFor($terms));
+    : timed($timings, 'MiniMe (2 calls in parallel)', static fn (): DialogueIntent => $manager->intentFor($terms));
 foreach ($client?->lastDurationsMs() ?? [] as $endpoint => $milliseconds) {
     $callTimings['/' . ($endpoint === 'embed' ? 'embed' : "{$endpoint}-trigger")] = $milliseconds;
 }
