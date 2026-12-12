@@ -497,9 +497,9 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * The player background follows the character as written, only escaped; blank text has no section.
+     * The player background comes before the character as written, only escaped; blank text has no section.
      */
-    public function testWritesThePlayerBackgroundAfterTheCharacter(): void
+    public function testWritesThePlayerBackgroundBeforeTheCharacter(): void
     {
         $sections = [
             'character' => ['name' => 'Rebecca', 'personality' => 'Pragmatic.', 'equipment' => [], 'condition' => [], 'spells' => []],
@@ -512,7 +512,7 @@ final class PromptManagerTest extends TestCase
             "<player_background>\n  A Nord &lt;smith&gt; &amp; &quot;bard&quot;\n😀 from Riverwood.  \n</player_background>",
             $system
         );
-        $this->assertGreaterThan(strpos($system, '</character>'), strpos($system, '<player_background>'));
+        $this->assertLessThan(strpos($system, '<character>'), strpos($system, '</player_background>'));
         $this->assertLessThan(strpos($system, '<knowledge>'), strpos($system, '</player_background>'));
 
         foreach (['', " \n\t "] as $blank) {
@@ -524,7 +524,7 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * Standing orders follow the first-meeting note, one escaped line each; none, or only blank ones, leave the section out.
+     * Standing orders come before the first-meeting note, one escaped line each; none, or only blank ones, leave the section out.
      */
     public function testWritesStandingOrders(): void
     {
@@ -542,7 +542,7 @@ final class PromptManagerTest extends TestCase
 
         $this->assertStringContainsString("<standing_orders>\nBo gave Lydia these lasting orders", $text);
         $this->assertStringContainsString("\n- Sell the gems at the &lt;market&gt;.\n</standing_orders>", $text);
-        $this->assertGreaterThan(strpos($text, '</first_meeting>'), strpos($text, '<standing_orders>'));
+        $this->assertLessThan(strpos($text, '<first_meeting>'), strpos($text, '</standing_orders>'));
         $this->assertLessThan(strpos($text, '<general_instructions>'), strpos($text, '</standing_orders>'));
         foreach ([[], ['standingOrders' => []], ['standingOrders' => [' ']], ['standingOrders' => 'Sell']] as $extra) {
             $this->assertStringNotContainsString('standing_orders', $system($extra));
@@ -859,7 +859,7 @@ final class PromptManagerTest extends TestCase
         $this->assertStringNotContainsString('Old Dagger', $system);
         $this->assertStringContainsString('<personality>', $system);
         $this->assertStringNotContainsString('Only part', $system);
-        $this->assertGreaterThan(strpos($system, '</character>'), strpos($system, '<inventory>'));
+        $this->assertLessThan(strpos($system, '<character>'), strpos($system, '</inventory>'));
 
         // Without an inventory, or with one that is not valid, nothing is claimed and the stored equipment stays.
         foreach ([null, ['items' => 'all of them'], ['gold' => null] + $inventory] as $unknown) {

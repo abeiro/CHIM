@@ -8,6 +8,7 @@
 #include "skyrim/ActorCondition.h"
 
 #include <chrono>
+#include <cmath>
 
 namespace chim {
     namespace {
@@ -16,6 +17,87 @@ namespace chim {
         RE::FormID                            recentAimedId = 0;
         std::chrono::steady_clock::time_point recentAimedAt;
         constexpr auto                        RECENT_AIM_LIFETIME = std::chrono::seconds(5);
+
+        // How far the view ray looks for an item when the game's crosshair pick, which only reaches as far as
+        // the player can take things, is empty; and how many references one look may visit.
+        constexpr float       LOOK_DISTANCE = 1024.0f;
+        constexpr std::size_t MAX_LOOK_VISITS = 4096;
+
+        // True for the kinds of object Item NPC can bind: things that can be picked up, and activators,
+        // containers, furniture and plants. Walls, floors and other statics never are.
+        bool lookable(const RE::TESBoundObject& argBase) {
+            switch (argBase.GetFormType()) {
+            case RE::FormType::Misc:
+            case RE::FormType::AlchemyItem:
+            case RE::FormType::Ingredient:
+            case RE::FormType::Weapon:
+            case RE::FormType::Armor:
+            case RE::FormType::Book:
+            case RE::FormType::Ammo:
+            case RE::FormType::KeyMaster:
+            case RE::FormType::SoulGem:
+            case RE::FormType::Scroll:
+            case RE::FormType::Light:
+            case RE::FormType::Activator:
+            case RE::FormType::TalkingActivator:
+            case RE::FormType::Container:
+            case RE::FormType::Furniture:
+            case RE::FormType::Flora:
+            case RE::FormType::MovableStatic:
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        // The nearest item the camera looks straight at within LOOK_DISTANCE, or null: the game's own pick only
+        // covers pickup reach, so an item seen across a table or a shop counter is found here. Each candidate's 3D
+        // bounds are tested against the view ray. Game thread only.
+        RE::NiPointer<RE::TESObjectREFR> lookedAtItem() {
+            auto*       player = RE::PlayerCharacter::GetSingleton();
+            auto*       tes = RE::TES::GetSingleton();
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const auto* root = camera ? camera->cameraRoot.get() : nullptr;
+            if (!player || !tes || !root) {
+                return {};
+            }
+            const auto& eye = root->world.translate;
+            // The camera looks along its Y axis.
+            RE::NiPoint3 forward{root->world.rotate.entry[0][1], root->world.rotate.entry[1][1], root->world.rotate.entry[2][1]};
+            const auto length = forward.Length();
+            if (!(length > 0.0f)) {
+                return {};
+            }
+            forward = forward / length;
+            RE::NiPointer<RE::TESObjectREFR> best;
+            float       bestAlong = LOOK_DISTANCE;
+            std::size_t visits = 0;
+            tes->ForEachReferenceInRange(player, LOOK_DISTANCE, [&](RE::TESObjectREFR* argReference) {
+                if (++visits > MAX_LOOK_VISITS) {
+                    return RE::BSContainer::ForEachResult::kStop;
+                }
+                const auto* base = argReference ? argReference->GetBaseObject() : nullptr;
+                if (!base || !lookable(*base) || argReference->As<RE::Actor>() || argReference->IsDisabled() || argReference->IsDeleted() ||
+                    !argReference->Is3DLoaded()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const auto* model = argReference->Get3D();
+                const auto  center = model ? model->worldBound.center : argReference->GetPosition();
+                const float radius = std::max(model ? model->worldBound.radius : 0.0f, 8.0f);
+                const auto  toCenter = center - eye;
+                const float along = toCenter.Dot(forward);
+                if (!(along > 0.0f) || along >= bestAlong) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                const auto  offset = toCenter - forward * along;
+                if (offset.Length() <= radius) {
+                    bestAlong = along;
+                    best.reset(argReference);
+                }
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+            return best;
+        }
 
         using Json = nlohmann::json;
 
@@ -123,6 +205,10 @@ namespace chim {
                 aimed = remembered;
             }
         }
+        // Still nothing: the item the camera looks at beyond pickup reach.
+        if (!aimed && argRecent) {
+            aimed = lookedAtItem();
+        }
         auto* reference = aimed.get();
         const auto* base = reference ? reference->GetBaseObject() : nullptr;
         if (!reference || !base || reference->As<RE::Actor>() || reference->IsDisabled() || reference->IsDeleted()) {
@@ -138,8 +224,12 @@ namespace chim {
         const bool runtime = ReferenceResolver::isRuntimeForm(refId);
         const auto refPlugin = runtime ? std::string() : ReferenceResolver::owningPlugin(refId);
         const auto basePlugin = ReferenceResolver::owningPlugin(baseId);
-        if ((runtime && !reference->IsPersistent()) || (!runtime && refPlugin.empty()) || basePlugin.empty() ||
-            refPlugin.size() > MAX_PLUGIN_NAME || basePlugin.size() > MAX_PLUGIN_NAME) {
+        if (runtime && !reference->IsPersistent()) {
+            // An item dropped, bought or spawned in this game: the engine may reuse its ID, so it cannot be found again.
+            argReason = "This item was dropped or spawned in this game, so CHIM cannot find it again. Use an item placed in the world.";
+            return nullptr;
+        }
+        if ((!runtime && refPlugin.empty()) || basePlugin.empty() || refPlugin.size() > MAX_PLUGIN_NAME || basePlugin.size() > MAX_PLUGIN_NAME) {
             argReason = "This object has no lasting identity to bind.";
             return nullptr;
         }

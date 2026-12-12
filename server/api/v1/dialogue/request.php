@@ -51,6 +51,7 @@ use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Drivers\Tts\TTSRequest;
 use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Lib\DiagnosticEvents;
+use Chim\Lib\DialogueStageTiming;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\CharacterManager\ConditionObservation;
@@ -254,6 +255,7 @@ if (($route ?? null) === 'dialogue/director-scene/line') {
 }
 
 try {
+    DialogueStageTiming::begin();
     $body = RequestBody::read();
     if ($body === false || strlen($body) > EffectObservation::REQUEST_BYTES) {
         throw new InvalidArgumentException('The request body is missing or too large.');
@@ -1148,6 +1150,7 @@ try {
 
     // This closes the HTTP connection to the client while allowing the PHP process to continue running.
     sendAcceptedResponse(acceptedDialogueAnswer($input, $speakerRid, $listenerRid, $observation));
+    DialogueStageTiming::admitted($request->requestId);
     ignore_user_abort(true);
 
     cancelSupersededReplies($admission['superseded_message_ids'], $request->requestId);
@@ -3432,6 +3435,7 @@ function acceptRechat(array $wire): void
         ActorVoiceState::responderBinding($listener->rid, $input, $session['playthrough_id'])
     );
     sendAcceptedResponse();
+    DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         rechat: ['lines' => $lines], relationshipEcho: $wire['relationship_context'] ?? null, actorVoiceState: $voiceState);
 }
@@ -3726,6 +3730,7 @@ function processDialogue(
                 $deferredPlayerSpeech = $playerSpeechId;
             }
         }
+        DialogueStageTiming::mark('player_speech');
 
         $relationship = RelationshipDialogue::accept(
             $playthroughId, $input['session_id'] ?? null, $relationshipEcho
@@ -3787,6 +3792,8 @@ function processDialogue(
         $intent = $playerText === null
             ? new DialogueIntent(memoryTrigger: false, actionTrigger: false)
             : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText));
+        DialogueStageTiming::mark('minime');
+        DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
         if ($playerText !== null && $intent->actionTrigger === false && CheatConsoleAction::cheatLine($input)) {
             // A Cheat Mode line always offers actions: the player asked for something to be done.
             $intent = new DialogueIntent($intent->memoryTrigger, null, $intent->embedding);
@@ -4291,6 +4298,7 @@ function processDialogue(
                     $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO));
             }
         }
+        DialogueStageTiming::mark('game_reads');
         // Relative strength, decided before Oghma routing: only the admitted NPC's own reading, on its direct
         // ordinary answer to the player, with the global switch on and neither nearby_actors nor its subsection left out.
         $actorPowerContext = null;
@@ -4335,6 +4343,7 @@ function processDialogue(
                 );
             }
         }
+        DialogueStageTiming::mark('quest_facts');
         // Other actors in combat, only on the admitted NPC's direct ordinary answer to the player, as for relative strength.
         $combatRids = $presentCombat !== [] && $observation === null && $rechat === null && $bookContext === null
             && !isset($input['rechat_mode']) && !isset($input['rechat_child_mode'])
@@ -5012,6 +5021,7 @@ function processDialogue(
             $journalGrounded = $journalFact !== null;
             $privatePrompt = true;
         }
+        DialogueStageTiming::mark('context_built');
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
         if ($sceneLane !== null && $prompt !== []) {
             $sceneCue = sceneToneCue($sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines']);
@@ -5019,6 +5029,7 @@ function processDialogue(
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
+        DialogueStageTiming::mark('scene_classified');
         // The NPC's own newest requested diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
         // Never in prompt hooks, stored prompts, payload logs or the action resolver's request; any observation, book or
@@ -5434,6 +5445,7 @@ function processDialogue(
                 }
                 checkLineStillWanted($input, $messageIds[0]);
             }
+            DialogueStageTiming::mark('line1_tts');
             $partReceipts = $presentation !== null && ($input['inline_narration_part_receipts'] ?? null) === true;
             $spokenLine = $partReceipts ? (string) ($projection['speech'] ?? '') : $line['text'];
             $category = $replyData['gesture'] ?? '';
@@ -5525,6 +5537,7 @@ function processDialogue(
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
                     $contextText, $historyVisible, $narrationProof);
+                DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
             }
@@ -5566,6 +5579,7 @@ function processDialogue(
             }
             // From here the DLL has the line, so its event waits for the playback report even if a later step fails.
             $npcEventId = null;
+            DialogueStageTiming::published($messageIds[0]);
             $publishedMessageIds[] = array_shift($messageIds);
         };
 
@@ -5614,8 +5628,10 @@ function processDialogue(
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
             $rechat, $inRechat, $replyChunker, $offersReturnBackHome, $forcedReplyFields
         ): void {
+            DialogueStageTiming::mark('llm_first_update');
             $receivedFields = array_merge($receivedFields, $update->fields, $forcedReplyFields);
             $text = $update->getFragment('message');
+            DialogueStageTiming::mark('llm_first_text', $text !== '');
             if ($chunker === null) {
                 $heldText .= $text;
                 if (!$canStreamLines || array_diff($fieldsBeforeSpeech, array_keys($receivedFields)) !== []) {
@@ -5734,6 +5750,7 @@ function processDialogue(
             }
             $streamedText .= $text;
             foreach ($chunker->feed($text) as $line) {
+                DialogueStageTiming::mark('line1_chunked');
                 // A first line that is not a whole sentence of its own (closed for another listener, by the length limit
                 // or at a comma) holds the reply, which then goes out as one validated batch. A Rechat reply also keeps
                 // its last allowed line for the end, so everything past the limit joins it.
@@ -5809,6 +5826,7 @@ function processDialogue(
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
         $loadBoundPrompt = $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
+        DialogueStageTiming::mark('llm_sent');
         if ($backupConnectorId === null) {
             // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
             // is dropped quietly, as when its line was cancelled.
@@ -5866,6 +5884,7 @@ function processDialogue(
                 throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
         }
+        DialogueStageTiming::mark('llm_done');
         if ($response === null || $response->data === null) {
             throw new DriverException('The dialogue LLM returned no validated response.');
         }
@@ -6734,6 +6753,7 @@ function processDialogue(
             ActionOfferCapture::noteUnfulfilled($request->requestId, $npcId, $resolverIntent);
         }
         DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        DialogueStageTiming::mark('reply_completed');
         noteDialogueDiagnostic(false, $input, $request->requestId, $rechat !== null);
         $plugins->defer(Hooks::DIALOGUE_REPLY_COMPLETED, new DialogueReplyCompletedEvent(
             $request->requestId,
@@ -6803,6 +6823,7 @@ function processDialogue(
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
             processPlayerSpeech($input, $request, $deferredPlayerSpeech, $speaker, $listener);
         }
+        DialogueStageTiming::emit();
     }
 }
 

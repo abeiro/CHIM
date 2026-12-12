@@ -123,7 +123,8 @@ targets are relevant to a speaker stays with the caller.
 `api/v1/dialogue/request.php` (`relationshipTargetIds()`) chooses the
 targets and `ContextManager` reads them with `readForPrompt()` into the
 `relationships` section; `PromptManager` writes it as `<relationships>`
-right after `<character>`.
+right after the roleplay instructions and shared roleplay guidance,
+before `<character>`.
 
 - The source is the NPC that answers (the request's routing listener), never
   the request speaker. It must resolve to a placed NPC (a plugin reference);
