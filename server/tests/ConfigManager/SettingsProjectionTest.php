@@ -69,7 +69,7 @@ final class SettingsProjectionTest extends TestCase
         $this->global(ConfigManager::STT_CONNECTOR_ID, 6);
         $this->global(self::WORDS, 50);
         $this->global(self::GUIDANCE, 'Speak plainly.');
-        $this->global(ConfigManager::CONVERSATION_MODE, 'fast');
+        $this->global(ConfigManager::CONVERSATION_MODE, 'rotate');
         // The default profile: an intentional false, an explicit blank and a legacy key spelling.
         $this->profile(1, 'Default', ['llm_primary_id' => 2, 'llm_secondary_id' => 3, 'tts_connector_id' => 7],
             [self::WORDS => 120, self::BOOKS => false, self::GUIDANCE => '', self::LANGUAGE => 'de', 'CONTEXT_MAX_EVENTS' => 40]);
@@ -139,25 +139,17 @@ final class SettingsProjectionTest extends TestCase
         // An unassigned NPC's value equal to the default profile's is kept and reported.
         self::assertContains(['owner' => 'npc #10', 'key' => self::BOOKS], $report['equal_pins']);
 
-        // Mode order: profile mode, default mode, profile Standard, default Standard.
-        $modes = static fn (int $id): array => array_map(static fn (array $c): array => [$c['connector_id'], $c['effective_mode']], $npcs[$id]['connectors']['dialogue']);
-        self::assertSame(['standard' => [4, 'standard'], 'fast' => [3, 'fast'], 'powerful' => [4, 'standard'], 'experimental' => [4, 'standard']], $modes(12));
-        self::assertSame(['standard' => [2, 'standard'], 'fast' => [3, 'fast'], 'powerful' => [5, 'powerful'], 'experimental' => [2, 'standard']], $modes(13));
+        // Chat modes are Global: the projection compares voice and vision only.
+        self::assertArrayNotHasKey('dialogue', $npcs[12]['connectors']);
         self::assertSame([4, 7, 7], [$npcs[13]['connectors']['tts']['connector_id'], $npcs[12]['connectors']['tts']['connector_id'], $npcs[10]['connectors']['tts']['connector_id']]);
         self::assertSame([9, null], [$npcs[12]['connectors']['vision']['connector_id'], $npcs[13]['connectors']['vision']['connector_id']]);
         self::assertSame(['femalenord', null, 'malenord'], [$npcs[10]['stored_voice_id'], $npcs[11]['stored_voice_id'], $npcs[13]['stored_voice_id']]);
-        self::assertSame(5, $report['narrators'][1]['connectors']['dialogue']['powerful']['connector_id']);
         // Global gets the default profile row's explicit connectors. Empty columns are not filled in.
-        self::assertSame([ConfigManager::DIALOGUE_CONNECTORS['fast'] => 3, ConfigManager::DIALOGUE_CONNECTORS['standard'] => 2,
-            ConfigManager::NPC_TTS_CONNECTOR_ID => 7], $report['proposed']['global_connectors']);
-        self::assertSame([2, 'standard', 'default_profile', 'global'], array_values(array_intersect_key($report['global']['dialogue']['experimental'],
-            ['connector_id' => 1, 'effective_mode' => 1, 'source' => 1, 'proposed_source' => 1])));
-        // An NPC assigned to the default profile reads that profile once applied.
-        self::assertSame(['default_profile', 'npc_profile'], [$npcs[11]['connectors']['dialogue']['fast']['source'], $npcs[11]['connectors']['dialogue']['fast']['proposed_source']]);
+        self::assertSame([ConfigManager::NPC_TTS_CONNECTOR_ID => 7], $report['proposed']['global_connectors']);
         // A copy of a deleted NPC is never restored or resolved, but its reference is still reported.
         self::assertSame(['npcs' => 1, 'snapshots' => 0, 'orphan_snapshots' => 1, 'rules' => 1, 'narrators' => 0, 'exists' => true], $report['retained_profile_refs'][2]);
         self::assertSame(['npcs' => 1, 'snapshots' => 1, 'orphan_snapshots' => 0, 'rules' => 0, 'narrators' => 0, 'exists' => true], $report['retained_profile_refs'][4]);
-        self::assertSame('fast', $report['conversation_mode']);
+        self::assertSame('rotate', $report['conversation_mode']);
 
         // A preview is stable until the data or the default profile ID changes.
         self::assertSame($report['preview_digest'], $this->preview()['preview_digest']);
@@ -197,7 +189,6 @@ final class SettingsProjectionTest extends TestCase
 
         // Every NPC resolves as before the migration, connectors included, now with the sources the preview proposed.
         $this->assertRuntimeParity($before, true);
-        self::assertSame(['connector_id' => 2, 'source' => 'global', 'profile_id' => null, 'effective_mode' => 'standard'], NpcDialogueModel::connectorFor(null, 'powerful'));
         $manager = new ConfigManager();
         // The editor still sees each source as before: the pin as an NPC override, the kept guidance as the default profile's.
         self::assertSame(['key' => self::GUIDANCE, 'value' => '', 'source' => 'profile', 'profile_id' => 1], $manager->explain(self::GUIDANCE, 10));
@@ -232,15 +223,6 @@ final class SettingsProjectionTest extends TestCase
         self::assertSame('Speak plainly.', $invalid['value']);
         self::assertSame('global', $invalid['source']);
         self::assertContains('npc', $invalid['ignored'] ?? []);
-        // Its connectors come from Global too.
-        self::assertSame(['connector_id' => 2, 'source' => 'global'], array_intersect_key(NpcDialogueModel::connectorFor(16), ['connector_id' => 1, 'source' => 1]));
-
-        // A later Global edit reaches NPCs without a profile, not those assigned to the default profile, whose row is kept.
-        $this->db->update('core_config_setting', ['config_value' => '5'], ['config_key' => ConfigManager::DIALOGUE_CONNECTORS['fast']]);
-        $this->entityManager->clear();
-        self::assertSame([5, 'global'], array_values(array_intersect_key(NpcDialogueModel::connectorFor(10, 'fast'), ['connector_id' => 1, 'source' => 1])));
-        self::assertSame([3, 'npc_profile'], array_values(array_intersect_key(NpcDialogueModel::connectorFor(11, 'fast'), ['connector_id' => 1, 'source' => 1])));
-
         // Once applied, the preview offers nothing more.
         $after = $this->preview();
         self::assertTrue($after['migration']['applied']);
@@ -250,8 +232,8 @@ final class SettingsProjectionTest extends TestCase
 
     public function testInvalidReferencesAndDataAreReportedAndBlockActivation(): void
     {
-        $this->db->update('core_profiles', ['llm_primary_id' => null, 'tts_connector_id' => null], ['id' => 1]);
-        $this->db->update('core_profiles', ['llm_quaternary_id' => 98], ['id' => 3]);
+        $this->db->update('core_profiles', ['tts_connector_id' => null], ['id' => 1]);
+        $this->db->update('core_profiles', ['tts_connector_id' => 98], ['id' => 3]);
         $this->db->update('core_profiles', ['metadata' => json_encode(['settings' => [ConfigManager::CONTEXT_MAX_EVENTS => 'lots']])], ['id' => 2]);
         $this->db->update('core_profiles', ['metadata' => json_encode(['settings' => ['not', 'an', 'object']])], ['id' => 4]);
         $this->npc(20, 'Ghost', 77, 'maleguard', ['unknown.setting' => 1]);
@@ -289,65 +271,37 @@ final class SettingsProjectionTest extends TestCase
         foreach (['npc #21|' . self::BOOKS, 'npc #22|' . self::GUIDANCE, 'npc #12|' . ConfigManager::CONTEXT_MAX_EVENTS, 'npc #14|' . self::WORDS, 'npc #20|' . self::GUIDANCE] as $kept) {
             self::assertNotContains($kept, $changed);
         }
-        // Profile #4 names connectors 1 and 4 explicitly, so npc #14 keeps them. The emptied default profile does not invent any.
-        $this->db->update('core_profiles', ['llm_primary_id' => 1, 'tts_connector_id' => 4], ['id' => 4]);
+        // Profile #4 names connector 4 explicitly, so npc #14 keeps it. The emptied default profile does not invent any.
+        $this->db->update('core_profiles', ['tts_connector_id' => 4], ['id' => 4]);
         $this->entityManager->clear();
         $report = $this->preview();
         $this->assertRuntimeParity($report);
-        $standard = $report['npcs'][14]['connectors']['dialogue']['standard'];
-        self::assertSame([1, false, 'npc_profile', 'npc_profile'], [$standard['connector_id'], $standard['fallback'], $standard['source'], $standard['proposed_source']]);
         self::assertSame([4, false, 'npc_profile'], [$report['npcs'][14]['connectors']['tts']['connector_id'], $report['npcs'][14]['connectors']['tts']['fallback'], $report['npcs'][14]['connectors']['tts']['source']]);
-        $empty = $report['npcs'][10]['connectors']['dialogue']['standard'];
-        self::assertSame([null, false, 'unset', 'unset'], [$empty['connector_id'], $empty['fallback'], $empty['source'], $empty['proposed_source']]);
         self::assertSame([null, false], [$report['npcs'][10]['connectors']['tts']['connector_id'], $report['npcs'][10]['connectors']['tts']['fallback']]);
         self::assertArrayNotHasKey('legacy_fallbacks', $report['proposed']);
         self::assertSame([], array_intersect_key($report['proposed']['global_connectors'], array_flip(ConfigManager::RETIRED_SETTING_KEYS)));
-        $connectorUses = ['dialogue.standard', 'dialogue.fast', 'dialogue.powerful', 'dialogue.experimental', 'tts', 'vision'];
+        $connectorUses = ['tts', 'vision'];
         self::assertSame([], array_intersect(array_column($report['parity']['mismatches'], 'key'), $connectorUses));
         self::assertFalse($report['retained_profile_refs'][88]['exists']);
         self::assertFalse($report['activation']['allowed']);
     }
 
-    public function testEditedGlobalChatModeSurvivesProjection(): void
-    {
-        $this->global(ConfigManager::DIALOGUE_CONNECTORS['standard'], 5);
-        $this->global(ConfigManager::DIALOGUE_GLOBAL_SELECTION_PREFIX . 'standard', true);
-        $this->entityManager->clear();
-        $report = $this->preview();
-        $this->assertRuntimeParity($report);
-        foreach ([10, 12] as $id) {
-            $route = $report['npcs'][$id]['connectors']['dialogue']['standard'];
-            self::assertSame([5, 'global', 'global'], [$route['connector_id'], $route['source'], $route['proposed_source']]);
-        }
-        self::assertArrayNotHasKey(ConfigManager::DIALOGUE_CONNECTORS['standard'], $report['proposed']['global_connectors']);
-    }
-
     /**
-     * A fresh marker makes dialogue, voice and vision follow the stored Global connectors.
+     * A fresh marker makes voice and vision follow the stored Global connectors.
      *
      * Profile columns, including the default profile, stay stored and are not
      * copied over those rows. They are not overrides while the marker is true,
      * and they do not block the settings migration. Removing the marker restores
      * the default-profile route.
      */
-    public function testGlobalOnlyUsesStoredGlobalsForDialogueVoiceAndVision(): void
+    public function testGlobalOnlyUsesStoredGlobalsForVoiceAndVision(): void
     {
         $this->global(ConfigManager::DIALOGUE_GLOBAL_ONLY, true);
-        $this->global(ConfigManager::DIALOGUE_CONNECTORS['standard'], 5);
-        $this->global(ConfigManager::DIALOGUE_CONNECTORS['fast'], 1);
         $this->global(ConfigManager::NPC_TTS_CONNECTOR_ID, 4);
         $this->global(ConfigManager::VISION_CONNECTOR_ID, 9);
         $this->entityManager->clear();
 
         self::assertTrue(NpcDialogueModel::globalOnly());
-        self::assertSame(
-            ['connector_id' => 5, 'source' => 'global', 'profile_id' => null, 'effective_mode' => 'standard'],
-            NpcDialogueModel::connectorFor(10)
-        );
-        self::assertSame(
-            [5, 'global'],
-            array_values(array_intersect_key(NpcDialogueModel::connectorFor(12), ['connector_id' => 1, 'source' => 1]))
-        );
         // The default profile's voice 7 and profile 3's voice 4 are not the fresh route. The stored Global row is.
         self::assertSame(
             ['connector_id' => 4, 'source' => 'global', 'profile_id' => null],
@@ -367,30 +321,17 @@ final class SettingsProjectionTest extends TestCase
         self::assertSame([], array_values(array_filter(
             $report['blockers'],
             static fn (array $blocker): bool => $blocker['code'] === 'global_connector_conflict'
-                && (in_array($blocker['key'], ConfigManager::DIALOGUE_CONNECTORS, true)
-                    || $blocker['key'] === ConfigManager::NPC_TTS_CONNECTOR_ID
-                    || $blocker['key'] === ConfigManager::VISION_CONNECTOR_ID)
+                && ($blocker['key'] === ConfigManager::NPC_TTS_CONNECTOR_ID || $blocker['key'] === ConfigManager::VISION_CONNECTOR_ID)
         )));
-        self::assertArrayNotHasKey(ConfigManager::DIALOGUE_CONNECTORS['standard'], $report['proposed']['global_connectors']);
-        self::assertArrayNotHasKey(ConfigManager::DIALOGUE_CONNECTORS['fast'], $report['proposed']['global_connectors']);
         self::assertArrayNotHasKey(ConfigManager::NPC_TTS_CONNECTOR_ID, $report['proposed']['global_connectors']);
         self::assertArrayNotHasKey(ConfigManager::VISION_CONNECTOR_ID, $report['proposed']['global_connectors']);
         self::assertNotContains(
             ConfigManager::DIALOGUE_GLOBAL_ONLY,
             array_column(array_filter($report['anomalies'], static fn (array $anomaly): bool => $anomaly['code'] === 'unknown_global_key'), 'key')
         );
-        // The fresh marker also uses Global for an NPC assigned to the default profile.
-        self::assertSame(
-            [5, 'global'],
-            array_values(array_intersect_key(NpcDialogueModel::connectorFor(11), ['connector_id' => 1, 'source' => 1]))
-        );
         $this->db->delete('core_config_setting', ['config_key' => ConfigManager::DIALOGUE_GLOBAL_ONLY]);
         $this->entityManager->clear();
         self::assertFalse(NpcDialogueModel::globalOnly());
-        self::assertSame([2, 'default_profile'], [
-            NpcDialogueModel::connectorFor(10)['connector_id'],
-            NpcDialogueModel::connectorFor(10)['source'],
-        ]);
         // Outside the fresh route the default profile and an explicit profile column choose again.
         self::assertSame(7, NpcVoice::connectorFor(10, 1)['connector_id']);
         self::assertSame(
@@ -505,26 +446,21 @@ final class SettingsProjectionTest extends TestCase
     public function testAppliedWithoutGlobalConnectorsChoosesNothing(): void
     {
         $unset = ['connector_id' => null, 'source' => 'unset', 'profile_id' => null];
-        // Before the migration, profile #4's empty slots use the default profile's explicit columns. Connector 4 on profile #3 stays.
-        self::assertSame(['connector_id' => 2, 'source' => 'default_profile', 'profile_id' => 1, 'effective_mode' => 'standard'], NpcDialogueModel::connectorFor(14));
+        // Before the migration, profile #4's empty voice uses the default profile's explicit column. Connector 4 on profile #3 stays.
         self::assertSame(7, NpcVoice::connectorId(14));
-        self::assertSame(4, NpcDialogueModel::connectorFor(12)['connector_id']);
         self::assertSame(4, NpcVoice::connectorId(13));
 
         $this->global(ConfigManager::SETTINGS_MIGRATION_KEY, ['version' => SettingsMigration::VERSION]);
         $this->entityManager->clear();
 
-        foreach (array_keys(NpcDialogueModel::SLOTS) as $mode) {
+        foreach (['standard', 'powerful'] as $mode) {
             self::assertSame($unset + ['effective_mode' => 'standard'], NpcDialogueModel::connectorFor(10, $mode), $mode);
             self::assertSame($unset + ['effective_mode' => 'standard'], NpcDialogueModel::connectorFor(null, $mode), $mode);
         }
         self::assertSame($unset, NpcVoice::connectorFor(10));
         self::assertNull(NpcVoice::connectorId(14));
         self::assertSame(['connector_id' => null, 'source' => 'disabled', 'profile_id' => null], NpcVision::connectorFor(null));
-        // Profile #3 chooses only Powerful and a voice.
-        self::assertSame([5, 'npc_profile', 'powerful'], array_values(array_intersect_key(NpcDialogueModel::connectorFor(13, 'powerful'),
-            ['connector_id' => 1, 'source' => 1, 'effective_mode' => 1])));
-        self::assertNull(NpcDialogueModel::connectorFor(13, 'fast')['connector_id']);
+        // Profile #3's own voice still applies.
         self::assertSame(4, NpcVoice::connectorId(13));
         self::assertSame(['connector_id' => 9, 'source' => 'npc_profile', 'profile_id' => 2], NpcVision::connectorFor(2));
 
@@ -533,7 +469,7 @@ final class SettingsProjectionTest extends TestCase
         }
         $this->global('dialogue.connector.compatability', true);
         $this->entityManager->clear();
-        self::assertSame($unset + ['effective_mode' => 'standard'], NpcDialogueModel::connectorFor(10, 'fast'));
+        self::assertSame($unset + ['effective_mode' => 'standard'], NpcDialogueModel::connectorFor(10, 'powerful'));
         self::assertSame($unset, NpcVoice::connectorFor(14));
         $unknown = array_column(array_filter($this->preview()['anomalies'], static fn (array $anomaly): bool => $anomaly['code'] === 'unknown_global_key'), 'key');
         self::assertContains('dialogue.connector.compatability', $unknown);
@@ -704,11 +640,6 @@ final class SettingsProjectionTest extends TestCase
             $character = $characterId === -1 ? null : $characterId;
             foreach ($npc['settings'] ?? [] as $key => $setting) {
                 self::assertSame($manager->explain($key, $characterId)['value'], $setting['value'], "npc {$characterId} {$key}");
-            }
-            foreach ($npc['connectors']['dialogue'] as $mode => $choice) {
-                $runtime = NpcDialogueModel::connectorFor($character, $mode);
-                self::assertSame([$runtime['connector_id'], $runtime['effective_mode'], $runtime['source'] === NpcVoice::SOURCE_FALLBACK, $runtime['source']],
-                    [$choice['connector_id'], $choice['effective_mode'], $choice['fallback'], $source($choice)], "npc {$characterId} {$mode}");
             }
             $voice = NpcVoice::connectorFor($character, 1);
             self::assertSame([$voice['connector_id'], $voice['source']], [$npc['connectors']['tts']['connector_id'], $source($npc['connectors']['tts'])], "npc {$characterId} voice");

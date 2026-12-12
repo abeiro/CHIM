@@ -1574,6 +1574,13 @@ body {
     left: auto;
 }
 
+/* A chat mode the user named: neutral, with its own colour on its icon. */
+.mode-badge.custom {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+}
+
 /* Rotate, which the original lacked, takes the original Random badge colour. */
 .mode-badge.rotate {
     background: rgba(249, 115, 22, 0.18);

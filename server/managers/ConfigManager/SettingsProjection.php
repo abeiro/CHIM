@@ -5,11 +5,10 @@
  *
  * The legacy result is what runtime resolves before SettingsMigration is
  * applied: ConfigManager::explain() with the default-profile fallback for
- * behaviour settings, NpcDialogueModel::forProfile() for the four dialogue
- * modes, NpcVoice for the voice connector and NpcVision for vision. The
+ * behaviour settings, NpcVoice for the voice connector and NpcVision for
+ * vision. Chat modes are Global only (core_chat_mode) and are not projected. The
  * proposal keeps every stored Global value, and adds the Global connector
- * settings (ConfigManager::DIALOGUE_CONNECTORS, NPC_TTS_CONNECTOR_ID and
- * VISION_CONNECTOR_ID) from the default
+ * settings (NPC_TTS_CONNECTOR_ID and VISION_CONNECTOR_ID) from the default
  * profile row, which runtime reads as Global until the apply, so a read
  * without a character is unchanged. While dialogue.connector.global_only is
  * stored as true, dialogue, voice and vision already read those Global rows,
@@ -37,7 +36,6 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ConfigManager;
 
-use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use LogicException;
@@ -49,8 +47,6 @@ final class SettingsProjection
     // The digest version once the NPC defaults profile holds anything; the snapshot then has an npc_defaults entry.
     public const VERSION_NPC_DEFAULTS = 'chim.settings-projection.v5';
 
-    // Profile columns of each dialogue mode, as NpcDialogueModel::SLOTS.
-    private const DIALOGUE_COLUMNS = NpcDialogueModel::SLOTS;
 
     // Columns that runtime does not resolve through this model; the projection never writes them.
     public const RETAINED_PROFILE_FIELDS = ['label', 'llm_formatter_id', 'llm_fallback_id', 'diary_connector_id', 'slot', 'prompt'];
@@ -140,16 +136,12 @@ final class SettingsProjection
         }
         $profiles = [];
         foreach ($connection->fetchAllAssociative(
-            'SELECT id, label, tts_connector_id, itt_connector_id, llm_primary_id, llm_secondary_id, llm_tertiary_id, llm_quaternary_id, metadata '
+            'SELECT id, label, tts_connector_id, itt_connector_id, metadata '
             // The NPC defaults row is no named profile: it never counts as one, nor against fresh data.
             . 'FROM core_profiles ' . ($roles ? 'WHERE settings_role IS NULL ' : '') . 'ORDER BY id'
         ) as $row) {
-            $slots = [];
-            foreach (self::DIALOGUE_COLUMNS as $mode => $column) {
-                $slots[$mode] = self::id($row[$column]);
-            }
             $profiles[(int) $row['id']] = [
-                'label' => $row['label'], 'dialogue' => $slots, 'tts' => self::id($row['tts_connector_id']),
+                'label' => $row['label'], 'tts' => self::id($row['tts_connector_id']),
                 'itt' => self::id($row['itt_connector_id']), 'metadata' => self::decode($row['metadata']),
             ];
         }

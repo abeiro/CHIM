@@ -292,12 +292,18 @@ namespace chim {
                 if (!current()) {
                     return;
                 }
-                // Only the five mode words the chat's LLM Model offers are shown; anything else shows nothing.
+                // The name of the chat mode in use, from the server's list, or Rotate; anything else shows nothing.
                 const auto item = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("item", nlohmann::json()) : nlohmann::json();
                 const auto value = textOf(item, "value");
-                const bool known = textOf(item, "key") == MODE_KEY &&
-                    (value == "standard" || value == "fast" || value == "powerful" || value == "experimental" || value == "rotate");
-                serverFacts.mode = known ? value : std::string();
+                std::string name = value == "rotate" ? "Rotate" : std::string();
+                const auto modes = argMode.status == 200 && argMode.body.is_object() ? argMode.body.value("modes", nlohmann::json()) : nlohmann::json();
+                for (const auto& mode : modes.is_array() && name.empty() ? modes : nlohmann::json::array()) {
+                    if (!value.empty() && textOf(mode, "key") == value) {
+                        name = Text::limit(textOf(mode, "name"), MAX_MODE_BYTES);
+                        break;
+                    }
+                }
+                serverFacts.mode = textOf(item, "key") == MODE_KEY ? name : std::string();
                 if (argCharacter <= 0 || serverFacts.character != argCharacter) {
                     finish();
                     return;

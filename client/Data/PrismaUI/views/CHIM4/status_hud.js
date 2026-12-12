@@ -1,7 +1,7 @@
 /* Passive CHIM Info HUD rendering. Native code pushes state in; the page sends nothing out and
    fetches, stores and schedules nothing. Version 5 is the Info HUD: the old Status bar card and MiniHUD
    merged into this one page, with every fact either showed. Version 6 drops the server link and open
-   mic rows; the server link is shown under the CHIM menu's title. "mode" is the LLM mode word or null and
+   mic rows; the server link is shown under the CHIM menu's title. "mode" is the LLM mode's name or null and
    "profile" the targeted NPC's profile name or null; both show a dash until the plugin knows them. */
 (function () {
     'use strict';
@@ -12,8 +12,8 @@
     var MAX_NAME_LENGTH = 80;
     var MAX_PROFILE_LENGTH = 40;
     var DASH = '\u2013';
-    // The LLM modes the chat's LLM Model offers, as the player sees them.
-    var MODE_TEXT = {standard: 'Standard', fast: 'Fast', powerful: 'Powerful', experimental: 'Experimental', rotate: 'Rotate'};
+    // Longest chat mode name shown; the plugin sends the name of the mode in use, or Rotate.
+    var MODE_MAX_LENGTH = 64;
     // What the registration of the targeted actor means to the player.
     var REGISTRATION_TEXT = {
         active: 'AI enabled',
@@ -49,7 +49,7 @@
     // showing a part of it.
     function validFacts(facts) {
         if (!facts || typeof facts !== 'object' || typeof facts.speaking !== 'boolean') { return false; }
-        if (!(facts.mode === null || Object.prototype.hasOwnProperty.call(MODE_TEXT, facts.mode))
+        if (!(facts.mode === null || typeof facts.mode === 'string')
             || !(facts.profile === null || typeof facts.profile === 'string')) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
@@ -67,7 +67,7 @@
         if (!facts) { return; }
         var target = facts.target;
         // Not known yet, or no registered NPC targeted: a dash, never an old value.
-        modeBadge.textContent = facts.mode ? MODE_TEXT[facts.mode] : DASH;
+        modeBadge.textContent = facts.mode ? clip(facts.mode, MODE_MAX_LENGTH) : DASH;
         modeBadge.classList.toggle('unknown', !facts.mode);
         targetProfile.textContent = facts.profile && target ? clip(facts.profile, MAX_PROFILE_LENGTH) : DASH;
         targetProfile.classList.toggle('unknown', !(facts.profile && target));

@@ -1329,14 +1329,7 @@
     };
 
     // A field the user cannot change is shown read-only, so its full value can still be read, selected and scrolled.
-    const conversationSlots = {
-        llm_primary_id: 'Standard',
-        llm_secondary_id: 'Fast',
-        llm_tertiary_id: 'Powerful',
-        llm_quaternary_id: 'Experimental',
-    };
     const profileConnectorLabels = {
-        ...conversationSlots,
         tts_connector_id: 'NPC voice connector',
         itt_connector_id: 'Vision connector',
     };
@@ -4359,7 +4352,7 @@
         const text = source + connector + (item.model ? ' · ' + item.model : '') + (item.connector_id === null ? '' : badge);
         const link = item.connector_id !== null && !item.missing
             ? ` <a href="#entity/${encodeURIComponent(item.type)}-connector/${item.connector_id}">Edit connector</a>` : '';
-        return `<li><strong>${escapeHtml(conversationSlots[name] || name)}</strong> ${escapeHtml(text)}${link}<div class="${item.readiness?.status === 'incomplete' ? 'error' : 'muted'}">${item.enabled === false ? 'Disabled by global setting. Saved selection: ' : ''}${escapeHtml(item.readiness?.message || '')}</div></li>`;
+        return `<li><strong>${escapeHtml(cleanLabel(item.mode_name) ? 'Chat mode: ' + cleanLabel(item.mode_name) : name)}</strong> ${escapeHtml(text)}${link}<div class="${item.readiness?.status === 'incomplete' ? 'error' : 'muted'}">${item.enabled === false ? 'Disabled by global setting. Saved selection: ' : ''}${escapeHtml(item.readiness?.message || '')}</div></li>`;
     }).join('');
 
     // Two stored switches edited as one choice in the generic editors, as on the Settings pages (settings.js keeps the same
@@ -4393,16 +4386,10 @@
         const backgroundDefault = 'llm.background.default_connector_id';
         const modeKey = 'llm.conversation_mode';
         const backgroundKeys = [backgroundDefault, 'llm.decisions_connector_id', 'llm.character_connector_id', 'llm.player_respeech_connector_id', 'llm.player_auto_chat_connector_id'];
-        const isSlot = (key) => Object.hasOwn(conversationSlots, key);
-        const isRoute = (key) => key === modeKey || backgroundKeys.includes(key) || isSlot(key);
+        const isRoute = (key) => key === modeKey || backgroundKeys.includes(key);
         const settings = global ? definitions.map((entry) => ({
             ...entry, ...globalEntry(response.items.find((item) => item.key === entry.key)),
         })) : response.settings;
-        if (routing?.profile) {
-            for (const [key, value] of Object.entries(routing.profile.slots)) {
-                settings.push({ key, json_schema: { type: 'integer' }, override: { present: value !== null, value, valid: true } });
-            }
-        }
         const sources = {
             npc: 'NPC override', profile: 'Profile override', npc_defaults: 'Kept NPC exception', global: 'Global setting', default: 'Built-in default',
             npc_profile: 'Assigned profile', default_profile: 'Default profile', fallback: 'Built-in fallback connector', disabled: 'Disabled',
@@ -4536,10 +4523,14 @@ ${escapeHtml(value)}</textarea>`;
             if (key === modeKey) {
                 const active = data.connectors['Default dialogue model'];
                 const mode = active.requested_mode;
-                const label = mode ? 'Active route (' + mode[0].toUpperCase() + mode.slice(1) + ')' : 'Active route';
+                // Chat modes are user-defined: the mode's name comes from the server's per-mode routes.
+                let name = mode;
+                if (mode === 'rotate') name = 'Rotate';
+                else if (cleanLabel(data.llm_routing?.conversation?.[mode]?.mode_name)) name = cleanLabel(data.llm_routing.conversation[mode].mode_name);
+                const label = name ? 'Active route (' + name + ')' : 'Active route';
                 return connectorSummaryHtml({ [label]: active });
             }
-            return connectorSummaryHtml({ Effective: isSlot(key) ? data.llm_routing.conversation[key] : data.llm_routing.background[key] });
+            return connectorSummaryHtml({ Effective: data.llm_routing.background[key] });
         };
         const routeRow = (key, label) => {
             const entry = settings.find((item) => item.key === key);
@@ -4549,7 +4540,7 @@ ${escapeHtml(value)}</textarea>`;
                 + '<p role="status" data-status></p></form>';
         };
         const unavailable = (tasks) => '<p class="route-tasks">' + escapeHtml(tasks.join(', ')) + ' · Not implemented</p>';
-        // The default profile's chat slots and the legacy fallback connectors (default background, Characters & World)
+        // Chat modes (edited in Settings) and the legacy fallback connectors (default background, Characters & World)
         // are not edited here; their stored values are left alone.
         const routingHtml = routing ? '<section class="routing-section"><h2>Chat models</h2>'
             + '<p>New dialogue uses the active mode.</p>'
@@ -4567,7 +4558,7 @@ ${escapeHtml(value)}</textarea>`;
             ? `<p>Application default profile: <a href="#entity/profile/${response.default_profile_id}">Open default profile</a></p>` : '';
         const warnings = (response.warnings || []).map((message) => `<p class="error">${escapeHtml(message)}</p>`).join('');
         container.innerHTML = `${routingHtml}
-            ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the active mode and its profile slot.'}</p>` : ''}
+            ${summary ? `<h2>Effective connectors</h2><ul data-connectors>${summary}</ul><p class="muted">${presentation.player ? 'Player TTS uses the saved global connector and voice. NPC voice selection stays independent. Providers have not been tested.' : 'Saved configuration only. Connectivity, credits, model availability and voices have not been tested. NPC profiles can override the application defaults. Chat uses the connector of the active chat mode.'}</p>` : ''}
             ${global ? '' : '<h2>Behavior settings</h2>'}${defaultProfile}${warnings}
             ${groups.map((group) => `<details><summary>${escapeHtml(presentation.player && group === 'player' ? 'Voice defaults' : group)}</summary>
                 ${ordinarySettings.filter((entry) => entry.group === group).map((entry) => pairedRow(entry) ?? `
@@ -4754,19 +4745,11 @@ ${escapeHtml(value)}</textarea>`;
                     busy = true;
                     refresh();
                     status.textContent = 'Saving…';
-                    const isDialogueTask = isSlot(entry.key);
-                    const destination = isDialogueTask
-                        ? '/profile/' + routing.profile.id
-                        : path + '/' + encodeURIComponent(entry.key);
-                    const body = isDialogueTask
-                        ? { [entry.key]: present ? proposed : null, ['expected_' + entry.key]: entry.override.value }
-                        : { present, value: proposed, expected };
+                    const destination = path + '/' + encodeURIComponent(entry.key);
+                    const body = { present, value: proposed, expected };
                     const result = await request(destination, { method: 'PATCH', body: JSON.stringify(body) });
                     if (token !== pageToken) return;
-                    if (isDialogueTask) {
-                        const selected = result.item[entry.key];
-                        entry.override = { present: selected !== null, value: selected, valid: true };
-                    } else if (global) {
+                    if (global) {
                         Object.assign(entry, globalEntry(result.item));
                         updateEffective(entry);
                     } else {
@@ -5749,9 +5732,6 @@ ${escapeHtml(value)}</textarea>`;
                 });
                 if (withSettings && Object.hasOwn(values, 'metadata')) values.expected_metadata = item.metadata_revision;
                 if (editing && entity.name === 'profile') {
-                    for (const slot of Object.keys(conversationSlots)) {
-                        if (Object.hasOwn(values, slot)) values['expected_' + slot] = item[slot];
-                    }
                     // The backup connector as loaded, null included; the server refuses a change sent without it.
                     if (Object.hasOwn(values, 'llm_fallback_id')) values.expected_llm_fallback_id = item.llm_fallback_id ?? null;
                 }

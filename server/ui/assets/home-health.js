@@ -115,17 +115,21 @@
             return;
         }
         const settings = new Map(result.data.items.map(entry => [entry.key, entry.value]));
+        // Chat modes are user-defined: the server reports each mode's resolved connector (llm_routing.conversation, keyed by
+        // mode key). Rotate, or a saved mode that no longer exists, reads as Standard.
+        const conversation = result.data.llm_routing?.conversation || {};
         const mode = String(settings.get('llm.conversation_mode') ?? 'standard');
-        const slot = mode === 'rotate' ? 'standard' : mode;
+        const slot = mode !== 'rotate' && conversation[mode] ? mode : 'standard';
+        const route = conversation[slot] || null;
         const [llm, tts, stt] = await Promise.all([
-            connector('llm-connector', settings.get('dialogue.connector.' + slot)),
+            connector('llm-connector', route?.connector_id),
             connector('tts-connector', settings.get('tts.npc_connector_id')),
             connector('stt-connector', settings.get('stt.connector_id')),
         ]);
         if (disposed) return;
         if (llm) {
             llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
-            set('llm', 'set', llmSelected, mode + ' mode');
+            set('llm', 'set', llmSelected, (mode === 'rotate' ? 'Rotate' : route?.mode_name || slot) + ' mode');
             paintLlm();
         } else {
             set('llm', 'warn', 'Not set up', 'NPCs cannot reply');

@@ -46,7 +46,7 @@ load or a closed display is dropped. Until an answer is known the pages show a d
 | `target.name` | `RE::CrosshairPickData` target, when it is an actor other than the player; `GetDisplayFullName()`, cut to 128 bytes | The name the game already shows the player |
 | `target.registration` | `AgentRegistry::find()` by the actor's rid, accepted only when the record's `sessionId` is the current `LoadSession` (and, for a runtime FormID, the name still matches) | `active` (managed and AI-driven), `inactive` (managed, not AI-driven), `pending` (`npc.add` sent, no answer yet), `none` |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
-| `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful`, `experimental` or `rotate` | The LLM mode the chat's LLM Model shows (`rotate` shows as Rotate); `null` while unknown |
+| `mode` | `llm.conversation_mode`, named from the setting's `modes` list (the server's chat modes) or Rotate | The name of the chat mode the chat's LLM Model shows; `null` while unknown or not listed |
 | `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
 
 The chat's LLM Model offers the same five words, Rotate last. Under `rotate`, an ordinary player exchange with an opted-in NPC uses one of its configured roles.

@@ -13,8 +13,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 final class ConnectorReferences
 {
     private const PROFILE_FIELDS = [
-        'llm' => ['llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id',
-            'llm_formatter_id', 'llm_fallback_id', 'diary_connector_id'],
+        'llm' => ['llm_formatter_id', 'llm_fallback_id', 'diary_connector_id'],
         'tts' => ['tts_connector_id'],
         'itt' => ['itt_connector_id'],
         'stt' => [],
@@ -45,6 +44,11 @@ final class ConnectorReferences
             $ids = $connection->fetchFirstColumn("SELECT id FROM core_profiles WHERE {$field} = ? ORDER BY id LIMIT 5", [$id]);
             foreach ($ids as $profileId) {
                 $references[] = "Profile #{$profileId} ({$field})";
+            }
+        }
+        if ($type === 'llm') {
+            foreach ($connection->fetchFirstColumn('SELECT name FROM core_chat_mode WHERE connector_id = ? ORDER BY position, id', [$id]) as $mode) {
+                $references[] = "Chat mode {$mode}";
             }
         }
         foreach (ConfigManager::connectorSettings() as $key => $connectorType) {

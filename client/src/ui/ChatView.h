@@ -43,7 +43,11 @@ namespace chim {
         static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
         // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
-        static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
+        // The server's chat modes come with the setting (its "modes" list); rotate is always offered beside them.
+        static constexpr std::string_view ROTATE_MODE = "rotate";
+        static constexpr std::size_t MAX_MODEL_MODES = 8;
+        static constexpr std::size_t MAX_MODE_KEY_LENGTH = 32;
+        static constexpr std::size_t MAX_MODE_NAME_BYTES = 80;
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -224,6 +228,7 @@ namespace chim {
         static void readModelMode();
         static void onModelCommand(const std::string& argMode);
         static void showModelMode(const std::string& argProblem);
+        static bool modelModeOffered(const std::string& argMode);
         // Delete Events ("deleteEvents") and a Recent Context line's delete ("deleteLine"): both need the game
         // the opening was made in, and the result is shown in the Recent Context and sent to the page.
         static void onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
@@ -338,6 +343,8 @@ namespace chim {
         static inline bool                modelStored = false;
         static inline bool                modelKnown = false;
         static inline bool                modelWriting = false;
+        // The chat modes the server last listed, [{key, name, icon, color}], at most MAX_MODEL_MODES.
+        static inline nlohmann::json      modelModes = nlohmann::json::array();
         static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.

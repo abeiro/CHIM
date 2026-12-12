@@ -52,9 +52,9 @@ final class CombatBarkDialogueTest extends TestCase
         (new LoadOrderSynchronizer())->synchronize([['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable(self::START));
         Playthrough::recordSave(self::PLAYTHROUGH, 0, 50, self::SESSION);
         $this->schema->connection->insert('core_llm_connector', ['id' => 901, 'enforce_json' => 1, 'prefill_json' => 0]);
-        // The conversation model, both before the settings migration (default profile) and after it (Global).
-        $this->schema->connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'llm_primary_id' => 901]);
-        (new ConfigManager())->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], 901);
+        // The conversation model: the Standard chat mode's connector.
+        $this->schema->connection->insert('core_profiles', ['id' => 1, 'label' => 'Default']);
+        $this->schema->connection->update('core_chat_mode', ['connector_id' => 901], ['mode_key' => 'standard']);
         $this->lydia = $this->npc('Lydia', self::LYDIA_RID);
         $this->aela = $this->npc('Aela', self::AELA_RID);
 

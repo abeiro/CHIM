@@ -143,8 +143,9 @@
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
  * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
  * shown. Speech mode, Mood and Rechat Mode are the original chatbox's dropdowns, and so is LLM Model: the plugin
- * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "problem"} when the window opens and after
- * {"action": "llmMode", "mode", "opening"}; mode is one of MODEL_MODES or "" while the server has not said, and
+ * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
+ * {"action": "llmMode", "mode", "opening"}; modes is the server's chat modes [{"key", "name", "icon", "color"}], whose
+ * tiles go before the fixed Rotate tile, mode is one of their keys, "rotate", or "" while the server has not said, and
  * problem says why a choice did not apply. A line typed as "!!text" or "%text" to the NPCs is sent with "speech"
  * ("shout" or "whisper") in its send command, for that line alone. The Position buttons move the window to the
  * top, centre or bottom; the choice is kept in this page's storage, never sent. The plugin also sends it unasked when a line used a whisper or shout, since Speech then returns to Normal;
@@ -340,9 +341,23 @@
     var directArmed = false;
     // The mode the plugin last said is in use; '' before it said.
     var rechatMode = '';
-    // The LLM modes the server accepts; '' until the plugin reports the one in use.
-    var MODEL_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
+    // The chat modes the server lists, [{key, name, icon, color}], in its order; Rotate is the fixed tile after them.
+    var modelModes = [];
+    // The mode in use; '' until the plugin reports it.
     var modelMode = '';
+    // Tile icons by the icon names the server accepts for a chat mode; another name shows the chat icon.
+    var MODEL_ICONS = {
+        chat: '<path d="M4 5h16v10H9.5L4 19.2z"/>',
+        bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+        shield: '<path d="M12 3 4 7v5c0 4.6 3.4 8.2 8 9 4.6-.8 8-4.4 8-9V7z"/><path d="M8.5 12.5 11 15l4.5-5"/>',
+        flask: '<path d="M9 3h6M10 3v6L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9V3"/><path d="M7.5 15h9"/>',
+        star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+        feather: '<path d="M20 4C13 4 8 9 8 16l-3 4"/><path d="M8 16h6M11 12h6"/>',
+        crown: '<path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
+        scroll: '<path d="M7 4h11v13a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-1h11v1a3 3 0 0 0 3 3"/><path d="M7 4a3 3 0 0 0-3 3v1h3"/>'
+    };
+    // Badge colours of the modes the page styles; any other mode uses its own colour, if it has one.
+    var MODEL_BADGES = {standard: 'standard', fast: 'fast', powerful: 'powerful', experimental: 'experimental', rotate: 'rotate'};
     // True from an LLM Model choice until the plugin answers, so only that answer writes the status line.
     var modelAsked = false;
     // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
@@ -2179,6 +2194,7 @@
     // Wires one dropdown: the trigger opens it, the arrow keys move between tiles, Esc or Tab closes it, and a
     // tile press closes it and hands the value to onChoose.
     function bindTileSelector(selector, onChoose) {
+        selector.onChoose = onChoose;
         selector.toggle.addEventListener('click', function () {
             toggleTileMenu(selector);
         });
@@ -2190,12 +2206,19 @@
                 }
             }
         });
-        selector.tiles.forEach(function (tile, index) {
+        selector.tiles.forEach(function (tile) {
+            bindTile(selector, tile);
+        });
+    }
+
+    // Binds one tile's choice and arrow keys. Tiles added later (the LLM Model's chat modes) are bound the same way.
+    function bindTile(selector, tile) {
             tile.addEventListener('click', function () {
                 closeTileMenu(selector, true);
-                onChoose(tile.dataset[selector.attribute]);
+                selector.onChoose(tile.dataset[selector.attribute]);
             });
             tile.addEventListener('keydown', function (event) {
+                var index = selector.tiles.indexOf(tile);
                 var step = 0;
                 if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.keyCode === 40 || event.keyCode === 39) {
                     step = 1;
@@ -2211,15 +2234,54 @@
                     selector.tiles[(index + step + count) % count].focus();
                 }
             });
+    }
+
+    // Rebuilds the LLM Model's chat mode tiles, before the fixed Rotate tile, when the server's list changed.
+    function setModelModes(modes) {
+        var list = (Array.isArray(modes) ? modes : []).filter(function (mode) {
+            return mode && typeof mode.key === 'string' && mode.key !== '' && mode.key !== 'rotate' && typeof mode.name === 'string';
+        }).slice(0, 8);
+        if (JSON.stringify(list) === JSON.stringify(modelModes)) {
+            return;
+        }
+        modelModes = list;
+        var rotateTile = modelSelector.list.querySelector('[data-model="rotate"]');
+        modelSelector.tiles.forEach(function (tile) {
+            if (tile !== rotateTile) {
+                tile.remove();
+            }
         });
+        var tiles = list.map(function (mode) {
+            var tile = document.createElement('button');
+            tile.className = 'chatbox-option-tile';
+            tile.type = 'button';
+            tile.setAttribute('role', 'option');
+            tile.setAttribute('aria-selected', 'false');
+            tile.dataset.model = mode.key;
+            tile.disabled = true;
+            tile.innerHTML = '<svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" '
+                + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+                + (Object.prototype.hasOwnProperty.call(MODEL_ICONS, mode.icon) ? MODEL_ICONS[mode.icon] : MODEL_ICONS.chat) + '</svg>';
+            if (/^#[0-9a-fA-F]{6}$/.test(mode.color || '')) {
+                tile.querySelector('svg').style.color = mode.color;
+            }
+            tile.appendChild(document.createTextNode(mode.name.trim() || mode.key));
+            modelSelector.list.insertBefore(tile, rotateTile);
+            bindTile(modelSelector, tile);
+            return tile;
+        });
+        modelSelector.tiles = rotateTile ? tiles.concat([rotateTile]) : tiles;
     }
 
     // Shows the LLM mode the plugin reported. "" means the server has not said, so the control is disabled
     // rather than showing a guess.
     function showModelMode(mode) {
-        if (MODEL_MODES.indexOf(mode) >= 0) {
+        var offered = mode === 'rotate' || modelModes.some(function (item) {
+            return item.key === mode;
+        });
+        if (offered) {
             modelMode = mode;
-            showTileChoice(modelSelector, mode, mode);
+            showTileChoice(modelSelector, mode, Object.prototype.hasOwnProperty.call(MODEL_BADGES, mode) ? MODEL_BADGES[mode] : 'custom');
             return;
         }
         modelMode = '';
@@ -3509,6 +3571,7 @@
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
         }
+        setModelModes(data.modes);
         showModelMode(data.mode);
         if (typeof data.problem === 'string' && data.problem !== '') {
             modelAsked = false;
