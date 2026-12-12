@@ -212,15 +212,15 @@
  * keeps the chat open: the status line says the edit is applying, then gives the outcome.
  * In-game assistant (page version 36): chim4ChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
  * one the server configured, or "" when it sent none. Only with "offered" true does the page show the Assistant mode
- * tile and the "Talk to <name>" toggle, and read "?text" as a line for the assistant. The toggle and the tile send
- * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and closes the
- * chat, as Talk to narrator does. While "active" is true the draft target is "assistant" and a send carries "target":
+ * tile, and read "?text" as a line for the assistant. The tile sends
+ * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and the chat
+ * stays open. While "active" is true the draft target is "assistant" and a send carries "target":
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
- * Object NPCs (page version 37): Make this an NPC sends {"action": "objectNpcCreate", "name", "bio", "token", "opening"}.
- * The plugin binds the single object aimed at when this chat opened, registers it as an NPC and closes the chat; when it
- * refuses, the chat stays open and the status line says why. See docs/design/object-npcs.md.
+ * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
+ * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box; the Recent Context is
+ * its own section under the window, with its toggle.
  */
 (function () {
     'use strict';
@@ -233,7 +233,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 40;
+    window.chim4ChatVersion = 41;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -291,8 +291,6 @@
     // The in-game assistant (page version 36): whether the server offers it, whether it is the target, and the name the
     // server configured ('' when none). The toggle and the mode tile stay hidden unless it is offered.
     var assistantState = {offered: false, active: false, name: ''};
-    var assistantBlock = document.getElementById('assistant-block');
-    var assistantTarget = document.getElementById('assistant-target');
     // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
     // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
     var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
@@ -417,12 +415,10 @@
     var pending = null;
 
     // Director scene note: its own box, requests and outcome, so a message or narrator draft never goes with it.
-    var sceneNoteButton = document.getElementById('chat-scene-note');
-    var sceneNotePanel = document.getElementById('scene-note');
+    var sceneNotePanel = document.getElementById('chat-tabpanel-description');
     var sceneNoteInput = document.getElementById('scene-note-input');
     var sceneNoteSave = document.getElementById('scene-note-save');
     var sceneNoteClear = document.getElementById('scene-note-clear');
-    var sceneNoteClose = document.getElementById('scene-note-close');
     var sceneNoteStatus = document.getElementById('scene-note-status');
     // Inject & Chat posts each line as a short-lived note of its own; these number and track that one.
     var nextNoteRequest = 1;
@@ -435,8 +431,9 @@
     var narratorToggle = document.getElementById('narrator-toggle');
     var narratorToggleName = document.getElementById('narrator-toggle-name');
     // The NPCs and Narrator tabs of Who answers (page version 38), and the Narrator tab's list of narrators to talk to.
-    var targetTabs = [document.getElementById('chat-tab-npcs'), document.getElementById('chat-tab-narrator')];
-    var targetPanels = {'chat-tab-npcs': document.getElementById('chat-tabpanel-npcs'), 'chat-tab-narrator': document.getElementById('chat-tabpanel-narrator')};
+    var targetTabs = [document.getElementById('chat-tab-npcs'), document.getElementById('chat-tab-narrator'), document.getElementById('chat-tab-description')];
+    var targetPanels = {'chat-tab-npcs': document.getElementById('chat-tabpanel-npcs'), 'chat-tab-narrator': document.getElementById('chat-tabpanel-narrator'),
+        'chat-tab-description': document.getElementById('chat-tabpanel-description')};
     var narratorList = document.getElementById('chat-narrator-list');
     var narratorNote = document.getElementById('chat-narrator-note');
     // Whether the narrator answered when the list was last drawn, so the tab follows only a change.
@@ -725,11 +722,7 @@
             showMode();
         }
         if (mode === 'event_inject') {
-            if (sceneNoteButton.disabled) {
-                showStatus('Choose Talk to NPCs to post a scene note.');
-            } else {
-                setSceneNoteOpen(true, false);
-            }
+            setSceneNoteOpen(true, false);
             return;
         }
         if (mode === 'narrator') {
@@ -919,7 +912,7 @@
     // Inject & Chat: the line goes into the scene note box and is posted from there, so it keeps the note's own
     // checks and receipt. The NPC is asked to go on only once the server confirmed the note.
     function injectAndChat(text) {
-        if (sceneNoteButton.disabled) {
+        if (draftTarget !== 'npc') {
             showStatus('Choose Talk to NPCs to post a scene note.');
             return;
         }
@@ -1174,8 +1167,6 @@
             active: value.offered === true && value.active === true,
             name: typeof value.name === 'string' ? value.name : ''
         };
-        assistantBlock.hidden = !assistantState.offered;
-        assistantTarget.textContent = assistantState.active ? 'Talk to NPCs' : 'Talk to ' + (assistantState.name || 'the assistant');
     }
 
     // A definition bound to one object in the world; it can be addressed but never selected.
@@ -1347,7 +1338,8 @@
         tab.addEventListener('keydown', function (event) {
             if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
                 event.preventDefault();
-                showTargetTab(targetTabs[(index + 1) % targetTabs.length], true);
+                var step = event.key === 'ArrowRight' ? 1 : targetTabs.length - 1;
+                showTargetTab(targetTabs[(index + step) % targetTabs.length], true);
             }
         });
     });
@@ -1829,6 +1821,7 @@
     // Shows the Recent Context minimised to its header, or whole, and labels its toggle to match.
     function applyContextCollapsed(collapsed) {
         context.classList.toggle('collapsed', collapsed);
+        chatLogSlot.classList.toggle('is-collapsed', collapsed);
         contextToggle.textContent = collapsed ? '+' : '\u2212';
         contextToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         contextToggle.title = collapsed ? 'Expand recent context' : 'Minimize recent context';
@@ -1946,9 +1939,6 @@
     narratorTarget.addEventListener('click', function () {
         narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
     });
-    assistantTarget.addEventListener('click', function () {
-        assistantCommand(draftTarget === 'assistant' ? 'npc' : 'assistant');
-    });
     narratorComment.addEventListener('click', function () {
         var selected = narratorState && narratorState.definitions[narratorState.selected];
         if (selected) {
@@ -1994,21 +1984,6 @@
         });
         var bindObject = narratorDefinition.value === '' && narratorObject.checked;
         narratorCommand('narratorEdit', {narrator: narratorDefinition.value, settings: settings, bindObject: bindObject});
-    });
-
-    // Make this an NPC (page version 37): the plugin binds the object aimed at when this chat opened.
-    var objectNpcForm = document.getElementById('object-npc-form');
-    objectNpcForm.addEventListener('submit', function (event) {
-        event.preventDefault();
-        if (draftToken === '') {
-            showStatus('Load a game before making an object an NPC.');
-            return;
-        }
-        var command = {action: 'objectNpcCreate', token: draftToken, opening: opening,
-            name: document.getElementById('object-npc-name').value, bio: document.getElementById('object-npc-bio').value};
-        if (sendCommand(command) !== 'sent') {
-            showStatus('The request did not reach CHIM.');
-        }
     });
 
     // A random id for this page load; crypto when the browser has it.
@@ -2756,10 +2731,6 @@
         }
         showMode();
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
-        sceneNoteButton.disabled = draftTarget !== 'npc';
-        if (sceneNoteButton.disabled) {
-            setSceneNoteOpen(false, false);
-        }
         if (notePending) {
             queryNote();
         }
@@ -2951,15 +2922,11 @@
     // returns false and is sent with Direct. Nothing here posts or sends without a second press.
     function routeShortcut(shortcut) {
         if (shortcut.kind === 'sceneNote') {
-            if (sceneNoteButton.disabled) {
-                showStatus('Choose Talk to NPCs to post a scene note.');
-                return true;
-            }
             sceneNoteInput.value = shortcut.text;
             input.value = '';
             editRevision++;
             setSceneNoteOpen(true, false);
-            showNoteStatus('Check the scene note, then press Save (Ctrl+Enter).', '');
+            showNoteStatus('Check the description, then press Save (Ctrl+Enter).', '');
             return true;
         }
         if (shortcut.kind === 'injectChat') {
@@ -3123,18 +3090,14 @@
         sceneNotePanel.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
 
-    // Opens or closes the scene note panel. Opening focuses its box; closing can return focus to its button.
-    function setSceneNoteOpen(open, restoreFocus) {
-        if (open && sceneNoteButton.disabled) {
+    // Shows the scene description: the Scene drawer opens on its Description tab and the box takes the keyboard.
+    function setSceneNoteOpen(open) {
+        if (!open) {
             return;
         }
-        sceneNotePanel.hidden = !open;
-        sceneNoteButton.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (open) {
-            sceneNoteInput.focus();
-        } else if (restoreFocus) {
-            sceneNoteButton.focus();
-        }
+        setDrawerOpen('scene', true);
+        showTargetTab(targetTabs[2], false);
+        sceneNoteInput.focus();
     }
 
     // Saves the box as the standing scene note: one line every NPC of this game reads until it is cleared. The box
@@ -3175,10 +3138,9 @@
         showNoteStatus('Clearing...', '');
     }
 
-    // The Scene Note button shows whether a standing note is set.
+    // The Description tab shows whether a scene description is set.
     function updateSceneNoteBadge(text) {
-        sceneNoteButton.classList.toggle('has-note', !!text);
-        sceneNoteButton.title = text ? 'Scene note: ' + text : 'Write a scene note every NPC in this game reads until you clear it';
+        targetTabs[2].classList.toggle('has-note', !!text);
     }
 
     // The plugin's answer: {"page", "opening", "status": "ready" | "error", "text", "director"}. It comes when the
@@ -3271,8 +3233,6 @@
         }
     };
 
-    sceneNoteButton.addEventListener('click', function () { setSceneNoteOpen(sceneNotePanel.hidden, true); });
-    sceneNoteClose.addEventListener('click', function () { setSceneNoteOpen(false, true); });
     sceneNoteSave.addEventListener('click', saveStandingNote);
     sceneNoteClear.addEventListener('click', clearStandingNote);
     // Ctrl+Enter saves; plain Enter is left alone so a note is never saved by the key that sends a message.
@@ -3320,10 +3280,6 @@
             }
             if (!narratorPanel.hidden) {
                 setNarratorPanelOpen(false, true);
-                return;
-            }
-            if (!sceneNotePanel.hidden) {
-                setSceneNoteOpen(false, true);
                 return;
             }
             sendCommand({action: 'close', opening: opening});

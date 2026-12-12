@@ -175,6 +175,10 @@ namespace chim {
                 sendCancel(dropped->session, dropped->operationId, argReason);
             }
             SpeakerManager::get().stopObsoleteNarrator();
+            // The assistant speaks as a narration line through the player, so its line is stopped with that speaker.
+            if (stopped) {
+                SpeakerManager::get().stopSpeaker(SpeechLine::NARRATOR_ID);
+            }
             if (dropped || stopped) {
                 spdlog::info("assistant_turn_cancelled reason={} pending={} presenting={}", argReason, dropped.has_value(), stopped);
             }
@@ -254,8 +258,9 @@ namespace chim {
         }
 
         // Presents the answer of argTurn while it is still the pending turn and its lane has not moved: the chat log
-        // gets the full text, and the spoken part goes through the narrator presentation with argAudio, or as timed
-        // text when there is none. Playback stops when the turn is cancelled or the load changes.
+        // gets the full text, and the spoken part plays as an ordinary narration line, voiced through the player with
+        // the game's subtitles reading "Name: text", with argAudio or as timed text when there is none. Playback stops
+        // when the turn is cancelled or the load changes.
         void present(const PendingTurn& argTurn, const Reply& argReply, std::shared_ptr<const WavData> argAudio) {
             {
                 std::lock_guard lock(turnMutex);
@@ -290,16 +295,19 @@ namespace chim {
                 });
             }
             SpeechLine line;
+            line.speakerId = SpeechLine::NARRATOR_ID;
             line.text = argReply.spoken;
+            line.subtitle = argReply.name + ": " + argReply.spoken;
+            line.audio = std::move(argAudio);
             line.utteranceId = argTurn.operationId;
             line.originEpoch = argTurn.session.localEpoch;
             line.microphoneEpoch = SpeakerManager::get().microphoneEpoch();
-            // The admission is read now, when the answer is ready, so a menu opened while the player waited does not
-            // lose the voice; the cue still refuses to show over a menu or while the game is not in front.
-            line.narrator = NarratorPresentation{argReply.name, std::move(argAudio), ChatView::narratorAdmissionWitness(),
-                [generation = argTurn.generation, session = argTurn.session]() {
-                    return laneGeneration.load() == generation && LoadEpoch::matches(session);
-                }};
+            // A line of a turn that was cancelled or replaced, or of another load, never starts.
+            line.journalCurrent = [generation = argTurn.generation, session = argTurn.session]() {
+                return laneGeneration.load() == generation && LoadEpoch::matches(session);
+            };
+            // The chat log already has the full answer, so the line itself adds nothing to it.
+            line.onPresentation = [](const char*, bool) {};
             line.onEnded = [operation = argTurn.operationId](SpeechOutcome argOutcome) {
                 forgetPresenting(operation);
                 spdlog::info("assistant_presentation_ended outcome={}", static_cast<int>(argOutcome));
