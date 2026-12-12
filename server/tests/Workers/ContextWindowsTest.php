@@ -68,6 +68,47 @@ final class ContextWindowsTest extends TestCase
     }
 
     /**
+     * A spoken line after the quiet gap starts a new conversation, so the one before closes inside the same bucket.
+     */
+    public function testQuietGapEndsAConversation(): void
+    {
+        $events = [...$this->events(1000, 2), ...$this->events(1500, 2)];
+
+        $this->assertSame([[0, 1]], (new ContextWindows(100000, 2, 0, 1000, 300))->closed($events, 1501));
+        $this->assertSame([], (new ContextWindows(100000, 2, 0, 1000))->closed($events, 1501), 'Without a quiet gap nothing ends it.');
+    }
+
+    /**
+     * A line between NPCs new to the segment starts a new conversation; one that shares a talker, or names none, does not.
+     */
+    public function testNewTalkersEndAConversation(): void
+    {
+        $line = static fn (int $gamets, array $talkers): array => ['type' => 'dialogue', 'gamets' => $gamets, 'tokens' => 10, 'talkers' => $talkers];
+        $events = [
+            $line(1000, [7]), $line(1001, [7]),
+            // Lydia joins Belethor's conversation, and the player speaks to nobody: still one conversation.
+            $line(1002, [7, 9]), $line(1003, []),
+            // Ysolda alone: a new conversation.
+            $line(1004, [11]), $line(1005, [11]),
+        ];
+
+        $this->assertSame([[0, 1, 2, 3]], (new ContextWindows(100000, 2, 0, 1000, 300))->closed($events, 1006));
+    }
+
+    /**
+     * With conversations on, a bucket change does not cut a conversation still going, and a whole short exchange closes alone.
+     */
+    public function testBucketChangeKeepsAConversationWhole(): void
+    {
+        $line = static fn (int $gamets, array $talkers): array => ['type' => 'dialogue', 'gamets' => $gamets, 'tokens' => 10, 'talkers' => $talkers];
+        // Belethor's two lines straddle the bucket change at 1000; Ysolda, new to it, starts the next conversation.
+        $events = [$line(990, [7]), $line(1010, [7]), $line(1020, [11]), $line(1030, [11])];
+
+        $this->assertSame([[0, 1]], (new ContextWindows(1000, 5, 0, 1000, 300))->closed($events, 1031));
+        $this->assertSame([], (new ContextWindows(1000, 5, 0, 1000))->closed($events, 1031), 'Without conversations the minimum still applies.');
+    }
+
+    /**
      * The same events always give the same windows.
      */
     public function testSplitIsDeterministic(): void

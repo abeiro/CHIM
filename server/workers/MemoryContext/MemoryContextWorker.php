@@ -77,6 +77,8 @@ final class MemoryContextWorker implements WorkerInterface
     private const WINDOW_GAMETS = 1000000;
     private const WINDOW_MIN_EVENTS = 5;
     private const WINDOW_SETTLE_GAMETS = 416667;
+    // A spoken line after this much silence (30 game minutes) starts a new conversation, and so a new segment.
+    private const WINDOW_QUIET_GAMETS = 208333;
     // A window needs one of these, with text, to be summarized. Barks (ambient_dialogue) alone do not count.
     private const DIALOGUE_TYPES = [
         ContextEventType::Dialogue,
@@ -286,17 +288,37 @@ final class MemoryContextWorker implements WorkerInterface
             return [];
         }
 
-        $splitter = new ContextWindows(self::WINDOW_GAMETS, self::WINDOW_MIN_EVENTS, self::WINDOW_SETTLE_GAMETS, self::MAX_WINDOW_TOKENS);
+        $splitter = new ContextWindows(
+            self::WINDOW_GAMETS, self::WINDOW_MIN_EVENTS, self::WINDOW_SETTLE_GAMETS, self::MAX_WINDOW_TOKENS, self::WINDOW_QUIET_GAMETS
+        );
         $shapes = array_map(static fn (ContextEvent $event): array => [
             'type' => $event->getEventType(),
             'gamets' => $event->getGamets(),
             'tokens' => $event->estimatedTokens(),
+            'talkers' => self::talkers($event),
         ], $events);
 
         return array_map(
             static fn (array $positions): array => array_map(static fn (int $position): ContextEvent => $events[$position], $positions),
             $splitter->closed($shapes, $latest)
         );
+    }
+
+    /**
+     * Returns the NPCs who spoke or listened in an event, as character IDs; the player is left out.
+     *
+     * @return list<int>
+     */
+    private static function talkers(ContextEvent $event): array
+    {
+        $talkers = [];
+        foreach ($event->getCharactersPresent() as $entry) {
+            if (in_array($entry['role'] ?? null, ['speaker', 'listener'], true) && is_int($entry['character_id'] ?? null)) {
+                $talkers[] = $entry['character_id'];
+            }
+        }
+
+        return $talkers;
     }
 
     /**

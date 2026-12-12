@@ -217,10 +217,19 @@ letters                                      ┘      │                       
 Summarizes context events into long-term memories (the old `compact`).
 Events after the last stored window are split by `ContextWindows`: a new
 segment at every `location` event, at every 1000000-gamets time
-bucket, and at 12000 estimated tokens; segments with fewer than
-5 events join the next ones. A window is closed when
-the next segment has started and it ended at least
-416667 gamets before the newest event. Those three sizes are fixed.
+bucket, at 12000 estimated tokens, and when a conversation ends. A
+conversation ends at a spoken line (`dialogue`, `menu_dialogue`) that comes
+208333 gamets (30 game minutes) or more after the segment's last spoken line,
+or whose speaker and listener NPCs none spoke or listened in the segment so
+far. A bucket change does not cut a conversation that is still going on.
+Segments with fewer than 5 events join the next ones, except that a window
+holding at least 2 spoken lines closes when the next segment starts because
+its conversation ended. A window is closed when the next segment has started
+and it ended at least 416667 gamets before the newest event. Those sizes are
+fixed. On a simulated 5-game-day session this cut windows that mixed
+conversations of different people from 16-40% to 2-5%, split no
+conversation across windows (7-18 before), and made 13-48% more, smaller,
+windows.
 Stored `memory.window.*` rows are ignored. Only spoken lines and
 events without a dialogue status count.
 
