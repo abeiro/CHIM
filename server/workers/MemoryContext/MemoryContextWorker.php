@@ -13,7 +13,10 @@
  * Every memory belongs to one NPC (owner_character_id). The NPCs of a window
  * are grouped by the exact events each could see or hear (visibility()), and
  * each group with something said is summarized once, from its own events
- * only, into 1 to 12 episodes. Each member of the group gets its own copy of
+ * only, into 1 to 12 episodes. The group's history marks each conversation
+ * (conversations()), the summary writes one episode per conversation and
+ * names the conversations each episode covers, and an episode then lists the
+ * NPCs of those conversations. Each member of the group gets its own copy of
  * every episode, so an NPC that arrived late never remembers what was said
  * before it came. At most MAX_GROUPS groups are summarized per window, the
  * ones that saw the most first; NPCs past that get no memory of the window.
@@ -64,6 +67,8 @@ final class MemoryContextWorker implements WorkerInterface
     // Largest estimated size of a window sent to the LLM.
     private const MAX_WINDOW_TOKENS = 12000;
     private const MAX_EPISODES = 12;
+    // Room for up to 12 detailed episodes, and for a reasoning model's thinking, whatever the connector's own limit.
+    private const MAX_ANSWER_TOKENS = 4000;
     // Most LLM calls one window makes: one per group of NPCs who saw the same events.
     private const MAX_GROUPS = 6;
     private const MAX_TAGS = 24;
@@ -77,8 +82,10 @@ final class MemoryContextWorker implements WorkerInterface
     private const WINDOW_GAMETS = 1000000;
     private const WINDOW_MIN_EVENTS = 5;
     private const WINDOW_SETTLE_GAMETS = 416667;
-    // A spoken line after this much silence (30 game minutes) starts a new conversation, and so a new segment.
+    // A spoken line after this much silence (30 game minutes) starts a new conversation.
     private const WINDOW_QUIET_GAMETS = 208333;
+    // The lines that make a conversation with the player.
+    private const CONVERSATION_TYPES = ['dialogue', 'menu_dialogue'];
     // A window needs one of these, with text, to be summarized. Barks (ambient_dialogue) alone do not count.
     private const DIALOGUE_TYPES = [
         ContextEventType::Dialogue,
@@ -305,6 +312,45 @@ final class MemoryContextWorker implements WorkerInterface
     }
 
     /**
+     * Numbers the conversations of a group's events, from 1: each starts at a spoken line after a quiet gap, or one between new NPCs.
+     *
+     * A spoken line (CONVERSATION_TYPES) starts a new conversation when none
+     * is going on, when WINDOW_QUIET_GAMETS or more passed since the last one,
+     * or when none of its speaking or listening NPCs spoke or listened in the
+     * current one; the player alone never starts one by its people. Each
+     * conversation keeps the position of its first line, its talkers, and the
+     * NPCs present at its lines.
+     *
+     * @param list<ContextEvent> $events
+     * @return array<int, array{start: int, talkers: list<int>, people: list<int>}>
+     */
+    private static function conversations(array $events): array
+    {
+        $conversations = [];
+        $number = 0;
+        $lastSpoken = null;
+        foreach ($events as $position => $event) {
+            if (!in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
+                continue;
+            }
+            $talkers = self::talkers($event);
+            $current = $conversations[$number] ?? null;
+            if ($current === null || $event->getGamets() - $lastSpoken >= self::WINDOW_QUIET_GAMETS
+                || ($talkers !== [] && $current['talkers'] !== [] && array_intersect($talkers, $current['talkers']) === [])) {
+                $number++;
+                $conversations[$number] = ['start' => $position, 'talkers' => [], 'people' => []];
+            }
+            $people = array_values(array_filter($event->characterIds(), 'is_int'));
+            $conversations[$number]['talkers'] = array_values(array_unique([...$conversations[$number]['talkers'], ...$talkers]));
+            $conversations[$number]['people'] = array_values(array_unique([...$conversations[$number]['people'], ...$people]));
+            sort($conversations[$number]['people']);
+            $lastSpoken = $event->getGamets();
+        }
+
+        return $conversations;
+    }
+
+    /**
      * Returns the NPCs who spoke or listened in an event, as character IDs; the player is left out.
      *
      * @return list<int>
@@ -397,10 +443,16 @@ final class MemoryContextWorker implements WorkerInterface
         $groups = array_slice($groups, 0, self::MAX_GROUPS);
 
         return [
-            'groups' => array_map(fn (array $group): array => [
-                'members' => $group['members'],
-                'messages' => $this->messages($group['events'], self::sharedPrevious($previousRows, $group['members'])),
-            ], $groups),
+            'groups' => array_map(function (array $group) use ($previousRows): array {
+                $conversations = self::conversations($group['events']);
+
+                return [
+                    'members' => $group['members'],
+                    'messages' => $this->messages($group['events'], self::sharedPrevious($previousRows, $group['members']), $conversations),
+                    // The NPCs of each numbered conversation, for the episodes that name it.
+                    'conversations' => array_map(static fn (array $conversation): array => $conversation['people'], $conversations),
+                ];
+            }, $groups),
             'quest_episodes' => $this->questEpisodes($quests),
             'unit_key' => self::unitKey($window),
             'first_id' => (int) $first->getId(),
@@ -416,11 +468,15 @@ final class MemoryContextWorker implements WorkerInterface
     /**
      * Builds the summary prompt of one group from the events it saw and the previous memory all its members share.
      *
+     * A "--- Conversation N: ... ---" line goes before the first line of each
+     * conversation, so the summary can keep one episode per conversation.
+     *
      * @param list<ContextEvent> $events
      * @param list<string> $previousTexts
+     * @param array<int, array{start: int, talkers: list<int>, people: list<int>}> $conversations By number, from conversations().
      * @return list<array{role: string, content: string}>
      */
-    private function messages(array $events, array $previousTexts): array
+    private function messages(array $events, array $previousTexts, array $conversations): array
     {
         $messages = [['role' => 'system', 'content' => PromptWording::worker('context_episodes', $this->template('system'))]];
         $previous = implode("\n\n", $previousTexts);
@@ -428,7 +484,20 @@ final class MemoryContextWorker implements WorkerInterface
             $previous = mb_substr($previous, 0, self::MAX_PREVIOUS_CHARACTERS);
             $messages[] = ['role' => 'user', 'content' => "#PREVIOUS MEMORY (for reference only)#\n{$previous}\n#END OF PREVIOUS MEMORY#"];
         }
-        $history = implode("\n", array_map(fn (ContextEvent $event): string => $this->describe($event), $events));
+        $starts = [];
+        foreach ($conversations as $number => $conversation) {
+            $starts[$conversation['start']] = $number;
+        }
+        $lines = [];
+        foreach ($events as $position => $event) {
+            if (isset($starts[$position])) {
+                $names = array_map(fn (int $id): string => $this->characterNames[$id] ?? 'someone', $conversations[$starts[$position]]['talkers']);
+                $lines[] = "--- Conversation {$starts[$position]}: " . PlayerName::forDisplay()
+                    . ($names === [] ? '' : ' with ' . implode(', ', $names)) . ' ---';
+            }
+            $lines[] = $this->describe($event);
+        }
+        $history = implode("\n", $lines);
         $messages[] = ['role' => 'user', 'content' => "#CHAT HISTORY#\n{$history}\n#END OF CHAT HISTORY#"];
         $messages[] = ['role' => 'user', 'content' => strtr($this->template('request'), [
             '{{emotions}}' => implode(', ', Memory::EMOTIONS),
@@ -543,10 +612,16 @@ final class MemoryContextWorker implements WorkerInterface
                 'purpose' => 'worker.' . self::NAME,
                 'request_id' => $work['unit_key'] . ($index === 0 ? '' : "#{$index}"),
             ]);
-            // Each member gets its own copy, which only it remembers.
+            // Each member gets its own copy, which only it remembers. An episode that names its conversations lists their NPCs.
             foreach (self::parseEpisodes($answer) as $episode) {
+                $people = [];
+                foreach ($episode['conversations'] as $number) {
+                    $people = [...$people, ...($group['conversations'][$number] ?? [])];
+                }
+                $people = array_values(array_unique($people));
+                sort($people);
                 foreach ($group['members'] as $characterId) {
-                    $episodes[] = $episode + ['owner' => $characterId, 'character_ids' => $group['members']];
+                    $episodes[] = $episode + ['owner' => $characterId, 'character_ids' => $people === [] ? $group['members'] : $people];
                 }
             }
         }
@@ -736,7 +811,10 @@ final class MemoryContextWorker implements WorkerInterface
      * emotion, importance and type are read leniently (see episodeFields()),
      * so a missing or wrong one never loses the window.
      *
-     * @return array<int, array{text: string, tags: string, emotion: string, importance: float, type: string}>
+     * An entry may also name the numbered conversations it covers; anything
+     * that is not a positive whole number there is left out.
+     *
+     * @return array<int, array{text: string, tags: string, emotion: string, importance: float, type: string, conversations: list<int>}>
      * @throws RuntimeException When no usable episode is found.
      */
     public static function parseEpisodes(string $answer): array
@@ -758,7 +836,12 @@ final class MemoryContextWorker implements WorkerInterface
                 static fn (mixed $tag): string => is_scalar($tag) ? trim((string) $tag, " #\t\n") : '',
                 $tags
             ))), 0, self::MAX_TAGS);
-            $episodes[] = ['text' => $summary, 'tags' => implode(', ', $tags)] + self::episodeFields($memory);
+            $conversations = is_array($memory['conversations'] ?? null) ? $memory['conversations'] : [];
+            $conversations = array_values(array_unique(array_filter(array_map(
+                static fn (mixed $number): int => is_int($number) || (is_string($number) && ctype_digit($number)) ? (int) $number : 0,
+                $conversations
+            ), static fn (int $number): bool => $number > 0)));
+            $episodes[] = ['text' => $summary, 'tags' => implode(', ', $tags)] + self::episodeFields($memory) + ['conversations' => $conversations];
         }
         if ($episodes === []) {
             throw new RuntimeException('The LLM answer has no usable memories.');
@@ -816,7 +899,7 @@ final class MemoryContextWorker implements WorkerInterface
         }
         $connectorId = ConfigManager::memorySummaryConnectorId();
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId);
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => self::MAX_ANSWER_TOKENS]);
     }
 
     /**

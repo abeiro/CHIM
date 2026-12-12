@@ -6,10 +6,11 @@
  * The split depends only on the events, so the same events always give the
  * same windows, which is what lets the worker resume and repeat safely. A new
  * segment starts at every location change, when the game-time bucket changes,
- * when the segment would grow past the token limit, or when a conversation
- * ends: a spoken line after a quiet gap, or a spoken line between NPCs none of
- * whom spoke or listened in the segment so far. With a quiet gap set, a bucket
- * change does not cut a conversation that is still going on. Segments with fewer
+ * or when the segment would grow past the token limit. A bucket change does
+ * not cut a conversation still going on: the cut waits until that
+ * conversation ends, at a spoken line after the quiet gap or between NPCs who
+ * did not speak or listen in it, or at any other event after the quiet gap.
+ * Segments with fewer
  * events than the minimum are joined with the next ones. A window is closed,
  * and can be summarized, only when the next segment has already started and
  * its last event is old enough that no late event can still belong to it.
@@ -20,10 +21,8 @@ namespace Chim\Workers\MemoryContext;
 
 final class ContextWindows
 {
-    // The lines of a conversation with the player; barks and Background Life talk do not start or end one.
+    // The lines of a conversation with the player; barks and Background Life talk do not keep one going.
     private const SPOKEN_TYPES = ['dialogue', 'menu_dialogue'];
-    // Spoken lines that let a window close below the minimum when its conversation has ended: one exchange.
-    private const MIN_CONVERSATION_LINES = 2;
 
     /**
      * Keeps the settings of the split.
@@ -32,7 +31,7 @@ final class ContextWindows
      * @param int $minEvents Fewest events a window may have.
      * @param int $settleGamets How long a window must have ended before the newest event.
      * @param int $maxTokens Largest estimated size of a segment.
-     * @param int $quietGamets Silence after which the next spoken line starts a new conversation; 0 keeps conversations together.
+     * @param int $quietGamets Silence after which a conversation is over; 0 lets bucket changes cut conversations at once.
      */
     public function __construct(
         private readonly int $bucketGamets,
@@ -46,8 +45,7 @@ final class ContextWindows
     /**
      * Returns the closed windows, in order, as lists of positions in $events.
      *
-     * @param array<int, array{type: string, gamets: int, tokens: int, talkers?: list<int>}> $events Events in timeline order;
-     *     talkers are the NPCs who spoke or listened in a spoken line.
+     * @param array<int, array{type: string, gamets: int, tokens: int}> $events Events in timeline order.
      * @param int $latestGamets Game time of the newest event of the playthrough.
      * @return array<int, array<int, int>>
      */
@@ -56,11 +54,9 @@ final class ContextWindows
         $events = array_values($events);
         $windows = [];
         $window = [];
-        foreach ($this->segments($events) as [$segment, $afterConversation]) {
-            // A window is complete with enough events, or, when a conversation just ended, with one whole exchange.
-            if (count($window) >= $this->minEvents
-                || ($afterConversation && $this->spokenLines($events, $window) >= self::MIN_CONVERSATION_LINES)) {
-                // A following segment exists, so nothing can be added to it.
+        foreach ($this->segments($events) as $segment) {
+            if (count($window) >= $this->minEvents) {
+                // The window is complete and a following segment exists, so nothing can be added to it.
                 $windows[] = $window;
                 $window = [];
             }
@@ -79,12 +75,10 @@ final class ContextWindows
     }
 
     /**
-     * Cuts the events into segments at location changes, bucket changes, the token limit and conversation ends.
+     * Cuts the events into segments at location changes, bucket changes, and the token limit.
      *
-     * Each segment comes with whether it started because the conversation before it ended.
-     *
-     * @param array<int, array{type: string, gamets: int, tokens: int, talkers?: list<int>}> $events
-     * @return list<array{0: list<int>, 1: bool}>
+     * @param array<int, array{type: string, gamets: int, tokens: int}> $events
+     * @return array<int, array<int, int>>
      */
     private function segments(array $events): array
     {
@@ -92,75 +86,60 @@ final class ContextWindows
         $segment = [];
         $tokens = 0;
         $bucket = null;
-        // The last spoken line of the segment, and the NPCs who spoke or listened in it.
+        // The current conversation: when its last line was said and who spoke or listened in it.
         $lastSpoken = null;
         $talkers = [];
-        $afterConversation = false;
+        // A bucket change that waits for the current conversation to end.
+        $bucketCutWaiting = false;
         foreach ($events as $position => $event) {
             $eventBucket = intdiv($event['gamets'], $this->bucketGamets);
             $spoken = in_array($event['type'], self::SPOKEN_TYPES, true);
             $eventTalkers = $event['talkers'] ?? [];
-            // A conversation still going on is not cut at a bucket change; a quiet gap or new people end it instead.
-            $talking = $this->quietGamets > 0 && $lastSpoken !== null && $event['gamets'] - $lastSpoken < $this->quietGamets;
-            $conversationEnds = $segment !== [] && $spoken && $this->endsConversation($event['gamets'], $eventTalkers, $lastSpoken, $talkers);
+            $continues = $this->continuesConversation($event['gamets'], $spoken, $eventTalkers, $lastSpoken, $talkers);
+            $bucketCutWaiting = $bucketCutWaiting || ($bucket !== null && $eventBucket !== $bucket);
             $startsNew = $segment !== [] && (
                 $event['type'] === 'location'
-                || ($eventBucket !== $bucket && !$talking)
+                || ($bucketCutWaiting && !$continues)
                 || $tokens + $event['tokens'] > $this->maxTokens
-                || $conversationEnds
             );
             if ($startsNew) {
-                $segments[] = [$segment, $afterConversation];
-                $afterConversation = $conversationEnds;
+                $segments[] = $segment;
                 $segment = [];
                 $tokens = 0;
-                $lastSpoken = null;
-                $talkers = [];
+                $bucketCutWaiting = false;
+            }
+            if ($spoken) {
+                $talkers = $continues || $lastSpoken === null ? array_values(array_unique([...$talkers, ...$eventTalkers])) : $eventTalkers;
+                $lastSpoken = $event['gamets'];
             }
             $segment[] = $position;
             $tokens += $event['tokens'];
             $bucket = $eventBucket;
-            if ($spoken) {
-                $lastSpoken = $event['gamets'];
-                $talkers = [...$talkers, ...$eventTalkers];
-            }
         }
         if ($segment !== []) {
-            $segments[] = [$segment, $afterConversation];
+            $segments[] = $segment;
         }
 
         return $segments;
     }
 
     /**
-     * Tells whether a spoken line starts a new conversation: after a quiet gap, or between NPCs new to the segment.
+     * Tells whether an event belongs to the conversation going on, so a waiting bucket change must not cut before it.
      *
-     * Without $quietGamets nothing ends a conversation. A line with no NPC
-     * speaking or listening (the player alone) never ends one by its people.
+     * Without a quiet gap nothing does. A spoken line continues it when it
+     * comes within the quiet gap of the last one and shares a speaking or
+     * listening NPC with it (or names none, like the player alone); any other
+     * event continues it within the quiet gap.
      *
      * @param list<int> $eventTalkers
-     * @param list<int> $talkers NPCs who spoke or listened in the segment so far.
+     * @param list<int> $talkers
      */
-    private function endsConversation(int $gamets, array $eventTalkers, ?int $lastSpoken, array $talkers): bool
+    private function continuesConversation(int $gamets, bool $spoken, array $eventTalkers, ?int $lastSpoken, array $talkers): bool
     {
-        if ($this->quietGamets <= 0 || $lastSpoken === null) {
+        if ($this->quietGamets <= 0 || $lastSpoken === null || $gamets - $lastSpoken >= $this->quietGamets) {
             return false;
         }
-        if ($gamets - $lastSpoken >= $this->quietGamets) {
-            return true;
-        }
 
-        return $eventTalkers !== [] && $talkers !== [] && array_intersect($eventTalkers, $talkers) === [];
-    }
-
-    /**
-     * Counts the spoken lines among the given positions.
-     *
-     * @param array<int, array{type: string, gamets: int, tokens: int}> $events
-     * @param list<int> $positions
-     */
-    private function spokenLines(array $events, array $positions): int
-    {
-        return count(array_filter($positions, static fn (int $position): bool => in_array($events[$position]['type'], self::SPOKEN_TYPES, true)));
+        return !$spoken || $eventTalkers === [] || $talkers === [] || array_intersect($eventTalkers, $talkers) !== [];
     }
 }
