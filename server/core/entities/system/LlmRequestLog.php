@@ -155,6 +155,16 @@ class LlmRequestLog extends AbstractLlmRequestLog
     }
 
     /**
+     * Returns the newest Turbo race reports of one connector since $since, at most $limit, newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function recentTurboReports(int $connectorId, DateTimeImmutable $since, int $limit): array
+    {
+        return LlmRequestLogDAO::recentTurboReports($connectorId, $since, $limit);
+    }
+
+    /**
      * Returns the entries that replayed this one, newest first.
      *
      * @return array<int, self>

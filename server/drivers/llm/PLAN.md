@@ -39,6 +39,7 @@ drivers/llm/
 ├── PLAN.md
 ├── LLMWrapper.php              Single entry point; driver registry; loop helper
 ├── LLMFailover.php             Opt-in run() with one configured backup connector
+├── ProviderRace.php            Turbo: which upstream providers to race, ranked by past wins
 ├── LLMDriverInterface.php      open / process / close / fastRequest / getName
 ├── LLMRequest.php              Messages, JSON mode, schema, parser, limits, options
 ├── LLMResponse.php             Completed reply: content, validated data, envelope
@@ -61,7 +62,8 @@ drivers/llm/
 │   ├── HttpConnectionInterface.php
 │   ├── HttpRequest.php             URL, headers (secret), body, limits
 │   ├── CurlTransport.php
-│   └── CurlConnection.php          Non-blocking curl_multi connection
+│   ├── CurlConnection.php          Non-blocking curl_multi connection
+│   └── ProviderRaceConnection.php  Turbo: one stream from the first of several providers to answer
 └── Response/
     ├── DialogueResponseParser.php  The dialogue schema
     ├── FieldDefinition.php         Type, required, empty, allowed values
@@ -294,6 +296,46 @@ mostly add waiting. `llm.dialogue_first_text_seconds` (Global, default 15,
 0 = off) is the first-text deadline. The two-step action resolution fallback
 (`llm.action_fallback_connector_id`, #567/#607) is a separate route and is
 unchanged.
+
+### 6.4 Turbo (provider race)
+
+The connector's `turbo` column (0/1) races a streamed request across up to
+three upstream providers of the same model and keeps the first that sends
+reply text. It needs a service that serves one model through several providers
+and lets a request pin one: OpenRouter's chat endpoint (`openrouterjson`) and
+NanoGPT (any driver on a `nano-gpt.com` host). Everywhere else, for
+non-streamed requests, model variants such as `:nitro`, and requests whose
+options set their own `provider`, the request is sent as usual.
+
+- `ProviderRace` reads the providers that serve the model (OpenRouter
+  `/models/{model}/endpoints`, NanoGPT `/api/models/{model}/providers`) into
+  a file cache in the system temp directory for 6 hours (15 minutes after a
+  failed fetch, with a 2-second limit). Down or unavailable providers, flex
+  and batch tiers, and 4-bit providers (unless nothing else serves the model)
+  are left out.
+- Candidates are ranked by their share of this connector's races won in the
+  last 7 days (newest 60 races, read from the `turbo` report in
+  `core_llm_request_log.response_envelope`), with a neutral start for
+  providers that have not raced. The connector's own provider always races.
+  Fewer than two candidates means no race.
+- Each leg is the same body with `provider` pinned and fallbacks off
+  (OpenRouter `order`, NanoGPT `only`). Legs start without waiting for their
+  upload (`HttpRequest::$sendBeforeReturning = false`) so they connect at the
+  same time.
+- `ProviderRaceConnection` moves all legs forward together in 2 ms steps. The
+  first leg whose stream carries a non-empty `delta.content` wins; the others
+  are closed at once and the winner's earlier bytes are delivered first, so
+  the driver, `LLMFailover` and every caller see one ordinary stream. A leg
+  that ends without text drops out; when all do, the last one is delivered so
+  its failure is reported normally.
+- The envelope's `turbo.providers` lists each leg as `won` (with
+  `first_text_ms`), `lost`, `failed` or `stopped` (request cancelled first).
+  Losing legs are usually not billed when closed before they answer, but some
+  providers bill the prompt anyway; on NanoGPT, choosing a provider bills
+  pay-as-you-go outside a subscription.
+- Migration `Version20261229090000` adds the column and turns Turbo on for
+  the OpenRouter chat connectors present at that point; new OpenRouter
+  connectors created from the service tile start with it on.
 
 ## 7. Request and response models
 

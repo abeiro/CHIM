@@ -54,6 +54,9 @@ class AbstractLlmConnector
     #[ORM\Column(name: 'json_schema', type: 'integer', nullable: true)]
     protected ?int $jsonSchema = null;
 
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    protected int $turbo = 0;
+
     #[ORM\Column(type: 'decimal', precision: 10, scale: 4, nullable: true)]
     protected ?string $temperature = null;
 
@@ -183,6 +186,14 @@ class AbstractLlmConnector
     public function getJsonSchema(): ?int
     {
         return $this->jsonSchema;
+    }
+
+    /**
+     * Returns whether streamed replies are raced across several upstream providers (1) or sent to one (0).
+     */
+    public function getTurbo(): int
+    {
+        return $this->turbo;
     }
 
     /**

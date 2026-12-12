@@ -37,7 +37,8 @@ final class CurlConnection implements HttpConnectionInterface
      *
      * Sending the whole request here lets the provider begin generating while the
      * caller does other work. Waiting stops at the connect timeout; anything still
-     * unsent is completed by later reads.
+     * unsent is completed by later reads. A request that does not ask to be sent
+     * before returning is only started, and later reads connect and send it.
      *
      * @throws DriverRequestException When cURL cannot start the request.
      */
@@ -84,7 +85,8 @@ final class CurlConnection implements HttpConnectionInterface
         do {
             $connection->transfer(0.05);
         } while (
-            !$connection->finished
+            $request->sendBeforeReturning
+            && !$connection->finished
             && curl_getinfo($handle, CURLINFO_SIZE_UPLOAD_T) < $bodyLength
             && microtime(true) < $deadline
         );

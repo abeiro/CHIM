@@ -157,8 +157,9 @@
         reasoning_model:'Fixes reasoning only models so they do not output <think> and <answer> tags. May be slower then regular models.',
         enforce_json:'Force responses to be strict JSON. Non‑JSON output may be rejected or auto‑retried.',
         json_schema:'Guide/validate the JSON structure with a schema. Best used with Enforce JSON.',
-        prefill_json:'Send a starter JSON object to steer field names/shape in the response.'};
-    const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON'};
+        prefill_json:'Send a starter JSON object to steer field names/shape in the response.',
+        turbo:'Sends each streamed reply to the three fastest providers of this model at once and keeps the first that answers. Cuts long waits; a provider that loses the race may still bill the prompt. On NanoGPT, choosing providers bills pay-as-you-go, outside a subscription.'};
+    const flagLabels = {reasoning_model:'Reasoning Model Fix',enforce_json:'Enforce JSON',json_schema:'JSON Schema',prefill_json:'Prefill JSON',turbo:'Turbo'};
     const advancedNames = ['presence_penalty','frequency_penalty','repetition_penalty','top_p','top_k','min_p','top_a'];
     // Same rule as LLMWrapper::isDecisionOnly(): the Jev models and the legacy OpenRouter decisions endpoint.
     const decisionOnly = (model,endpoint) => {
@@ -567,6 +568,7 @@
                     ${has('provider') ? `<div id="provider_row"><label for="c-provider">Provider</label>${text('provider','text',' placeholder="(Optional) leave empty to use recommended provider" autocomplete="off"')}</div>` : ''}
                     ${has('driver') ? `<div id="driver_row"><label for="c-driver">Driver</label>${driverSelect(false)}</div>` : ''}
                     ${has('api_badge_id') ? `<div id="api_key_row"><label for="api_badge_id">API Key</label>${keySelect()}</div>` : ''}
+                    <div id="turbo_row" style="margin-top:12px;">${flag('turbo')}</div>
                     <div id="reasoning_row" style="margin-top:12px;">${flag('reasoning_model')}</div>
                     <div id="json_toggles" style="margin-top:8px;">${flag('enforce_json')}${flag('json_schema')}${flag('prefill_json')}</div>
                 </div><div>
@@ -730,6 +732,9 @@
                 }
                 show('#service_tos_warning',Boolean(definition?.tos));
                 show('[data-decision-note]',decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value));
+                // Turbo needs a service that can pin providers; a stored On stays visible so it can be turned off.
+                show('#turbo_row',(['openrouter','nanogpt'].includes(current) && !decisionOnly(form.elements.namedItem('model')?.value,urlInput?.value))
+                    || form.elements.namedItem('turbo')?.value === '1');
                 // Donor hides JSON Schema for Groq; a stored On stays visible so it can be turned off.
                 show('[data-flag-row="json_schema"]',current !== 'groq' || form.elements.namedItem('json_schema')?.value === '1');
             };
@@ -750,6 +755,14 @@
                         const tag = box.closest('label').querySelector('[data-flag-tag]');
                         if (tag) tag.hidden = true;
                         setControl(name,'0');
+                    }
+                    // A new OpenRouter connector starts with Turbo on, like the OpenRouter connectors the server installs.
+                    const turboBox = form.querySelector('[data-flag="turbo"]');
+                    if (!currentId && turboBox) {
+                        turboBox.checked = definition.id === 'openrouter';
+                        const tag = turboBox.closest('label').querySelector('[data-flag-tag]');
+                        if (tag) tag.hidden = true;
+                        setControl('turbo',definition.id === 'openrouter' ? '1' : '0');
                     }
                     const label = form.elements.namedItem('label');
                     if (!currentId && label && (label.value === '' || label.value === autoLabel)) { autoLabel = definition.name; setControl('label',definition.name); }
