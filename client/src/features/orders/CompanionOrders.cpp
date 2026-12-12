@@ -254,23 +254,20 @@ namespace chim {
     }
 
     bool CompanionOrders::offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
-        std::optional<std::uint64_t> argSleepGeneration) {
+        std::optional<std::uint64_t> argSleepGeneration, std::uint64_t* argGroupTicket) {
         // Every new line closes the earlier offer and drops an order not yet applied. The ticket must
         // still be current when the offer is published, so a cancellation in between wins.
-        std::optional<ActionReceipt> droppedReceipt;
+        std::vector<CompanionOrderCommand> dropped;
         std::uint64_t ticket = 0;
         {
             std::lock_guard lock(mutex);
-            if (queued && queued->receipt) {
-                droppedReceipt = std::move(*queued->receipt);
-            }
+            dropped.swap(queued);
             openOffer.reset();
-            queued.reset();
             commandQueued = false;
             ticket = ++fence;
         }
-        if (droppedReceipt) {
-            ActionReceipts::get().report(*droppedReceipt, ActionReceipts::Outcome::CANCELLED, "new_line");
+        for (const auto& command : dropped) {
+            finishReceipt(command, ActionReceipts::Outcome::CANCELLED, "new_line");
         }
         // Each refusal is logged with its reason, so a line without orders can be explained.
         const auto refuse = [&argListener](const char* argReason) {
@@ -286,6 +283,10 @@ namespace chim {
         }
         if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
             return refuse("too_far");
+        }
+        // The speaker can acknowledge other actors' orders even when unable to take one personally.
+        if (argGroupTicket) {
+            *argGroupTicket = ticket;
         }
         // The NPC's own slot when it holds an order, otherwise the first free slot. Other NPCs' orders
         // do not matter; only a slot that is still changing or cleaning up this NPC's order does.
@@ -701,6 +702,128 @@ namespace chim {
         return taken;
     }
 
+    // Only the caller that still owns this direct line may attach a roster.
+    bool CompanionOrders::bindGroup(RE::Actor& argSpeaker, const LoadSession& argSession, const std::string& argChain,
+        std::vector<GroupOrderMember> argMembers, std::uint64_t argGeneration, std::uint64_t argTicket) {
+        const auto rid = ReferenceResolver::toRid(argSpeaker.GetFormID());
+        const auto agent = AgentRegistry::get().find(rid);
+        if (!agent || !agent->active || agent->state != Agent::State::MANAGED || agent->sessionId != argSession.sessionId ||
+            agent->characterId <= 0 || argMembers.size() < 2 || argMembers.size() > OrderQuest::SLOTS) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        if (!argTicket || fence.load() != argTicket || !LoadEpoch::matches(argSession) || (openOffer && openOffer->chainId != argChain)) {
+            return false;
+        }
+        if (!openOffer) {
+            openOffer = Offer{argChain, argSession, {}, argSpeaker.GetFormID(), rid, agent->characterId,
+                Clock::now() + OFFER_LIFETIME, std::nullopt, true};
+        }
+        openOffer->members = std::move(argMembers);
+        openOffer->generation = argGeneration;
+        return true;
+    }
+
+    // Redeem the roster once. This thread checks only captured values, never live actors.
+    std::vector<CompanionOrderCommand> CompanionOrders::takeGroup(const nlohmann::json& argResult, const SpeechLine& argLine,
+        const std::string& argSession) {
+        const auto batch = argResult.find("group_orders");
+        if (batch == argResult.end()) {
+            return {};
+        }
+        std::lock_guard lock(mutex);
+        if (!openOffer || openOffer->chainId != argLine.chainId || openOffer->members.empty()) {
+            return {};
+        }
+        const auto offer = std::move(*openOffer);
+        openOffer.reset();
+        if (!batch->is_array() || batch->size() > offer.members.size() || argResult.contains(RESULT_FIELD) ||
+            !argResult.contains("segment") || !hasInteger(argResult.at("segment"), "index", 0) ||
+            argLine.speakerId != offer.formId || !hasInteger(argResult, "speaker_character_id", offer.characterId) ||
+            argSession != offer.session.sessionId || Clock::now() >= offer.expires || !LoadEpoch::matches(offer.session)) {
+            return {};
+        }
+        std::vector<CompanionOrderCommand> commands;
+        for (const auto& row : *batch) {
+            const auto id = row.find("message_id");
+            const auto payload = row.find("payload");
+            if (id == row.end() || !id->is_number_integer() || payload == row.end() || !hasText(*payload, "type", "dialogue.action") ||
+                !payload->contains("result") || !payload->at("result").is_object()) {
+                return {};
+            }
+            auto receipt = ActionReceipts::prepare(id->get<std::int64_t>(), *payload, offer.session);
+            const auto& result = payload->at("result");
+            if (!receipt || receipt->chainId != offer.chainId || receipt->originRequestId != argLine.requestId ||
+                !hasText(result, "kind", "npc_action")) {
+                return {};
+            }
+            const auto member = std::ranges::find(offer.members, receipt->ownerRid, &GroupOrderMember::rid);
+            if (member == offer.members.end() || !member->orders || member->characterId != receipt->characterId ||
+                std::ranges::any_of(commands, [&](const auto& prior) {
+                    return prior.formId == member->formId || prior.receipt->messageId == receipt->messageId;
+                })) {
+                return {};
+            }
+            CompanionOrderCommand command;
+            command.actor = member->actor;
+            command.formId = member->formId;
+            command.session = offer.session;
+            command.chainId = offer.chainId;
+            command.requestId = argLine.requestId;
+            command.groupMember = *member;
+            command.groupGeneration = offer.generation;
+            command.fence = fence.load();
+            if (receipt->action == "follow_actor" && member->follow && result.contains("follow_actor")) {
+                const auto target = std::ranges::find_if(offer.members, [&](const auto& candidate) {
+                    return hasText(result.at("follow_actor"), "target_rid", candidate.rid);
+                });
+                if (target == offer.members.end() || target == member || result.contains(RESULT_FIELD)) {
+                    return {};
+                }
+                command.verb = CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+                command.target = target->actor;
+                command.targetFormId = target->formId;
+                command.groupTarget = *target;
+                command.connection = offer.generation;
+            } else {
+                const auto order = result.find(RESULT_FIELD);
+                if (order == result.end() || !hasText(*order, "chain_id", offer.chainId) || !hasText(*order, "owner_rid", member->rid) ||
+                    !hasInteger(*order, "character_id", member->characterId)) {
+                    return {};
+                }
+                const auto verb = verbOf(*order, member->seat, member->sleep);
+                using Verb = CompanionOrderCommand::Verb;
+                if (!verb || !((*verb == Verb::FOLLOW && receipt->action == "follow_player") ||
+                    (*verb == Verb::WAIT && receipt->action == "wait_here") || (*verb == Verb::RELEASE && receipt->action == "end_order") ||
+                    (*verb == Verb::SIT && receipt->action == "take_seat") || (*verb == Verb::SLEEP && receipt->action == SLEEP_ACTION))) {
+                    return {};
+                }
+                command.verb = *verb;
+            }
+            command.receipt = std::move(receipt);
+            commands.push_back(std::move(command));
+        }
+        return commands;
+    }
+
+    // Accept one bounded batch after playback admission. Never replace an unrelated pending command.
+    void CompanionOrders::queueGroup(std::vector<CompanionOrderCommand> argCommands, bool argAccepted) {
+        if (argCommands.empty()) {
+            return;
+        }
+        {
+            std::lock_guard lock(mutex);
+            if (argAccepted && queued.empty() && argCommands.size() <= OrderQuest::SLOTS && argCommands.front().fence == fence.load()) {
+                queued = std::move(argCommands);
+                commandQueued = true;
+                return;
+            }
+        }
+        for (const auto& command : argCommands) {
+            finishReceipt(command, ActionReceipts::Outcome::CANCELLED, argAccepted ? "superseded" : "cancelled");
+        }
+    }
+
     std::optional<CompanionOrderCommand> CompanionOrders::takeReplyOrder(const nlohmann::json& argResult, const SpeechLine& argLine,
         const std::string& argSessionId) {
         // Every field must name the offered line, NPC, character and session, with its JSON type; the
@@ -711,7 +834,7 @@ namespace chim {
             return std::nullopt;
         }
         std::lock_guard lock(mutex);
-        if (!openOffer || !order->is_object() || argLine.chainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
+        if (!openOffer || openOffer->groupOnly || !order->is_object() || argLine.chainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argLine.chainId);
             return std::nullopt;
         }
@@ -753,7 +876,7 @@ namespace chim {
             return taken;
         }
         std::lock_guard lock(mutex);
-        if (!openOffer || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
+        if (!openOffer || openOffer->groupOnly || !order->is_object() || argChainId != openOffer->chainId || !hasText(*order, "chain_id", openOffer->chainId)) {
             spdlog::info("companion_order_rejected reason=no_matching_offer chain_id={}", argChainId);
             taken.refusal = "no_matching_offer";
             return taken;
@@ -794,7 +917,7 @@ namespace chim {
                 reportReason = "cancelled";
             } else if (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && !argCommand.receipt) {
                 spdlog::info("companion_order_rejected reason=receipt_required chain_id={}", argCommand.chainId);
-            } else if (argCommand.rechatParent && queued) {
+            } else if (!queued.empty() && (argCommand.rechatParent || queued.front().groupMember)) {
                 // The Rechat sleep order waits behind a direct order that was already taken.
                 spdlog::info("companion_order_rejected reason=direct_pending chain_id={}", argCommand.chainId);
                 reportCommand = std::move(argCommand);
@@ -803,12 +926,13 @@ namespace chim {
             } else {
                 // A direct order is applied ahead of a Rechat sleep that is already waiting. The sleep
                 // receipt is kept and reported; it is not dropped with the command.
-                if (queued && queued->rechatParent && queued->receipt) {
-                    spdlog::info("companion_order_cancelled reason=superseded chain_id={}", queued->chainId);
-                    replacedReceipt = std::move(*queued->receipt);
+                if (!queued.empty() && queued.front().rechatParent && queued.front().receipt) {
+                    spdlog::info("companion_order_cancelled reason=superseded chain_id={}", queued.front().chainId);
+                    replacedReceipt = std::move(*queued.front().receipt);
                 }
                 spdlog::info("companion_order_taken verb={} chain_id={} request_id={}", nameOf(argCommand.verb), argCommand.chainId, argCommand.requestId);
-                queued = std::move(argCommand);
+                queued.clear();
+                queued.push_back(std::move(argCommand));
                 commandQueued = true;
             }
         }
@@ -823,14 +947,14 @@ namespace chim {
     bool CompanionOrders::queueIfIdle(CompanionOrderCommand argCommand) {
         // A waiting direct order keeps its place. A fence change since the command was built drops this one.
         std::lock_guard lock(mutex);
-        if (queued || commandQueued || argCommand.fence != fence.load()) {
+        if (!queued.empty() || commandQueued || argCommand.fence != fence.load()) {
             spdlog::info("companion_order_rejected reason=order_pending chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::CANCELLED, "order_pending");
             return false;
         }
         spdlog::info("companion_order_taken verb={} chain_id={} request_id={} source=director_scene", nameOf(argCommand.verb), argCommand.chainId,
             argCommand.requestId);
-        queued = std::move(argCommand);
+        queued.push_back(std::move(argCommand));
         commandQueued = true;
         return true;
     }
@@ -842,32 +966,28 @@ namespace chim {
         if (silence) {
             ActionReceipts::get().invalidate();
         }
-        std::optional<ActionReceipt> droppedReceipt;
+        std::vector<CompanionOrderCommand> dropped;
         {
             std::lock_guard lock(mutex);
-            if (openOffer || queued || !rechatSleepOffers.empty()) {
+            if (openOffer || !queued.empty() || !rechatSleepOffers.empty()) {
                 spdlog::info("companion_order_cancelled reason={}", argReason);
             }
-            if (queued && queued->receipt) {
-                droppedReceipt = std::move(*queued->receipt);
-            }
+            dropped.swap(queued);
             openOffer.reset();
             rechatSleepOffers.clear();
-            queued.reset();
             commandQueued = false;
             ++fence;
             if (argReason && std::strcmp(argReason, "player_cancel") == 0) {
                 unprovenSleepCancelThrough = appliedGeneration.load();
             }
         }
-        if (!droppedReceipt) {
-            return;
+        for (const auto& command : dropped) {
+            if (silence && command.receipt) {
+                ActionReceipts::get().discard(*command.receipt);
+            } else {
+                finishReceipt(command, ActionReceipts::Outcome::CANCELLED, cancelReason(argReason));
+            }
         }
-        if (silence) {
-            ActionReceipts::get().discard(*droppedReceipt);
-            return;
-        }
-        ActionReceipts::get().report(*droppedReceipt, ActionReceipts::Outcome::CANCELLED, cancelReason(argReason));
     }
 
     void CompanionOrders::onDisconnected() {
@@ -986,9 +1106,11 @@ namespace chim {
             std::optional<CompanionOrderCommand> command;
             {
                 std::lock_guard lock(mutex);
-                command = std::move(queued);
-                queued.reset();
-                commandQueued = false;
+                if (!queued.empty()) {
+                    command = std::move(queued.front());
+                    queued.erase(queued.begin());
+                }
+                commandQueued = !queued.empty();
             }
             if (command) {
                 apply(*command, argPlayer);
@@ -1158,6 +1280,14 @@ namespace chim {
         auto* actor = resolve(argCommand.actor, argCommand.formId);
         auto* slot = slotOf(argCommand.actor, argCommand.formId);
         const bool owner = slot != nullptr;
+        // Rejoining a group, changing registration or losing a follower never redirects a pending order.
+        const auto currentMember = [&](const GroupOrderMember& member) {
+            auto* live = resolve(member.actor, member.formId);
+            const auto agent = AgentRegistry::get().findRequest(member.rid, argCommand.session.sessionId, member.registration);
+            return live && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == member.characterId &&
+                (member.joined ? DialogueRequests::isGroupMember(member.rid, member.joined)
+                               : PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
+        };
         // Follow is left to the follower system for a follower: an active one keeps its own follow
         // package. Only the explicit Make Follower action can recruit a new party member.
         const bool targeted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
@@ -1180,6 +1310,11 @@ namespace chim {
         if (argCommand.fence != fence.load() ||
             (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session)) {
             refusal = "stale";
+        } else if (argCommand.groupMember && (ServerHandshake::get().groupOrdersGeneration() != argCommand.groupGeneration ||
+            (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && ServerHandshake::get().sleepOrdersGeneration() != argCommand.groupGeneration) ||
+            (argCommand.verb == CompanionOrderCommand::Verb::SIT && ServerHandshake::get().seatOutcomesGeneration() != argCommand.groupGeneration) ||
+            !currentMember(*argCommand.groupMember) || (argCommand.groupTarget && !currentMember(*argCommand.groupTarget)))) {
+            refusal = "actor_unavailable";
         } else if (revokedScene()) {
             return;
         } else if (argCommand.verb != CompanionOrderCommand::Verb::RELEASE && NpcControl::get().isReleased(argCommand.formId)) {

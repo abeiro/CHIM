@@ -2213,6 +2213,8 @@ namespace chim {
                     parsed.parts.size(), parsed.hasNpc, rechat.match == RechatMatch::Matched, turnIds(requestId, chainId, sessionId));
                 // A narration-only group never carries the NPC's action. A Rechat follow-up still may not trade.
                 const bool rechatChild = rechat.match == RechatMatch::Matched && rechat.line && rechat.line->ordinal > 0;
+                auto batch = parsed.hasNpc && !rechatChild ? CompanionOrders::get().takeGroup(groupResult, canonical, sessionId)
+                    : std::vector<CompanionOrderCommand>{};
                 auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
                 auto trade = parsed.hasNpc && !rechatChild ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -2223,6 +2225,7 @@ namespace chim {
                     });
                 }
                 const bool accepted = SpeakerManager::get().sayGroup(std::move(group));
+                CompanionOrders::get().queueGroup(std::move(batch), accepted);
                 if (order && accepted) {
                     CompanionOrders::get().queue(std::move(*order));
                 } else if (order) {
@@ -2564,6 +2567,8 @@ namespace chim {
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
             turnIds(line->requestId, line->chainId, sessionId));
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
+        auto batch = !isPlayerLine && kind == "npc_reply" && !line->rechatChild ? CompanionOrders::get().takeGroup(result, *line, sessionId)
+            : std::vector<CompanionOrderCommand>{};
         auto order = !isPlayerLine && kind == "npc_reply" ? CompanionOrders::get().takeReplyOrder(result, *line, sessionId) : std::nullopt;
         // A sale offer the same way, never from a Rechat follow-up line.
         auto trade = !isPlayerLine && kind == "npc_reply" && !line->rechatChild
@@ -2584,6 +2589,7 @@ namespace chim {
         const auto tradeSpeakerId = line->speakerId;
         const auto tradeRechatChild = line->rechatChild;
         const bool accepted = SpeakerManager::get().say(std::move(*line));
+        CompanionOrders::get().queueGroup(std::move(batch), accepted);
         if (order && accepted) {
             CompanionOrders::get().queue(std::move(*order));
         } else if (order) {

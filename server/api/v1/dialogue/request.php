@@ -88,6 +88,7 @@ use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
 use Chim\Managers\ActionsManager\RentRoomAction;
@@ -1212,6 +1213,7 @@ try {
         journalOrigin: $journalOrigin,
         activeQuestsOrigin: $activeQuestsOrigin,
         relationshipEcho: $relationshipEcho,
+        groupOffer: $dialogueActionsOrigin !== null && $dialogueActionsOrigin === $actionReceiptOrigin ? ($groupOffer ?? null) : null,
         companionOrderOrigin: $companionOrderOrigin,
         confirmedTradingOrigin: $confirmedTradingOrigin,
         confirmedTradingTwoStepOrigin: $confirmedTradingTwoStepOrigin,
@@ -3749,6 +3751,7 @@ function processDialogue(
     ?array $nearbyFactions = null,
     ?array $pluginTurn = null,
     bool &$voicedReply = false,
+    ?array $groupOffer = null,
 ): void {
     $messages = MessageHandler::createDefault();
     $npcEventId = null;
@@ -4590,6 +4593,28 @@ function processDialogue(
         unset($backupEligible);
         $ordinaryReplyBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
             || $relationship !== null || $journalOrigin !== null || isSceneTurn($input);
+        // Decide once for the whole turn. Ordinary replies keep the existing action resolver and streaming.
+        $groupScope = null;
+        $groupRoster = [];
+        $groupOrders = [];
+        if ($groupOffer !== null && $readsActions && $actionReceipts && !$ordinaryReplyBlocked
+            && !$offersCheatConsole && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
+            $groupResolver = ActionResolver::forDecisions();
+            $groupCancelled = supersededCheck($messages, $request);
+            $groupScope = GroupOrders::route($groupOffer, $input, $groupResolver, $groupCancelled);
+            if ($groupScope !== null && $groupScope !== 'clarify') {
+                $groupRoster = GroupOrders::roster($groupOffer, $input, $playthroughId, $request->requestId);
+                if (!$groupRoster) {
+                    $groupScope = 'clarify';
+                }
+            }
+            if ($groupScope === 'clarify') {
+                $replyInstructions .= ' Ask the player to specify up to five companions by name. Do not act or claim success.';
+            } elseif ($groupScope !== null) {
+                $extraFields['group_orders'] = GroupOrders::instruction($groupRoster, $groupScope);
+                $replyInstructions .= ' This is a group request. Use only group_orders for commands. Leave action empty.';
+            }
+        }
         $inlineNarration = inlineNarrationFor(
             $input, $config, $speaker, $listener, $npcId, $playerText, $ordinaryReplyBlocked
         );
@@ -5342,7 +5367,7 @@ function processDialogue(
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null) use (
-            &$hasNpcAudio,
+            &$hasNpcAudio, &$groupOrders,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -5653,10 +5678,14 @@ function processDialogue(
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
             $orderVerb = $payload['result'][CompanionOrders::RESULT_FIELD]['verb'] ?? null;
             $heldOrder = CompanionOrders::heldActionForVerb($orderVerb) !== null;
-            if (isset($payload['relationship_origin']) || $heldOrder) {
+            $batch = $index === 0 ? $groupOrders : [];
+            if (isset($payload['relationship_origin']) || $heldOrder || $batch) {
                 $outcome = Playthrough::withActivePlaythrough($playthroughId, static function () use (
-                    $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof
+                    $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof, $batch
                 ) {
+                    if ($batch) {
+                        $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $playthroughId);
+                    }
                     $payload = settlePublishedOrder($payload, $input, $messageIds[0]);
                     $npcEventId = recordNpcReply(
                         $playthroughId, $input, $request->requestId, $messageIds[0], $payload['result']['speech'], $contextText, $historyVisible, $narrationProof
@@ -5695,7 +5724,7 @@ function processDialogue(
         // Relationship receipts and journal answers require the complete line set. A Rechat turn streams only for a game
         // that opted in, as it reads a null segment count as "more lines follow". Since plugin API 2 no plugin
         // hook can turn streaming off.
-        $canStreamLines = !$journalGrounded && $relationship === null
+        $canStreamLines = $groupScope === null && !$journalGrounded && $relationship === null
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
@@ -6051,6 +6080,10 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
+        if ($groupScope !== null) {
+            // A group reply never doubles as a separate order for the speaking NPC.
+            $modelData['action'] = '';
+        }
         // Check fields the single-step schema omits before a reply hook sees the choice.
         // The parsed reply has already dropped undeclared fields.
         $rawAction = $modelData['action'] ?? null;
@@ -6197,7 +6230,7 @@ function processDialogue(
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
             // ($rechat, an NPC's follow-up turn) is not. See DialogueActions::resolverRuns().
-            if (DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
+            if ($groupScope === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
                 $readsGuardActions, $journalGrounded)) {
                 $resolverIntent = $actionIntent;
                 $resolved = actionResolver($npcId, $recorder)->resolve(
@@ -6495,6 +6528,15 @@ function processDialogue(
                 true
             );
             $replyData = AddBountyAction::suppressReply($replyData, $modelData, $offersAddBounty);
+        }
+        if ($groupScope !== null) {
+            $replyData['action'] = '';
+            if (($replyData['group_orders'] ?? null) === ($modelData['group_orders'] ?? null)) {
+                $proposals = GroupOrders::select($groupRoster, $groupScope, $modelData['group_orders'] ?? null);
+                if (GroupOrders::authorized($proposals, $groupRoster, $dialogueActionsOrigin['text'], $groupResolver, $groupCancelled)) {
+                    $groupOrders = $proposals;
+                }
+            }
         }
         $action = $replyData['action'] ?? '';
         $showPlayerSpeech($action);

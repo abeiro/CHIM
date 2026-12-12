@@ -1,0 +1,218 @@
+<?php
+
+/** Routes direct group orders and binds each accepted action to one captured actor. */
+declare(strict_types=1);
+
+namespace Chim\Managers\ActionsManager;
+
+use Chim\Managers\DecisionManager\ChoiceQuestion;
+use Chim\Managers\DecisionManager\ChoiceResult;
+use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Closure;
+
+final class GroupOrders {
+    private const LIMIT = 5;
+
+    /** The model can choose a scope, never supply an actor id or expand the game's roster. */
+    public static function route(array $offer, array $input, ActionResolver $resolver, Closure $cancel): ?string {
+        $members = $offer['members'] ?? null;
+        if (!is_array($members) || !array_is_list($members) || count($members) < 2 || count($members) > self::LIMIT) {
+            return null;
+        }
+        $names = [];
+        foreach ($members as $member) {
+            $name = $member['name'] ?? null;
+            if (!is_string($name) || trim($name) === '' || strlen($name) > 160) {
+                return null;
+            }
+            $names[] = $name;
+        }
+        $result = $resolver->chooseClosed(new ChoiceQuestion(
+            purpose: 'dialogue.group_orders',
+            instruction: 'Classify only a direct request for several companions to follow, wait, stop an order, sit or sleep. '
+                . 'Use normal for conversation, questions, quoted or negated commands, single addressees and other actions. '
+                . 'Never guess missing names. A group mentioned in a story is not an order.',
+            context: ['player_line' => $input['dialogue']['text'], 'companions' => $names],
+            options: [
+                ['id' => 'normal', 'description' => 'Ordinary dialogue or a single recipient.'],
+                ['id' => 'all', 'description' => 'Everyone in the group, without exclusions.'],
+                ['id' => 'pair', 'description' => 'Both or you two, without names.'],
+                ['id' => 'named', 'description' => 'Multiple named recipients, different instructions, or explicit exclusions.'],
+                ['id' => 'clarify', 'description' => 'A group command with unclear recipients, missing names or conflicting instructions.'],
+            ],
+            fallback: 'normal',
+            cancelWhen: $cancel,
+        ));
+        // A tie or weak vote must never turn an unclear group request into a command for the nearest NPC.
+        if ($result?->reason === ChoiceResult::REASON_LOW_CONFIDENCE) {
+            return 'clarify';
+        }
+        $scope = $result?->chosen ?? 'normal';
+        if ($scope === 'normal') {
+            return null;
+        }
+        if (($offer['overflow'] ?? false) !== false || ($scope === 'pair' && count($names) !== 2)
+            || count(array_unique(array_map('mb_strtolower', $names))) !== count($names)) {
+            return 'clarify';
+        }
+        return $scope;
+    }
+
+    /** Freeze only present characters, using the same policy and holds as other companion orders. */
+    public static function roster(array $offer, array $input, string $playthrough, string $requestId): array {
+        $resolver = RuntimeReferenceResolver::createDefault();
+        $present = array_column($input['actors']['present'] ?? [], 'rid');
+        $roster = [];
+        $wait = CompanionOrders::readPolicy();
+        $sleep = CompanionOrders::readSleepPolicy();
+        foreach ($offer['members'] as $index => $row) {
+            $rid = $row['rid'] ?? null;
+            if (!is_string($rid) || !in_array($rid, $present, true) || in_array($rid, array_column($roster, 'rid'), true)) {
+                return [];
+            }
+            $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid, $requestId);
+            $id = $actor->stableId;
+            if (!$actor->isResolved() || !is_int($id) || $id < 1 || $id !== ($row['character_id'] ?? null)
+                || in_array($id, array_column($roster, 'id'), true)) {
+                return [];
+            }
+            $actions = [];
+            if (($row['orders'] ?? false) === true) {
+                $flags = [CompanionOrders::CAPABILITY => 1];
+                if (($row['seat'] ?? false) === true) {
+                    $flags[CompanionOrders::SEAT_CAPABILITY] = 1;
+                }
+                if (($row['sleep'] ?? false) === true) {
+                    $flags[CompanionOrders::SLEEP_CAPABILITY] = 1;
+                    $flags[ActionReceipt::CAPABILITY] = 1;
+                }
+                $actions = DirectorSceneCatalog::namesFromOffers(
+                    $flags, CompanionOrders::withheld($playthrough, $id, $input['gamets']), $wait, $sleep
+                );
+                if (($row['follow'] ?? false) === true && FollowActorAction::available($playthrough, $id, $input['gamets'])) {
+                    $actions[] = FollowActorAction::ACTION;
+                }
+            }
+            $roster['n' . ($index + 1)] = ['rid' => $rid, 'id' => $id, 'name' => $row['name'], 'actions' => $actions];
+        }
+        return $roster;
+    }
+
+    /** Keep runtime ids out of the dialogue prompt. Each recipient gets one decision, including refusal. */
+    public static function instruction(array $roster, string $scope): string {
+        $choices = [];
+        foreach ($roster as $key => $row) {
+            $choices[$key] = [$row['name'], $row['actions']];
+        }
+        return 'For this group instruction use group_orders only. Leave action empty. Answer naturally once. '
+            . 'Respect individual refusals. Do not claim completion. If unclear ask for clarification and leave group_orders empty. '
+            . 'Return comma-separated token=action pairs for all addressed companions, for example n1=wait_here,n2=follow_actor:n1. '
+            . 'Use refuse for an unwilling or unavailable companion. Only follow_actor takes a different target token. '
+            . 'Respect exclusions. Scope ' . $scope . '. Allowed tokens, names and actions: ' . json_encode($choices, JSON_THROW_ON_ERROR);
+    }
+
+    /** Reject malformed, conflicting or invented selections before claiming any cooldown. */
+    public static function select(array $roster, string $scope, mixed $answer): array {
+        if (!$roster || !in_array($scope, ['all', 'pair', 'named'], true) || !is_string($answer) || strlen($answer) > 256) {
+            return [];
+        }
+        $seen = [];
+        $selected = [];
+        foreach (explode(',', $answer) as $entry) {
+            if (!preg_match('/^(n[1-5])=([a-z_]+)(?::(n[1-5]))?$/D', trim($entry), $match)) {
+                return [];
+            }
+            [, $token, $action] = $match;
+            $target = $match[3] ?? null;
+            if (!isset($roster[$token]) || isset($seen[$token]) || ($target !== null) !== ($action === FollowActorAction::ACTION)
+                || ($target !== null && (!isset($roster[$target]) || $target === $token))) {
+                return [];
+            }
+            $seen[$token] = true;
+            $actor = $roster[$token];
+            if ($action === 'refuse') {
+                continue;
+            }
+            if (!in_array($action, $actor['actions'], true)) {
+                return [];
+            }
+            $selected[$token] = $actor + ['action' => $action, 'target' => $target];
+        }
+        if ($scope !== 'named' && count($seen) !== count($roster)) {
+            return [];
+        }
+        foreach ($selected as $token => $row) {
+            $path = [$token => true];
+            for ($next = $row['target']; $next !== null; $next = $selected[$next]['target'] ?? null) {
+                if (isset($path[$next])) {
+                    return [];
+                }
+                $path[$next] = true;
+            }
+        }
+        foreach ($selected as $token => $row) {
+            $selected[$token]['target'] = $roster[$row['target']]['rid'] ?? null;
+        }
+        return array_values($selected);
+    }
+
+    /** Check the whole proposal against the original words once, including exclusions and follow targets. */
+    public static function authorized(array $orders, array $roster, string $text, ActionResolver $resolver, Closure $cancel): bool {
+        if (!$orders || $cancel()) {
+            return false;
+        }
+        $names = array_column($roster, 'name', 'rid');
+        $proposals = [];
+        foreach ($orders as $order) {
+            $proposals[] = [
+                'companion' => $order['name'],
+                'action' => DirectorSceneCatalog::summary($order['action']),
+                'target' => $names[$order['target']] ?? null,
+            ];
+        }
+        $answer = $resolver->chooseClosed(new ChoiceQuestion(
+            purpose: 'dialogue.group_confirmation',
+            instruction: 'Approve only if the original player explicitly requested every proposed action for that companion and target. '
+                . 'Respect exclusions and negation. Reject guesses, contradictions, quotes and ambiguous names.',
+            context: ['player_line' => $text, 'companions' => array_values($names), 'proposals' => $proposals],
+            options: [['id' => 'approve', 'description' => 'Every proposed order matches the player instruction.']],
+            fallback: ChoiceQuestion::NONE,
+            allowNone: true,
+            cancelWhen: $cancel,
+            noneDescription: 'An actor, action or target was not clearly requested.',
+        ));
+
+        return $answer?->isFromModel() && $answer->chosen === 'approve' && !$cancel();
+    }
+
+    /** Publish under the reply's dialogue lock. Deliver the individual marked messages inside its first segment. */
+    public static function publish(array $orders, array $input, MessageRequest $request, MessageHandler $messages, string $playthrough): array {
+        $batch = [];
+        foreach ($orders as $order) {
+            $action = $order['action'];
+            $id = $order['id'];
+            $origin = ['chain_id' => $input['chain_id'], 'owner_rid' => $order['rid']];
+            if (($action === CompanionOrders::WAIT_ACTION && !CompanionOrders::allowsDispatch())
+                || ($action === CompanionOrders::SLEEP_ACTION && !CompanionOrders::allowsSleepDispatch())) {
+                continue;
+            }
+            $verb = CompanionOrders::verbFor($action, true, true);
+            $fields = $action === FollowActorAction::ACTION
+                ? FollowActorAction::result(['target_rid' => $order['target']])
+                : [CompanionOrders::RESULT_FIELD => CompanionOrders::result($verb, $origin, $id)];
+            if (!ActionReceipt::covers(['action' => $action, 'fields' => $fields])
+                || !DirectorSceneLine::claim($action, $playthrough, $id, $input['gamets'])) {
+                continue;
+            }
+            $payload = ActionReceipt::mark(DialogueActions::payload($input, $request->requestId, $origin, $id, $action, $fields));
+            $message = $messages->enqueue($request, DialogueActions::MESSAGE_TYPE);
+            $messages->complete($message->id, $payload, notifyClients: false);
+            $delivery = $messages->getCompleted($message->id);
+            $batch[] = ['message_id' => $delivery->id, 'payload' => $delivery->payload];
+        }
+        return $batch;
+    }
+}

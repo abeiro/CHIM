@@ -118,6 +118,9 @@ final class ServerBuild
     public const MAKE_FOLLOWER = true;
     public const RETURN_BACK_HOME = true;
     public const SEAT_OUTCOMES = true;
+
+    /** Direct replies can carry a bounded list of individually marked orders. */
+    public const GROUP_ORDERS = true;
     // Native sends diary_nearby on a completed identified time.skip only when health advertises this boolean as true.
     // The list is an observation, distinct from recipients, and is kept only for an accepted local diary job.
     public const TIME_SKIP_NEARBY = true;
@@ -242,7 +245,7 @@ final class ServerBuild
     /**
      * Returns the fields GET /api/v1/health adds next to "status".
      *
-     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, director_moment: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, cheat_console: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool}}}
+     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, director_moment: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, group_orders: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, cheat_console: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool}}}
      */
     public static function healthFields(): array
     {
@@ -296,6 +299,7 @@ final class ServerBuild
                     'make_follower' => self::MAKE_FOLLOWER,
                     'return_back_home' => self::RETURN_BACK_HOME,
                     'seat_outcomes' => self::SEAT_OUTCOMES,
+                    'group_orders' => self::GROUP_ORDERS,
                     'sleep_orders' => self::SLEEP_ORDERS,
                     'interact_compositions' => self::INTERACT_COMPOSITIONS,
                     'interact_plan' => self::INTERACT_PLAN,

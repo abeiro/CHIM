@@ -676,6 +676,7 @@ $targetEquipment = null;
 $nearbyPublicBinding = null;
 $actorVoiceBinding = $actorVoiceState = null;
 $factionBinding = $nearbyItemBinding = null;
+$groupOffer = null;
 $companionOrderBinding = null;
 $seatOrdersOffered = false;
 $seatOutcomesOffered = false;
@@ -916,6 +917,13 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 }
             }
             unset($decoded->return_back_home);
+        }
+        // Capture the roster before any request hook. A rewritten player line loses its offer.
+        if (isset($decoded->group_orders)) {
+            if ($hasActions && $hasActionReceipts && is_array($original['group_orders'] ?? null)) {
+                $groupOffer = $original['group_orders'];
+            }
+            unset($decoded->group_orders);
         }
         // Only the game's original direct line may offer companion orders; plugins never see the flag.
         if ($hasOrders) {
