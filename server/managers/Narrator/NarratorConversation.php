@@ -1,9 +1,12 @@
 <?php
 
+/** Stores narrator choices separately from immutable save checkpoints. */
+
 declare(strict_types=1);
 
 namespace Chim\Managers\Narrator;
 
+use Chim\Core\DbManager\Dao\NarratorAuthoredDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Profile;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -12,6 +15,7 @@ use InvalidArgumentException;
 /** Preferences belong to the playthrough. Dialogue always follows the loaded checkpoint. */
 final class NarratorConversation
 {
+    /** Older playthroughs start with no invited narrators or queued edits. */
     public static function read(string $playthrough): array
     {
         $json = Database::getEntityManager()->getConnection()->fetchOne(
@@ -21,12 +25,21 @@ final class NarratorConversation
             + ['revision' => 0, 'included' => [], 'chance' => 15, 'limit' => 2, 'behavior' => []];
     }
 
+    /** Show where a switch is waiting without exposing the save's checkpoint token. */
+    public static function forMenu(array $prefs, ?array $target): array
+    {
+        $prefs['pending_elsewhere'] = isset($prefs['pending_parent'])
+            && $prefs['pending_parent'] !== ($target['parent_token'] ?? null);
+        unset($prefs['pending_parent']);
+        return $prefs;
+    }
+
     /** Called under the authoring row lock. Reject edits against another save or an out-of-date roster. */
     public static function save(array $input): array
     {
         $id = $input['playthrough_id'];
         $list = NarratorAuthoring::read($id)['body'];
-        $prefs = $list['preferences'];
+        $prefs = self::read($id);
         if (($input['revision'] ?? null) !== $prefs['revision'] || ($input['target_id'] ?? null) !== $list['target_id']) {
             return ['status' => 409, 'body' => ['error' => 'The save or narrator settings changed. Refresh before editing.']];
         }
@@ -42,18 +55,25 @@ final class NarratorConversation
                 throw new InvalidArgumentException('Choose an available narrator.');
             }
         }
+        $store = new NarratorAuthoredDAO(Database::getEntityManager()->getConnection(), $id);
+        $target = $store->authoringTarget();
         if (isset($input['active'])) {
             if (!in_array($input['active'], $available, true)) {
                 throw new InvalidArgumentException('Choose an available narrator.');
             }
             $prefs['pending'] = $input['active'];
-            $prefs['target'] = $list['target_id'];
+            // The UI target rotates when a save is reloaded. Match the immutable checkpoint across loads.
+            $prefs['pending_parent'] = $target['parent_token'] ?? null;
+            $prefs['pending_revision'] = $prefs['revision'] + 1;
+            unset($prefs['target']);
         }
         if (isset($input['behavior'])) {
             if (!is_array($input['behavior']) || array_intersect_key($input['behavior'], NarratorCheckpoints::CONTEXT_SETTINGS)) {
                 throw new InvalidArgumentException('Check the shared settings.');
             }
-            $prefs['behavior'] = NarratorAuthoring::extraSettings($input['behavior']);
+            // Keep earlier unsynced fields when a second save changes only one option.
+            $prefs['behavior'] = NarratorAuthoring::extraSettings($input['behavior']) + $prefs['behavior'];
+            $prefs['behavior_revision'] = $prefs['revision'] + 1;
         }
         $prefs['included'] = array_values(array_unique(array_diff($included, [$prefs['pending'] ?? $list['selected_id']])));
         $prefs['chance'] = $input['chance'];
@@ -61,7 +81,7 @@ final class NarratorConversation
         ++$prefs['revision'];
         Database::getEntityManager()->getConnection()->update('core_playthrough',
             ['narrator_preferences' => json_encode($prefs, JSON_THROW_ON_ERROR)], ['playthrough_id' => $id]);
-        return ['status' => 200, 'body' => ['preferences' => $prefs]];
+        return ['status' => 200, 'body' => ['preferences' => self::forMenu($prefs, $target)]];
     }
 
     /** Follow only this checkpoint's ancestors, newest first, with one context budget across speakers. */

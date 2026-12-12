@@ -491,7 +491,8 @@
     };
 
     // ---- Directory
-    const directory = (focus) => {
+    // Carry only unsaved fields through roster redraws so a switch can still show the new narrator's defaults.
+    const directory = (focus, draft = {}, expanded = false) => {
         const data = state.data;
         const tools = el('div', {class: 'chim-page-head-actions narrators-head-tools'});
         if (data.playthroughs.length > 1) {
@@ -511,13 +512,15 @@
             tools);
         const active = data.items.filter((n) => !n.retired);
         const prefs = data.prefs;
-        const primary = active.find((n) => n.id === prefs.pending) ?? active.find((n) => n.id === data.selectedId) ?? (!data.observed ? active.find((n) => n.builtIn) : null);
+        const queued = active.find((n) => n.id === prefs.pending);
+        const primary = (prefs.pending_elsewhere ? null : queued) ?? active.find((n) => n.id === data.selectedId) ?? (!data.observed ? active.find((n) => n.builtIn) : null);
         const included = active.filter((n) => n !== primary && prefs.included.includes(n.id)).map((n) => n.id);
         const notice = el('p', {role: 'status', class: 'hint', hidden: true});
+        // Participation is saved immediately. Shared options are committed only by their own form.
         const saveGroup = async (patch) => {
             if (state.saving) return;
             state.saving = true;
-            const controls = root.querySelectorAll('.narrator-actions button, .narrator-actions input, .narrator-options button');
+            const controls = root.querySelectorAll('.narrator-actions button, .narrator-actions input, .narrator-options button, .narrator-options input, .narrator-options select, #narrators-show-retired');
             controls.forEach((control) => { control.disabled = true; });
             try {
                 const body = {action: 'conversation', playthrough_id: data.playthroughId, target_id: data.targetId,
@@ -525,7 +528,7 @@
                 const result = await api('/narrators', {body});
                 data.prefs = result.preferences;
                 if (state.data === data && root.contains(notice)) {
-                    directory(false);
+                    directory(false, 'chance' in patch ? {} : draft, shared.open);
                     announce('Narrator settings saved.');
                     if (patch.active) root.querySelector('.narrator-choice.is-active a')?.focus({preventScroll: true});
                     else if ('chance' in patch) root.querySelector('.narrator-shared summary')?.focus({preventScroll: true});
@@ -544,7 +547,7 @@
             const selected = item === primary;
             const wrapper = narratorCard(item, url, [
                 selected ? chip('is-draft', 'Active narrator') : null,
-                selected && prefs.pending ? chip('is-muted', 'Pending game sync') : null,
+                item === queued ? chip('is-muted', prefs.pending_elsewhere ? 'Pending on another save' : 'Pending game sync') : null,
                 retiredChip(item), draftChip(item),
             ]);
             if (item.retired) return wrapper;
@@ -586,12 +589,13 @@
                 // Without talking objects the page title already names this list, so its heading is for assistive technology only.
                 el('h2', {class: 'narrators-section-title' + (data.objects.length ? '' : ' visually-hidden'), id: 'narrators-list-title'}, 'Narrators ', el('span', {class: 'narrators-count', text: String(active.length)})),
                 retiredCount ? el('label', {class: 'narrators-switch narrators-show-retired'},
-                    el('input', {type: 'checkbox', id: 'narrators-show-retired', checked: state.showRetired, onChange: (event) => { state.showRetired = event.target.checked; directory(false); root.querySelector('#narrators-show-retired')?.focus(); }}),
+                    el('input', {type: 'checkbox', id: 'narrators-show-retired', checked: state.showRetired, onChange: (event) => { state.showRetired = event.target.checked; directory(false, draft, shared.open); root.querySelector('#narrators-show-retired')?.focus(); }}),
                     ' Show retired (' + retiredCount + ')') : null,
                 el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))));
         }
         const settings = {...values(primary?.settings), ...prefs.behavior};
         const inputs = {};
+        // Keep raw numeric input while editing, including an empty field awaiting a replacement.
         const option = (key, spec) => {
             const check = key in SWITCHES;
             const value = key === 'chance' || key === 'limit' ? prefs[key] : settings[key];
@@ -599,6 +603,15 @@
                 ? el('select', {}, BOOK_MODES.map(([v, label]) => el('option', {value: v, text: label, selected: v === value})))
                 : check ? el('input', {type: 'checkbox', checked: value})
                     : el('input', {type: 'number', min: spec.min, max: spec.max, required: true, value});
+            const property = check ? 'checked' : 'value';
+            const initial = control[property];
+            if (Object.hasOwn(draft, key)) control[property] = draft[key];
+            // Only a user edit can clear the draft. Another narrator may coincidentally have the same value.
+            const track = () => {
+                if (control[property] === initial) delete draft[key];
+                else draft[key] = control[property];
+            };
+            control.addEventListener('input', track);
             inputs[key] = control;
             return el('label', {}, spec.label, control);
         };
@@ -606,12 +619,13 @@
             event.preventDefault();
             const behavior = {};
             for (const [key, field] of Object.entries(inputs)) {
+                if (!Object.hasOwn(draft, key)) continue;
                 if (key in SWITCHES) behavior[key] = field.checked;
                 else if (key in NUMBERS) behavior[key] = field.valueAsNumber;
                 else if (key === 'book_mode') behavior[key] = field.value;
             }
             const patch = {chance: inputs.chance.valueAsNumber, limit: inputs.limit.valueAsNumber};
-            if (Object.keys(behavior).some((key) => behavior[key] !== settings[key])) patch.behavior = behavior;
+            if (Object.keys(behavior).length) patch.behavior = behavior;
             saveGroup(patch);
         }},
             el('h3', {text: 'Conversation'}),
@@ -625,8 +639,10 @@
             el('div', {class: 'narrator-option-grid'}, option('books_only_narrator', SWITCHES.books_only_narrator),
                 option('book_lines_per_batch', NUMBERS.book_lines_per_batch), option('book_mode', {label: 'After each batch'})),
             el('button', {type: 'submit', class: 'save-button', text: 'Save shared settings'}));
+        const shared = el('details', {class: 'narrator-shared', open: expanded},
+            el('summary', {text: 'Shared settings · Conversation, automatic comments and books'}), options);
         sections.push(el('p', {class: 'hint', text: 'The active narrator and anyone you include share recent dialogue with their AI providers. Context History limits apply. Load your save to sync changes.'}),
-            el('details', {class: 'narrator-shared'}, el('summary', {text: 'Shared settings · Conversation, automatic comments and books'}), options));
+            shared);
         if (data.objects.length) {
             sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-objects-title'},
                 el('h2', {class: 'narrators-section-title', id: 'narrators-objects-title'}, 'Talking objects ', el('span', {class: 'narrators-count', text: String(data.objects.length)})),
@@ -636,6 +652,7 @@
         sections.push(el('details', {class: 'narrator-shared'}, el('summary', {text: 'Advanced · Live game pairing'}), advancedSection()));
         show('directory', 'Narrators', sections, {
             focus,
+            dirty: () => Object.keys(draft).length > 0,
             profilesChanged: refreshProfileLabels,
         });
     };

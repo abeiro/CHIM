@@ -301,7 +301,7 @@ final class NarratorAuthoring
             'target_id' => $target['target_id'] ?? null,
             'objects' => $objects,
             'observed' => $seen !== null,
-            'preferences' => NarratorConversation::read($playthrough),
+            'preferences' => NarratorConversation::forMenu(NarratorConversation::read($playthrough), $target),
             'selected_id' => $seen['selected_id'] ?? null,
             'connectors_global_only' => self::connectorsGlobalOnly(),
         ]];

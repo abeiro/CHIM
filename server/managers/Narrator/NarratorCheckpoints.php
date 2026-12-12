@@ -1387,35 +1387,55 @@ final class NarratorCheckpoints
         }
         // A web selection is a one-shot edit. Never force it again after a later in-game switch.
         $prefs = NarratorConversation::read($playthrough);
+        $original = $prefs;
         $switched = false;
         $pending = $prefs['pending'] ?? null;
         if ($pending !== null) {
-            $target = $observed['target_id'] ?? null;
-            if ($manifest['selected'] === $pending || ($prefs['target'] !== null
-                && ($prefs['target'] !== $target || $observed['parent_token'] !== $parent))) {
-                unset($prefs['pending'], $prefs['target']);
-                Database::getEntityManager()->getConnection()->update('core_playthrough',
-                    ['narrator_preferences' => json_encode($prefs, JSON_THROW_ON_ERROR)], ['playthrough_id' => $playthrough]);
-            } elseif (isset($manifest['narrators'][$pending]) && !isset($manifest['narrators'][$pending]['object'])) {
+            // Recover a switch queued by the earlier menu while its original target is still known.
+            if (isset($prefs['target']) && $prefs['target'] === ($observed['target_id'] ?? null)) {
+                $prefs['pending_parent'] = $observed['parent_token'];
+                unset($prefs['target']);
+            }
+            $matches = !isset($prefs['target']) && (!isset($prefs['pending_parent']) || $prefs['pending_parent'] === $parent);
+            $acknowledged = isset($manifest['selection_revision'])
+                && $manifest['selection_revision'] === ($prefs['pending_revision'] ?? null);
+            if ($acknowledged || ($matches && $manifest['selected'] === $pending)) {
+                unset($prefs['pending'], $prefs['pending_parent'], $prefs['pending_revision'], $prefs['target']);
+            } elseif ($matches && isset($manifest['narrators'][$pending]) && !isset($manifest['narrators'][$pending]['object'])) {
                 $manifest['selected'] = $pending;
+                $manifest['selection_revision'] = $prefs['pending_revision'] ??= $prefs['revision'];
                 $switched = true;
                 $changed = true;
             }
         }
+        // A shared edit is a one-time patch. Keep it until the game reports the child, then let
+        // later edits made in Skyrim stand, even if the player loads another save.
         if ($prefs['behavior']) {
-            foreach ($manifest['narrators'] as $id => $entry) {
-                if (isset($entry['object'])) {
-                    continue;
+            $revision = $prefs['behavior_revision'] ??= $prefs['revision'];
+            if (($manifest['behavior_revision'] ?? null) === $revision) {
+                $prefs['behavior'] = [];
+                unset($prefs['behavior_revision']);
+            } else {
+                foreach ($manifest['narrators'] as $id => $entry) {
+                    if (isset($entry['object'])) {
+                        continue;
+                    }
+                    $definition = $dao->definition($id, $entry['definition']);
+                    $updated = array_replace($definition, $prefs['behavior']);
+                    if ($updated !== $definition) {
+                        $definitionId = self::newId();
+                        $dao->appendDefinition($id, $definitionId, $updated);
+                        $manifest['narrators'][$id]['definition'] = $definitionId;
+                    }
                 }
-                $definition = $dao->definition($id, $entry['definition']);
-                $updated = array_replace($definition, $prefs['behavior']);
-                if ($updated !== $definition) {
-                    $revision = self::newId();
-                    $dao->appendDefinition($id, $revision, $updated);
-                    $manifest['narrators'][$id]['definition'] = $revision;
-                    $changed = true;
-                }
+                $manifest['behavior_revision'] = $revision;
+                $changed = true;
             }
+        }
+        if ($prefs !== $original) {
+            ++$prefs['revision'];
+            Database::getEntityManager()->getConnection()->update('core_playthrough',
+                ['narrator_preferences' => json_encode($prefs, JSON_THROW_ON_ERROR)], ['playthrough_id' => $playthrough]);
         }
         if (!$changed) {
             return self::describe($dao, $parent, $manifest, true) + self::bookSummary($manifest);
