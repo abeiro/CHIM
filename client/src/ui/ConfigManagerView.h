@@ -87,7 +87,7 @@ namespace chim {
         // crosshair, or of the NPC last spoken to when the crosshair is on no actor. The NPC must be one
         // the server manages in this load; otherwise the player is told why and nothing opens. Esc or
         // the editor's close button then closes the whole window, asking first about unsaved edits.
-        static void openNpcEditorFromKey();
+        static void openNpcEditorFromKey(RE::FormID argActorId = 0);
         // A load or new game closes the window, withdraws a save not yet sent and retires every answer.
         static void onGameEnding();
         // True while the window is shown and owns the keyboard (game thread).

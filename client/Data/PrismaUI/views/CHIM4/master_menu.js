@@ -8,6 +8,8 @@
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens in the player's web browser
+ *   {"action": "configureNpc", "opening"}  the Configure NPC button: the menu closes and CHIM Settings opens
+ *                                       on the NPC editor of the NPC looked at when the menu opened
  *   {"action": "customLocation", "opening"}  the Custom Location button: the menu closes and the
  *                                       Utilities window opens on its Custom location card alone
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
@@ -39,7 +41,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 14;
+    window.chim4MasterMenuVersion = 15;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -233,6 +235,8 @@
     utilitiesButton.addEventListener('click', function () {
         handOver('utilities');
     });
+    // Configure NPC opens CHIM Settings on the NPC editor of the NPC looked at when the menu opened.
+    document.getElementById('configure-npc-button').addEventListener('click', function () { handOver('configureNpc'); });
     // Custom Location opens the Utilities window on its Custom location card alone.
     document.getElementById('custom-location-button').addEventListener('click', function () { handOver('customLocation'); });
 

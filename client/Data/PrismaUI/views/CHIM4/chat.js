@@ -1072,7 +1072,7 @@
         } else if (groupEnding) {
             groupNote.textContent = 'Ending the group conversation...';
         } else if (!active && !groupPicking) {
-            groupNote.textContent = 'Talk with several NPCs at once.';
+            groupNote.textContent = '';
         } else if (!active) {
             groupNote.textContent = 'Add up to ' + limit + ' NPCs. Only they answer and follow up; everyone nearby still hears.';
         } else {

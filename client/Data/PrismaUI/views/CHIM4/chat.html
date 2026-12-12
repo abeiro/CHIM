@@ -69,7 +69,7 @@
                         </div>
                         <!-- The NPCs your voice reaches, nearest first: choosing one makes them answer; Auto goes back to the
                              NPC you look at, then the nearest. chat.js fills it from chim4ChatSetGroup. -->
-                        <ul id="chat-target-list" class="chatbox-group-list chatbox-target-list" aria-label="Talk to"></ul>
+                        <ul id="chat-target-list" class="chatbox-target-list" aria-label="Talk to"></ul>
                         <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
                              added, the members are listed with Add people and End beside them. chat.js fills the list. -->
                         <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
@@ -281,8 +281,8 @@
                                         <span id="chat-speech-current" class="mode-badge off sr-only" aria-live="polite">&#8230;</span>
                                     </button>
                                     <div id="chat-speech-options" class="chatbox-tile-options hidden" role="listbox" aria-labelledby="chat-speech-label">
-                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="close" title="Close-range talk the nearby group can hear (%% at the start of a line)" disabled><svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><circle cx="18.6" cy="13.4" r="0.9" fill="currentColor" stroke="none"/></svg>Close</button>
                                         <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="whisper" title="Only the NPC you talk to hears it (% at the start of a line)" disabled><svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><path d="M18.3 10.6c.9 1.1.9 2.5 0 3.6"/></svg>Whisper</button>
+                                        <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="close" title="Close-range talk the nearby group can hear (%% at the start of a line)" disabled><svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><circle cx="18.6" cy="13.4" r="0.9" fill="currentColor" stroke="none"/></svg>Close</button>
                                         <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="normal" title="Your normal speaking voice" disabled><svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><path d="M18.3 10.6c.9 1.1.9 2.5 0 3.6"/><path d="M20.1 8.9c1.8 2.1 1.8 4.9 0 7"/></svg>Standard</button>
                                         <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-speech="shout" title="Everyone nearby hears it (!! at the start of a line)" disabled><svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><path d="M18.3 10.6c.9 1.1.9 2.5 0 3.6"/><path d="M20.1 8.9c1.8 2.1 1.8 4.9 0 7"/><path d="M21.9 7.1c2.6 3.2 2.6 7.4 0 10.6"/></svg>Shout</button>
                                     </div>
@@ -356,6 +356,22 @@
                                 </div>
                             </div>
                         </div>
+                        <!-- Special commands: hovering or focusing the ? lists every line shortcut. -->
+                        <div class="chat-shortcut-wrap">
+                        <span class="chatbox-mode-help chat-shortcut-help" tabindex="0" aria-label="Special commands" aria-describedby="chat-shortcut-list">?</span>
+                        <div id="chat-shortcut-list" class="chatbox-mode-shortcuts chat-shortcut-list" role="tooltip">
+                            <strong>Start a line with</strong>
+                            <ul>
+                                <li><kbd>%</kbd> whisper, <kbd>%%</kbd> talk close, <kbd>!!</kbd> shout</li>
+                                <li><kbd>@</kbd> talk to your narrator</li>
+                                <li><kbd>?</kbd> ask the assistant</li>
+                                <li><kbd>&gt;</kbd> give the NPCs a Director instruction</li>
+                                <li><kbd>#</kbd> Cheat Mode, <kbd>**</kbd> Auto Chat</li>
+                                <li><kbd>((text))</kbd> scene note</li>
+                                <li><kbd>(text)</kbd> scene note, then the NPC reacts</li>
+                            </ul>
+                        </div>
+                        </div>
                     </div>
                     <div class="chat-input-row">
                         <div class="chat-input-wrap">
@@ -371,22 +387,7 @@
                             <!-- Shown while Direct is armed: Enter then gives a Director instruction. -->
                             <span id="chat-director-chip" class="chat-director-chip" hidden>Director</span>
                         </div>
-                        <div class="chat-send-col">
-                            <span class="chatbox-mode-help chat-shortcut-help" tabindex="0" aria-label="Special commands" aria-describedby="chat-shortcut-list">?</span>
-                            <div id="chat-shortcut-list" class="chatbox-mode-shortcuts chat-shortcut-list" role="tooltip">
-                                <strong>Start a line with</strong>
-                                <ul>
-                                    <li><kbd>%</kbd> whisper, <kbd>%%</kbd> talk close, <kbd>!!</kbd> shout</li>
-                                    <li><kbd>@</kbd> talk to your narrator</li>
-                                    <li><kbd>?</kbd> ask the assistant</li>
-                                    <li><kbd>&gt;</kbd> give the NPCs a Director instruction</li>
-                                    <li><kbd>#</kbd> Cheat Mode, <kbd>**</kbd> Auto Chat</li>
-                                    <li><kbd>((text))</kbd> scene note</li>
-                                    <li><kbd>(text)</kbd> scene note, then the NPC reacts</li>
-                                </ul>
-                            </div>
-                            <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
-                        </div>
+                        <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                     </div>
                     <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
                         <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
@@ -455,15 +456,15 @@
                                 <div class="chatbox-control-value">
                                     <div class="chatbox-tile-selector">
                                         <button id="chat-model-toggle" class="chatbox-tile-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chat-model-options" aria-labelledby="chat-model-label chat-model-current" title="Switch the LLM model used for conversation (a server-wide setting)" disabled>
-                                            <span id="chat-model-current" class="mode-badge off" aria-live="polite">&#8230;</span>
+                                            <span class="chat-chip-icon" aria-hidden="true"></span><span id="chat-model-current" class="mode-badge off" aria-live="polite">&#8230;</span>
                                             <span class="chatbox-tile-trigger-arrow" aria-hidden="true"></span>
                                         </button>
                                         <div id="chat-model-options" class="chatbox-tile-options chat-model-options hidden" role="listbox" aria-labelledby="chat-model-label">
-                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="standard" disabled>Standard</button>
-                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="fast" disabled>Fast</button>
-                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="powerful" disabled>Powerful</button>
-                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="experimental" disabled>Experimental</button>
-                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="rotate" disabled>Rotate</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="standard" disabled><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/></svg>Standard</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="fast" disabled><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Fast</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="powerful" disabled><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 7v5c0 4.6 3.4 8.2 8 9 4.6-.8 8-4.4 8-9V7z"/><path d="M8.5 12.5 11 15l4.5-5"/></svg>Powerful</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="experimental" disabled><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3h6M10 3v6L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9V3"/><path d="M7.5 15h9"/></svg>Experimental</button>
+                                            <button class="chatbox-option-tile" type="button" role="option" aria-selected="false" data-model="rotate" title="The server picks a model for each exchange" disabled><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="8" r="1.2" fill="currentColor" stroke="none"/><circle cx="8" cy="16" r="1.2" fill="currentColor" stroke="none"/></svg>Random</button>
                                         </div>
                                     </div>
                                 </div>

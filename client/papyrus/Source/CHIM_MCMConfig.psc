@@ -290,7 +290,6 @@ function ShowControls()
 	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.")
 	AddKey("Chat", "Chat.ToggleKey", "Opens the CHIM chat window.")
 	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
-	AddKey("Utilities", "Utilities.ToggleKey", "Opens the Utilities window, such as Export game voices.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
 	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.")
@@ -449,32 +448,30 @@ string function KeyOwner(int a_keyCode, string a_except)
 	if a_keyCode <= 0
 		return ""
 	endif
-	string[] settings = new string[11]
-	string[] labels = new string[11]
+	string[] settings = new string[10]
+	string[] labels = new string[10]
 	settings[0] = "Menu.ToggleKey"
 	labels[0] = "CHIM Menu"
 	settings[1] = "Chat.ToggleKey"
 	labels[1] = "Chat"
 	settings[2] = "Chat.ContextKey"
 	labels[2] = "Context Window"
-	settings[3] = "Utilities.ToggleKey"
-	labels[3] = "Utilities"
-	settings[4] = "Voice.PushToTalkKey"
-	labels[4] = "Push-to-Talk"
-	settings[5] = "Voice.OpenMicKey"
-	labels[5] = "Open Mic"
-	settings[6] = "Soulgaze.Key"
-	labels[6] = "Soulgaze"
-	settings[7] = "Npcs.ActivateKey"
-	labels[7] = "Activate NPC"
-	settings[8] = "Npcs.ResetKey"
-	labels[8] = "Release CHIM Orders"
-	settings[9] = "Interact.Key"
-	labels[9] = "Interact"
-	settings[10] = "Npcs.EditKey"
-	labels[10] = "Edit NPC"
+	settings[3] = "Voice.PushToTalkKey"
+	labels[3] = "Push-to-Talk"
+	settings[4] = "Voice.OpenMicKey"
+	labels[4] = "Open Mic"
+	settings[5] = "Soulgaze.Key"
+	labels[5] = "Soulgaze"
+	settings[6] = "Npcs.ActivateKey"
+	labels[6] = "Activate NPC"
+	settings[7] = "Npcs.ResetKey"
+	labels[7] = "Release CHIM Orders"
+	settings[8] = "Interact.Key"
+	labels[8] = "Interact"
+	settings[9] = "Npcs.EditKey"
+	labels[9] = "Edit NPC"
 	int i = 0
-	while i < 11
+	while i < 10
 		if settings[i] != a_except && (CHIM_Functions.getConfigNumber(settings[i]) as int) == a_keyCode
 			return "CHIM " + labels[i]
 		endif
