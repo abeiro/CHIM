@@ -54,6 +54,10 @@
 
 namespace chim {
     namespace {
+        // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
+        // ChatView::MAX_MODEL_MODES. Game thread only.
+        nlohmann::json modelModes = nlohmann::json::array();
+
         // Event threads retire a world selection without touching its game-thread-owned snapshot.
         struct ObjectOpeningLifetime {
             std::atomic<std::uint64_t> generation{1};

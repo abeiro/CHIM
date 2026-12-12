@@ -343,8 +343,6 @@ namespace chim {
         static inline bool                modelStored = false;
         static inline bool                modelKnown = false;
         static inline bool                modelWriting = false;
-        // The chat modes the server last listed, [{key, name, icon, color}], at most MAX_MODEL_MODES.
-        static inline nlohmann::json      modelModes = nlohmann::json::array();
         static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.
