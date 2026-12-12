@@ -476,6 +476,7 @@ window.ChimSettings = (() => {
         'speech.filler_filter':['global-connectors','Speech input'],
         'tts.npc_connector_id':['global-connectors','NPC voice & pronunciation'],
         'tts.pronunciation.rules':['global-connectors','Voice'],
+        'tts.filler_voices':['global-connectors','Voice'],
         'tts.pronunciation.defaults':['global-connectors','Voice'],
         // Read only while Active chat mode is Rotate; a scoped switch, so profiles get it too. Shown beside the chat modes.
         'dialogue.connector.rotate':['global-connectors','Chat models'],
@@ -1208,6 +1209,7 @@ window.ChimSettings = (() => {
         'player.respeech_stage_directions': 'Stage directions in generated speech',
         'stt.connector_id': 'STT connector',
         'tts.pronunciation.rules': 'Pronunciation rules',
+        'tts.filler_voices': 'Enable Filler Voices',
         'tts.pronunciation.defaults': 'Skyrim pronunciations',
         'tts.npc_connector_id': 'Global NPC voice connector',
         'speech.target_connector_id': 'STT Targeting connector (JEV)',

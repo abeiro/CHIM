@@ -105,9 +105,19 @@
 {% if o.element == 'div' %}</div>{% else %}</nav>{% endif %}
 {% elseif o.style == 'studio' %}
 <nav class="tab-nav" aria-label="{{ o.label|e }}" data-studio-tabs>
-{% for item in items %}
-{% set on = item.key == current %}
-    <a class="tab-btn button{{ on ? ' active' : '' }}" href="{{ o.base|e }}{{ item.href|e }}" data-studio-tab="{{ item.key|e }}"{% if on %} aria-current="page"{% endif %} title="{{ item.title|e }}"><span class="tab-label">{{ item.label }}</span><span class="tab-status {{ item.status_class|e }}"{% if item.provider|default(false) %} data-provider-status="{{ item.key|e }}"{% endif %}>{{ item.status }}</span></a>
+{% for label, tabs in {
+    'Connectors': items|filter(item => item.provider|default(false)),
+    'Configuration': items|filter(item => not item.provider|default(false))
+} %}
+    <div class="studio-tab-group" role="group" aria-label="{{ label }}">
+        <span class="studio-group-label" aria-hidden="true">{{ label }}</span>
+        <div class="studio-tab-list">
+            {% for item in tabs %}
+            {% set on = item.key == current %}
+                <a class="tab-btn button{{ on ? ' active' : '' }}" href="{{ o.base|e }}{{ item.href|e }}" data-studio-tab="{{ item.key|e }}"{% if on %} aria-current="page"{% endif %} title="{{ item.title|e }}"><span class="tab-label">{{ item.label }}</span><span class="tab-status {{ item.status_class|e }}"{% if item.provider|default(false) %} data-provider-status="{{ item.key|e }}"{% endif %}>{{ item.status }}</span></a>
+            {% endfor %}
+        </div>
+    </div>
 {% endfor %}
 </nav>
 {% endif %}

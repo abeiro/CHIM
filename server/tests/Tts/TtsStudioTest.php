@@ -179,6 +179,7 @@ final class TtsStudioTest extends TestCase
         $connectors = [
             new TestTtsConnector(['id' => 9, 'label' => 'Local audio.cpp', 'metadata' => ['api_key' => 'secret']]),
             new TestTtsConnector(['id' => 7, 'driver' => ' Inworld ', 'label' => 'Inworld', 'url' => 'https://user:secret@api.example', 'apiBadgeId' => 3]),
+            new TestTtsConnector(['id' => 1, 'driver' => 'retired']),
         ];
 
         $overview = $this->studio()->overview($connectors);
@@ -188,8 +189,8 @@ final class TtsStudioTest extends TestCase
             ['voice_id' => 'malenord', 'sha256' => hash('sha256', self::wav()), 'bytes' => strlen(self::wav()), 'source_path' => 'Sound\\Voice\\Skyrim.esm\\MaleNord\\a.fuz'],
         ], $overview['samples']);
         $this->assertSame([
-            ['id' => 7, 'label' => 'Inworld', 'driver' => 'inworld'],
             ['id' => 9, 'label' => 'Local audio.cpp', 'driver' => 'pockettts'],
+            ['id' => 7, 'label' => 'Inworld', 'driver' => 'inworld'],
         ], $overview['connectors']);
         $this->assertSame([], $this->spoken);
     }

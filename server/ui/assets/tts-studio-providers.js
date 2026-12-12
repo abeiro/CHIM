@@ -2,8 +2,8 @@
  * Provider tabs and Fallback Voices of Voice Management (tts-studio-providers.twig), after HerikaServer
  * origin/aiagent ui/xtts_clone.php.
  *
- * Tabs: Voice Samples (tts-studio.js), XTTS, Chatterbox, PocketTTS, Higgs TTS 3, OmniVoice, Cartesia, Inworld, the
- * preset-voice providers Piper and Kokoro (test only), and Fallback Voices switch in place (?tab=… in the address, Back and Forward work); Pronunciations is its own page.
+ * Tabs: Voice Samples (tts-studio.js), PocketTTS, Chatterbox, XTTS, Higgs TTS 3, OmniVoice, Cartesia, Inworld,
+ * and Fallback Voices switch in place (?tab=… in the address, Back and Forward work); Pronunciations is its own page.
  *
  * Traffic: opening the page or a tab reads only this server (the sample list and the saved connectors, and the
  * fallback matrix when that tab opens). Nothing reaches a provider until Check Status, Load Libraries, Refresh,
@@ -42,21 +42,17 @@
     const OPS = (list) => Object.fromEntries(['list_speakers', 'sync', 'resync', 'unsync', 'delete', 'clear_cache', 'libraries', 'test'].map((op) => [op, list.includes(op)]));
     const LOCAL = OPS(['list_speakers', 'sync', 'resync', 'delete', 'test']);
     const CATALOG = {
-        xtts: { label: 'XTTS', driver: 'xtts-fastapi', family: 'local', modes: { standard: LOCAL } },
-        chatterbox: { label: 'Chatterbox', driver: 'chatterbox', family: 'local', modes: { standard: LOCAL } },
         pockettts: { label: 'PocketTTS', driver: 'pockettts', family: 'local', modes: { standard: LOCAL, audio_cpp: OPS(['list_speakers', 'test']) } },
-        // Not in StudioCatalog yet (studio-higgs-contract.md): samples are sent by reference with each request.
+        chatterbox: { label: 'Chatterbox', driver: 'chatterbox', family: 'local', modes: { standard: LOCAL } },
+        xtts: { label: 'XTTS', driver: 'xtts-fastapi', family: 'local', modes: { standard: LOCAL } },
         higgs: { label: 'Higgs TTS 3', driver: 'higgs', family: 'reference', modes: { reference: OPS(['list_speakers', 'test']) }, pending: true },
         omnivoice: { label: 'OmniVoice', driver: 'omnivoice', family: 'local', modes: { standard: { ...LOCAL, libraries: true } } },
         cartesia: { label: 'Cartesia', driver: 'cartesia', family: 'cloud', modes: { account: OPS(['list_speakers', 'sync', 'resync', 'unsync', 'delete', 'clear_cache', 'test']) } },
         inworld: { label: 'Inworld', driver: 'inworld', family: 'cloud', modes: { account: OPS(['list_speakers', 'sync', 'resync', 'unsync', 'delete', 'clear_cache', 'test']) } },
-        // Preset voices only: nothing is listed, uploaded or cloned; a test speaks the sample's name through the voice map.
-        piper: { label: 'Piper', driver: 'piper-tts', family: 'preset', modes: { preset: OPS(['list_speakers', 'test']) } },
-        kokoro: { label: 'Kokoro', driver: 'kokoro', family: 'preset', modes: { preset: OPS(['list_speakers', 'test']) } },
     };
     const PROVIDER_KEYS = Object.keys(CATALOG);
     const PANEL_OF = (tab) => (tab === 'samples' ? 'samples' : tab === 'fallbacks' ? 'fallbacks' : PROVIDER_KEYS.includes(tab) ? 'provider' : null);
-    const MODE_LABEL = { standard: 'standard API', audio_cpp: 'audio.cpp', account: 'account', reference: 'reference audio', preset: 'preset voices' };
+    const MODE_LABEL = { standard: 'standard API', audio_cpp: 'audio.cpp', account: 'account', reference: 'reference audio' };
     const OP_LABEL = {
         list_speakers: 'List server voices', sync: 'Sync a local sample', resync: 'Resync (upload again)', unsync: 'Forget cached voice ID',
         delete: 'Remove provider copy', clear_cache: 'Clear voice-ID cache', libraries: 'Language libraries', test: 'Test a voice',
@@ -374,13 +370,6 @@
             test: 'Speaks the test sentence with the chosen Higgs connector and the voice\'s local sample, or the host\'s named voice. Saved pronunciations are not applied.',
             cost: 'A test is a request to your Higgs TTS 3 service.',
         },
-        preset: (label) => ({
-            intro: `${label} speaks only its own installed voices, so nothing is uploaded, resynced or deleted. A test speaks the local sample's name the way the game would, through the connector's voice map.`,
-            cache: `The local samples whose names can be tested on ${label}. ${label} does not list its voices here.`,
-            batch: `${label} has no provider copy to fill in.`,
-            test: `Speaks the test sentence with the chosen connector and the voice name. A name that is not a ${label} voice or mapped to one fails. Saved pronunciations are not applied.`,
-            cost: `A test is a request to your own ${label} server.`,
-        }),
         cloud: (label) => ({
             intro: `Sync clones a local sample as a ${label} voice and caches its voice ID on this server, or links an account voice that already has the name. Forget drops only the cached ID. Delete removes a cloud voice only when this server created it. The local sample always stays.`,
             cache: `Each local sample, and whether ${label} has a voice for it. Voices in the ${label} account without a local sample are listed too.`,
@@ -393,7 +382,6 @@
         const base = CATALOG[state.key];
         if (state.key === 'higgs') return TEXT.higgs;
         if (base.family === 'cloud') return TEXT.cloud(base.label);
-        if (base.family === 'preset') return TEXT.preset(base.label);
         const local = TEXT.local(base.label);
         return modeOf(state) === 'audio_cpp' ? { ...local, ...TEXT.audio_cpp, test: 'Speaks the test sentence with the chosen connector and the local sample. Saved pronunciations are not applied.' } : local;
     };
@@ -464,7 +452,7 @@
         if (state.status && !state.status.error && state.status.message) parts.push(state.status.message);
         if (state.status?.error) parts.push(state.status.error);
         if (state.key === 'pockettts') parts.push(mode ? `Protocol: ${MODE_LABEL[mode]}${state.status || state.report ? '' : ' (from the saved connector; Check Status confirms it)'}.` : 'Protocol not known yet: Check Status or Refresh detects audio.cpp or the standard API.');
-        if (['cloud', 'preset'].includes(CATALOG[state.key].family) && state.status && !state.status.error) parts.push(`${CATALOG[state.key].label} is not contacted by Check Status; only the saved connector is read.`);
+        if (CATALOG[state.key].family === 'cloud' && state.status && !state.status.error) parts.push(`${CATALOG[state.key].label} is not contacted by Check Status; only the saved connector is read.`);
         if (!state.status && !state.statusBusy && title && !parts.length) parts.push('Not checked. Check Status asks the service whether it answers.');
         p.statusText.textContent = parts.join(' ');
         p.statusCheck.disabled = !chosenConnector(state) || state.statusBusy || info(state.key).pending;
@@ -524,8 +512,6 @@
             let mark;
             if (byReference) {
                 mark = row.local ? ['✓', 'cloned', 'Local sample, spoken by reference'] : ['✓', 'cloned', `Named voice on the ${label} host`];
-            } else if (modeOf(state) === 'preset') {
-                mark = ['?', 'unknown', `Spoken by name; ${label} uses its own voices`];
             } else if (!remoteKnown) {
                 mark = ['?', 'unknown', `Not known whether ${label} has a copy: press Refresh`];
             } else if (!state.report.remoteSupported) {
@@ -599,8 +585,7 @@
 
     const renderBatch = (state) => {
         const label = CATALOG[state.key].label;
-        // Preset providers, like by-reference ones, have no provider copy to fill in.
-        const byReference = state.key === 'higgs' || ['audio_cpp', 'preset'].includes(modeOf(state));
+        const byReference = state.key === 'higgs' || modeOf(state) === 'audio_cpp';
         const cloud = CATALOG[state.key].family === 'cloud';
         p.batchTitle.textContent = cloud ? 'Batch Generate Missing Voices' : state.key === 'omnivoice' ? 'Batch Import Missing Voices' : 'Batch Process Missing Voices';
         p.batchIntro.textContent = textFor(state).batch;
@@ -653,7 +638,7 @@
         renderLibrary(state);
         renderStatus(state);
         renderOps(state);
-        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : CATALOG[state.key].family === 'preset' ? 'Refresh Local Samples' : `Refresh ${label} Server Voices`;
+        p.refresh.textContent = state.reportBusy ? 'Refreshing…' : state.key === 'higgs' ? 'Refresh Higgs Voices' : CATALOG[state.key].family === 'cloud' ? `Refresh ${label} Voices` : `Refresh ${label} Server Voices`;
         p.refresh.disabled = !chosenConnector(state) || state.reportBusy || state.batch.running || info(state.key).pending || !supports(state, 'list_speakers') && modeOf(state) !== null;
         p.clearCache.hidden = !(CATALOG[state.key].family === 'cloud');
         p.clearCache.disabled = !chosenConnector(state) || state.busyVoice !== null || state.batch.running || info(state.key).pending || !supports(state, 'clear_cache');

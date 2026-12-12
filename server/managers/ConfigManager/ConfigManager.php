@@ -512,6 +512,7 @@ final class ConfigManager
     ];
     // Transcript checks for every speech input (push-to-talk and open mic).
     public const SPEECH_ECHO_GUARD = 'speech.echo_guard';
+    public const TTS_FILLER_VOICES = 'tts.filler_voices';
     public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
     public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
     public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
@@ -1964,6 +1965,10 @@ final class ConfigManager
         self::SPEECH_FILLER_FILTER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Drop the filler text some speech models invent for short, near-silent recordings, such as "Thank you."',
+        ],
+        self::TTS_FILLER_VOICES => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'NPCs may hesitate briefly while a reply is pending. Manage lines in TTS Studio under Filler Voices. Enabled clips are generated in the background for each voice. Paid voice providers may charge for them.',
         ],
         self::TTS_PRONUNCIATION_RULES => [
             'type' => 'pronunciation', 'default' => [], 'scopes' => self::GLOBAL_ONLY,

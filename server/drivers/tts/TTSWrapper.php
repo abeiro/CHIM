@@ -15,12 +15,9 @@ use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
 use Chim\Drivers\Tts\Drivers\CartesiaDriver;
 use Chim\Drivers\Tts\Drivers\ChatterboxDriver;
-use Chim\Drivers\Tts\Drivers\ElevenLabsDriver;
 use Chim\Drivers\Tts\Drivers\HiggsTtsDriver;
 use Chim\Drivers\Tts\Drivers\InworldDriver;
-use Chim\Drivers\Tts\Drivers\KokoroDriver;
 use Chim\Drivers\Tts\Drivers\OmniVoiceDriver;
-use Chim\Drivers\Tts\Drivers\PiperTtsDriver;
 use Chim\Drivers\Tts\Drivers\PocketTtsDriver;
 use Chim\Drivers\Tts\Drivers\XttsFastApiDriver;
 use Chim\Drivers\Tts\Exception\TTSConfigurationException;
@@ -67,15 +64,12 @@ final class TTSWrapper
     // and the URL used when the connector has none (null means a URL is required).
     private const DRIVERS = [
         'pockettts' => ['class' => PocketTtsDriver::class, 'default_url' => null],
-        'higgs' => ['class' => HiggsTtsDriver::class, 'default_url' => HiggsTtsDriver::DEFAULT_URL],
-        'inworld' => ['class' => InworldDriver::class, 'default_url' => InworldDriver::DEFAULT_URL],
         'chatterbox' => ['class' => ChatterboxDriver::class, 'default_url' => null],
         'xtts-fastapi' => ['class' => XttsFastApiDriver::class, 'default_url' => null],
+        'higgs' => ['class' => HiggsTtsDriver::class, 'default_url' => HiggsTtsDriver::DEFAULT_URL],
         'omnivoice' => ['class' => OmniVoiceDriver::class, 'default_url' => null],
         'cartesia' => ['class' => CartesiaDriver::class, 'default_url' => CartesiaDriver::DEFAULT_URL],
-        'elevenlabs' => ['class' => ElevenLabsDriver::class, 'default_url' => ElevenLabsDriver::DEFAULT_URL],
-        'piper-tts' => ['class' => PiperTtsDriver::class, 'default_url' => PiperTtsDriver::DEFAULT_URL],
-        'kokoro' => ['class' => KokoroDriver::class, 'default_url' => null],
+        'inworld' => ['class' => InworldDriver::class, 'default_url' => InworldDriver::DEFAULT_URL],
     ];
 
     /**

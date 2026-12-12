@@ -48,26 +48,21 @@
     window.addEventListener('pagehide',(event) => { if (!event.persisted) disposed = true; });
 
     // Donor display names, provider titles and the Recommended/Others grouping, limited to chim's drivers.
-    const names = {pockettts:'PocketTTS',chatterbox:'Chatterbox','xtts-fastapi':'XTTS',omnivoice:'OmniVoice',inworld:'Inworld',
-        cartesia:'Cartesia',elevenlabs:'ElevenLabs',higgs:'Higgs TTS 3',deepgram:'Deepgram',mimic3:'Mimic3',
-        '11labs':'ElevenLabs',openai:'OpenAI',kokoro:'Kokoro','piper-tts':'Piper TTS'};
-    const titles = {pockettts:'POCKETTTS',chatterbox:'CHATTERBOX','xtts-fastapi':'XTTSFASTAPI',omnivoice:'OMNIVOICE',
-        inworld:'INWORLD',cartesia:'CARTESIA',elevenlabs:'ELEVENLABS'}; // donor ELEVEN_LABS; the heading font has no underscore glyph
-    const recommended = ['pockettts','chatterbox','xtts-fastapi','inworld','cartesia','omnivoice','higgs'];
+    const names = {pockettts:'PocketTTS',chatterbox:'Chatterbox','xtts-fastapi':'XTTS',higgs:'Higgs TTS 3',omnivoice:'OmniVoice',cartesia:'Cartesia',inworld:'Inworld'};
+    const titles = {pockettts:'POCKETTTS',chatterbox:'CHATTERBOX','xtts-fastapi':'XTTSFASTAPI',higgs:'HIGGS',omnivoice:'OMNIVOICE',cartesia:'CARTESIA',inworld:'INWORLD'};
+    const recommended = Object.keys(names);
     const displayName = (driver) => names[driver] || driver;
     const providerTitle = (driver) => titles[driver] || displayName(driver).toUpperCase();
     // Local services take the DwemerDistro port as a starting URL (donor getDefaultUrlForDriver); cloud services
     // leave the URL empty and the server uses its own default (TTSWrapper default_url), shown as the placeholder.
-    const localUrls = {pockettts:'http://127.0.0.1:8086',chatterbox:'http://127.0.0.1:8020','xtts-fastapi':'http://127.0.0.1:8020',omnivoice:'http://127.0.0.1:8021',higgs:'http://127.0.0.1:8025',
-        'piper-tts':'http://127.0.0.1:5000',kokoro:'http://127.0.0.1:8880'};
-    const cloudUrls = {inworld:'https://api.inworld.ai',cartesia:'https://api.cartesia.ai',elevenlabs:'https://api.elevenlabs.io'};
+    const localUrls = {pockettts:'http://127.0.0.1:8086',chatterbox:'http://127.0.0.1:8020','xtts-fastapi':'http://127.0.0.1:8020',omnivoice:'http://127.0.0.1:8021',higgs:'http://127.0.0.1:8025'};
+    const cloudUrls = {inworld:'https://api.inworld.ai',cartesia:'https://api.cartesia.ai'};
     const keyDrivers = Object.keys(cloudUrls);
     const voiceHelp = {pockettts:'The NPC voice names a voice sample; without one the service default voice is used.',
         chatterbox:'The NPC voice names a voice already uploaded to the Chatterbox server.','xtts-fastapi':'The NPC voice names a speaker prepared on the XTTS host.',
         omnivoice:'The NPC voice names a folder in the active OmniVoice language library, case included.',
         higgs:'Use a sample from Studio or a voice available on the Higgs host.',
-        inworld:'The NPC voice is an Inworld voice ID.',cartesia:'The NPC voice is a Cartesia voice ID.',elevenlabs:'The NPC voice is an ElevenLabs voice ID.',
-        'piper-tts':'The NPC voice names a voice the Piper server knows.',kokoro:'The NPC voice is a Kokoro voice such as af_sky (or a blend such as am_fenrir+am_onyx), or a Skyrim voice type the built-in map knows.'};
+        inworld:'The NPC voice is an Inworld voice ID.',cartesia:'The NPC voice is a Cartesia voice ID.'};
 
     // Metadata keys each chim driver reads. blank = the driver default, shown as the placeholder.
     // Kept out of the form (not shown as fields or under Other stored values): voice sample folders, the audio cache
@@ -100,25 +95,6 @@
         cartesia:[
             {name:'language',type:'select',values:cartesiaLanguages,placeholder:'en',help:'Base codes only; regional codes such as en-US are refused.'},
             {name:'speed',type:'number',min:0.6,max:1.5,step:0.05,help:'Sent only when set. 0.6 to 1.5.'},
-            voiceMap],
-        elevenlabs:[
-            {name:'model_id',type:'string',placeholder:'eleven_multilingual_v2',pattern:/^eleven_[a-z0-9_]{1,56}$/,help:'eleven_ plus lowercase letters, digits or _.'},
-            {name:'stability',type:'number',min:0,max:1,step:0.01,help:'Blank uses the voice\'s own setting.'},
-            {name:'similarity_boost',type:'number',min:0,max:1,step:0.01,help:'Blank uses the voice\'s own setting.'},
-            {name:'style',type:'number',min:0,max:1,step:0.01,help:'Blank uses the voice\'s own setting.'},
-            {name:'use_speaker_boost',type:'bool',help:'Not sent to eleven_v3.'},
-            {name:'speed',type:'number',min:0.7,max:1.2,step:0.01,help:'0.7 to 1.2. Not sent to eleven_v3.'},
-            voiceMap],
-        'piper-tts':[
-            {name:'length_scale',type:'number',min:0.2,max:4,step:0.05,placeholder:'1.0',help:'Speaking time scale; higher is slower. 0.2 to 4.'},
-            {name:'noise_scale',type:'number',min:0,max:1,step:0.01,help:'Sent only when 0.1 or more. Up to 1.'},
-            {name:'noise_w_scale',type:'number',min:0,max:1,step:0.01,help:'Sent only when 0.1 or more. Up to 1.'},
-            {name:'speaker',type:'string',help:'Speaker name of a multi-speaker voice. Sent only when set.'},
-            {name:'speaker_id',type:'number',min:0,step:1,help:'Speaker number of a multi-speaker voice. Sent only when above 0.'},
-            voiceMap],
-        kokoro:[
-            {name:'model',type:'string',placeholder:'kokoro'},
-            {name:'speed',type:'number',min:0.5,max:2,step:0.05,placeholder:'1.0'},
             voiceMap],
     };
     // Donor "NPC Fallbacks" (shared connector metadata keys), shown as the connector's default voices. The section help

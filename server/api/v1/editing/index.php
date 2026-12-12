@@ -1468,8 +1468,7 @@ function handleConfigEdit(string $method, array $key): void
             'llm_routing' => EntityEditor::createDefault()->llmRouting(),
             // The NPC defaults profile, edited at /profile/{id}/settings/{key}; null before its migration.
             'npc_defaults_profile_id' => $manager->npcDefaultsProfileId(),
-            // The Player ElevenLabs settings both player speech routes send; the Player page shows them only with this.
-            'player_provider_settings' => ConfigManager::playerProviderSettings(),
+            'player_provider_settings' => null,
         ]);
         return;
     }

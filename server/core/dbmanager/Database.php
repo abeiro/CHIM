@@ -87,6 +87,7 @@ use Chim\Core\DbManager\Dao\ServerDAO;
 use Chim\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
 use Chim\Core\DbManager\Dao\SttConnectorDAO;
 use Chim\Core\DbManager\Dao\TtsConnectorDAO;
+use Chim\Core\DbManager\Dao\TtsFillerDAO;
 use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Core\DbManager\Dao\NpcPerceptionDAO;
 use Chim\Core\DbManager\Dao\VisionDescriptionDAO;
@@ -185,6 +186,7 @@ final class Database
         SkyrimStatSnapshotDAO::class,
         SttConnectorDAO::class,
         TtsConnectorDAO::class,
+        TtsFillerDAO::class,
         SoulgazeImageDAO::class,
         NpcPerceptionDAO::class,
         VisionDescriptionDAO::class,

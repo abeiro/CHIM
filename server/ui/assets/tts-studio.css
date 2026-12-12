@@ -394,3 +394,29 @@
 .voice-management .tts-player audio { display: block; width: 100%; max-width: 700px; margin-top: 8px; }
 .voice-management .tts-player .button-group { margin-top: 8px; }
 .voice-management .tts-player > .tts-hint:first-child { margin-top: 0; }
+
+/* Filler Voices uses the same Studio controls for custom and built-in lines. */
+#tts-fillers .filler-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 0;
+    border-bottom: 1px solid #ffffff1f;
+}
+#tts-fillers .filler-row label, #filler-text {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 12rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#tts-fillers .filler-row label { cursor: pointer; flex-basis: 8rem; }
+#tts-fillers input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: #dbb578; }
+#tts-fillers label:has(input:not(:checked)) { color: #aaa; }
+#tts-fillers .action-button { margin: 0; }
+#tts-fillers [hidden] { display: none; }
+#tts-fillers #filler-shipped { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); column-gap: 24px; }
+#tts-fillers #filler-status { margin-block: 10px; }
+#tts-fillers #filler-text { padding: 8px; }

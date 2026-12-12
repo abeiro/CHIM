@@ -64,7 +64,7 @@ drop and recreate the database:
 the real `api/index.php` and `api/v1/dialogue/request.php`, each in its own PHP
 process, on a seeded PostgreSQL test schema. Every service the turn calls is a
 local fake (`Dialogue/Support/fake-world.php`, PHP's built-in server): the
-dialogue model's SSE stream, Jev decisions, the voice provider (Piper), MiniMe,
+dialogue model's SSE stream, Jev decisions, the voice provider (PocketTTS), MiniMe,
 notify-server and the game's `/rpc` reads. The fake logs each call with its
 timing, and marks each announced line delivered, as the game does when it
 fetches it. Its scenarios: a three-line reply, the player's own voice (slow,

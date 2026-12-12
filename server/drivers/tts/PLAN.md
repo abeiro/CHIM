@@ -243,7 +243,7 @@ JSON identity holding:
   non-secret header a driver lists in `listCacheIdentityHeaderNames()` (only
   Cartesia's `Cartesia-Version`; `Authorization` is never taken). Query values are
   kept only for the audio selectors a driver lists in
-  `listCacheIdentityQueryNames()` (only ElevenLabs' `output_format`). User
+  `listCacheIdentityQueryNames()`. User
   name, password, other query values and
   every other header, including credentials, are left out;
 - the request body as sent, with object keys sorted. Voice sample data is
@@ -686,120 +686,6 @@ must be one complete 16-bit PCM WAV file (format tag 1) at 24000 Hz, checked by
 placeholder (zero, or larger than the bytes received, as a streamed WAV may
 carry), fails the line and nothing is published or converted.
 
-### ElevenLabs
-
-`Drivers/ElevenLabsDriver.php` speaks through the ElevenLabs API with
-`POST /v1/text-to-speech/{voice_id}?output_format=pcm_24000` and, unless a
-request option names another, the model `eleven_multilingual_v2`.
-
-Setting up a connector:
-
-- `driver` is `elevenlabs`; `url` defaults to `https://api.elevenlabs.io`. A
-  URL already ending in `/v1/text-to-speech` is accepted. It must be `https`,
-  with no user name, password, query or fragment. There are no `configure()`
-  settings.
-- An API badge holding the ElevenLabs API key is required. The key is sent
-  only as the `xi-api-key` header; it never enters the URL, the body, the logs
-  or the cache key (only the badge ID does).
-- The NPC's voice field holds an ElevenLabs voice ID, sent percent-encoded
-  (`rawurlencode`) as one URL path segment, so `/`, `?` and `#` stay inside it.
-  IDs are opaque: up to 128 bytes of UTF-8, without control characters or
-  surrounding spaces, and not `.` or `..` (dot segments would move the path);
-  their form is not otherwise checked. There is no default voice: an empty
-  voice is refused. The driver never creates, clones, lists or activates
-  voices.
-- `imported_chim_voice_compat.voice_map` works as for Chatterbox (opt-in,
-  names without regard to case, refused when ambiguous or chained), mapping
-  game voice names to ElevenLabs voice IDs with the rule above.
-- The request language and the connector metadata `language` are never
-  sent, and the capabilities claim no language list: `eleven_multilingual_v2`
-  reads the language from the text. Only the request option below sends
-  `language_code`.
-- The request option `elevenlabs` may tune one request. It is a flat map of
-  only `model_id` (`eleven_` plus lowercase letters, digits or `_`), `speed`,
-  `stability`, `similarity_boost`, `style`, `use_speaker_boost`,
-  `v3_audio_tags` (bracketed tags such as `[whispers] [sad]`, up to 200 bytes)
-  and `language_code` (two letters); any other name or an unusable value fails
-  the request. Null or blank keeps the connector's setting; 0 and `false` are
-  sent. Its voice settings replace the connector's one by one, and its speed
-  comes before the request's. `language_code` is sent only to `eleven_v3`,
-  `eleven_flash_v2_5` and `eleven_turbo_v2_5`. On `eleven_v3`, `speed` and
-  `use_speaker_boost` are never sent, not even from the connector, and the tags
-  are put before the text with one space; other models never get the tags.
-  Without the option the body is exactly the connector's. Only the player's
-  lines set it today (`player.elevenlabs.*`, see the
-  [ConfigManager](../../managers/ConfigManager/README.md#player)); the option
-  changes the body, so it changes the cache key.
-- `voice_settings` come from the connector metadata, each only when set, so
-  otherwise the voice's own settings apply: `stability`, `similarity_boost` and
-  `style` (numbers from 0 to 1), `use_speaker_boost` (`true` or `false`) and
-  `speed`. The speed is the request's, else the metadata's, and is refused,
-  not clamped, outside 0.7 to 1.2. Bad metadata fails the connector.
-- When a voice is changed on the account under the same ID, set or change the
-  connector metadata `cache_revision`.
-
-Requests carry `text`, `model_id` and, when set, `voice_settings` and `language_code`. The
-voice ID is in the cache key through the path and `output_format` through the
-query value, so another voice or format never reuses audio. Redirects are not
-followed.
-
-The reply is raw mono 24 kHz signed 16-bit little-endian PCM with no header.
-The driver writes a 44-byte placeholder header, streams the PCM after it into
-the job's temporary file, and at the end writes the real mono 16-bit RIFF
-header. The transport is given the size limit less those 44 bytes, so the
-finished file stays within `maxResponseBytes`. The line fails and nothing is
-published when the reply is empty or an odd number of bytes; when its
-`Content-Type` is not empty, `application/octet-stream` or an audio type
-(audio types naming an encoding or container, such as `audio/mpeg` or
-`audio/wav`, are refused); when the PCM starts with a `RIFF`, `ID3`, `OggS` or
-`fLaC` signature; or when the finished file does not read back through
-`PcmWavValidator` as mono 16-bit PCM at 24000 Hz holding exactly the bytes
-received. Nothing is converted: MP3 is never renamed to WAV and no transcoder
-is run.
-
-### Piper TTS
-
-`Drivers/PiperTtsDriver.php` speaks through a local Piper TTS HTTP server
-(`POST /synthesize`).
-
-- `driver` is `piper-tts`; `url` defaults to `http://127.0.0.1:5000`. A URL
-  already ending in `/synthesize` is accepted. It must have no query or
-  fragment. No API key is sent and there are no `configure()` settings.
-- The NPC's voice field names a Piper voice model installed on the server,
-  such as `en_US-amy-low`, sent as `voice` (up to 128 bytes of UTF-8, without
-  control characters or surrounding spaces). There is no default voice.
-  `imported_chim_voice_compat.voice_map` works as for Chatterbox.
-- The body is `text`, `voice` and `length_scale` (metadata `length_scale`,
-  default 1.0, clamped to 0.2–4.0). `noise_scale` and `noise_w_scale` are
-  sent only when the metadata sets them, clamped to at most 1 (below 0.1
-  counts as unset, as in the old connector); `speaker` only when it is
-  non-blank text and `speaker_id` only when it is a whole number above zero.
-- The reply is checked and converted as for XTTS (`PcmWavValidator`, then
-  `Float32WavNormalizer` for 32-bit float); other sample formats are refused.
-
-### Kokoro
-
-`Drivers/KokoroDriver.php` speaks through Kokoro's OpenAI-compatible speech
-API (`POST /v1/audio/speech`).
-
-- `driver` is `kokoro`; `url` is required, such as `http://127.0.0.1:8880`.
-  A URL already ending in `/v1/audio/speech` is accepted. It must have no user
-  name, password, query or fragment. There are no `configure()` settings.
-- An API badge is optional. When the connector has a key it is sent only as
-  `Authorization: Bearer …`, for remote OpenAI-compatible hosts; it never
-  enters the body, the logs or the cache key.
-- The body is `model` (metadata `model`, default `kokoro`), `input`, `voice`,
-  `response_format: "wav"`, `speed` (metadata `speed`, default 1.0) and
-  `stream: false`, so the whole WAV comes back at once.
-- The voice is chosen in this order, names compared in lower case: the
-  connector's `imported_chim_voice_compat.voice_map` (values must be Kokoro
-  voices); a Kokoro voice or blend such as `af_sky`, `af_sky(2)` or
-  `am_fenrir+am_onyx`, sent as it is; the built-in Skyrim voice type map
-  ported from the old CHIM connector (for example `malenord` → `am_michael`).
-  Any other voice fails the line with a clear error; there is no silent
-  default.
-- The reply is checked and converted as for XTTS.
-
 ### Not ported: xVASynth
 
 The old xVASynth connector is not ported. xVASynth writes the audio to a file
@@ -889,7 +775,7 @@ race and gender, as in HerikaServer `origin/aiagent` `6b45d9f`,
   only when the NPC has linked actors and all of them give the same non-null
   one; it then goes through `select()` like dialogue's.
 - `speaksGameVoice()` is a driver operation. Chatterbox, XTTS, OmniVoice,
-  Cartesia and ElevenLabs: the name is a key of
+  Cartesia: the name is a key of
   `imported_chim_voice_compat.voice_map` (case ignored; an identity mapping
   such as `{"malenord": "malenord"}` counts, a name that is only another
   name's target does not). Inworld: the same with its own map. PocketTTS: the

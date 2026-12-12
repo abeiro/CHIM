@@ -1946,7 +1946,15 @@ namespace chim {
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
         // A plugin turn's owner hears every answer; a refusal is its to log, not the player's to read.
         std::function<void(const ApiResponse&, const std::string&)> turnAnswer = argPluginTurn ? argPluginTurn->answer : nullptr;
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer](const ApiResponse& argResponse) {
+        const auto fillerTicket = SpeakerManager::get().cancelFiller();
+        const auto submitted = Clock::now();
+        const auto socketEpoch = ServerSocket::get().connectionEpoch();
+        const bool allowFiller = directPlayerLine && !argPluginTurn && argActionChain.empty() && socketEpoch != 0;
+        if (allowFiller) {
+            body["filler_voices"] = true;
+        }
+        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer,
+                                  fillerTicket, submitted, socketEpoch, allowFiller](const ApiResponse& argResponse) {
             if (turnAnswer) {
                 turnAnswer(argResponse, chainId);
             }
@@ -1988,6 +1996,19 @@ namespace chim {
                     if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
                         if (const auto responder = ReferenceResolver::parseRid(rid->get<std::string>())) {
                             PlayerAttention::request(*responder, session.localEpoch);
+                            const auto clips = argResponse.body.find("filler_clips");
+                            if (allowFiller && clips != argResponse.body.end() && clips->is_array() && clips->size() <= 6) {
+                                std::vector<std::pair<std::string, std::string>> bank;
+                                for (const auto& clip : *clips) {
+                                    const auto file = clip.find("file");
+                                    const auto text = clip.find("text");
+                                    if (file != clip.end() && file->is_string() && text != clip.end() && text->is_string()) {
+                                        bank.emplace_back(file->get<std::string>(), text->get<std::string>());
+                                    }
+                                }
+                                SpeakerManager::get().offerFiller(fillerTicket, submitted, socketEpoch, session.localEpoch,
+                                    chainId, *responder, std::move(bank));
+                            }
                         }
                     }
                 }
@@ -2707,6 +2728,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelReplies() {
+        SpeakerManager::get().cancelFiller();
         VanillaQuestDialogue::get().invalidate("player_cancel");
         ConversationManners::releaseAttention("player_cancel");
         EndConversation::get().trackTurn({}, std::nullopt);
@@ -2768,6 +2790,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForMicrophone() {
+        SpeakerManager::get().cancelFiller();
         ConversationManners::releaseAttention("push_to_talk");
         EndConversation::get().trackTurn({}, std::nullopt);
         DialogueActions::get().noteDirectLine({}, "push_to_talk");
@@ -2814,6 +2837,7 @@ namespace chim {
     }
 
     void DialogueRequests::cancelRepliesForCombat() {
+        SpeakerManager::get().cancelFiller();
         // The speaker is told first, so the sentence being heard survives the cancellation that follows.
         // Combat barks and post-combat comments use their own server scopes and are not touched.
         SpeakerManager::get().dropWaitingLines();
