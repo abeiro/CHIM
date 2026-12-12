@@ -221,8 +221,13 @@ namespace chim {
         } else if (objectNpcReason.empty()) {
             objectNpcReason = "Aim at one item, then open the CHIM menu.";
         }
-        if (!found && objectNpcOpen) {
-            spdlog::info("object_npc_no_item reason={}", objectNpcReason);
+        if (!found) {
+            const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton());
+            const auto* aimedBase = aimed ? aimed->GetBaseObject() : nullptr;
+            spdlog::info("object_npc_no_item reason=\"{}\" power={} crosshair={:08X} base_type={}", objectNpcReason, objectNpcOpen,
+                aimed ? aimed->GetFormID() : 0, aimedBase ? static_cast<int>(aimedBase->GetFormType()) : -1);
+        } else {
+            spdlog::info("object_npc_item_found reference={:08X} power={}", objectNpcTarget ? objectNpcTarget->reference : 0, objectNpcOpen);
         }
         sendState();
         api(prisma)->Show(view);

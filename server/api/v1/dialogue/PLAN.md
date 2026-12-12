@@ -2146,6 +2146,26 @@ Use `Logger` with stable classifiers such as `DialogueApi`,
 Do not log the full player request, generated speech, credentials, or
 provider response when those values may contain sensitive content.
 
+### Stage timing per turn
+
+Every admitted player line and Rechat follow-up writes one `DialogueTiming` info line when its turn ends
+(`Chim\Lib\DialogueStageTiming`). It holds no text, only times:
+
+```text
+[DialogueTiming] ... turn {"request_id":"<server request id>","outcome":"completed","started_at":"...Z",
+  "line1_message_id":5,"stages_ms":{"received":0.5,"admitted":13.8,...,"end":1139.9},
+  "minime_ms":{"action":71.3,"embed":10.8}} [request_id=<game request id>]
+```
+
+Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
+absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
+(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
+`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts`, `line1_published`,
+`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
+memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
+`core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
+`core_message_queue.delivered_at` of `line1_message_id`.
+
 ## 15. Implementation Order
 
 1. Finalize the `DialogueRequest` entity columns, JSONB fields, indexes, and
