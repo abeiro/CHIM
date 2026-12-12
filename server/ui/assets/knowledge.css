@@ -274,14 +274,14 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .knowledge-page .oghma-dynamic-state.is-off { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 dialog.oghma-modal textarea.oghma-dynamic-json { font-family: Consolas, monospace; font-size: 13px; min-height: 320px; }
 
-/* Oghma view tabs (oghma-tabs.twig): one centered switch of two equal buttons, on the article page and the dynamic page. */
-.oghma-view-tabs { display: flex; justify-content: center; gap: 0; width: fit-content; max-width: 100%; margin: 8px auto 18px; padding: 4px;
+/* Keep the three Oghma links equally sized and let them wrap in narrow panels. */
+.oghma-view-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; box-sizing: border-box; width: 622px; max-width: 100%; margin: 8px auto 18px; padding: 4px;
     border: 1px solid #4a4a4a; border-radius: 8px; background: rgba(20, 20, 20, 0.6); }
-.oghma-view-tabs .tab-button { flex: 1 1 0; min-width: 190px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0;
-    padding: 8px 18px; border: 1px solid transparent; border-radius: 6px; font-size: 15px; font-weight: bold; line-height: 1.2; text-decoration: none; white-space: nowrap; }
+.oghma-view-tabs .tab-button { flex: 1 1 180px; min-width: 0; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0;
+    padding: 8px 18px; border: 1px solid transparent; border-radius: 6px; font-size: 15px; font-weight: bold; line-height: 1.2; text-decoration: none; white-space: normal; text-align: center; }
 .oghma-view-tabs .tab-button.active { border-color: rgb(242, 124, 17); }
 .oghma-view-tabs .tab-button:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
-@media (max-width: 600px) { .oghma-view-tabs { width: 100%; } .oghma-view-tabs .tab-button { min-width: 0; padding: 8px 6px; font-size: 14px; white-space: normal; } }
+@media (max-width: 600px) { .oghma-view-tabs .tab-button { flex-basis: 100%; padding: 9px 12px; } }
 
 /* Dynamic Oghma rule form (oghma-dynamic-rules.js): three numbered steps, one card per article, a plain-language summary. */
 dialog.oghma-modal .dyn-form { padding-bottom: 4px; }
