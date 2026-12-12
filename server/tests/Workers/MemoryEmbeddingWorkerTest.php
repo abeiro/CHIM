@@ -64,7 +64,6 @@ final class MemoryEmbeddingWorkerTest extends TestCase
         $this->assertSame(0, $worker->pendingUnits());
         $this->assertSame(['The player bought a sweetroll', "Lydia and the player fought a dragon\nTags: Lydia, dragon"], $miniMe->embedded);
         $this->assertSame(2, $this->database->count('core_memory', "embedding_384 IS NOT NULL AND embedding_model = 'minime-384'"));
-        $this->assertSame(0, $this->database->count('core_memory', 'embedding_768 IS NOT NULL'));
     }
 
     /**
@@ -88,7 +87,7 @@ final class MemoryEmbeddingWorkerTest extends TestCase
         );
         $kept = $this->database->addMemory(3000, 'A letter about a different model', [1]);
         $this->database->connection->executeStatement(
-            "UPDATE core_memory SET embedding_768 = CAST(('[' || repeat('0,', 767) || '0]') AS vector), embedding_model = 'minime-768' WHERE id = :id",
+            "UPDATE core_memory SET embedding_model = 'minime-768' WHERE id = :id",
             ['id' => $kept]
         );
 

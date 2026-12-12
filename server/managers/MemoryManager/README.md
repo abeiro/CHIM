@@ -183,14 +183,16 @@ The migration `Version20261104090000` adds to `core_memory`, needing the
 pgvector extension:
 
 - `search_fts`, a `tsvector` PostgreSQL generates from `text` and `tags`;
-- `embedding_384` and `embedding_768` (`vector`), with `embedding_model` and
-  `embedded_at`. The `memory-embedding` worker fills `embedding_384` for
-  `minime-384` only, from the memory's text followed by a `Tags:` line when
-  it has tags (`Memory::embeddingInput()`; migration `Version20261227090000`
-  makes the older text-only vectors of tagged memories again). `embedding_768` stays in place and is not searched or
-  rewritten; a 768-number model needs its own stable name and storage kept
-  apart from these vectors;
-- a GIN index on `search_fts` and HNSW indexes on both vectors.
+- `embedding_384` (`vector`), with `embedding_model` and `embedded_at`. The
+  `memory-embedding` worker fills `embedding_384` for `minime-384` only,
+  from the memory's text followed by a `Tags:` line when it has tags
+  (`Memory::embeddingInput()`; migration `Version20261227090000` makes the
+  older text-only vectors of tagged memories again);
+- a GIN index on `search_fts` and an HNSW index on `embedding_384`.
+
+The migration `Version20261228090000` drops the unused `embedding_768` column
+and its index. A memory that had only a 768-number vector is embedded again
+as `minime-384`.
 
 These columns are not mapped on the entity; only `MemoryDAO` reads and writes
 them.
@@ -213,7 +215,7 @@ MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
   `memory-sources` copies only entries with no row, so deleting it would
   make a worker write it again.
 - **Edit** changes text, tags, emotion, importance and type at the expected
-  `revision`. New text or tags clear `embedding_384`, `embedding_768`,
+  `revision`. New text or tags clear `embedding_384`,
   `embedding_model` and `embedded_at`, so the memory is embedded again;
   `search_fts` follows the text.
 - **Clear an NPC** forgets its private memories and takes it off shared ones

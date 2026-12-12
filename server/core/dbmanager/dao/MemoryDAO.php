@@ -1161,7 +1161,7 @@ final class MemoryDAO
     {
         self::assertSupportedEmbedding($dimensions, $model);
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            "SELECT id, text FROM core_memory WHERE status = 'active' AND embedding_384 IS NULL AND embedding_768 IS NULL "
+            "SELECT id, text FROM core_memory WHERE status = 'active' AND embedding_384 IS NULL "
             . "AND (embedding_model IS NULL OR embedding_model = :model) AND btrim(text) <> '' "
             . 'ORDER BY id DESC LIMIT :limit',
             ['model' => $model, 'limit' => $limit]
@@ -1178,7 +1178,7 @@ final class MemoryDAO
         self::assertSupportedEmbedding($dimensions, $model);
 
         return (int) self::getInstance()->connection()->fetchOne(
-            "SELECT COUNT(*) FROM core_memory WHERE status = 'active' AND embedding_384 IS NULL AND embedding_768 IS NULL "
+            "SELECT COUNT(*) FROM core_memory WHERE status = 'active' AND embedding_384 IS NULL "
             . "AND (embedding_model IS NULL OR embedding_model = :model) AND btrim(text) <> ''",
             ['model' => $model]
         );
@@ -1197,7 +1197,7 @@ final class MemoryDAO
 
         return self::getInstance()->connection()->executeStatement(
             "UPDATE core_memory SET {$column} = CAST(:vector AS vector), embedding_model = :model, embedded_at = NOW() "
-            . "WHERE id = :id AND {$column} IS NULL AND embedding_768 IS NULL AND (embedding_model IS NULL OR embedding_model = :model)",
+            . "WHERE id = :id AND {$column} IS NULL AND (embedding_model IS NULL OR embedding_model = :model)",
             ['vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $memoryId]
         ) > 0;
     }
@@ -1241,7 +1241,7 @@ final class MemoryDAO
 
         return self::getInstance()->connection()->executeStatement(
             "UPDATE core_memory SET {$column} = CAST(:vector AS vector), embedding_model = :model, embedded_at = NOW() "
-            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND tags = :tags AND {$column} IS NULL AND embedding_768 IS NULL "
+            . "WHERE id = :id AND playthrough_id = :playthrough AND text = :text AND tags = :tags AND {$column} IS NULL "
             . 'AND (embedding_model IS NULL OR embedding_model = :model)',
             [
                 'vector' => self::vectorLiteral($embedding), 'model' => $model, 'id' => $work['id'],
