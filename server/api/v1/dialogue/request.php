@@ -3734,7 +3734,15 @@ function processDialogue(
         $publish = $pendingPlayerSpeech;
         if ($publish !== null && $publish(!$wait)) {
             $pendingPlayerSpeech = null;
+            DialogueStageTiming::mark('player_speech');
         }
+    };
+    // Called while the turn waits on a side call before the model is asked, so a player line whose voice is ready
+    // goes out then rather than when the model is called. Never cancels, so it also serves as a cancel check.
+    $publishReadyPlayerSpeech = static function () use ($publishPlayerSpeech): bool {
+        $publishPlayerSpeech(false);
+
+        return false;
     };
     try {
         if ($playerSpeechId !== null) {
@@ -3749,7 +3757,8 @@ function processDialogue(
                 $deferredPlayerSpeech = $playerSpeechId;
             }
         }
-        DialogueStageTiming::mark('player_speech');
+        // Without a player line the stage passes here; a player line marks it once it is published.
+        DialogueStageTiming::mark('player_speech', $pendingPlayerSpeech === null && $deferredPlayerSpeech === null);
 
         $relationship = RelationshipDialogue::accept(
             $playthroughId, $input['session_id'] ?? null, $relationshipEcho
@@ -3813,7 +3822,7 @@ function processDialogue(
         }
         $intent = $playerText === null
             ? new DialogueIntent(memoryTrigger: false, actionTrigger: false)
-            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText));
+            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $publishReadyPlayerSpeech));
         DialogueStageTiming::mark('minime');
         DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
         if ($playerText !== null && $intent->actionTrigger === false && CheatConsoleAction::cheatLine($input)) {
@@ -4308,18 +4317,21 @@ function processDialogue(
             // Every read is sent first, so the game answers them together; each answer is then collected within the shared deadline.
             $pendingReads = [];
             if ($listener->rid === ($journalOrigin['owner_rid'] ?? null)) {
-                $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline);
+                $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
+                    whileWaiting: $publishReadyPlayerSpeech);
             }
             if ($listener->rid === ($factionOrigin['owner_rid'] ?? null)) {
-                $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
+                    $publishReadyPlayerSpeech);
             }
             if ($listener->rid === ($nearbyItemOrigin['owner_rid'] ?? null)) {
-                $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
+                    $publishReadyPlayerSpeech);
             }
             // Automatic objectives: the same scoped one-use read, only while the follower's current inherited opt-in is on.
             if ($listener->rid === ($activeQuestsOrigin['owner_rid'] ?? null) && $config->activeQuestsEnabled($npcId)) {
                 $pendingReads['active_quests'] = startJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
-                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO));
+                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $publishReadyPlayerSpeech);
             }
             $journalFact = isset($pendingReads['journal']) ? $pendingReads['journal']() : $journalFact;
             $factionFact = isset($pendingReads['faction']) ? $pendingReads['faction']() : $factionFact;
@@ -4328,6 +4340,7 @@ function processDialogue(
             unset($pendingReads);
         }
         DialogueStageTiming::mark('game_reads');
+        $publishReadyPlayerSpeech();
         // Relative strength, decided before Oghma routing: only the admitted NPC's own reading, on its direct
         // ordinary answer to the player, with the global switch on and neither nearby_actors nor its subsection left out.
         $actorPowerContext = null;
@@ -4373,6 +4386,7 @@ function processDialogue(
             }
         }
         DialogueStageTiming::mark('quest_facts');
+        $publishReadyPlayerSpeech();
         // Other actors in combat, only on the admitted NPC's direct ordinary answer to the player, as for relative strength.
         $combatRids = $presentCombat !== [] && $observation === null && $rechat === null && $bookContext === null
             && !isset($input['rechat_mode']) && !isset($input['rechat_child_mode'])
@@ -5051,14 +5065,18 @@ function processDialogue(
             $privatePrompt = true;
         }
         DialogueStageTiming::mark('context_built');
+        $publishReadyPlayerSpeech();
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
         if ($sceneLane !== null && $prompt !== []) {
-            $sceneCue = sceneToneCue($sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines']);
+            $sceneCue = sceneToneCue(
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $publishReadyPlayerSpeech
+            );
             if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
         DialogueStageTiming::mark('scene_classified');
+        $publishReadyPlayerSpeech();
         // The NPC's own newest requested diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
         // Never in prompt hooks, stored prompts, payload logs or the action resolver's request; any observation, book or
@@ -6876,6 +6894,7 @@ function processDialogue(
         $publishPlayerSpeech(true);
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
             processPlayerSpeech($input, $request, $deferredPlayerSpeech, $speaker, $listener);
+            DialogueStageTiming::mark('player_speech');
         }
         DialogueStageTiming::emit();
     }
@@ -6884,11 +6903,13 @@ function processDialogue(
 /**
  * Sends the private journal reading within the normal optional observation budget; the returned function redeems it once.
  * A non-null $activeQuestsMarkdown renders it as the automatic active_quests section instead of the grounded answer.
+ * $whileWaiting is called while the answer is awaited; true abandons the read.
  *
  * @return Closure(): ?string
  */
 function startJournalFact(
-    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null
+    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null,
+    ?Closure $whileWaiting = null
 ): Closure {
     if (!mayUseJournal($origin, $requestId, $characterId, $dialogueId)) {
         return static fn (): ?string => null;
@@ -6901,7 +6922,7 @@ function startJournalFact(
         unset($origin['text']);
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): ?string => null;
@@ -7087,12 +7108,14 @@ function attachThoughtInTurn(array $owner, MessageHandler $messages, MessageRequ
 
 /**
  * Sends the listener's faction reading; the returned function gives it, or '' when it is stale, disabled or unavailable.
- * A stale, disabled or unavailable observation leaves ordinary dialogue intact.
+ * A stale, disabled or unavailable observation leaves ordinary dialogue intact. $whileWaiting is called while the
+ * answer is awaited; true abandons the read.
  *
  * @return Closure(): string
  */
 function startListenerFactionFact(
-    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
+    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline,
+    ?Closure $whileWaiting = null
 ): Closure
 {
     $failed = static function (Throwable $exception): string {
@@ -7110,7 +7133,7 @@ function startListenerFactionFact(
         }
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): string => '';
@@ -7166,11 +7189,13 @@ function listenerFactionTimelineHolds(array $origin, array $captured): bool
 
 /**
  * Sends a nearby item read within the time left for this turn's optional observations; the returned function gives the sample.
+ * $whileWaiting is called while the answer is awaited; true abandons the read.
  *
  * @return Closure(): ?array
  */
 function startNearbyItemObservation(
-    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
+    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline,
+    ?Closure $whileWaiting = null
 ): Closure {
     if (hrtime(true) >= $deadline || !mayUseDialogueObservation($origin, $requestId, $characterId, $dialogueId, $config, nearby: true)) {
         return static fn (): ?array => null;
@@ -7183,7 +7208,7 @@ function startNearbyItemObservation(
     try {
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): ?array => null;
@@ -7684,16 +7709,19 @@ function checkLineStillWanted(array $input, int $messageId): void
  *
  * @param array{lane: string, connector_id: int} $lane
  * @param list<string> $lines The bounded delivered lines buildPromptMessages() read from its loaded context.
+ * @param (Closure(): bool)|null $whileWaiting Called while the answer is awaited; true abandons the call like a newer line.
  */
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
-    int $dialogueId, ?string $playerText, array $lines
+    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
         }
-        $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, supersededCheck($messages, $request));
+        $superseded = supersededCheck($messages, $request);
+        $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
+            : static fn (): bool => $whileWaiting() || $superseded());
 
         return $cue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId) ? $cue : null;
     } catch (Throwable $exception) {
