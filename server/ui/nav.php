@@ -30,7 +30,6 @@ $navigation = [
             ['key' => 'serverplugins', 'icon' => '🧩', 'label' => 'Server Plugins', 'entity' => 'game-file', 'href' => '/configuration?tab=serverplugins'],
         ]],
         ['key' => 'ai-voice', 'label' => 'AI & Voice', 'items' => [
-            ['key' => 'quickstart', 'icon' => '⚡', 'label' => 'Quickstart', 'href' => '/configuration?tab=quickstart'],
             ['key' => 'llm', 'icon' => '🧠', 'label' => 'LLM', 'entity' => 'llm-connector', 'href' => '/configuration?tab=llm'],
             ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'entity' => 'tts-connector', 'href' => '/configuration?tab=ttscfg'],
             ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'entity' => 'stt-connector', 'href' => '/configuration?tab=sttcfg'],
@@ -179,7 +178,7 @@ $navigation['chim'] = [
         $pick(['hub'], ['prompts', 'serverplugins'])
     )],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
-        ['quickstart', 'llm', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
+        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));

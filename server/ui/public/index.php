@@ -189,7 +189,6 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
 //   loader     the one data read the page needs, from $dataLoaders below;
 //   connector  the connector menu's entity, title and description.
 $configurationPages = [
-    'quickstart' => ['template' => 'quickstart.twig'],
     'settings' => ['template' => 'settings.twig'],
     'globals' => ['template' => 'settings.twig'],
     'profiles' => ['template' => 'settings.twig'],
@@ -417,7 +416,7 @@ $render = static function (
             Database::boot();
             if (ConfigSetting::isStored('internal.quickstart.pending')) {
                 return $response->withStatus(302)
-                    ->withHeader('Location', $uiBasePath . '/configuration?tab=quickstart')
+                    ->withHeader('Location', $uiBasePath . '/?section=home&quickstart=1')
                     ->withHeader('Cache-Control', 'no-store');
             }
         } catch (Throwable) {
@@ -434,7 +433,9 @@ $render = static function (
         $page = $sectionPages['home'];
         $currentSection = 'home';
     } elseif ($onRoot && is_string($section) && isset($sectionPages[$section])) {
-        $page = $sectionPages[$section];
+        $page = $section === 'home' && ($query['quickstart'] ?? null) === '1'
+            ? ['template' => 'quickstart.twig', 'no_store' => true]
+            : $sectionPages[$section];
         $currentSection = $section;
     }
     $template = $page['template'];

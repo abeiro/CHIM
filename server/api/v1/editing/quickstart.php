@@ -95,14 +95,19 @@ final class Quickstart
                 return 'missing';
             });
         }
-        // A CHIM-only key remains usable if DwemerDistro has no match. Never replace an existing account.
+        // Shared keys were checked above. A stale link must never count as a usable local key.
+        $label = 'Quickstart ' . $provider;
         if ($source === 'missing') {
             $badges = $db->fetchAllKeyValue(
                 "SELECT DISTINCT b.id, b.label FROM core_api_badge b JOIN core_llm_connector c ON c.api_badge_id = b.id
-                 WHERE c.url = ? AND c.driver = ? AND (btrim(b.api_key) <> '' OR b.shared_key_id IS NOT NULL)",
+                 WHERE c.url = ? AND c.driver = ? AND b.shared_key_id IS NULL AND btrim(b.api_key) <> ''",
                 [$url, $driver]
             );
-            $owned = array_search('Quickstart ' . $provider, $badges, true);
+            $owned = array_search($label, $badges, true);
+            if ($owned === false) {
+                $replacements = preg_grep('/^' . preg_quote($label, '/') . ' [0-9]+$/D', $badges);
+                $owned = count($replacements) === 1 ? array_key_first($replacements) : false;
+            }
             if ($owned !== false || count($badges) === 1) {
                 $badge = (int) ($owned !== false ? $owned : array_key_first($badges));
                 $source = 'saved';
@@ -158,13 +163,22 @@ final class Quickstart
             throw EditError::invalid('Unknown setup step.');
         }
         // Serialize repeated submissions. A missing voice or invalid connector must roll back the entire setup.
-        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $router, $secret, $badge, $driver, $url, $model, $preset): array {
+        return $db->transactional(static function (Connection $db) use ($editor, $body, $provider, $label, $router, $secret, $badge, $driver, $url, $model, $preset): array {
             $modes = $db->fetchAllKeyValue("SELECT mode_key, id FROM core_chat_mode WHERE mode_key IN ('standard','powerful') ORDER BY id FOR UPDATE");
             if (!isset($modes['standard'])) {
                 throw EditError::conflict('Standard chat mode is missing.');
             }
             if ($secret !== '') {
-                $badge = ApiKeyAdmin::create(['label' => 'Quickstart ' . $provider, 'secret' => $secret])['badge']['id'];
+                // Cleared or linked badges may still belong to other connectors. Leave them untouched.
+                $taken = array_fill_keys($db->fetchFirstColumn(
+                    'SELECT label FROM core_api_badge WHERE label = ? OR label LIKE ?',
+                    [$label, $label . ' %']
+                ), true);
+                $name = $label;
+                for ($suffix = 2; isset($taken[$name]); ++$suffix) {
+                    $name = $label . ' ' . $suffix;
+                }
+                $badge = ApiKeyAdmin::create(['label' => $name, 'secret' => $secret])['badge']['id'];
             }
             $settings = new ConfigManager();
             $turbo = $router ? null : (int) ($provider === 'nanogpt' && ($body['turbo'] ?? false) === true);
