@@ -95,9 +95,11 @@ class ApiBadge extends AbstractApiBadge
      *
      * $row is the saved driver, url and, for an LLM connector, model.
      * ApiKeyPolicy::connectorUse() turns that into the driver and the exact URL
-     * the call uses. A badge id keeps today's behavior: the local value, the
-     * pinned global key, null when that badge is missing, or a refusal when the
-     * pinned key cannot be used. Nothing else is substituted for it.
+     * the call uses. A badge id gives the local value, the pinned global key,
+     * null when that badge is missing, or a refusal when the pinned key cannot
+     * be used. A local badge whose value is empty, like the OpenRouter badge a
+     * new install seeds, uses the global key a connector with no badge would
+     * use, and stays empty without one.
      * With no badge, the catalog must contain exactly one active key for an
      * allowed provider at that URL's origin. Any other count, an unusable
      * endpoint, or a driver with no global providers returns null and does not
@@ -112,8 +114,28 @@ class ApiBadge extends AbstractApiBadge
     {
         $use = ApiKeyPolicy::connectorUse($kind, $row);
         if ($badgeId !== null) {
-            return self::dispatchKey($badgeId, $kind, $use['driver'], $use['endpoint']);
+            $key = self::dispatchKey($badgeId, $kind, $use['driver'], $use['endpoint']);
+            // Only a local badge can give an empty value; a linked one resolves or refuses.
+            if ($key === null || trim($key) !== '') {
+                return $key;
+            }
+
+            return self::defaultConnectorKey($use) ?? $key;
         }
+
+        return self::defaultConnectorKey($use);
+    }
+
+    /**
+     * Returns the key of the only active global key a connector use may take, or null when there is not exactly one.
+     *
+     * Inside validating() it returns the placeholder instead of the secret.
+     *
+     * @param array{kind: string, driver: string, endpoint: string, origin: ?string, providers: list<string>} $use
+     * @throws SharedKeyUnavailableException When the selected global key cannot serve this call.
+     */
+    private static function defaultConnectorKey(array $use): ?string
+    {
         $selected = self::defaultGlobalKey($use);
         if ($selected === null) {
             return null;
@@ -122,7 +144,7 @@ class ApiBadge extends AbstractApiBadge
             return self::VALIDATION_PLACEHOLDER;
         }
 
-        return self::sharedKeys()->resolve($selected['key_id'], $selected['provider'], $kind, $use['endpoint']);
+        return self::sharedKeys()->resolve($selected['key_id'], $selected['provider'], $use['kind'], $use['endpoint']);
     }
 
     /**

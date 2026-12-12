@@ -140,7 +140,10 @@ final class ConnectorReadiness
                 $result['readiness']['message'] = 'The linked global key is unavailable for this connector. Check it in DwemerDistro or choose another key.';
                 return $result;
             }
-            if (!$result['badge']['configured']) {
+            // An empty local key is filled from the matching DwemerDistro global key when there is exactly one.
+            if (!$result['badge']['configured'] && !$linked && $badge !== false && ($result['global_key_configured'] ?? false)) {
+                $result['badge']['source'] = 'global_default';
+            } elseif (!$result['badge']['configured']) {
                 $result['readiness']['message'] = 'The selected shared API key is empty or missing. Choose an existing populated key record.';
                 return $result;
             }

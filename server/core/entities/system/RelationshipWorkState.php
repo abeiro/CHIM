@@ -281,15 +281,16 @@ final class RelationshipWorkState
             : (new RelationshipCheckpointDAO(Database::getEntityManager()->getConnection()))->read($playthrough, $token);
     }
 
-    /** Uses the relationship connector, then Characters & World, then the default background connector. */
+    /** Uses the relationship connector, then Characters & World, then the default background connector, then the large one. */
     private static function connector(): ?int
     {
-        [$own, $characters, $default] = (new ConfigManager())->getLocked(
+        [$own, $characters, $default, $large] = (new ConfigManager())->getLocked(
             ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID,
             ConfigManager::LLM_CHARACTER,
-            ConfigManager::LLM_DEFAULT
+            ConfigManager::LLM_DEFAULT,
+            ConfigManager::LLM_BACKGROUND_LARGE
         );
-        $id = $own ?? $characters ?? $default;
+        $id = $own ?? $characters ?? $default ?? $large;
 
         return is_int($id) && $id > 0 ? $id : null;
     }
