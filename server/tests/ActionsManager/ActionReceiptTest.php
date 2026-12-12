@@ -63,8 +63,8 @@ final class ActionReceiptTest extends TestCase
 
     /** Weak evidence for a group must not turn a normal question into a request for names. */
     public function testUncertainGroupRouting(): void {
-        $offer = ['members' => [['name' => 'Lydia'], ['name' => 'Aela']]];
-        $input = ['dialogue' => ['text' => 'Can we wait here?']];
+        $offer = ['members' => [['rid' => self::OWNER, 'name' => 'Lydia'], ['rid' => 'FF000D63', 'name' => 'Aela']]];
+        $input = ['dialogue' => ['text' => 'Can we wait here?'], 'actors' => ['present' => $offer['members']]];
         foreach ([
             [0.4, 0.3, null],
             [0.35, 0.35, null],
@@ -94,6 +94,7 @@ final class ActionReceiptTest extends TestCase
         });
         $resolver = new ActionResolver($service);
         $live = static fn (): bool => false;
+        $input['actors']['present'] = array_values($roster);
         $scope = GroupOrders::route(['members' => array_values($roster)], $input, $resolver, $live);
         self::assertSame('named', $scope);
         $offer = ['members' => array_values($roster)];

@@ -61,10 +61,16 @@ final class ActionMetadataPersistenceTest extends TestCase
             . "('core', 'wait_here', 1, '{}', '{\"deny_npcs\":[\"Lydia\"]}'), "
             . "('core', 'follow_actor', 1, '{}', '{\"deny_factions\":[\"companions\"]}')"
         );
-        $roster = GroupOrders::roster(
-            ['members' => $members], ['actors' => ['present' => $members], 'gamets' => 1000],
+        $resolve = static fn (array $offer, array $present): array => GroupOrders::roster(
+            ['members' => $offer], ['actors' => ['present' => $present], 'gamets' => 1000],
             '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
         );
+        // Valid IDs alone must not let swapped labels redirect an order or hide a duplicate actor.
+        $swapped = $members;
+        [$swapped[0]['name'], $swapped[1]['name']] = [$members[1]['name'], $members[0]['name']];
+        self::assertSame([], $resolve($swapped, $members));
+        self::assertSame([], $resolve($members, [...$members, $members[0]]));
+        $roster = $resolve($members, array_reverse($members));
         self::assertNotContains('wait_here', $roster['n1']['actions']);
         self::assertContains('wait_here', $roster['n2']['actions']);
         self::assertContains('follow_actor', $roster['n1']['actions']);

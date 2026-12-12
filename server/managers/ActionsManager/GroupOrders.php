@@ -16,6 +16,18 @@ use Closure;
 final class GroupOrders {
     private const LIMIT = 5;
 
+    /** Require one present actor per runtime ID. Match the client's UTF-8 group label limit. */
+    private static function presentName(array $input, mixed $rid): ?string {
+        $present = $input['actors']['present'] ?? null;
+        if (!is_string($rid) || $rid === '' || !is_array($present)) {
+            return null;
+        }
+        $matches = array_filter($present, static fn (mixed $actor): bool => is_array($actor) && ($actor['rid'] ?? null) === $rid);
+        $name = count($matches) === 1 ? (reset($matches)['name'] ?? null) : null;
+        $label = is_string($name) ? mb_strcut($name, 0, 128, 'UTF-8') : '';
+        return trim($label) === '' ? null : $label;
+    }
+
     /** The model can choose a scope, never supply an actor id or expand the game's roster. */
     public static function route(array $offer, array $input, ActionResolver $resolver, Closure $cancel): ?string {
         $members = $offer['members'] ?? null;
@@ -24,9 +36,10 @@ final class GroupOrders {
         }
         $names = [];
         foreach ($members as $member) {
-            $name = $member['name'] ?? null;
-            if (!is_string($name) || trim($name) === '' || strlen($name) > 160) {
-                return null;
+            // Classify the player's words against current names, never stale or swapped roster labels.
+            $name = self::presentName($input, $member['rid'] ?? null);
+            if ($name === null) {
+                return 'clarify';
             }
             $names[] = $name;
         }
@@ -66,14 +79,15 @@ final class GroupOrders {
     /** Freeze only present characters, using the same policy and holds as other companion orders. */
     public static function roster(array $offer, array $input, string $playthrough, string $requestId): array {
         $resolver = RuntimeReferenceResolver::createDefault();
-        $present = array_column($input['actors']['present'] ?? [], 'rid');
         $roster = [];
         $wait = CompanionOrders::readPolicy();
         $sleep = CompanionOrders::readSleepPolicy();
         ActionEligibility::forget();
         foreach ($offer['members'] as $index => $row) {
             $rid = $row['rid'] ?? null;
-            if (!is_string($rid) || !in_array($rid, $present, true) || in_array($rid, array_column($roster, 'rid'), true)) {
+            $name = self::presentName($input, $rid);
+            if ($name === null || $name !== ($row['name'] ?? null)
+                || in_array($rid, array_column($roster, 'rid'), true)) {
                 return [];
             }
             $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid, $requestId);
@@ -102,7 +116,7 @@ final class GroupOrders {
                 $rows = array_map(static fn (string $name): array => ['name' => $name], $actions);
                 $actions = array_column(ActionEligibility::filterRows($rows, $id)['rows'], 'name');
             }
-            $roster['n' . ($index + 1)] = ['rid' => $rid, 'id' => $id, 'name' => $row['name'], 'actions' => $actions];
+            $roster['n' . ($index + 1)] = ['rid' => $rid, 'id' => $id, 'name' => $name, 'actions' => $actions];
         }
         return $roster;
     }
