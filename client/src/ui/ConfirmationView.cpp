@@ -97,7 +97,7 @@ namespace chim {
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("confirmation_view_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -116,7 +116,7 @@ namespace chim {
                 spdlog::warn("confirmation_answer_ignored reason=too_long");
                 return;
             }
-            ViewSupport::onGameThread([json = std::move(json), originEpoch, generation]() { onAnswer(json, originEpoch, generation); });
+            UiHost::postFromPageCallback([json = std::move(json), originEpoch, generation]() { onAnswer(json, originEpoch, generation); });
         });
         spdlog::info("confirmation_view_created path={}", VIEW_PATH);
     }
@@ -138,7 +138,7 @@ namespace chim {
         // PrismaUI's callback cannot carry data, so the script echoes this load's generation ("1/3").
         const auto script = "String(window.chim4ConfirmationVersion) + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
                 std::string_view answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {

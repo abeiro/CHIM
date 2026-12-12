@@ -57,7 +57,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView("CHIM4/diaries.html", [](PrismaView) {
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             view = 0;
@@ -70,7 +70,7 @@ namespace chim {
             const auto epoch = LoadEpoch::ready();
             auto json = Text::from(argJson);
             if (json.size() <= MAX_COMMAND_LENGTH) {
-                ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+                UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
             }
         });
         spdlog::info("diaries_view_created path=CHIM4/diaries.html");
@@ -86,7 +86,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4DiariesVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;

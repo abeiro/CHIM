@@ -266,7 +266,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView("CHIM4/background_life.html", [](PrismaView) {
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             view = 0;
@@ -281,7 +281,7 @@ namespace chim {
             const auto epoch = LoadEpoch::ready();
             auto json = Text::from(argJson);
             if (json.size() <= 256) {
-                ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+                UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
             }
         });
     }
@@ -296,7 +296,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4BglVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;

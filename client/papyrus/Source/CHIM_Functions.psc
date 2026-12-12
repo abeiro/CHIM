@@ -116,6 +116,9 @@ bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
 bool function isDependencyLoaded(String dependency) Global Native
 
+; Start the Utilities voice export and return its current status for the MCM.
+string function startVoiceExport() Global Native
+
 ; Send All Factions (CHIM MCM, Status page): starts sending every faction of the load order to the
 ; server in acknowledged batches, unless it already runs. Returns how many factions it sends; 0 when
 ; none are loaded and it ended at once. The export goes on without the caller.

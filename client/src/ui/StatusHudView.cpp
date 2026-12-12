@@ -97,7 +97,7 @@ namespace chim {
     void StatusHudView::onPageLoaded(Panel& argPanel) {
         // The panels are static, so the reference outlives the queued task.
         const auto generation = argPanel.latestPage.fetch_add(1) + 1;
-        ViewSupport::onGameThread([&argPanel, generation]() { onDomReady(argPanel, generation); });
+        UiHost::postFromPageCallback([&argPanel, generation]() { onDomReady(argPanel, generation); });
     }
 
     void StatusHudView::onDomReady(Panel& argPanel, std::uint64_t argGeneration) {
@@ -113,7 +113,7 @@ namespace chim {
         const auto script = "'" + std::string(argPanel.name) + "/' + String(window." + argPanel.versionGlobal + ") + '/" +
             std::to_string(argGeneration) + "'";
         api(prisma)->Invoke(argPanel.view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() { onPageChecked(result); });
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() { onPageChecked(result); });
         });
     }
 

@@ -52,7 +52,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     spdlog::info("plugin_loaded name={} version={} built={} commit={}", plugin->GetName(), plugin->GetVersion().string("."), chim::BuildInfo::BUILD_TIME,
         chim::BuildInfo::BUILD_COMMIT);
 
-    chim::Config::load(chim::Config::DEFAULT_INI_PATH);
+    chim::Config::load(chim::Config::DEFAULT_INI_PATH, REL::Module::IsVR());
     // The Vanilla Dialogue switch starts from chim.ini until a save or the chat changes it.
     chim::VanillaDialogue::reset();
     // Without the API the plugin still loads; requests are then refused and logged, and the player

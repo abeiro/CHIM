@@ -64,6 +64,7 @@ final class TtsStudio
         'too_large' => [413, 'The request is too large.'],
         'invalid_input' => [400, 'The request does not have the fields this route takes, or one of them is not valid.'],
         'invalid_audio' => [422, 'The audio must be a Skyrim .fuz or .xwm file, or a WAV file.'],
+        'ambiguous_voice' => [409, 'Several account voices match this name. Give each voice a unique name and try again.'],
         'unknown_sample' => [404, 'No voice sample is stored under this name.'],
         'sample_changed' => [409, 'The voice sample changed since the page read it, so it was kept. Reload it before replacing it.'],
         'connector_missing' => [404, 'No TTS connector has this ID.'],

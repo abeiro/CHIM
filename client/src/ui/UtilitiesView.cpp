@@ -38,7 +38,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("utilities_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -51,7 +51,7 @@ namespace chim {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
             const auto epoch = LoadEpoch::current();
             const auto generation = latestDomGeneration.load();
-            ViewSupport::onGameThread([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
+            UiHost::postFromPageCallback([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
         });
         spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::UtilitiesToggle));
     }
@@ -68,7 +68,7 @@ namespace chim {
         pageCompatible = false;
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 auto answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
                     answer = answer.substr(1, answer.size() - 2);

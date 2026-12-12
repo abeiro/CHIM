@@ -1,6 +1,7 @@
 // Native Interact plan executors. See InteractExecutors.h.
 
 #include "features/interact/InteractExecutors.h"
+#include "skyrim/EffectList.h"
 #include "skyrim/PluginForms.h"
 
 #include "features/interact/InteractCompositions.h"
@@ -214,7 +215,7 @@ namespace chim {
         std::vector<RE::ActiveEffect*> effectsOf(RE::Actor* argActor, const RE::MagicItem* argSpell) {
             std::vector<RE::ActiveEffect*> found;
             auto* target = argActor ? argActor->AsMagicTarget() : nullptr;
-            auto* list = target ? target->GetActiveEffectList() : nullptr;
+            const auto list = EffectList::read(target);
             if (!list || !argSpell) {
                 return found;
             }

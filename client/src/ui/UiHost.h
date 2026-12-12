@@ -23,8 +23,8 @@ namespace chim {
         // Magelight's own close key or a load. PrismaUI never does this, so it never calls the handler.
         static void onFocusLost(std::uint64_t argView, void (*argHandler)());
 
-        // Inside a Magelight page callback, queues argWork for the game thread the way Magelight requires
-        // and returns true. Elsewhere returns false and leaves argWork to the caller.
-        static bool postFromPageCallback(std::function<void()>& argWork);
+        // Hands the work to Magelight inside its page callbacks or defers the post on VR.
+        // Flat PrismaUI callbacks continue to use the normal game task queue directly.
+        static void postFromPageCallback(std::function<void()> argWork);
     };
 }

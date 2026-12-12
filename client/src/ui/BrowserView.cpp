@@ -58,7 +58,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView("CHIM4/browser.html", [](PrismaView) {
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             view = 0;
@@ -70,7 +70,7 @@ namespace chim {
             const auto page = latestGeneration.load();
             auto json = Text::from(argJson);
             if (json.size() <= 256) {
-                ViewSupport::onGameThread([json = std::move(json), page]() { onCommand(json, page); });
+                UiHost::postFromPageCallback([json = std::move(json), page]() { onCommand(json, page); });
             }
         });
     }
@@ -85,7 +85,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
@@ -268,7 +268,8 @@ namespace chim {
         sendState("closed");
         ++opening;
         pendingOpen.fetch_add(1);
-        if (prisma && view) {
+        // The shell starts hidden. Avoid a synchronous VR focus query when there is no open to close.
+        if (prisma && view && (isOpen || !REL::Module::IsVR())) {
             if (api(prisma)->HasFocus(view)) {
                 api(prisma)->Unfocus(view);
             }

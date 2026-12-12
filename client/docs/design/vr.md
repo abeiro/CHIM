@@ -21,7 +21,7 @@ can run on VR are listed below with their VR status.
 | Feature | Before | Now on VR | What it needs |
 | --- | --- | --- | --- |
 | Player update hook | 1.6.1170 only | Installed on VR 1.4.15 | `PlayerCharacter` table slot 0xAF (0xAD on SE/AE) holding SE ID 39375. Read offline from SkyrimVR.exe: slot 0xAF holds 0x1406BEC10, the VR address of 39375. Same slot-owner check as 1.6.1170. |
-| Push-to-talk, open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook. Each feature's own runtime gate still applies. |
+| Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook. Each feature's own runtime gate still applies. |
 | Smart Wait | Refused on VR | Offered | The hook, and `ToggleOpenSleepWaitMenu` (SE 51618, bit-identical in VR) and `CanSleepWait` (SE 39371). |
 | Toast | Not offered on VR | Offered | `AIProcess::SetupSpecialIdle` (38290) and `Actor::CanUseIdle` (36224), both bit-identical in VR. |
 | Named gestures | Skipped on VR | Played | The same two idle calls. |
@@ -66,11 +66,25 @@ left controller on VR, and `target` unchanged on SE/AE. No other field of that o
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
-- **Push-to-talk key.** It is a keyboard key. VR controllers need a key mapper, or open mic.
+## Controls and voice setup
+
+Bind push-to-talk in the MCM with a controller button. Open Utilities from the CHIM menu.
+If another plugin owns the player update slot, check the log for `player_update_hook_refused`. The input fallback covers
+push-to-talk only. Other features that need the update hook may still be unavailable.
+
+Background keyboard shortcuts are off by default. To use them when the desktop window
+is unfocused, set `BackgroundKeyboard=1` under `[VR]` in `chim.ini`. A bound key can
+then trigger CHIM, including recording, while typing in another program.
+
+On a large load order the MCM can register before its pages appear. Let initialization
+finish, then close and reopen the menu. Use **CHIM → Status → Export Game Voices**
+to send available samples to your CHIM server without opening a headset overlay.
+Wait for the final notification, then use TTS Studio to prepare voices. An existing
+matching Inworld voice can be linked on first use without exporting a sample.
 
 ## Server
 
-chim needs no change. The server is told the same flags and objects on every runtime: `held_item` is still
+VR uses the same server as the desktop game. The server is told the same flags and objects on every runtime: `held_item` is still
 `{rid, name}`, and the hand is only logged by the plugin.
 
 ## Not verified

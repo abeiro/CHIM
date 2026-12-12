@@ -81,6 +81,12 @@ namespace chim {
         // game being played, and each save keeps its own choice (VanillaDialogue).
         bool vanillaDialogue = true;
 
+        // VR controller buttons use six consecutive 64-button blocks after the keyboard, mouse and gamepad.
+        static constexpr std::uint32_t FIRST_VR_KEY = 282;
+        static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
+        bool vr = false;
+        bool vrBackgroundKeyboard = false;
+
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
@@ -232,7 +238,7 @@ namespace chim {
 
         // Reads argPath into the shared settings. A missing file keeps the defaults; unknown
         // sections and keys are ignored. Each outcome is written to the log.
-        static void load(const std::filesystem::path& argPath);
+        static void load(const std::filesystem::path& argPath, bool argVr);
 
         // Any thread: the DirectInput code argKey uses now, 0 when it has none.
         static std::uint32_t key(Hotkey argKey);
@@ -255,7 +261,7 @@ namespace chim {
             bool                  saved = false;    // every changed key was written to chim.ini
         };
 
-        // Game thread: gives argKey the code argCode (1..255, or 0 to unbind) from now on. No two CHIM
+        // Game thread: gives argKey the code argCode (keyboard or VR button, 0 to unbind) from now on. No two CHIM
         // keys share a code, so another CHIM key that has argCode is unbound, as chim.ini loading clears
         // a key that conflicts. Each changed key is written back to chim.ini in place.
         static KeyChange setKey(Hotkey argKey, std::uint32_t argCode);

@@ -118,6 +118,7 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "skyrim/VrInput.h"
 
 namespace chim {
     namespace {
@@ -401,6 +402,22 @@ namespace chim {
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                // Desktop input preserves the native key timing and the existing thread checks.
+                process(argEvents ? *argEvents : nullptr, {});
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            // VR actions run from one game task, even when another plugin owns the player update slot.
+            static void onVrInput(std::span<const VrInput::Key> argKeys, bool argCancelTalk) {
+                if (argCancelTalk) {
+                    PushToTalk::get().cancel("vr_input_reset");
+                }
+                process(nullptr, argKeys);
+            }
+
+        private:
+            // Share voice delivery, interruptions and narrator admission between both input paths.
+            static void process(RE::InputEvent* argEvents, std::span<const VrInput::Key> argKeys) {
                 const auto talkKey = Config::key(Hotkey::PushToTalk);
                 const auto chatKey = Config::key(Hotkey::ChatToggle);
                 const auto visionKey = Config::key(Hotkey::Soulgaze);
@@ -414,22 +431,63 @@ namespace chim {
                     }
                     return *actorThread;
                 };
-                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
-                        continue;
+                while (argEvents || !argKeys.empty()) {
+                    std::uint32_t key;
+                    bool down;
+                    bool up;
+                    float held;
+                    const bool desktop = argEvents != nullptr;
+                    const auto binding = desktop ? Hotkey::Count : argKeys.front().binding;
+                    if (desktop) {
+                        auto* event = argEvents;
+                        argEvents = event->next;
+                        const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                        if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                            continue;
+                        }
+                        key = button->GetIDCode();
+                        down = button->IsDown();
+                        up = button->IsUp();
+                        held = button->HeldDuration();
+                    } else {
+                        const auto& press = argKeys.front();
+                        argKeys = argKeys.subspan(1);
+                        if (Config::key(press.binding) != press.code) {
+                            continue;
+                        }
+                        key = press.code;
+                        down = press.down;
+                        up = press.up;
+                        held = press.seconds;
+                        // A VR event already names its action. Never reinterpret another binding as a voice press.
+                        if (press.binding != Hotkey::PushToTalk && press.binding != Hotkey::OpenMic) {
+                            if (press.binding == Hotkey::Soulgaze) {
+                                SoulgazeKey::get().onButton(down, up, held);
+                            } else if (down) {
+                                switch (press.binding) {
+                                    case Hotkey::NpcActivate: activateCrosshairActor(); break;
+                                    case Hotkey::NpcReset: resetCrosshairActor(); break;
+                                    case Hotkey::NpcEdit: editNpcFromKey(); break;
+                                    case Hotkey::Interact: InteractPower::get().onKey(); break;
+                                    default: ViewSupport::onVrKeyDown(key); break;
+                                }
+                            }
+                            if (down && (press.binding == Hotkey::ChatToggle || press.binding == Hotkey::Soulgaze)) {
+                                deferDelivery = true;
+                            }
+                            continue;
+                        }
                     }
-                    const auto key = button->GetIDCode();
-                    if (button->IsDown() && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
+                    if (down && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
                         // Let the other sink handle this interrupt before the next poll.
                         deferDelivery = true;
                     }
-                    if (openMicKey != 0 && key == openMicKey) {
+                    if ((desktop || binding == Hotkey::OpenMic) && openMicKey != 0 && key == openMicKey) {
                         // Acted on at release: a short press mutes or unmutes, a long hold calibrates. Both run on
                         // the game thread, where menus and the chat can be checked.
-                        const auto* tasks = button->IsUp() ? SKSE::GetTaskInterface() : nullptr;
+                        const auto* tasks = up ? SKSE::GetTaskInterface() : nullptr;
                         if (tasks) {
-                            const bool calibrate = button->HeldDuration() >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
+                            const bool calibrate = held >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
                             GameTask::add(tasks, [calibrate]() {
                                 if (PushToTalk::inputBlocked()) {
                                     return;
@@ -443,12 +501,10 @@ namespace chim {
                         }
                         continue;
                     }
-                    if (talkKey != 0 && key == talkKey) {
-                        const bool down = button->IsDown();
+                    if ((desktop || binding == Hotkey::PushToTalk) && talkKey != 0 && key == talkKey) {
                         if (down && onActorThread() && (ConfirmationView::isVisible() || InteractView::isVisible())) {
                             continue;
                         }
-                        const bool up = button->IsUp();
                         if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
                             continue;
@@ -482,7 +538,6 @@ namespace chim {
                     }
                     DialogueResults::onInputPoll();
                 }
-                return RE::BSEventNotifyControl::kContinue;
             }
         };
     }
@@ -672,6 +727,14 @@ namespace chim {
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init();
+                if (Config::get().vr) {
+                    // All view key handlers are now registered. The VR sink replaces the desktop listeners.
+                    if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+                        input->AddEventSink<RE::InputEvent*>(new VrInput(PushToTalkInputSink::onVrInput, PushToTalk::gameInForeground));
+                    } else {
+                        spdlog::warn("vr_input_disabled reason=no_input_manager");
+                    }
+                }
                 DiariesView::init();
                 BackgroundLifeView::init();
                 BrowserView::init();
@@ -1066,18 +1129,18 @@ namespace chim {
         // a key while the game runs; each sink reads its key on every batch of input events.
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         auto* input = RE::BSInputDeviceManager::GetSingleton();
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }
 
         // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
         // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
         // run again.
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
         // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
         }
         spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
@@ -1085,7 +1148,7 @@ namespace chim {
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
                 const auto interactKey = Config::key(Hotkey::Interact);
                 if (interactKey == 0) {
@@ -1103,11 +1166,11 @@ namespace chim {
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink());
         }
 
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
                 const auto visionKey = Config::key(Hotkey::Soulgaze);
                 if (visionKey == 0) {
