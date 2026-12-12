@@ -8,19 +8,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 INSTALLER = Path(__file__).resolve().parent
 OVERRIDE = "PrismaUI/views/CHIM4/theme/override.css"
 THEMES = {
-    "Classic": "Original CHIM styling with three columns, dark panels and gold accents.",
-    "Silver": "Two columns with compact rows, condensed lettering and silver highlights.",
-    "Frosthold": "Three columns with angular borders, cold steel and bold labels.",
-    "Parchment": "An open journal with two columns, red ink and a light chat panel. Other tools use dark leather.",
-    "Candlelight": "Two columns of amber lettering on a dark journal page.",
-    "Glass": "Four columns of icons over labels on a translucent charcoal panel.",
-    "Gilded": "Three columns with diamond icons and fine gold rules.",
-    "Slate": "Two columns with soft grey outlines and restrained monochrome highlights.",
-    "Bloodstone": "Three columns with deep crimson highlights on charcoal.",
-    "Starlight": "Three columns with pale gold titles and cool blue accents.",
-    "Ashland": "Two columns with warm stone borders and ivory lettering.",
-    "Rosewood": "Three columns with wood tones, brass dividers and gold labels.",
-    "Dwemer": "Four columns with turquoise light and aged brass frames.",
+    "Classic": ("Classic", "Original CHIM styling with three columns, dark panels and gold accents."),
+    "Silver": ("SkyUI", "Two columns with compact rows, condensed lettering and silver highlights."),
+    "Frosthold": ("NORDIC UI", "Three columns with angular borders, cold steel and bold labels."),
+    "Parchment": ("Dear Diary Paper", "An open journal with two columns, red ink and a light chat panel. Other tools use dark leather."),
+    "Candlelight": ("Dear Diary Dark Mode", "Two columns of amber lettering on a dark journal page."),
+    "Glass": ("Untarnished UI", "Four columns of icons over labels on a translucent charcoal panel."),
+    "Gilded": ("Edge UI", "Three columns with diamond icons and fine gold rules."),
 }
 
 
@@ -56,7 +50,7 @@ def package(core: Path, archive: Path, version: str) -> None:
                 if path.is_file() and relative != OVERRIDE:
                     output.write(path, f"Core/{relative}")
 
-            for name, description in THEMES.items():
+            for name, (label, description) in THEMES.items():
                 preview = f"fomod/previews/{name}.jpg"
                 source = f"Themes/{name}/override.css"
                 output.write(INSTALLER / "previews" / f"{name}.jpg", preview)
@@ -66,7 +60,9 @@ def package(core: Path, archive: Path, version: str) -> None:
                     palette = (INSTALLER / "themes" / f"{name}.css").read_bytes()
                     output.writestr(source, shared + b"\n" + palette)
 
-                choice = ET.SubElement(choices, "plugin", name=name)
+                if name != "Classic":
+                    description = f"CHIM style inspired by {label}. {description} The original mod is not included or required."
+                choice = ET.SubElement(choices, "plugin", name=label)
                 ET.SubElement(choice, "description").text = description
                 ET.SubElement(choice, "image", path=preview)
                 files = ET.SubElement(choice, "files")

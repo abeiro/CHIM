@@ -33,7 +33,3 @@
     background: linear-gradient(90deg, #643f1d, #2b1c0980);
     box-shadow: inset 0 1px var(--chim-frame),inset 0 -1px var(--chim-frame);
 }
-
-#master-modal .master-menu-icon {
-    filter: sepia(1);
-}
