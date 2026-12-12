@@ -3241,3 +3241,56 @@ body {
     background: var(--chim-good-text, #a6e3b6);
     vertical-align: middle;
 }
+
+/* Send with the special-commands ? above it; hovering or focusing the ? lists every line shortcut. */
+.chat-input-row .chat-send-col {
+    position: relative;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.chat-input-row .chat-send-col #chat-send {
+    flex: 1 1 auto;
+    align-self: stretch;
+}
+
+.chat-shortcut-help {
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+}
+
+.chatbox-mode-shortcuts.chat-shortcut-list {
+    bottom: calc(100% + 4px);
+    right: 0;
+    width: 290px;
+    max-width: calc(100vw - 32px);
+}
+
+.chat-shortcut-list ul {
+    margin: 6px 0 0;
+    padding: 0 0 0 14px;
+}
+
+.chat-shortcut-list li + li {
+    margin-top: 3px;
+}
+
+.chat-shortcut-list kbd {
+    font-family: inherit;
+    font-weight: 700;
+    color: #ffd7b0;
+}
+
+/* The NPCs the player can choose to talk to, under the current one. */
+.chatbox-target-list {
+    margin: 0 0 8px;
+}
+
+.chatbox-target-list .chatbox-target-item {
+    width: 100%;
+    cursor: pointer;
+}

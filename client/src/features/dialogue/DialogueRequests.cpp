@@ -244,6 +244,24 @@ namespace chim {
             return canListen(argActor) && SpeakerEligibility::conscious(*argActor);
         }
 
+        // The NPC chosen in the Scene drawer and the load it was chosen in; game thread only. The handle is trusted
+        // only while it resolves to the same FormID in the same load.
+        RE::ActorHandle chosenTarget;
+        RE::FormID      chosenTargetId = 0;
+        std::uint64_t   chosenTargetEpoch = 0;
+
+        // The chosen NPC while they can answer within argRange, or null. Game thread only.
+        RE::Actor* chosenActor(float argRange) {
+            if (chosenTargetId == 0 || chosenTargetEpoch != LoadEpoch::current()) {
+                return nullptr;
+            }
+            const auto actor = chosenTarget.get();
+            if (!actor || actor->GetFormID() != chosenTargetId || !canAnswer(actor.get()) || !(distanceToPlayer(actor.get()) <= argRange)) {
+                return nullptr;
+            }
+            return actor.get();
+        }
+
         // Recheck the exact registered actor on the game thread and retain the original cell.
         bool journalFollowerCurrent(const JournalTurn& turn, RE::PlayerCharacter& player, float maxDistance) {
             const auto actor = turn.follower.get();
@@ -2886,6 +2904,11 @@ namespace chim {
                 return nearest;
             }
         }
+        // The NPC chosen in the Scene drawer answers while they can hear the player.
+        if (auto* chosen = chosenActor(hearingRange())) {
+            argReason = "chosen";
+            return chosen;
+        }
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = Crosshair::target(pick);
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
@@ -2896,6 +2919,54 @@ namespace chim {
         }
         argReason = "nearest";
         return nearestListener();
+    }
+
+    nlohmann::json DialogueRequests::targetChoices() {
+        auto        choices = nlohmann::json::array();
+        auto*       processLists = RE::ProcessLists::GetSingleton();
+        const float reach = hearingRange();
+        if (!processLists) {
+            return choices;
+        }
+        const auto* chosen = chosenActor(reach);
+        std::vector<std::pair<float, RE::Actor*>> found;
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!canAnswer(actor.get())) {
+                continue;
+            }
+            if (const auto distance = distanceToPlayer(actor.get()); distance <= reach) {
+                found.emplace_back(distance, actor.get());
+            }
+        }
+        std::sort(found.begin(), found.end(), [](const auto& argLeft, const auto& argRight) { return argLeft.first < argRight.first; });
+        for (const auto& [distance, actor] : found) {
+            if (choices.size() >= MAX_TARGET_CHOICES) {
+                break;
+            }
+            choices.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
+                {"distance", static_cast<std::int64_t>(distance)}, {"chosen", actor == chosen}});
+        }
+        return choices;
+    }
+
+    bool DialogueRequests::chooseTarget(const std::string& argRid, std::string& argProblem) {
+        if (argRid.empty()) {
+            chosenTarget = {};
+            chosenTargetId = 0;
+            chosenTargetEpoch = 0;
+            return true;
+        }
+        const auto formId = ReferenceResolver::parseRid(argRid);
+        auto*      actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;
+        if (!canAnswer(actor) || !(distanceToPlayer(actor) <= hearingRange())) {
+            argProblem = "That NPC can no longer hear you.";
+            return false;
+        }
+        chosenTarget = actor->GetHandle();
+        chosenTargetId = actor->GetFormID();
+        chosenTargetEpoch = LoadEpoch::current();
+        return true;
     }
 
     float DialogueRequests::hearingRange() {
