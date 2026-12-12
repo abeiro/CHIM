@@ -130,22 +130,43 @@ final class GameRpcClient
      */
     public function callUntil(string $method, array $params, int $gameTimeoutMs, int $deadlineNs, ?Closure $cancelWhen = null): array
     {
+        return $this->startUntil($method, $params, $gameTimeoutMs, $deadlineNs, $cancelWhen)();
+    }
+
+    /**
+     * Sends one game call like callUntil() and returns the function that waits for its answer.
+     *
+     * The request is sent before this returns, so several calls can wait on the game at once. The
+     * returned function then waits, checks and throws exactly as callUntil(), with the same deadline.
+     *
+     * @param array<string, mixed> $params
+     * @return Closure(): array<string, mixed>
+     * @throws InvalidArgumentException When $gameTimeoutMs is below 1.
+     * @throws GameCallCancelledException When $cancelWhen returned true first.
+     * @throws GameDeadlineExceededException When the deadline passed first.
+     * @throws GameRpcException When notify-server cannot be reached.
+     */
+    public function startUntil(string $method, array $params, int $gameTimeoutMs, int $deadlineNs, ?Closure $cancelWhen = null): Closure
+    {
         if ($gameTimeoutMs < 1) {
             throw new InvalidArgumentException('The game time limit must be at least 1 ms.');
         }
         $this->stopIfDue($method, $deadlineNs, $cancelWhen);
         $body = json_encode(['method' => $method, 'params' => (object) $params, 'timeout_ms' => $gameTimeoutMs], JSON_THROW_ON_ERROR);
         $this->stopIfDue($method, $deadlineNs, $cancelWhen);
+        $post = $this->startPost($body, $method, $deadlineNs, $cancelWhen);
 
-        [$status, $answer] = $this->postUntil($body, $method, $deadlineNs, $cancelWhen);
-        // A late answer is not trusted, even a successful one.
-        $this->stopIfDue($method, $deadlineNs, $cancelWhen);
-        $this->throwUnlessAnswered($method, $gameTimeoutMs, $status, $answer);
-        if (!is_array($answer['result'] ?? null)) {
-            throw new GameRpcException("The game answered {$method} without a result.");
-        }
+        return function () use ($post, $method, $gameTimeoutMs, $deadlineNs, $cancelWhen): array {
+            [$status, $answer] = $post();
+            // A late answer is not trusted, even a successful one.
+            $this->stopIfDue($method, $deadlineNs, $cancelWhen);
+            $this->throwUnlessAnswered($method, $gameTimeoutMs, $status, $answer);
+            if (!is_array($answer['result'] ?? null)) {
+                throw new GameRpcException("The game answered {$method} without a result.");
+            }
 
-        return $answer['result'];
+            return $answer['result'];
+        };
     }
 
     /**
@@ -202,13 +223,14 @@ final class GameRpcClient
     /**
      * Like post(), but waits in short steps so the deadline and cancellation are checked while the answer is awaited.
      *
-     * The time left is also given to curl as its own limit, only as a backstop for the loop.
-     * The connection is closed on every path, so notify-server sees the caller go away.
+     * The request is sent before this returns; the returned function waits for the answer. The time left
+     * is also given to curl as its own limit, only as a backstop for the loop. The connection is closed
+     * on every path, so notify-server sees the caller go away.
      *
-     * @return array{0: int, 1: array<string, mixed>}
+     * @return Closure(): array{0: int, 1: array<string, mixed>}
      * @throws GameRpcException When notify-server cannot be reached, the answer is too large, or the call is due.
      */
-    private function postUntil(string $body, string $method, int $deadlineNs, ?Closure $cancelWhen): array
+    private function startPost(string $body, string $method, int $deadlineNs, ?Closure $cancelWhen): Closure
     {
         $response = '';
         // 1-2 ms past the deadline, as curl's timer can fire slightly early; the loop below ends the call first.
@@ -216,7 +238,12 @@ final class GameRpcClient
         $handle = $this->createRequest($body, $response, $leftMs, $leftMs);
         $multiHandle = curl_multi_init();
         curl_multi_add_handle($multiHandle, $handle);
-        try {
+        $close = static function () use ($multiHandle, $handle): void {
+            curl_multi_remove_handle($multiHandle, $handle);
+            curl_multi_close($multiHandle);
+        };
+        // Runs the transfer until it ends, or only until the request is sent; true while it still runs.
+        $transfer = function (bool $untilSent) use ($multiHandle, $handle, $method, $deadlineNs, $cancelWhen, $body): bool {
             do {
                 do {
                     // Checked before every step, so nothing is sent or read once the call became due during setup or a wait.
@@ -227,6 +254,9 @@ final class GameRpcClient
                     $this->stopIfDue($method, $deadlineNs, $cancelWhen);
                     throw new GameRpcException('notify-server could not be reached: ' . curl_multi_strerror($multiStatus));
                 }
+                if ($untilSent && curl_getinfo($handle, CURLINFO_SIZE_UPLOAD_T) >= strlen($body)) {
+                    return $stillRunning > 0;
+                }
                 if ($stillRunning > 0) {
                     $waitSeconds = min(self::CHECK_INTERVAL_SECONDS, max(0, $deadlineNs - hrtime(true)) / 1e9);
                     // -1 means there was nothing to wait on yet (for example while connecting), so pause instead.
@@ -236,25 +266,37 @@ final class GameRpcClient
                 }
             } while ($stillRunning > 0);
 
-            // A transfer that ended once the call was due reports that, whatever curl's own result.
-            $this->stopIfDue($method, $deadlineNs, $cancelWhen);
-            $message = curl_multi_info_read($multiHandle);
-            if ($message === false || $message['result'] !== CURLE_OK) {
-                // curl's only limit is the deadline (kept 1-2 ms past it), so its timeout means the deadline passed.
-                if ($message !== false && $message['result'] === CURLE_OPERATION_TIMEDOUT) {
-                    throw new GameDeadlineExceededException("The call to {$method} passed its deadline.");
-                }
-                throw new GameRpcException('notify-server could not be reached: ' . curl_error($handle));
-            }
-            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        } finally {
-            curl_multi_remove_handle($multiHandle, $handle);
-            curl_multi_close($multiHandle);
+            return false;
+        };
+        try {
+            $transfer(true);
+        } catch (\Throwable $exception) {
+            $close();
+            throw $exception;
         }
 
-        $answer = json_decode($response, true);
+        return function () use (&$response, $handle, $multiHandle, $method, $deadlineNs, $cancelWhen, $transfer, $close): array {
+            try {
+                $transfer(false);
+                // A transfer that ended once the call was due reports that, whatever curl's own result.
+                $this->stopIfDue($method, $deadlineNs, $cancelWhen);
+                $message = curl_multi_info_read($multiHandle);
+                if ($message === false || $message['result'] !== CURLE_OK) {
+                    // curl's only limit is the deadline (kept 1-2 ms past it), so its timeout means the deadline passed.
+                    if ($message !== false && $message['result'] === CURLE_OPERATION_TIMEDOUT) {
+                        throw new GameDeadlineExceededException("The call to {$method} passed its deadline.");
+                    }
+                    throw new GameRpcException('notify-server could not be reached: ' . curl_error($handle));
+                }
+                $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            } finally {
+                $close();
+            }
 
-        return [$status, is_array($answer) ? $answer : []];
+            $answer = json_decode($response, true);
+
+            return [$status, is_array($answer) ? $answer : []];
+        };
     }
 
     /**

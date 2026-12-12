@@ -124,6 +124,11 @@ final class MemoryManager implements MemoryManagerInterface
     private ?MiniMeClientInterface $miniMe;
     // The configured client is only looked up when first needed, so building a prompt without MiniMe reads no settings.
     private bool $miniMeKnown;
+    // True when this manager asks the configured MiniMe, so it may collect a call prefetchIntent() started.
+    private readonly bool $usesConfiguredMiniMe;
+
+    /** @var array{text: string, intent: \Closure(): DialogueIntent}|null The line prefetchIntent() sent to MiniMe, until intentFor() takes it. */
+    private static ?array $prefetched = null;
 
     /**
      * Uses the given MiniMe client, or else the one configured (none when MiniMe is off).
@@ -134,6 +139,26 @@ final class MemoryManager implements MemoryManagerInterface
     {
         $this->miniMe = $miniMe;
         $this->miniMeKnown = $miniMe !== null || !$useConfiguredMiniMe;
+        $this->usesConfiguredMiniMe = !$this->miniMeKnown;
+    }
+
+    /**
+     * Sends a player's line to the configured MiniMe now, so a later intentFor() of the same line only collects the answer.
+     *
+     * The call keeps its dialogue budget, counted from now. Nothing is sent while MiniMe is off or for a
+     * blank line. intentFor() of any other line ignores it and asks MiniMe as before.
+     */
+    public static function prefetchIntent(string $playerText): void
+    {
+        self::$prefetched = null;
+        try {
+            $miniMe = trim($playerText) === '' ? null : MiniMeClient::fromConfig();
+            if ($miniMe !== null) {
+                self::$prefetched = ['text' => $playerText, 'intent' => $miniMe->start($playerText)];
+            }
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
+        }
     }
 
     /**
@@ -144,17 +169,22 @@ final class MemoryManager implements MemoryManagerInterface
      * that search.
      * MiniMe's action answer is kept while MiniMe is on and minime.action_trigger is on (the default).
      * With that switch off the action answer is dropped, so actions are offered. No answer still offers actions.
-     * An empty line and a disabled MiniMe make no call.
+     * An empty line and a disabled MiniMe make no call. A call prefetchIntent() started for the same line is collected
+     * instead of asking again.
      */
     public function intentFor(string $playerText): DialogueIntent
     {
         try {
+            $prefetched = self::$prefetched;
+            self::$prefetched = null;
             $miniMe = $this->miniMe();
             if ($miniMe === null || trim($playerText) === '') {
                 return new DialogueIntent();
             }
 
-            $intent = $miniMe->analyze($playerText);
+            $intent = $this->usesConfiguredMiniMe && $prefetched !== null && $prefetched['text'] === $playerText
+                ? ($prefetched['intent'])()
+                : $miniMe->analyze($playerText);
             if ($intent->actionTrigger !== null
                 && (new ConfigManager())->get(ConfigManager::MINIME_ACTION_TRIGGER) === false) {
                 return new DialogueIntent(null, null, $intent->embedding);
@@ -165,6 +195,16 @@ final class MemoryManager implements MemoryManagerInterface
             Logger::log(Logger::ERROR, 'MemoryManager', 'MiniMe failed: ' . $exception->getMessage());
             return new DialogueIntent();
         }
+    }
+
+    /**
+     * Returns how long MiniMe's calls of the last intentFor() took in milliseconds (action, embed); empty without a call.
+     *
+     * @return array<string, float>
+     */
+    public function miniMeDurationsMs(): array
+    {
+        return $this->miniMe instanceof MiniMeClient ? $this->miniMe->lastDurationsMs() : [];
     }
 
     /**

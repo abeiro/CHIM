@@ -20,6 +20,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
 #include "skyrim/Papyrus.h"
+#include "ui/BrowserView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -32,9 +33,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <format>
 #include <map>
 #include <optional>
+#include <regex>
 #include <string_view>
 #include <utility>
 
@@ -109,6 +112,34 @@ namespace chim {
         }
 
         // The member argKey of an object, or null when it is missing or argObject is not an object.
+        // The picture the server's own NPC cards show for an NPC (ui/assets/app.js): its Soulgaze gallery portrait, else
+        // the bundled art of its race, else the default picture. "" while the server address is not a plain http one.
+        std::string portraitUrl(const Json& argItem, std::string_view argRace) {
+            const auto home = BrowserView::homeUrl();
+            if (!home.ends_with("/ui/")) {
+                return {};
+            }
+            const auto root = home.substr(0, home.size() - 3);
+            const auto image = argItem.find("portrait_image_id");
+            static const std::regex galleryId("^[0-9a-f-]{36}$");
+            if (image != argItem.end() && image->is_string() && std::regex_match(image->get_ref<const std::string&>(), galleryId)) {
+                return root + "api/v1/gallery/file/" + image->get<std::string>();
+            }
+            // "KhajiitRaceVampire" and "khajiit" both read as khajiit, as the server reduces race names.
+            std::string key;
+            for (const unsigned char character : argRace) {
+                if (std::isalnum(character)) {
+                    key += static_cast<char>(std::tolower(character));
+                }
+            }
+            static const std::regex suffix("(race(child|vampire)*|vampire)$");
+            key = std::regex_replace(key, suffix, "");
+            static const std::map<std::string, std::string, std::less<>> RACE_ART = {{"argonian", "argonian"}, {"breton", "breton"},
+                {"orc", "orc"}, {"orsimer", "orc"}, {"khajiit", "khajit"}, {"khajit", "khajit"}, {"highelf", "highelf"}, {"altmer", "highelf"}};
+            const auto art = RACE_ART.find(key);
+            return root + (art != RACE_ART.end() ? "ui/assets/npc-races/" + art->second + ".png" : std::string("ui/assets/npc-default.png"));
+        }
+
         const Json& member(const Json& argObject, const char* argKey) {
             static const Json missing;
             const auto found = argObject.is_object() ? argObject.find(argKey) : argObject.end();
@@ -988,7 +1019,7 @@ namespace chim {
                     npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                         {"occupation", Text::limit(textOf(item, "occupation"), 80)},
                         {"favorite", member(item, "npc_favorite") == 1}, {"locked", member(item, "lock_profile") == 1},
-                        {"profileId", profileId ? Json(*profileId) : Json()}});
+                        {"profileId", profileId ? Json(*profileId) : Json()}, {"portrait", portraitUrl(item, textOf(item, "portrait_race"))}});
                 }
                 sendState("ready", {{"npcs", std::move(npcs)}, {"profiles", profiles}, {"total", *total},
                     {"offset", offset}, {"pageSize", NPC_PAGE_SIZE}});
@@ -1092,8 +1123,12 @@ namespace chim {
                         shown["race"] = race ? Text::limit(Text::from(race->GetFullName()), MAX_LABEL_LENGTH) : std::string();
                         shown["refId"] = actor ? std::format("{:08X}", actor->GetFormID()) : std::string();
                         const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
+                        // The record has no stored race; the loaded actor's race (its editor ID, else its name) picks
+                        // the art when there is no portrait.
+                        const char* raceId = race ? race->GetFormEditorID() : nullptr;
+                        const auto  portrait = portraitUrl(item, raceId && *raceId ? raceId : (race ? race->GetFullName() : ""));
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
-                            {"travel", travel},
+                            {"portrait", portrait}, {"travel", travel},
                             {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
                             {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
                             {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},

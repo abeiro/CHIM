@@ -199,8 +199,7 @@
             </header>
 
             <nav class="editor-tabs" role="tablist" aria-label="NPC editor sections">
-                <button type="button" class="editor-tab active" role="tab" data-tab="general" aria-selected="true">General</button>
-                <button type="button" class="editor-tab" role="tab" data-tab="roleplay" aria-selected="false" tabindex="-1">Roleplay</button>
+                <button type="button" class="editor-tab active" role="tab" data-tab="roleplay" aria-selected="true">Roleplay</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="relationships" aria-selected="false" tabindex="-1">Relationships</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Info</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="actions" aria-selected="false" tabindex="-1">Actions</button>
@@ -212,7 +211,8 @@
             <form id="npc-form" autocomplete="off" novalidate>
                 <div class="editor-content">
                     <p id="editor-loading" class="loading-row" role="status">Loading NPC...</p>
-                    <section class="tab-panel active" data-panel="general">
+                    <!-- The General fields are no longer shown; they stay in the form so a save sends them back unchanged. -->
+                    <section class="tab-panel" data-panel="general" hidden>
                         <div class="form-grid two-columns">
                             <label class="form-field"><span>Name</span><input id="npc-name" readonly aria-describedby="npc-name-note"></label>
                             <label class="form-field" id="npc-profile-field"><span>Profile</span><select id="npc-profile"></select></label>
@@ -228,7 +228,7 @@
                         <div data-text="prompt_head" data-label="Prompt Head Override" data-rows="7"></div>
                     </section>
 
-                    <section class="tab-panel" data-panel="roleplay" hidden>
+                    <section class="tab-panel active" data-panel="roleplay">
                         <div data-text="core" data-label="Core Identity" data-rows="4"></div>
                         <div data-text="npc_static_bio" data-label="Static Biography" data-rows="5"></div>
                         <div data-text="appearance" data-label="Appearance" data-rows="4"></div>
