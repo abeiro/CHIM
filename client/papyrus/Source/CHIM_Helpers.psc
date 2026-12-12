@@ -826,6 +826,13 @@ function SayTopic(ObjectReference speaker, Topic dialogueTopic) global
 	endif
 endFunction
 
+function EnableNamedCopy(ObjectReference item) global
+	; A copy placed disabled stays disabled inside an inventory, so it would be invisible once dropped.
+	; It is enabled far below the ground, where nobody sees it before it goes into the inventory.
+	item.SetPosition(item.GetPositionX(), item.GetPositionY(), item.GetPositionZ() - 2000.0)
+	item.EnableNoWait()
+endFunction
+
 function LetterNoteToCourier(Book noteBase, String title, String token) global
 	; Called by chim.dll for bgl.letter.queue. Places one copy of noteBase, disabled and persistent,
 	; names it with the letter's title and gives it to the vanilla courier, as the old plugin did:
@@ -842,6 +849,7 @@ function LetterNoteToCourier(Book noteBase, String title, String token) global
 		return
 	endIf
 	note.SetDisplayName(title, true)
+	EnableNamedCopy(note)
 	courier.addRefToContainer(note)
 	Debug.Trace("[CHIM] LetterNoteToCourier " + token + ": given to the courier")
 	CHIM_Functions.letterNoteHandedOff(token)
@@ -862,6 +870,7 @@ function QuestAssetGive(Form base, int count, String name) global
 			return
 		endIf
 		item.SetDisplayName(name, true)
+		EnableNamedCopy(item)
 		player.AddItem(item)
 	else
 		player.AddItem(base, count)

@@ -77,11 +77,36 @@ Queue:
 Status answers the same fields and places nothing. After a restart the title comes from the
 `id-<letter_id>.txt` file; with no title it answers `queued` with nothing held.
 
-Reading: when the book menu shows a `DBHandPrintNote` whose name has a stored text, the menu is
-closed and opened again with the letter (`BookMenu::OpenBookMenu`, as the old plugin's
-DynamicDiaryBook did). Its title is the reference's name when read in the world, or the selected
-inventory entry's name when read from the inventory. `BookReads` reports only the reopened read,
-with the letter's title and text, so the server marks the letter read. Every other book is reported
-with that same visible name instead of the base book's name.
+Reading: `src/skyrim/BookMenuPatch.cpp` patches the engine's three calls of `BookMenu::OpenBookMenu` (a
+book read in the world, and two from item menus), on SkyrimSE 1.6.1170.0 only and after checking the
+bytes of every call. Before the menu opens, `BglLetterNotes::textToOpen` gets the book, its extra data
+and its reference. For a `DBHandPrintNote` whose name has a stored text it returns the letter, so the
+menu opens once, with the letter already in it; every other book keeps its own text. The note shows:
 
-Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. Nothing here was run in the game.
+- its page, drawn by the server in handwriting, when `Data/textures/CHIM/Letters/<key>.png` exists.
+  `<key>` is the FNV-1a hash (16 hex digits) of the page version, the title and the text joined by line
+  feeds, so a different text is always a different file and a texture the game kept is never shown for
+  another letter. The menu shows it at 371 x 471, the size of the note's sheet. A note has one page, so
+  the server makes the writing smaller until the letter fits;
+- otherwise its title and plain text, and the page is asked for, for the next reading.
+
+The page is asked for as soon as a letter's text is stored (Background Life, AI quest and plugin letters
+alike) with `POST /api/v1/books/letter-page` (`{title, text}`; the answer has the PNG as base64 in `png`).
+It is written as `.tmp` and renamed, and only the newest 200 pages are kept. A server without the route,
+or a letter it cannot draw (another alphabet, or a text that does not fit), leaves the plain text until
+the game restarts. `chim.log` has `bgl_letter_page_stored` and `bgl_letter_page_missing`.
+
+Where the patch is not installed (another runtime, VR, or bytes another mod changed; see
+`book_menu_patch_skipped` in `chim.log`), the menu is closed and opened again with the letter's text, as
+the old plugin's DynamicDiaryBook did, which flickers.
+
+`BookReads` reports the read once, with the letter's title and text, so the server marks the letter
+read. Every other book is reported with the name the player sees instead of the base book's name.
+
+Compiled with MSVC; the Papyrus helper is compiled by the `papyrus` target. In the game, reading letters from the
+inventory and from the ground, with the drawn page and as text, and dropping and picking them up were checked.
+
+A note placed disabled stays disabled in an inventory and is invisible once dropped. New letters are
+enabled before they go into the courier's container; letters lying disabled within 1024 units of
+the player are enabled when a note is dropped and when the inventory closes (`bgl_letter_note_on_ground`
+and `bgl_letter_note_not_on_ground` in `chim.log`).

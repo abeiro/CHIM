@@ -1241,8 +1241,10 @@ namespace chim {
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
-                    // A letter note closed to show its letter opens again with that text.
+                    // Without BookMenuPatch, a letter note closed to show its letter opens again with that text.
                     BglLetterNotes::get().onBookMenuClosed();
+                } else if (!argEvent.opening && argEvent.menuName == RE::InventoryMenu::MENU_NAME) {
+                    BglLetterNotes::showDropped(BglLetterNotes::INVENTORY_CLOSED);
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
@@ -1446,6 +1448,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
+                // Letters already on the ground near the player are fixed too, so they are looked for.
+                BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;
