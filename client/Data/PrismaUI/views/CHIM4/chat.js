@@ -422,6 +422,8 @@
     var nextRequest = 1;
     // Counts every edit of the box: a line is cleared only if the player has not typed since sending it.
     var editRevision = 0;
+    // True from an Enter that sent the line until the next key: the line break that key types is not an edit.
+    var enterSent = false;
     // The one line sent and not yet answered, or null. While set, no other line is sent.
     var pending = null;
 
@@ -2928,7 +2930,7 @@
         var sent = pending;
         pending = null;
         updateTalkControls();
-        var unedited = editRevision === sent.revision && input.value === sent.value && draftToken === sent.token;
+        var unedited = editRevision === sent.revision && withoutLineBreaks(input.value) === withoutLineBreaks(sent.value) && draftToken === sent.token;
         if (data.outcome === 'accepted') {
             if (unedited) {
                 input.value = '';
@@ -3133,8 +3135,16 @@
         input.focus();
     }
 
-    // Every edit counts, even one that brings back the same text.
+    // The text without its line breaks, wherever the cursor was when Enter typed one.
+    function withoutLineBreaks(text) {
+        return text.replace(/[\r\n]+/g, '');
+    }
+
+    // Every edit counts, even one that brings back the same text, except the line break of the Enter that sent it.
     input.addEventListener('input', function () {
+        if (enterSent && pending && withoutLineBreaks(input.value) === withoutLineBreaks(pending.value)) {
+            return;
+        }
         editRevision++;
     });
 
@@ -3335,9 +3345,17 @@
     // Director Mode made, Enter gives the Director instruction instead. The key code is checked as well
     // because the in-game browser does not always report the key name.
     input.addEventListener('keydown', function (event) {
-        if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
+        enterSent = (event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing;
+        if (enterSent) {
             event.preventDefault();
             submitLine(directArmed && !directBlocked ? 'direct' : 'send');
+        }
+    });
+    // The in-game browser gets a key's character apart from its keydown, so preventing the keydown does not stop
+    // Enter from typing a line break. Left in, it would count as an edit and the sent line would stay in the box.
+    input.addEventListener('keypress', function (event) {
+        if (enterSent) {
+            event.preventDefault();
         }
     });
 
