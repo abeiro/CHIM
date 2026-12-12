@@ -3,7 +3,7 @@
 /**
  * Reads the optional delivery fields of the player's line in a dialogue.request: how loudly the player spoke it
  * (dialogue.speech_mode), the player's mood (dialogue.player_mood), a mood the player typed themselves
- * (dialogue.player_mood_custom) and whether the NPC should go along with what the line asks (dialogue.compliance).
+ * (dialogue.player_mood_custom) and whether the line is a Cheat Mode direction for the NPC (dialogue.compliance).
  *
  * The player chooses them in the game's chat window. The speech mode and the mood must each be one of a fixed list
  * here; any other value, an explicit null included, makes the request invalid. "normal" speech and a "neutral" mood
@@ -13,9 +13,10 @@
  * both. How far a line is heard is decided by the game; the server only tells the answering NPC how the line was
  * spoken.
  *
- * dialogue.compliance "obey" is the chat's Cheat Mode: the NPC is told to do what the line asks when one of the
- * actions already offered on this turn fits it. It grants no new action; only a direct player line (input_mode
- * standard or voice) may carry it.
+ * dialogue.compliance "obey" is the chat's Cheat Mode: the text is the player's direction for the NPC, who says or
+ * does it as their own idea. Nobody speaks it in the story, so it is never voiced, shown or recorded as a player line,
+ * and its speech mode and mood are not used. It grants no new action; only a direct player line (input_mode standard
+ * or voice) may carry it.
  */
 declare(strict_types=1);
 
@@ -38,7 +39,7 @@ final class PlayerLineDelivery
     public const CUSTOM_MOOD_MAX_LENGTH = 80;
     // The player's mood. "neutral" is no particular mood.
     public const MOODS = ['neutral', ...Memory::EMOTIONS];
-    // "obey": the NPC goes along with the line, using only the actions offered on this turn.
+    // "obey": the NPC acts the line out as a direction, using only the actions offered on this turn.
     public const COMPLIANCE_VALUES = ['obey'];
     // The input modes of a direct player line, the only lines that may carry a compliance value.
     private const COMPLIANCE_INPUT_MODES = ['standard', 'voice'];

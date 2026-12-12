@@ -168,8 +168,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
 - `server.capabilities.player_compliance`: the JSON literal `true` on a server
   whose `dialogue.request` accepts `dialogue.compliance` `obey` on a direct
   player line (`input_mode` `standard` or `voice`), the chat's Cheat Mode. The
-  NPC is told to go along with the line using only the actions already offered
-  on that turn; no action is added. An older server ignores or refuses the
+  NPC acts the text out as the player's direction, using only the actions already
+  offered on that turn; no action is added, and the text is never voiced, shown
+  or recorded as a player line. An older server ignores or refuses the
   field, so the game sends it only after this value is `true`.
 - `server.capabilities.cheat_console`: the JSON literal `true` on a server
   that, on a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode`

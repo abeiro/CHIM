@@ -1097,9 +1097,11 @@ try {
         $input['plugin_turn'] = ['turn_id' => $pluginTurn['turn_id'], 'plugin_id' => $pluginTurn['plugin_id']];
     }
     // A full turn without an as_player line has no player line: its dialogue.text is only the turn's marker.
-    $silentTurn = $pluginTurn !== null && $pluginTurn['as_player'] === null;
+    // Neither has a Cheat Mode line: it is the player's direction for the NPC, so it is never shown, voiced or recorded.
+    $silentTurn = ($pluginTurn !== null && $pluginTurn['as_player'] === null)
+        || ($pluginTurn === null && $observation === null && CheatConsoleAction::cheatLine($input));
     $messages = MessageHandler::createDefault();
-    // The player's own line is always sent back so the DLL shows its subtitle;
+    // The player's own spoken line is always sent back so the DLL shows its subtitle;
     // player.tts only decides whether it is also voiced.
     $showsPlayerLine = $observation === null && !$silentTurn;
     // An Auto Chat line written by PlayerGhostwrite (api/index.php) is already in character and is not restyled again.
@@ -9149,6 +9151,7 @@ function buildPromptMessages(
         ],
         // The ordinary turn quotes the line it answers, so the NPC does not answer an earlier unanswered line instead.
         // A whispered or shouted line and the player's mood go with it; both were checked with the request.
+        // A Cheat Mode line carries compliance, and the turn gives it as a direction instead of quoting it as speech.
         $observation === null && $rechatLines === null && $directedTurn === null ? [
             'speaker' => is_string($input['dialogue']['speaker_name'] ?? null) ? $input['dialogue']['speaker_name'] : PlayerName::forDisplay(),
             'text' => requiredString($input['dialogue']['text'], 'dialogue.text'),

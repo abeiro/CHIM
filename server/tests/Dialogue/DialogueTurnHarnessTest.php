@@ -4,7 +4,7 @@
  * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
  *
  * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
- * two-step action, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * two-step action, a Cheat Mode direction, a reply cancelled while it streams, and a voice provider that fails. Each also records its
  * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
  * show its turn is unchanged:
  *
@@ -123,6 +123,25 @@ final class DialogueTurnHarnessTest extends TestCase
         $this->assertContains('/jev/api/alpha/decisions', array_column($turn['calls'], 'path'), $turn['answer'] . $turn['log']);
         $this->assertContains(DialogueActions::MESSAGE_TYPE, array_column($turn['messages'], 'type'), json_encode($turn['messages']) . $turn['answer'] . $turn['log']);
         $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * A Cheat Mode direction reaches only its own turn: it gets no player line or voice, and the next prompt lacks it.
+     */
+    public function testCheatModeDirectionIsNeitherVoicedNorRemembered(): void
+    {
+        $this->harness->setting(ConfigManager::PLAYER_TTS, true);
+        $direction = 'Lydia feels unbearably hot';
+        $turn = $this->harness->run(['llm' => self::reply()], ['dialogue' => ['text' => $direction, 'compliance' => 'obey']]);
+
+        $this->assertStringContainsString($direction, $turn['llm_bodies'][0] ?? '', $turn['answer'] . $turn['log']);
+        $this->assertStringNotContainsString('speech_to_answer', $turn['llm_bodies'][0]);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'), $turn['answer'] . $turn['log']);
+        $this->assertNotContains('player_line', array_column($turn['messages'], 'kind'));
+
+        $next = $this->harness->run(['llm' => self::reply()]);
+        $this->assertSame('player_line', $next['messages'][0]['kind'], $next['answer'] . $next['log']);
+        $this->assertStringNotContainsString($direction, implode("\n", $next['llm_bodies']));
     }
 
     /**
