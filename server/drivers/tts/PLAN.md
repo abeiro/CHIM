@@ -927,9 +927,11 @@ changed is never reused for the new spelling. The voice filter key follows from
 the dry key.
 
 The rules are the global settings `tts.pronunciation.rules` and
-`tts.pronunciation.defaults` (the 48 built-in Skyrim spellings copied from
-HerikaServer `origin/aiagent` `deaeba56`, on by default), edited through the
-generic configuration API; see `managers/ConfigManager/README.md`. Matching
+`tts.pronunciation.defaults` (on by default). TTS Studio's Pronunciations tab
+and dialogue share 100 built-in spellings. The original 48 from HerikaServer
+`origin/aiagent` `deaeba56` are joined by 52 character, location and lore terms.
+Use the text preview to check replacements and audition the spoken spelling
+with the intended voice. Matching
 follows HerikaServer: whole words in any script, case ignored, the longest rule
 first, one left-to-right pass so replaced text is never matched again, and the
 spoken text inserted literally. `’` and `'` are the same in a rule and any run
@@ -940,5 +942,5 @@ text that is too long, or not valid UTF-8, is spoken as written. Rules that
 cannot be read are logged and the text is spoken as written. Unicode
 normalization (NFC/NFD) is not applied.
 
-Not ported from HerikaServer: per-NPC, race and Oghma tag filters, its database
-table and its preview page. There is no web editor.
+The editor supports custom rules scoped by speaking NPC, race and Oghma tags.
+Edit a built-in entry to override its spelling or disable it for all speakers.

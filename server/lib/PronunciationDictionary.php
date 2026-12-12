@@ -62,7 +62,7 @@ final class PronunciationDictionary
     private const WORD_PATTERN = '/([\p{L}\p{M}\p{N}_]+)/u';
 
     /**
-     * The built-in Skyrim pronunciations, copied unchanged from HerikaServer
+     * The first 48 Skyrim pronunciations are copied unchanged from HerikaServer
      * origin/aiagent deaeba56, lib/tts_pronunciation.php
      * (chimDefaultTtsPronunciationEntries(), after its 20260901001 update that
      * removed the hyphens; "Aetherius" and "Balgruuf" were retired there).
@@ -82,6 +82,25 @@ final class PronunciationDictionary
         ['Kynareth', 'Kinahreth'], ['Sheogorath', 'Sheeohgorath'], ['Mehrunes Dagon', 'Mehroons Daygon'], ['Hermaeus Mora', 'Hermayus Moreah'],
         ['Molag Bal', 'Moelag Ball'], ['Peryite', 'Pereyeite'], ['Vaermina', 'Vairmeenah'], ['Hircine', 'Herseen'],
         ['Psijic', 'Sighjick'], ['Volkihar', 'Volkeehar'], ['Auriel', 'Awreeel'], ['Gelebor', 'Gehlehbor'],
+
+        // Companions, townsfolk and other characters.
+        ['Faendal', 'Fayn Dahl'], ['Ulfric', 'Oolfrick'], ['Serana', 'Seh Rah Nah'], ["J'zargo", 'Juh Zargo'],
+        ['Vilkas', 'Vil Kass'], ['Farkas', 'Far Kass'], ['Kodlak', 'Kode Lack'], ['Vignar', 'Vig Nar'],
+        ['Uthgerd', 'Ooth Gerd'], ['Ysolda', 'Ee Soldah'], ['Belethor', 'Bell Eh Thor'], ['Nazeem', 'Nah Zeem'],
+        ['Farengar', 'Fair En Gar'], ['Irileth', 'Ear Ih Leth'], ['Karliah', 'Kar Lie Ah'], ['Delphine', 'Dell Feen'],
+        ['Tullius', 'Tull Ee Us'], ['Rikke', 'Rick Uh'], ['Cicero', 'Siss Eh Roh'], ['Harkon', 'Har Kon'],
+
+        // Settlements, holds and landmarks.
+        ['Whiterun', 'White Run'], ['Windhelm', 'Wind Helm'], ['Markarth', 'Mar Karth'], ['Riften', 'Rift En'],
+        ['Morthal', 'Mor Thal'], ['Dawnstar', 'Dawn Star'], ['Winterhold', 'Winter Hold'], ['Riverwood', 'River Wood'],
+        ['Helgen', 'Hel Gun'], ['Hrothgar', 'Hroth Gar'], ['Dragonsreach', 'Dragons Reach'], ['Blackreach', 'Black Reach'],
+        ['Karthwasten', 'Karth Wast En'], ["Shor's Stone", "Shore's Stone"], ['Haafingar', 'Hah Fing Gar'], ['Eastmarch', 'East March'],
+        ['Skuldafn', 'Skool Dahfn'], ['Labyrinthian', 'Lab Uh Rinth Ee An'], ['Ustengrav', 'Oos Ten Grav'], ['Ragnvald', 'Rag En Vald'],
+
+        // Peoples, artifacts and lore.
+        ['Tamriel', 'Tam Ree El'], ['Morrowind', 'Morrow Wind'], ['Elsweyr', 'Elsewhere'], ['Valenwood', 'Valen Wood'],
+        ['Altmer', 'Alt Mer'], ['Dunmer', 'Dun Mer'], ['Bosmer', 'Boss Mer'], ['Orsimer', 'Or Sih Mer'],
+        ['Thalmor', 'Thall Mor'], ['Falmer', 'Fal Mer'], ['Wuuthrad', 'Woo Thrad'], ['Wabbajack', 'Wab Ah Jack'],
     ];
 
     /**
