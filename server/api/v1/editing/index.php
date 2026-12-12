@@ -147,6 +147,7 @@ use Chim\Managers\CharacterManager\BiographyGenerationRefused;
 use Chim\Managers\CharacterManager\BiographyGenerator;
 use Chim\Managers\CharacterManager\DynamicProfileControl;
 use Chim\Managers\CharacterManager\DynamicProfileRefused;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
@@ -1478,22 +1479,22 @@ function handleConfigEdit(string $method, array $key): void
         $expected = $body['expected'] ?? null;
         if (!is_bool($present) || ($present && !array_key_exists('value', $body))
             || ($expected !== null && (!is_array($expected) || !is_bool($expected['present'] ?? null)))
-            || ((!$present || in_array($settingKey, [...ConfigManager::LLM_ROUTING_KEYS, ...ConfigManager::DIALOGUE_CONNECTORS, ConfigManager::CONVERSATION_MODE], true)) && $expected === null)) {
+            || ((!$present || in_array($settingKey, [...ConfigManager::LLM_ROUTING_KEYS, ConfigManager::CONVERSATION_MODE], true)) && $expected === null)) {
             throw EditError::invalid('Supply the new value or inherit, and the previous presence and value when checking for changes.');
         }
         try {
-            if (in_array($settingKey, ConfigManager::DIALOGUE_CONNECTORS, true)) {
-                $manager->setDialogueConnector($settingKey, $body['value'] ?? null, $expected, $present);
-            } else {
-                $manager->set($settingKey, $body['value'] ?? null, $expected, $present);
-            }
+            $manager->set($settingKey, $body['value'] ?? null, $expected, $present);
         } catch (DomainException $exception) {
             throw EditError::conflict($exception->getMessage());
         }
     }
 
-    sendJsonResponse(200, ['item' => configItem($manager, $definition),
-        'connectors' => EntityEditor::createDefault()->globalConnectors()]);
+    $response = ['item' => configItem($manager, $definition), 'connectors' => EntityEditor::createDefault()->globalConnectors()];
+    if ($settingKey === ConfigManager::CONVERSATION_MODE) {
+        // The game's mode menu: every chat mode's key, name, icon and colour, in list order. Rotate is not listed.
+        $response['modes'] = NpcDialogueModel::modeList();
+    }
+    sendJsonResponse(200, $response);
 }
 
 /**

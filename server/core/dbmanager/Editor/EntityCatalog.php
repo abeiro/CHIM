@@ -14,6 +14,7 @@ namespace Chim\Core\DbManager\Editor;
 
 use Chim\Core\Entities\Base\AbstractApiBadge;
 use Chim\Core\Entities\Base\AbstractBook;
+use Chim\Core\Entities\Base\AbstractChatMode;
 use Chim\Core\Entities\Base\AbstractContextEvent;
 use Chim\Core\Entities\Base\AbstractDialogueRequest;
 use Chim\Core\Entities\Base\AbstractIttConnector;
@@ -122,13 +123,11 @@ final class EntityCatalog
             // The server-owned role of the NPC defaults profile, which lists, writes and deletes leave out;
             // its settings change only through /profile/{id}/settings/{key}.
             'private' => ['settings_role'],
+            // The old per-profile chat slots; chat modes (chat-mode) choose the chat connector now.
+            'retired' => ['llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id'],
             'references' => [
                 'tts_connector_id' => 'tts-connector',
                 'itt_connector_id' => 'itt-connector',
-                'llm_primary_id' => 'llm-connector',
-                'llm_secondary_id' => 'llm-connector',
-                'llm_tertiary_id' => 'llm-connector',
-                'llm_quaternary_id' => 'llm-connector',
                 'llm_formatter_id' => 'llm-connector',
                 'llm_fallback_id' => 'llm-connector',
                 'diary_connector_id' => 'llm-connector',
@@ -141,6 +140,17 @@ final class EntityCatalog
                 . 'Highest priority wins, then lowest rule ID. Existing NPCs keep their profiles.',
             'writable' => true,
             'references' => ['profile_id' => 'profile'],
+        ],
+        'chat-mode' => [
+            'class' => AbstractChatMode::class,
+            'label' => 'Chat modes',
+            'description' => 'The chat modes the player switches between, at most 8, in position order. Each names the LLM connector '
+                . 'NPC replies use while it is selected (llm.conversation_mode holds its mode_key). A mode with no connector uses '
+                . "Standard's. Standard cannot be deleted, and a mode's key cannot change once created. "
+                . 'in_rotation says whether Rotate may pick it.',
+            'writable' => true,
+            'server_set' => ['is_standard'],
+            'references' => ['connector_id' => 'llm-connector'],
         ],
         'llm-connector' => [
             'class' => AbstractLlmConnector::class,

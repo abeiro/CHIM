@@ -35,6 +35,7 @@ use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Managers\BglManager\BglJobs;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ContextManager\EventCommentCatalog;
 use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
@@ -44,7 +45,6 @@ final class ConfigManager
 {
     public const LLM_DEFAULT = 'llm.background.default_connector_id';
     public const CONVERSATION_MODE = 'llm.conversation_mode';
-    public const CONVERSATION_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
@@ -515,13 +515,6 @@ final class ConfigManager
     public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
     public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
     public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
-    // The Global connectors of NPC dialogue, voice and vision; read only once the settings migration is applied.
-    public const DIALOGUE_CONNECTORS = [
-        'standard' => 'dialogue.connector.standard',
-        'fast' => 'dialogue.connector.fast',
-        'powerful' => 'dialogue.connector.powerful',
-        'experimental' => 'dialogue.connector.experimental',
-    ];
     public const NPC_TTS_CONNECTOR_ID = 'tts.npc_connector_id';
     /**
      * Stored keys the typed API no longer reads or writes. Exact spelling only.
@@ -757,9 +750,6 @@ final class ConfigManager
      */
     public const DIALOGUE_GLOBAL_ONLY = 'dialogue.connector.global_only';
 
-    // Per-mode ownership is stored when a user edits a Global chat route.
-    public const DIALOGUE_GLOBAL_SELECTION_PREFIX = 'internal.dialogue.selected.';
-
     /**
      * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
      *
@@ -826,15 +816,15 @@ final class ConfigManager
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Active chat mode for new dialogue exchanges. Rotate can choose a different saved chat connector for an ordinary NPC reply.',
+            'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
         ],
         self::DIALOGUE_CONNECTOR_ROTATE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Choose one configured chat model for each eligible exchange in Rotate mode.',
+            'description' => 'Choose one chat mode in rotation for each eligible exchange in Rotate mode.',
         ],
         self::LLM_DEFAULT => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Default background model. Chat uses profile slots.',
+            'description' => 'Default background model. Chat uses the chat modes.',
         ],
         self::LLM_BACKGROUND_SMALL => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
@@ -1983,23 +1973,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Applies the built-in Skyrim pronunciations after the pronunciation rules.',
         ],
-        // The settings migration seeds these from the default profile; until it is applied that profile chooses instead.
-        self::DIALOGUE_CONNECTORS['standard'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Standard dialogue connector, for NPCs whose profile chooses none. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['fast'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Fast dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['powerful'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Powerful dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['experimental'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Experimental dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
         self::NPC_TTS_CONNECTOR_ID => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Global NPC voice connector, for NPCs whose profile chooses none. Used once the settings migration is applied, and while the fresh-install marker is stored. Empty leaves the NPC without a voice connector.',
@@ -3055,7 +3028,6 @@ final class ConfigManager
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
-            ...array_fill_keys(self::DIALOGUE_CONNECTORS, 'llm'),
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
             self::ASSISTANT_CONNECTOR_ID => 'llm',
@@ -3205,29 +3177,6 @@ final class ConfigManager
         }
 
         return $value;
-    }
-
-    /** Writes a Global chat selection and its ownership atomically without changing a profile. */
-    public function setDialogueConnector(string $key, mixed $value, array $expected, bool $present): void
-    {
-        $mode = array_search($key, self::DIALOGUE_CONNECTORS, true);
-        if ($mode === false) {
-            throw new InvalidArgumentException('Choose a chat connector setting.');
-        }
-        $owner = self::DIALOGUE_GLOBAL_SELECTION_PREFIX . $mode;
-        $saved = ConfigSetting::readValues([$owner]);
-        ConfigSettingDAO::updateAll([
-            $key => [
-                'value' => $present ? $this->validateValue($key, $value) : null,
-                'expected' => $expected,
-                'present' => $present,
-            ],
-            $owner => [
-                'value' => $present ? true : null,
-                'expected' => ['present' => array_key_exists($owner, $saved), 'value' => $saved[$owner] ?? null],
-                'present' => $present,
-            ],
-        ]);
     }
 
     /**
@@ -3402,7 +3351,7 @@ final class ConfigManager
                 'url' => ['type' => 'string', 'maxLength' => self::MAX_URL_LENGTH, 'pattern' => '^(https?://\\S+)?$'],
                 'skyrim_datetime' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'],
                 'float' => ['type' => 'number', 'minimum' => $range[0], 'maximum' => $range[1]],
-                'conversation_mode' => ['type' => 'string', 'enum' => self::CONVERSATION_MODES],
+                'conversation_mode' => self::conversationModeSchema(),
                 'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES],
                 'voice_filter' => [
                     'type' => 'string',
@@ -4132,13 +4081,30 @@ final class ConfigManager
     }
 
     /**
+     * The accepted llm.conversation_mode values: every chat mode key, in list order, then rotate, with their names.
+     *
+     * @return array{type: string, enum: list<string>, enumNames: list<string>}
+     */
+    private static function conversationModeSchema(): array
+    {
+        $modes = NpcDialogueModel::modes();
+
+        return [
+            'type' => 'string',
+            'enum' => [...array_keys($modes), NpcDialogueModel::ROTATE],
+            'enumNames' => [...array_column($modes, 'name'), 'Rotate'],
+        ];
+    }
+
+    /**
      * Checks a value against the setting's type and range, and returns it as it is stored.
      */
     private function validateValue(string $key, mixed $value): mixed
     {
         $type = self::SETTINGS[$key]['type'];
-        if ($type === 'conversation_mode' && !in_array($value, self::CONVERSATION_MODES, true)) {
-            throw new InvalidArgumentException('Choose Standard, Fast, Powerful, Experimental or Rotate.');
+        if ($type === 'conversation_mode' && $value !== NpcDialogueModel::ROTATE
+            && !(is_string($value) && isset(NpcDialogueModel::modes()[$value]))) {
+            throw new InvalidArgumentException('Choose one of the chat modes, or Rotate.');
         }
         if ($type === 'history_mode' && !in_array($value, self::HISTORY_MODES, true)) {
             throw new InvalidArgumentException('Choose Standard or Compact.');

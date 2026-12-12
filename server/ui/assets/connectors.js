@@ -177,7 +177,8 @@
         return data;
     };
     // One read-only setting per family; its response also carries the global connector assignments (Settings owns them).
-    const assignmentKey = {'llm-connector':'dialogue.connector.standard','tts-connector':'tts.npc_connector_id',
+    // LLM reads the active chat mode, whose response names the active dialogue model ("Default dialogue model").
+    const assignmentKey = {'llm-connector':'llm.conversation_mode','tts-connector':'tts.npc_connector_id',
         'stt-connector':'stt.connector_id','itt-connector':'vision.connector_id'}[entity];
     const family = entity.replace('-connector','');
     const readAssignments = async () => {

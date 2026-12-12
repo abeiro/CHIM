@@ -58,12 +58,9 @@ namespace chim {
         // The voice filter: one of the IDs the server lists in voice_filter.options of the NPC description.
         constexpr auto VOICE_FILTER_COLUMN = "voicefilter";
         constexpr auto VOICE_FILTER_NONE = "none";
-        // Profile connector columns with the names the editor shows. The first four are the chat model
-        // slots, whose saves must carry the value they replace.
-        constexpr std::array<std::pair<const char*, const char*>, 6> PROFILE_CONNECTORS = {{
-            {"llm_primary_id", "Standard LLM"}, {"llm_secondary_id", "Fast LLM"}, {"llm_tertiary_id", "Powerful LLM"},
-            {"llm_quaternary_id", "Experimental LLM"}, {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
-        constexpr std::size_t LLM_SLOT_COUNT = 4;
+        // Profile connector columns with the names the editor shows. Chat models are the server's Global chat modes.
+        constexpr std::array<std::pair<const char*, const char*>, 2> PROFILE_CONNECTORS = {{
+            {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
         // Global connector settings offered as a choice among the connectors the server lists for them
         // ("choices" of GET /api/v1/edit/config). Every other connector setting stays read only.
         constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
@@ -2090,7 +2087,7 @@ namespace chim {
         // Only the changed columns are sent, each one shown as editable by the completed read and
         // checked by name and type. Metadata is never among them, so a save here cannot replace
         // settings or plugin data stored beside the record. The server does not compare the previous
-        // value of these columns, except for the chat model slots: the last save wins.
+        // value of these columns: the last save wins.
         argIntent.kind = "record";
         argIntent.body = Json::object();
         for (const auto& [column, change] : columns.items()) {
@@ -2110,14 +2107,6 @@ namespace chim {
                     ++index;
                 }
                 allowed = index < PROFILE_CONNECTORS.size() && (change.is_null() || recordId(change));
-                if (allowed && index < LLM_SLOT_COUNT) {
-                    // The server compares the slot's previous value before it changes a chat model.
-                    const auto previous = expected.is_object() ? expected.find(column) : expected.end();
-                    allowed = expected.is_object() && previous != expected.end() && (previous->is_null() || recordId(*previous));
-                    if (allowed) {
-                        argIntent.body["expected_" + column] = *previous;
-                    }
-                }
             } else if (column == "profile_id") {
                 const auto profile = recordId(change);
                 allowed = change.is_null() || (profile && loaded.profileIds.contains(*profile));

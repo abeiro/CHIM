@@ -33,6 +33,8 @@ namespace chim {
         // Longest target name and profile name sent to a page, in bytes.
         static constexpr std::size_t MAX_NAME_BYTES = 128;
         static constexpr std::size_t MAX_PROFILE_BYTES = 64;
+        // Longest chat mode name the LLM mode row shows, in UTF-8 bytes.
+        static constexpr std::size_t MAX_MODE_BYTES = 64;
         // The setting the chat shows as LLM Model, read through the same route.
         static constexpr auto MODE_KEY = "llm.conversation_mode";
 

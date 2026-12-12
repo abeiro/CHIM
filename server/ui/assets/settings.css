@@ -812,8 +812,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 
 /* chim: Settings → Connectors (settings-connectors.js), laid out like API Keys: short sections and one compact row
    per route (icon · label · current connector · Choose…). Every rule is scoped to .cx-root or the picker, so the
-   other Settings categories and API Keys keep their layout. The default profile's chat slot rows (before the settings
-   migration) keep their native select inside the Chat disclosure. */
+   other Settings categories and API Keys keep their layout. Chat modes have their own compact editor rows (.cx-mode). */
 .chim-settings .cx-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 960px; }
 .chim-settings .cx-root .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .chim-settings .cx-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -882,6 +881,21 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .cx-root .cx-state-bad { color: #ff9ca4; }
 .chim-settings .cx-live { margin: 0; color: #9fb1c9; font-size: 12px; }
 .chim-settings .cx-live:empty { display: none; }
+/* Chat modes editor (settings-connectors.js): one compact row per mode, saved as it changes. */
+.chim-settings .cx-root .cx-modes { margin: 2px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.chim-settings .cx-root .cx-modes-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 4px 2px 10px; }
+.chim-settings .cx-root .cx-modes-head .provider-subsection-title { margin: 0; }
+.chim-settings .cx-root .cx-mode-list { margin: 0; padding: 0; list-style: none; }
+.chim-settings .cx-root .cx-mode .setting-control { flex-wrap: wrap; }
+.chim-settings .cx-root .cx-mode-name { flex: 1 1 auto; min-width: 0; max-width: 12rem; }
+.chim-settings .cx-root .cx-mode-connector { flex: 1 1 12rem; min-width: 0; max-width: 22rem; }
+.chim-settings .cx-root .cx-mode-color { width: 28px; height: 24px; padding: 0; border: 0; background: none; }
+.chim-settings .cx-root .cx-mode-rotate { display: inline-flex; align-items: center; gap: 4px; color: #cfd9ea; font-size: 12.5px; }
+.chim-settings .cx-root .cx-icon[data-mode-color] { box-shadow: inset 0 -3px 0 var(--mode-color); }
+.chim-settings .cx-root .cx-mode-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 4px 4px 10px; }
+.chim-settings .cx-root [data-mode-status] { padding: 0 4px 6px 10px; }
+.chim-settings .cx-root [data-mode-status]:empty { display: none; }
+.chim-settings .cx-root .cx-mode-error { color: #ff9ca4; }
 @media (max-width: 560px) {
     .chim-settings .cx-root :is(.setting-row, .cx-row) { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }

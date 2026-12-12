@@ -57,10 +57,6 @@ final class GlobalConnectorTest
      */
     private const ROUTES = [
         'dialogue.active' => ['label' => 'Default dialogue model (active mode)', 'type' => 'llm', 'live' => true],
-        'dialogue.standard' => ['label' => 'Default dialogue model: Standard', 'type' => 'llm', 'live' => true, 'mode' => 'standard'],
-        'dialogue.fast' => ['label' => 'Default dialogue model: Fast', 'type' => 'llm', 'live' => true, 'mode' => 'fast'],
-        'dialogue.powerful' => ['label' => 'Default dialogue model: Powerful', 'type' => 'llm', 'live' => true, 'mode' => 'powerful'],
-        'dialogue.experimental' => ['label' => 'Default dialogue model: Experimental', 'type' => 'llm', 'live' => true, 'mode' => 'experimental'],
         'background.default' => ['label' => 'Default background model', 'type' => 'llm', 'live' => true,
             'setting' => ConfigManager::LLM_DEFAULT],
         // Its consumers differ when it is empty, so only the explicit assignment is shown and tested.
@@ -100,6 +96,21 @@ final class GlobalConnectorTest
         'vision.default' => ['label' => 'Default vision', 'type' => 'itt', 'live' => true, 'summary' => 'Default vision',
             'ready' => 'Sends one small test image to the saved vision connector.'],
     ];
+
+    /**
+     * ROUTES with one route per chat mode, "dialogue.<mode key>", right after the active-mode route.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function routes(): array
+    {
+        $modes = [];
+        foreach (NpcDialogueModel::modes() as $key => $mode) {
+            $modes['dialogue.' . $key] = ['label' => 'Chat mode: ' . $mode['name'], 'type' => 'llm', 'live' => true, 'mode' => $key];
+        }
+
+        return array_slice(self::ROUTES, 0, 1, true) + $modes + self::ROUTES;
+    }
 
     // Limits of the one test request: short, small and never longer than this.
     private const CONNECT_SECONDS = 5.0;
@@ -166,7 +177,7 @@ final class GlobalConnectorTest
     {
         $entries = array_values(array_map(
             static fn (array $route): array => $route['entry'],
-            $this->inspectQuietly(array_keys(self::ROUTES))
+            $this->inspectQuietly(array_keys(self::routes()))
         ));
         // Health comes from the request log (ConnectorHealth); it is not part of the revision, so a test stays valid.
         $llmIds = [];
@@ -200,7 +211,7 @@ final class GlobalConnectorTest
      */
     public function test(string $routeId, string $revision): array
     {
-        if (!array_key_exists($routeId, self::ROUTES)) {
+        if (!array_key_exists($routeId, self::routes())) {
             throw EditError::notFound('Unknown connector test route.');
         }
         if (preg_match(self::REVISION_PATTERN, $revision) !== 1) {
@@ -401,7 +412,7 @@ final class GlobalConnectorTest
     private function inspectRoutes(array $ids): array
     {
         $fromRouting = static fn (array $route): bool => isset($route['mode']) || isset($route['setting']);
-        $routes = array_intersect_key(self::ROUTES, array_flip($ids));
+        $routes = array_intersect_key(self::routes(), array_flip($ids));
         // Default dialogue, speech, voice and vision come from globalConnectors(); modes and background routes from llmRouting().
         $globals = array_filter($routes, static fn (array $route): bool => !$fromRouting($route)) === []
             ? [] : $this->editor->globalConnectors(true);
@@ -411,7 +422,7 @@ final class GlobalConnectorTest
         foreach ($routes as $id => $route) {
             $summary = match (true) {
                 $id === 'dialogue.active' => $globals['Default dialogue model'],
-                isset($route['mode']) => $routing['conversation'][NpcDialogueModel::SLOTS[$route['mode']]],
+                isset($route['mode']) => $routing['conversation'][$route['mode']],
                 isset($route['setting']) => $routing['background'][$route['setting']],
                 default => $globals[$route['summary']],
             };
