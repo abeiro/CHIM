@@ -165,11 +165,8 @@ final class SettingsProjectionRun
             if (in_array((string) $name, ConfigManager::RETIRED_SETTING_KEYS, true)) {
                 continue;
             }
-            // Internal dialogue flags are runtime-owned and are never imported as settings.
-            $mode = substr((string) $name, strlen(ConfigManager::DIALOGUE_GLOBAL_SELECTION_PREFIX));
-            if ((string) $name === ConfigManager::DIALOGUE_GLOBAL_ONLY
-                || (str_starts_with((string) $name, ConfigManager::DIALOGUE_GLOBAL_SELECTION_PREFIX)
-                    && array_key_exists($mode, ConfigManager::DIALOGUE_CONNECTORS))) {
+            // The fresh-install marker is runtime-owned and is never imported as a setting.
+            if ((string) $name === ConfigManager::DIALOGUE_GLOBAL_ONLY) {
                 continue;
             }
             try {
@@ -205,13 +202,6 @@ final class SettingsProjectionRun
             ConfigManager::NPC_TTS_CONNECTOR_ID => $globalOnly ? null : ($row['tts'] ?? null),
             ConfigManager::VISION_CONNECTOR_ID => $globalOnly ? null : ($row['itt'] ?? null),
         ];
-        $ownedChatKeys = [];
-        foreach (ConfigManager::DIALOGUE_CONNECTORS as $mode => $key) {
-            if ($this->globalOwnsDialogueMode($mode)) {
-                $ownedChatKeys[$key] = true;
-            }
-            $planned[$key] = isset($ownedChatKeys[$key]) ? null : ($row['dialogue'][$mode] ?? null);
-        }
         $applied = $this->snapshot['applied'] ?? false;
         foreach ($planned as $key => $value) {
             if (array_key_exists($key, $this->snapshot['global'])) {
@@ -219,8 +209,7 @@ final class SettingsProjectionRun
                 $this->connectorGlobals[$key] = $stored;
                 // A stored connector that is not the row's explicit choice would resolve differently.
                 // A route that already reads Global keeps the saved choice without a conflict.
-                $readsGlobal = isset($ownedChatKeys[$key])
-                    || ($globalOnly && ($key === ConfigManager::NPC_TTS_CONNECTOR_ID || $key === ConfigManager::VISION_CONNECTOR_ID));
+                $readsGlobal = $globalOnly && ($key === ConfigManager::NPC_TTS_CONNECTOR_ID || $key === ConfigManager::VISION_CONNECTOR_ID);
                 if (!$applied && !$readsGlobal && ConfigManager::connectorIdOf($stored) !== $value) {
                     $this->blocker('global_connector_conflict', ['key' => $key, 'stored' => $stored, 'default_profile' => $value]);
                 }
@@ -271,9 +260,9 @@ final class SettingsProjectionRun
         foreach ($this->snapshot['profiles'] as $profileId => $profile) {
             $owner = "profile #{$profileId}";
             $this->checkMetadata(ConfigManager::SCOPE_PROFILE, $owner, $profile['metadata']);
-            foreach (['dialogue' => $profile['dialogue'], 'tts' => ['tts' => $profile['tts']], 'itt' => ['itt' => $profile['itt']]] as $type => $fields) {
+            foreach (['tts' => ['tts' => $profile['tts']], 'itt' => ['itt' => $profile['itt']]] as $type => $fields) {
                 foreach ($fields as $field => $id) {
-                    if ($id !== null && !$this->connectorExists($type === 'dialogue' ? 'llm' : $type, $id)) {
+                    if ($id !== null && !$this->connectorExists($type, $id)) {
                         $this->anomaly('missing_connector', ['owner' => $owner, 'field' => $field, 'connector_id' => $id]);
                     }
                 }
@@ -498,13 +487,10 @@ final class SettingsProjectionRun
         return [$global, $globalSource];
     }
 
-    /** Compares the four dialogue modes, the voice connector and vision for one profile assignment. */
+    /** Compares the voice connector and vision for one profile assignment. Chat modes are Global and need no comparison. */
     private function compareConnectors(string $owner, ?int $profileId, bool $vision = true): array
     {
         $result = [];
-        foreach (array_keys(NpcDialogueModel::SLOTS) as $mode) {
-            $result['dialogue'][$mode] = $this->compareChoice($owner, "dialogue.{$mode}", $this->dialogue($profileId, $mode, true), $this->dialogue($profileId, $mode, false), 'llm');
-        }
         $result['tts'] = $this->compareChoice($owner, 'tts', $this->single($profileId, 'tts', true), $this->single($profileId, 'tts', false), 'tts');
         if ($vision) {
             $result['vision'] = $this->compareChoice($owner, 'vision', $this->single($profileId, 'itt', true), $this->single($profileId, 'itt', false), 'itt');
@@ -527,50 +513,10 @@ final class SettingsProjectionRun
         return $legacy + ['proposed_source' => $proposed['source']];
     }
 
-    /**
-     * NpcDialogueModel::forProfile() before (legacy) and after the apply (proposed), with the same mode order.
-     *
-     * Order for a non-Standard mode: profile mode, Global mode, profile
-     * Standard, Global Standard. Legacy: the default profile's columns are
-     * Global, and an NPC assigned to it reads them as Global. Proposed: the
-     * planned Global settings, and the default profile is an assigned profile
-     * like any other. An empty route is unset on both sides, including when
-     * the explicit column is absent. An explicit connector ID, including 1,
-     * is kept.
-     */
-    private function dialogue(?int $profileId, string $mode, bool $legacy): array
-    {
-        $globalOnly = $this->dialogueGlobalOnly();
-        $useDefaultProfile = $legacy && !$globalOnly;
-        $profile = $globalOnly || $profileId === null || ($useDefaultProfile && $profileId === $this->defaultId)
-            ? null : ($this->snapshot['profiles'][$profileId] ?? null);
-        foreach ($mode === NpcDialogueModel::STANDARD ? [$mode] : [$mode, NpcDialogueModel::STANDARD] as $slot) {
-            $owned = $this->globalOwnsDialogueMode($slot);
-            $id = $owned ? null : ($profile['dialogue'][$slot] ?? null);
-            if ($id !== null) {
-                return ['connector_id' => $id, 'effective_mode' => $slot, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'fallback' => false];
-            }
-            $readDefaultSlot = $useDefaultProfile && !$owned;
-            $id = $readDefaultSlot ? ($this->defaultProfile['dialogue'][$slot] ?? null)
-                : ConfigManager::connectorIdOf($this->connectorGlobals[ConfigManager::DIALOGUE_CONNECTORS[$slot]]);
-            if ($id !== null) {
-                return ['connector_id' => $id, 'effective_mode' => $slot,
-                    'source' => $readDefaultSlot ? NpcVoice::SOURCE_DEFAULT_PROFILE : ConfigManager::SCOPE_GLOBAL, 'fallback' => false];
-            }
-        }
-        return ['connector_id' => null, 'effective_mode' => NpcDialogueModel::STANDARD, 'source' => NpcVoice::SOURCE_UNSET, 'fallback' => false];
-    }
-
     /** True only for the fresh boolean marker. Absent and every other stored value stay on the default-profile route. */
     private function dialogueGlobalOnly(): bool
     {
         return ($this->snapshot['global'][ConfigManager::DIALOGUE_GLOBAL_ONLY] ?? null) === true;
-    }
-
-    private function globalOwnsDialogueMode(string $mode): bool
-    {
-        return $this->dialogueGlobalOnly()
-            || ($this->snapshot['global'][ConfigManager::DIALOGUE_GLOBAL_SELECTION_PREFIX . $mode] ?? null) === true;
     }
 
     /**
@@ -763,10 +709,10 @@ final class SettingsProjectionRun
 
     private function conversationMode(): string
     {
-        // Rotate is a saved mode. The four connector slots compared above are unchanged.
+        // Rotate or the key of a chat mode in core_chat_mode.
         $mode = $this->snapshot['global'][ConfigManager::CONVERSATION_MODE] ?? NpcDialogueModel::STANDARD;
 
-        return in_array($mode, ConfigManager::CONVERSATION_MODES, true) ? $mode : 'invalid';
+        return $mode === NpcDialogueModel::ROTATE || (is_string($mode) && isset(NpcDialogueModel::modes()[$mode])) ? $mode : 'invalid';
     }
 
     /** A stored name as a bounded label: kept when it looks like a setting key, otherwise a short hash. */

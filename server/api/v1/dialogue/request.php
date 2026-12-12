@@ -3378,7 +3378,7 @@ function acceptRechat(array $wire): void
             'rechat_final' => DialogueRechat::isLastTurn($root, $next['ordinal']),
             // The game's opt-in to lines sent before the reply is finished, stored with the root line.
             'rechat_streaming' => ($root['request_payload']['rechat_streaming'] ?? null) === true,
-            CAPTURED_CONVERSATION_MODE => is_string($originMode) && isset(NpcDialogueModel::SLOTS[$originMode])
+            CAPTURED_CONVERSATION_MODE => is_string($originMode) && isset(NpcDialogueModel::modes()[$originMode])
                 ? $originMode : NpcDialogueModel::STANDARD,
             'dialogue' => ['speaker_rid' => $speaker->rid, 'speaker_name' => $speakerNpc->getCanonicalName()],
             'routing' => ['listener_rid' => $rid->value, 'listener_name' => $responder->getCanonicalName()],

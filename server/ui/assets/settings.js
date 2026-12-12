@@ -406,7 +406,6 @@ window.ChimSettings = (() => {
     const connectorOption = (item) => connectorTitle(item) + (cleanText(item?.label) && cleanText(item?.model) ? ' · ' + cleanText(item.model) : '');
     const profileTitle = (item) => cleanText(item?.label) || 'Unnamed profile';
     const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const slots = {llm_primary_id:'Standard LLM',llm_secondary_id:'Fast LLM',llm_tertiary_id:'Powerful LLM',llm_quaternary_id:'Experimental LLM'};
     // Verify the saved owner and submitted fields before adopting a write acknowledgment.
     const verifyProfile = (item, id, fields = {}) => {
         if (!Number.isSafeInteger(item?.id) || item.id <= 0 || item.id > 2147483647 || item.id !== id
@@ -433,10 +432,6 @@ window.ChimSettings = (() => {
         'player.menu_voice_cold_wait_ms':['player','Global voice defaults'],
         // Models: settings-connectors.js lays these out by key; the group names only matter without that view.
         'llm.conversation_mode':['global-connectors','Chat models'],
-        'dialogue.connector.standard':['global-connectors','Chat models'],
-        'dialogue.connector.fast':['global-connectors','Chat models'],
-        'dialogue.connector.powerful':['global-connectors','Chat models'],
-        'dialogue.connector.experimental':['global-connectors','Chat models'],
         'llm.background.default_connector_id':['global-connectors','Task connectors'],
         'llm.background.small_connector_id':['global-connectors','Task connectors'],
         'llm.background.large_connector_id':['global-connectors','Task connectors'],
@@ -745,9 +740,9 @@ window.ChimSettings = (() => {
         'biography.dynamic.npc_default':'Turns on the dynamic profile for every NPC of this level whose own Dynamic Profile is Inherit. NPCs set to Yes or No in their editor keep their choice. An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
         'dialogue.rechat.follow_up_limit':'The slider and its field set 0 to 10. A higher value saved earlier is kept until you edit it.',
-        // Rotate is the fifth Active chat mode; the four fixed modes ignore the switch.
-        'llm.conversation_mode':'Rotate picks one configured chat model for each player and NPC exchange where Rotate chat models (below) is on, and uses Standard elsewhere.',
-        'dialogue.connector.rotate':'Applies only while Active chat mode (above) is Rotate: each player and NPC exchange then uses one configured chat model, Standard, Fast, Powerful or Experimental. Off uses Standard. The other chat modes ignore this switch.',
+        // Rotate is the last Active chat mode choice; the chat modes themselves ignore the switch.
+        'llm.conversation_mode':'Rotate picks one chat mode marked Rotate (Chat modes, below) for each player and NPC exchange where Rotate chat models is on, and uses Standard elsewhere.',
+        'dialogue.connector.rotate':'Applies only while Active chat mode (above) is Rotate: each player and NPC exchange then uses one chat mode marked Rotate. Off uses Standard. The other chat modes ignore this switch.',
         'dialogue.private_thoughts.enabled':'An NPC’s own choice comes first, then its assigned named Profile, then Global. NPC Defaults and the legacy fallback profile are never read.',
     };
     const helpNoteOf = (entry) => entry.key === 'diary.cooldown_seconds' ? diaryCooldownNote(entry) : helpNotes[entry.key];
@@ -938,8 +933,7 @@ window.ChimSettings = (() => {
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
-        'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','quest.engine.connector_id',
-        'dialogue.connector.standard','dialogue.connector.fast','dialogue.connector.powerful','dialogue.connector.experimental']);
+        'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','quest.engine.connector_id']);
     // Decision pickers: one global JEV connector (llm.decisions_connector_id) and the per-feature overrides under it.
     // They list only JEV connectors: the server's list keyed by the setting, else the decision-only connectors of the
     // general LLM list (same model rule as LLMWrapper::isDecisionOnly()). A chat connector is never offered here.
@@ -979,10 +973,6 @@ window.ChimSettings = (() => {
         'relationship.evaluation.connector_id':'Not selected',
         'biography.generation.connector_id':'Not selected',
         'quest.creation.connector_id':'Choose a connector',
-        'dialogue.connector.standard':'Not selected',
-        'dialogue.connector.fast':'Not selected: use Standard',
-        'dialogue.connector.powerful':'Not selected: use Standard',
-        'dialogue.connector.experimental':'Not selected: use Standard',
         'tts.npc_connector_id':'Not selected',
     };
     // Numbers whose unset value is meaningful, shown as a placeholder. A blank or invalid entry is refused; only Reset or Inherit clears one.
@@ -1033,8 +1023,7 @@ window.ChimSettings = (() => {
         // Not a donor setting: the Edit NPC toggle's icon.
         'dialogue.private_thoughts.enabled':'💭',
         // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
-        'dialogue.connector.standard':'🕹️','dialogue.connector.fast':'🏃‍♂️‍➡️','dialogue.connector.powerful':'💪','dialogue.connector.experimental':'🧪','dialogue.connector.rotate':'🔁',
-        'llm_primary_id':'🕹️','llm_secondary_id':'🏃‍♂️‍➡️','llm_tertiary_id':'💪','llm_quaternary_id':'🧪','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
+        'dialogue.connector.rotate':'🔁','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
         'diary_connector_id':'📓',
     };
     const iconFor = (key) => {
@@ -1226,10 +1215,6 @@ window.ChimSettings = (() => {
         'decisions.confidence_floor': 'Decision confidence floor',
         'scene.classifier.enabled': 'Scene classification',
         'scene.classifier.connector_id': 'Scene connector (JEV)',
-        'dialogue.connector.standard': 'Global Standard connector',
-        'dialogue.connector.fast': 'Global Fast connector',
-        'dialogue.connector.powerful': 'Global Powerful connector',
-        'dialogue.connector.experimental': 'Global Experimental connector',
         'book.comments_enabled': 'Companion reading comments',
         'book.passages_before_comment': 'Passages before a comment',
         'context.include.ambient_dialogue': 'Include ambient dialogue',
@@ -1371,9 +1356,6 @@ window.ChimSettings = (() => {
         let disposePresets = null;
         // Settings → Connectors (settings-connectors.js): releases its observers and picker.
         let disposeConnectors = null;
-        // Connectors' saved chat routes (GET /config llm_routing.conversation, keyed by profile slot column), read again after
-        // each save; `syncConnectors` repaints the Connectors rows from it.
-        let chatEffective = null, syncConnectors = null;
         let busy = false;
         let writes = 0;
         let summaryRead = 0;
@@ -1445,18 +1427,11 @@ window.ChimSettings = (() => {
                         ?? latest.llm_routing?.background?.[key] ?? latest.llm_routing?.memory?.[key];
                     element.textContent = statusText(item);
                 }
-                // A read without llm_routing.conversation drops the old effective models as a failed read does.
-                if (summaryPath === '/config') {
-                    chatEffective = latest.llm_routing?.conversation ?? null;
-                    syncConnectors?.();
-                }
             } catch {
                 if (!disposed && token === generation) {
                     for (const element of container.querySelectorAll('[data-summary]')) {
                         element.textContent = 'Saved status could not be refreshed. Reload to check.';
                     }
-                    // A failed read must not leave the old effective chat models on freshly saved rows.
-                    if (sequence === summaryRead && chatEffective) { chatEffective = null; syncConnectors?.(); }
                 }
             }
         };
@@ -2700,7 +2675,9 @@ window.ChimSettings = (() => {
         async function showGlobal() {
             const token = ++generation;
             const connectorView = window.ChimSettingsConnectors;
-            const [catalog,data] = await Promise.all([api(''),api('/config')]);
+            // Chat modes are records (chat-mode), edited in Models › Chat; a failed read shows a note there instead.
+            const [catalog,data,chatModes] = await Promise.all([api(''),api('/config'),
+                connectorView ? api('/chat-mode?' + new URLSearchParams({limit:'50'})).catch(() => null) : null]);
             if (disposed || token !== generation) return;
             // Connectors names ITT records from the server's vision choices when it sends them, else from the ITT
             // connector list, keeping only ID, label, model and driver; a failed read leaves saved values unnamed.
@@ -2743,7 +2720,6 @@ window.ChimSettings = (() => {
             // Player voice defaults are edited on the Player page only; every other setting has one row here.
             const visible = entries.filter((entry) => settingTab(entry) !== 'player' && editable(entry));
             const byKey = new Map(visible.map((entry) => [entry.key,entry]));
-            const chatKeys = ['dialogue.connector.standard','dialogue.connector.fast','dialogue.connector.powerful','dialogue.connector.experimental'];
             // The legacy fallback keys stay listed so they never become ordinary rows; they have no row (unlistedSettings).
             const taskRoutes = [
                 ['Default',['llm.background.default_connector_id']],
@@ -2755,10 +2731,9 @@ window.ChimSettings = (() => {
             const taskKeys = taskRoutes.flatMap(([,keys]) => keys);
             const mode = byKey.get('llm.conversation_mode');
             // A fresh install marks its dialogue as Global-only (dialogue.connector.global_only, reported as
-            // llm_routing.dialogue_global_only): the four global chat rows answer dialogue without the settings migration,
-            // so the default profile's slot rows are not shown. The marker itself is never a row. Absent means false.
+            // llm_routing.dialogue_global_only). The marker itself is never a row. Absent means false.
             const globalOnly = routing?.dialogue_global_only === true;
-            const special = new Set(['llm.conversation_mode','dialogue.connector.global_only',...chatKeys,...taskKeys]);
+            const special = new Set(['llm.conversation_mode','dialogue.connector.global_only',...taskKeys]);
             const ordinary = withPairs(visible.filter((entry) => !special.has(entry.key) && !Object.hasOwn(relocated,entry.key)));
             // Inline narration: the NPC reply rows, then the Player speech rows, each under its own subheading, then the
             // links to the stage-direction prompts (mountInlinePrompts). A row the server adds to the group later follows.
@@ -2783,15 +2758,11 @@ window.ChimSettings = (() => {
             const movedHomes = [...new Map(moved.map((entry) => [relocated[entry.key][0],relocated[entry.key]])).values()];
             const movedLinks = movedHomes.map(([name,link]) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(link.split('&prompt=')[0])}">${escape(name)}</a>`);
             const movedPages = movedLinks.length < 2 ? movedLinks.join('') : movedLinks.slice(0,-1).join(', ') + ' and ' + movedLinks[movedLinks.length - 1];
-            const chatEntries = chatKeys.map((key) => byKey.get(key)).filter(Boolean);
             const taskEntries = taskKeys.map((key) => byKey.get(key)).filter(Boolean);
             llmCatalog = Array.isArray(data.choices?.llm) ? data.choices.llm : [];
             const row = (entry, tab) => renderRow(entry,choicesFor(entry,data.choices),tab,true);
-            // A saved Global chat mode answers dialogue at once; a clean row shows the server's effective model for its mode.
-            chatEffective = routing?.conversation ?? null;
-            const chatCard = (mode ? row(mode,'global-connectors') : '')
-                + (chatEntries.length ? `<h3 class="provider-subsection-title">Global chat connectors</h3>`
-                    + chatEntries.map((entry) => row(entry,'global-connectors')).join('') : '');
+            // Without the Connectors view only the active chat mode is shown; chat modes are edited in that view.
+            const chatCard = mode ? row(mode,'global-connectors') : '';
             // Background tasks use their category model; memory routes are read here only.
             const taskCard = '<p class="settings-note">Director Mode requires its own model.</p>'
                 + taskRoutes.map(([heading,keys]) => !keys.some((key) => byKey.get(key)) ? '' : `<h3 class="provider-subsection-title">${escape(heading)}</h3>`
@@ -2813,7 +2784,7 @@ window.ChimSettings = (() => {
             // server adds keys. Without that view the cards above are used unchanged.
             let connectorsHtml = null;
             if (connectorView) {
-                const pool = new Map([mode,...chatEntries,...taskEntries,...ordinary.filter((entry) => settingTab(entry) === 'global-connectors')]
+                const pool = new Map([mode,...taskEntries,...ordinary.filter((entry) => settingTab(entry) === 'global-connectors')]
                     .filter(Boolean).map((entry) => [entry.key,entry]));
                 const used = new Set();
                 const take = (key) => {
@@ -2860,12 +2831,6 @@ window.ChimSettings = (() => {
             const movedCard = container.querySelector('[data-relocated]');
             for (const form of movedCard?.querySelectorAll('form[data-key]') ?? []) form.dataset.settingsHome = relocated[form.dataset.key][1];
             if (mode) wireSettings([mode],true);
-            wireSettings(chatEntries,true);
-            // A saved Global chat mode is used at once, so the catalog's "once the migration is applied" wording is dropped.
-            for (const entry of chatEntries) {
-                const text = container.querySelector(`[data-key="${entry.key}"] .setting-desc`)?.firstChild;
-                if (text?.nodeType === Node.TEXT_NODE) text.textContent = text.textContent.replace(/\s*Used once the settings migration is applied\./,'');
-            }
             // The saved route's readiness sits with the row's description.
             for (const entry of taskEntries) {
                 if (entry.key === 'director.enabled' || entry.key.startsWith('director.auto.')) continue;
@@ -2897,12 +2862,15 @@ window.ChimSettings = (() => {
             bindCategoryTabs(Object.entries(categories));
             // Connectors: current values, mirrors and the typed picker over the rows wired above.
             disposeConnectors?.();
-            disposeConnectors = syncConnectors = null;
+            disposeConnectors = null;
             if (connectorsHtml !== null) {
                 const globalEntries = new Map(entries.map((entry) => [entry.key,entry]));
+                // Chat modes list chat connectors only, as the chat fallback does.
+                const chatChoices = choicesFor({key:'llm.dialogue_fallback_connector_id'},data.choices);
                 const wired = connectorView.wire({container,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
-                    globalOnly,chatEffective:(slot) => chatEffective?.[slot] ?? null,jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null});
-                disposeConnectors = wired.dispose; syncConnectors = wired.sync;
+                    jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
+                    api:(path, body, method) => api(path,body,method)});
+                disposeConnectors = wired.dispose;
             }
             // Global rows hold their own value; a row shows "Global" once it is saved, otherwise the built-in default applies.
             const globalNote = (row) => row.elements?.namedItem('mode')?.value === 'override' ? 'Global value' : 'Built-in default';
@@ -3127,17 +3095,17 @@ window.ChimSettings = (() => {
             const overridesHint = 'Only the settings this profile changes are saved here; everything else follows <a data-settings-destination href="'
                 + escape(uiBase) + '/configuration?tab=settings">Global Settings</a>. An NPC’s own override on its NPC page still wins. Off, 0 and blank are saved differences too.';
             // Donor connector rows (core_profiles.php $connectorGroups): icon, title, description, select. Empty means inherit here.
-            // Chat connectors are chosen per mode in Settings → Connectors (a Global choice wins there), so a profile's
-            // stored chat slots and Dialogue Fallback are not edited here; their saved values are left untouched.
+            // Chat connectors are chosen per chat mode in Settings → Models (chat modes are Global), so a profile has no chat
+            // slots; its Dialogue Fallback is not edited here and its saved value is left untouched.
             const connectorGroups = [
                 ['Other Connectors','Voice and image services used by this profile.',[
                     ['tts_connector_id','TTS Connector','Voice synthesis connector used for spoken output.'],
                     ['itt_connector_id','ITT Connector','Image-to-text connector used for vision.']]],
                 // Diaries use only this profile's own choice: empty is None (no diary connector), never Global or a fallback.
-                // The choices are the LLM connectors the read already lists for the Standard slot.
+                // The choices are the LLM connectors the profile read lists for the Diary connector.
                 ['Diary','Diaries written through this profile.',[
                     ['diary_connector_id','Diary Connector','Used for diaries of NPCs assigned this profile, and for Player diaries when this is the server’s default profile. None means no diary connector.',
-                        {choices:'llm_primary_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
+                        {choices:'diary_connector_id',empty:'None',warning:'Changing this connector clears Auto Diary Wait consent for NPCs using this profile. You can grant it again on each NPC’s page. Player diaries may also need fresh consent.'}]]],
             ];
             const connectorCard = ([field,title,description,{choices = field,empty = 'Inherit',warning = ''} = {}]) => {
                 const id = 'profile-connector-' + field.replaceAll('_','-');
@@ -3176,7 +3144,7 @@ window.ChimSettings = (() => {
                             </form></section>
                         <section class="connector-card profile-connectors-card" aria-labelledby="group-profile-connectors"><h2 class="connector-title" id="group-profile-connectors">Connector Selection</h2><div class="connector-subtitle">ⓘ Choose connector assignments for each role. Saved with Save All.</div>
                             <div class="connector-selection-grid">${connectorGroups.map(([title,description,fields]) => `<section class="connector-group-card"><h3 class="connector-group-title">${title}</h3><div class="connector-group-subtitle">${description}</div><div class="connector-group-fields">${fields.map(connectorCard).join('')}</div></section>`).join('')}</div>
-                            <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.llm_primary_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
+                            <h3 class="provider-subsection-title">Stored inactive connectors</h3><p class="settings-note">This selection is stored and inactive in native dialogue.</p>${[['llm_formatter_id','Formatter Connector']].map(([field,title]) => readonlyRow(title,record[field] == null ? 'Not selected' : escape((() => { const item = (data?.choices?.diary_connector_id || []).find((choice) => Number(choice.id) === Number(record[field])); return item ? connectorTitle(item) : 'Stored connector (not listed)'; })()),` data-inactive-profile-connector="${field}"`)).join('')}
                             <h3 class="provider-subsection-title">Effective connectors</h3>${Object.entries(data.connectors).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('')}</section>
                         ${overridesSection('Differences from Global',overridesHint)}` : protectedPlaceholder || '<div class="connector-placeholder"><div class="connector-placeholder-title">No profile selected</div><div>Create a profile to add overrides.</div></div>'}
                     </div>
@@ -3200,8 +3168,8 @@ window.ChimSettings = (() => {
                     const saved = item.id === selected && record ? {...item,...record} : item;
                     // The profile the Default NPC follows before the settings migration.
                     const flag = saved.id === legacyId ? '<span class="pf-flag">Legacy fallback</span>' : '';
-                    // The donor's connector lines in its order (TTS, then the four LLM slots), plus ITT; an unset one inherits.
-                    const lines = Object.entries({tts_connector_id:'TTS Connector',...slots,itt_connector_id:'ITT Connector'}).map(([field,label]) => {
+                    // The donor's connector lines in its order (TTS, then ITT; chat modes are Global); an unset one inherits.
+                    const lines = Object.entries({tts_connector_id:'TTS Connector',itt_connector_id:'ITT Connector'}).map(([field,label]) => {
                         const set = saved[field] !== null && saved[field] !== undefined;
                         const value = set ? escape((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field])) ? connectorTitle((data?.choices[field] || []).find(choice => Number(choice.id) === Number(saved[field]))) : 'Missing connector') : 'Inherit';
                         return `<div class="pf-line${set ? '' : ' is-inherit'}"><span class="pf-icon" aria-hidden="true">${iconFor(field)}</span><span class="pf-key">${label}</span><span class="pf-val">${value}</span></div>`;

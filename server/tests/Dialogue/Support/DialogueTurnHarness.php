@@ -284,8 +284,8 @@ final class DialogueTurnHarness
         $connection->insert('core_tts_connector', [
             'id' => self::TTS_CONNECTOR, 'label' => 'Test voice', 'driver' => 'piper-tts', 'url' => $this->baseUrl . '/tts',
         ]);
-        $connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'llm_primary_id' => self::LLM_CONNECTOR, 'tts_connector_id' => self::TTS_CONNECTOR]);
-        $this->setting(ConfigManager::DIALOGUE_CONNECTORS['standard'], self::LLM_CONNECTOR);
+        $connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'tts_connector_id' => self::TTS_CONNECTOR]);
+        $connection->update('core_chat_mode', ['connector_id' => self::LLM_CONNECTOR], ['mode_key' => 'standard']);
         $this->setting(ConfigManager::NPC_TTS_CONNECTOR_ID, self::TTS_CONNECTOR);
         $this->setting(ConfigManager::PLAYER_TTS_CONNECTOR_ID, self::TTS_CONNECTOR);
         $this->setting(ConfigManager::PLAYER_VOICE_ID, self::VOICE);

@@ -68,17 +68,6 @@ class Profile extends AbstractProfile
         return $connectorId ?? self::findById($defaultProfileId)?->getTtsConnectorId();
     }
 
-    /** Reads a saved conversation slot without falling back to another slot. */
-    public function dialogueConnectorId(string $mode): ?int
-    {
-        return match ($mode) {
-            'standard' => $this->getLlmPrimaryId(),
-            'fast' => $this->llmSecondaryId,
-            'powerful' => $this->llmTertiaryId,
-            'experimental' => $this->llmQuaternaryId,
-        };
-    }
-
     /**
      * Returns the backup dialogue connector this profile opted in to, or null when it has none.
      *

@@ -54,6 +54,10 @@
 
 namespace chim {
     namespace {
+        // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
+        // ChatView::MAX_MODEL_MODES. Game thread only.
+        nlohmann::json modelModes = nlohmann::json::array();
+
         // Event threads retire a world selection without touching its game-thread-owned snapshot.
         struct ObjectOpeningLifetime {
             std::atomic<std::uint64_t> generation{1};
@@ -955,8 +959,23 @@ namespace chim {
                 }
                 const auto item = body.is_object() ? body.value("item", nlohmann::json()) : nlohmann::json();
                 const auto value = item.is_object() ? item.value("value", nlohmann::json()) : nlohmann::json();
+                // Only well-formed entries are kept: the page builds its tiles from them.
+                const auto listed = body.is_object() ? body.value("modes", nlohmann::json()) : nlohmann::json();
+                modelModes = nlohmann::json::array();
+                for (const auto& mode : listed.is_array() ? listed : nlohmann::json::array()) {
+                    const auto text = [&mode](const char* argKey) {
+                        const auto found = mode.is_object() ? mode.find(argKey) : mode.end();
+                        return mode.is_object() && found != mode.end() && found->is_string() ? found->get<std::string>() : std::string();
+                    };
+                    const auto key = text("key");
+                    if (key.empty() || key.size() > MAX_MODE_KEY_LENGTH || key == ROTATE_MODE || modelModes.size() >= MAX_MODEL_MODES) {
+                        continue;
+                    }
+                    modelModes.push_back({{"key", key}, {"name", Text::limit(text("name"), MAX_MODE_NAME_BYTES)},
+                        {"icon", Text::limit(text("icon"), MAX_MODE_KEY_LENGTH)}, {"color", Text::limit(text("color"), 7)}});
+                }
                 modelKnown = status == 200 && item.value("key", std::string()) == MODEL_KEY && value.is_string() &&
-                    std::ranges::find(MODEL_MODES, value.get<std::string>()) != MODEL_MODES.end();
+                    modelModeOffered(value.get<std::string>());
                 if (modelKnown) {
                     modelMode = value.get<std::string>();
                     modelStored = item.value("source", std::string()) == "global";
@@ -975,7 +994,7 @@ namespace chim {
     void ChatView::onModelCommand(const std::string& argMode) {
         // The server changes the mode only while the value this opening read is still stored, so two
         // editors never overwrite each other unseen.
-        if (std::ranges::find(MODEL_MODES, argMode) == MODEL_MODES.end()) {
+        if (!modelModeOffered(argMode)) {
             spdlog::warn("chat_command_ignored action=llmMode reason=unknown_mode");
             showModelMode({});
             return;
@@ -1059,8 +1078,14 @@ namespace chim {
     void ChatView::showModelMode(const std::string& argProblem) {
         // "" tells the page the mode is unknown, so the control stays disabled rather than guessing.
         callPage(SET_MODEL_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
-                                         {"mode", modelKnown ? modelMode : std::string()}, {"problem", argProblem}}
-                                         .dump());
+                                         {"mode", modelKnown ? modelMode : std::string()}, {"modes", modelModes}, {"problem", argProblem}}
+                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    bool ChatView::modelModeOffered(const std::string& argMode) {
+        // Rotate, or one of the chat modes the server last listed.
+        return argMode == ROTATE_MODE ||
+               std::ranges::any_of(modelModes, [&argMode](const nlohmann::json& argEntry) { return argEntry.value("key", std::string()) == argMode; });
     }
 
     void ChatView::showLineDelivery() {

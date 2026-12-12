@@ -39,6 +39,25 @@ final class EntityEditorTest extends TestCase
     private EntityEditor $editor;
 
     /**
+     * Adds a chat mode and returns its record. Standard is stored as the migration seeds it; others go through the editor.
+     *
+     * @return array<string, mixed>
+     */
+    private function chatMode(string $key, string $name, ?int $connectorId, bool $inRotation = true): array
+    {
+        $position = count(NpcDialogueModel::modes());
+        if ($key !== NpcDialogueModel::STANDARD) {
+            return $this->editor->create('chat-mode', ['mode_key' => $key, 'name' => $name, 'connector_id' => $connectorId,
+                'position' => $position, 'in_rotation' => $inRotation]);
+        }
+        Database::getEntityManager()->getConnection()->insert('core_chat_mode', ['mode_key' => $key, 'name' => $name,
+            'connector_id' => $connectorId, 'position' => $position, 'icon' => 'chat', 'color' => '', 'in_rotation' => (int) $inRotation, 'is_standard' => 1]);
+        $id = (int) Database::getEntityManager()->getConnection()->fetchOne('SELECT id FROM core_chat_mode WHERE mode_key = ?', [$key]);
+
+        return $this->editor->read('chat-mode', [(string) $id]);
+    }
+
+    /**
      * Builds a fresh database holding the tables of every exposed entity.
      */
     protected function setUp(): void
@@ -982,35 +1001,35 @@ final class EntityEditorTest extends TestCase
     }
 
 
-    /** Rotation is scoped, skips empty/duplicate slots, and leaves explicit role choices authoritative. */
-    public function testRotateDialogueRoleUsesOptInAndConfiguredSlots(): void
+    /** Rotation is opt-in and picks among modes in rotation with a chat connector, each connector once. */
+    public function testRotateDialogueRoleUsesOptInAndModesInRotation(): void
     {
         $makeConnector = fn (string $model): int => $this->editor->create('llm-connector', [
             'driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => $model,
         ])['id'];
         $standard = $makeConnector('default');
-        $fast = $makeConnector('fast');
-        $profile = $this->editor->create('profile', [
-            'label' => 'Rotating profile',
-            'llm_primary_id' => $standard,
-            'llm_secondary_id' => $fast,
-            'llm_quaternary_id' => $fast,
-        ]);
-        $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC', 'profile_id' => $profile['id']]);
+        $quick = $makeConnector('quick');
+        $this->chatMode('standard', 'Standard', $standard);
+        $this->chatMode('quick', 'Quick', $quick);
+        // Same connector as Quick, out of rotation, and a decision-only connector: none adds a candidate.
+        $this->chatMode('quick_again', 'Quick again', $quick);
+        $this->chatMode('resting', 'Resting', $makeConnector('resting'), false);
+        $this->chatMode('router', 'Router', $makeConnector('typesafe/jev-router'));
+        $npc = $this->editor->create('npc', ['canonical_name' => 'Registered NPC']);
         $id = $npc['character_id'];
         $manager = new ConfigManager();
 
-        self::assertSame(['standard', 'fast'], NpcDialogueModel::eligibleRotationRoles($id));
+        self::assertSame(['standard', 'quick'], NpcDialogueModel::eligibleRotationRoles($id));
         $manager->set(ConfigManager::CONVERSATION_MODE, 'rotate');
         self::assertSame('standard', NpcDialogueModel::exchangeMode($id));
         $manager->set(ConfigManager::DIALOGUE_CONNECTOR_ROTATE, true);
         self::assertSame('standard', NpcDialogueModel::exchangeMode(null));
-        self::assertContains(NpcDialogueModel::exchangeMode($id), ['standard', 'fast']);
+        self::assertContains(NpcDialogueModel::exchangeMode($id), ['standard', 'quick']);
         $selection = $this->editor->globalConnectors()['Default dialogue model'];
         self::assertSame('rotate', $selection['requested_mode']);
         self::assertSame('standard', $selection['effective_mode']);
 
-        foreach (array_keys(NpcDialogueModel::SLOTS) as $mode) {
+        foreach (array_keys(NpcDialogueModel::modes()) as $mode) {
             $manager->set(ConfigManager::CONVERSATION_MODE, $mode);
             self::assertSame($mode, NpcDialogueModel::exchangeMode($id));
         }
@@ -1020,10 +1039,11 @@ final class EntityEditorTest extends TestCase
     public function testEffectiveConnectorsPreserveRuntimeTypesAndInheritance(): void
     {
         $llm = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'local']);
-        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $llm['id']]);
+        $standardMode = $this->chatMode('standard', 'Standard', $llm['id']);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
         $npc = $this->editor->create('npc', ['canonical_name' => 'Fixture', 'profile_id' => $profile['id']]);
         $selection = $this->editor->readSettings('npc', [(string) $npc['character_id']]);
-        self::assertSame('default_profile', $selection['connectors']['Dialogue model']['source']);
+        self::assertSame('global', $selection['connectors']['Dialogue model']['source']);
         self::assertSame('configured', $selection['connectors']['Dialogue model']['readiness']['status']);
         self::assertFalse($selection['connectors']['Player voice']['enabled']);
 
@@ -1043,28 +1063,23 @@ final class EntityEditorTest extends TestCase
         $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
         $manager = new \Chim\Managers\ConfigManager\ConfigManager();
         $manager->set('llm.background.default_connector_id', $global['id']);
-        $profileKey = [(string) $profile['id']];
         $selection = fn () => $this->editor->globalConnectors()['Default dialogue model'];
-        self::assertSame('default_profile', $selection()['source']);
+        self::assertSame('global', $selection()['source']);
         self::assertSame($llm['id'], $selection()['connector_id']);
 
-        foreach (['fast' => 'llm_secondary_id', 'powerful' => 'llm_tertiary_id', 'experimental' => 'llm_quaternary_id'] as $mode => $column) {
-            $manager->set('llm.conversation_mode', $mode);
-            self::assertSame('standard', $selection()['effective_mode']);
-            $this->editor->update('profile', $profileKey, [$column => $global['id'], 'expected_' . $column => null]);
-            self::assertSame($global['id'], $selection()['connector_id']);
-            self::assertSame($mode, $selection()['effective_mode']);
-            $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, [
-                $column => null, 'expected_' . $column => null,
-            ]));
-        }
+        // A mode with no connector uses Standard's; once it names one, that one.
+        $deep = $this->chatMode('deep', 'Deep', null);
+        $manager->set('llm.conversation_mode', 'deep');
+        self::assertSame([$llm['id'], 'standard'], [$selection()['connector_id'], $selection()['effective_mode']]);
+        $this->editor->update('chat-mode', [(string) $deep['id']], ['connector_id' => $global['id']]);
+        self::assertSame([$global['id'], 'deep'], [$selection()['connector_id'], $selection()['effective_mode']]);
+        // The retired profile chat slots can no longer be written.
+        $this->assertEditError(400, fn () => $this->editor->update('profile', [(string) $profile['id']], ['llm_primary_id' => $global['id']]));
 
-        $manager->set('llm.conversation_mode', 'standard');
-        $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, ['llm_primary_id' => null]));
-        $this->editor->update('profile', $profileKey, ['llm_primary_id' => null, 'expected_llm_primary_id' => $llm['id']]);
-        $this->assertEditError(409, fn () => $this->editor->update('profile', $profileKey, [
-            'llm_primary_id' => $global['id'], 'expected_llm_primary_id' => $llm['id'],
-        ]));
+        // A deleted mode reads as Standard, and an empty Standard chooses nothing.
+        $this->editor->delete('chat-mode', [(string) $deep['id']]);
+        self::assertSame('standard', NpcDialogueModel::storedMode());
+        $this->editor->update('chat-mode', [(string) $standardMode['id']], ['connector_id' => null]);
         self::assertSame('unset', $selection()['source']);
         self::assertNull($selection()['connector_id']);
         $eventSummaries = fn (): array => $this->editor->llmRouting()['memory']['Event summaries'];
@@ -1123,24 +1138,51 @@ final class EntityEditorTest extends TestCase
         self::assertSame($own, $manager->get(ConfigManager::BGL_LLM_CONNECTOR_ID));
     }
 
-    public function testEditingGlobalDialogueModeTakesOwnershipWithoutChangingProfile(): void
+    /**
+     * Chat modes keep their key form and key, Standard stays, at most 8 exist, and a connector a mode uses is not deleted.
+     */
+    public function testChatModeEditorRules(): void
     {
-        $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
-        $fast = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'fast']);
-        $chosen = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'chosen']);
-        $profile = $this->editor->create('profile', [
-            'label' => 'Existing', 'llm_primary_id' => $standard['id'], 'llm_secondary_id' => $fast['id'],
-        ]);
+        $connector = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'm']);
+        $standard = $this->chatMode('standard', 'Standard', null);
+        $mode = $this->editor->create('chat-mode', ['mode_key' => 'tavern', 'name' => '  Tavern  ', 'connector_id' => $connector['id'], 'position' => 1]);
+        self::assertSame(['tavern', 'Tavern', 'chat', '', true, false], [$mode['mode_key'], $mode['name'], $mode['icon'], $mode['color'], $mode['in_rotation'], $mode['is_standard']]);
+        foreach ([['mode_key' => 'rotate'], ['mode_key' => 'Bad Key'], ['mode_key' => '9lives']] as $bad) {
+            $this->assertEditError(400, fn () => $this->editor->create('chat-mode', $bad + ['name' => 'Bad']));
+        }
+        $this->assertEditError(400, fn () => $this->editor->create('chat-mode', ['mode_key' => 'blank', 'name' => '   ']));
+        $this->assertEditError(400, fn () => $this->editor->create('chat-mode', ['mode_key' => 'odd', 'name' => 'Odd', 'color' => 'red']));
+        $this->assertEditError(400, fn () => $this->editor->create('chat-mode', ['mode_key' => 'odd', 'name' => 'Odd', 'icon' => 'Bad Icon']));
+        $this->assertEditError(400, fn () => $this->editor->create('chat-mode', ['mode_key' => 'odd', 'name' => 'Odd', 'is_standard' => true]));
+        $key = [(string) $mode['id']];
+        $this->assertEditError(400, fn () => $this->editor->update('chat-mode', $key, ['mode_key' => 'inn']));
+        $renamed = $this->editor->update('chat-mode', $key, ['name' => 'Inn', 'color' => '#3a7bd5', 'icon' => 'star', 'in_rotation' => false]);
+        self::assertSame(['tavern', 'Inn', '#3a7bd5', 'star', false], [$renamed['mode_key'], $renamed['name'], $renamed['color'], $renamed['icon'], $renamed['in_rotation']]);
+
+        // The connector a mode names is in use.
+        $this->assertEditError(409, fn () => $this->editor->delete('llm-connector', [(string) $connector['id']]));
+        $this->assertEditError(409, fn () => $this->editor->delete('chat-mode', [(string) $standard['id']]));
+        for ($i = 2; $i < 8; $i++) {
+            $this->editor->create('chat-mode', ['mode_key' => "mode_{$i}", 'name' => "Mode {$i}", 'position' => $i]);
+        }
+        $this->assertEditError(409, fn () => $this->editor->create('chat-mode', ['mode_key' => 'ninth', 'name' => 'Ninth']));
+        self::assertSame(['standard', 'tavern'], array_slice(array_keys(NpcDialogueModel::modes()), 0, 2));
+        self::assertSame(['key' => 'tavern', 'name' => 'Inn', 'icon' => 'star', 'color' => '#3a7bd5'], NpcDialogueModel::modeList()[1]);
+
+        // llm.conversation_mode takes a mode key or rotate, and lists them in its schema.
         $manager = new ConfigManager();
-        $key = ConfigManager::DIALOGUE_CONNECTORS['fast'];
-        self::assertSame($fast['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
-        $manager->setDialogueConnector($key, $chosen['id'], ['present' => false], true);
-        self::assertSame($chosen['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
-        self::assertSame($standard['id'], NpcDialogueModel::forProfile($profile['id'], 'standard')['connector_id']);
-        $manager->setDialogueConnector($key, null, ['present' => true, 'value' => $chosen['id']], false);
-        self::assertSame($fast['id'], NpcDialogueModel::forProfile($profile['id'], 'fast')['connector_id']);
-        self::assertSame($fast['id'], $this->editor->read('profile', [(string) $profile['id']])['llm_secondary_id']);
-        self::assertFalse(NpcDialogueModel::globalOnly());
+        $manager->set(ConfigManager::CONVERSATION_MODE, 'tavern');
+        $manager->set(ConfigManager::CONVERSATION_MODE, 'rotate');
+        try {
+            $manager->set(ConfigManager::CONVERSATION_MODE, 'fast');
+            self::fail('A mode that does not exist was accepted.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('rotate', NpcDialogueModel::storedMode());
+        }
+        $schema = array_column($manager->definitions(), 'json_schema', 'key')[ConfigManager::CONVERSATION_MODE];
+        self::assertSame(['standard', 'tavern', 'mode_2', 'mode_3', 'mode_4', 'mode_5', 'mode_6', 'mode_7', 'rotate'], $schema['enum']);
+        self::assertSame(['Standard', 'Inn'], array_slice($schema['enumNames'], 0, 2));
+        self::assertSame('Rotate', $schema['enumNames'][8]);
     }
 
     /**
@@ -1150,12 +1192,11 @@ final class EntityEditorTest extends TestCase
      */
     public function testFreshGlobalOnlyUsesGlobalChatConnectors(): void
     {
-        $standard = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'standard']);
-        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $standard['id']]);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
         $global = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'global']);
         $small = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'small']);
         $manager = new ConfigManager();
-        $manager->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $global['id']);
+        $this->chatMode('standard', 'Standard', $global['id']);
         $manager->set(ConfigManager::LLM_BACKGROUND_SMALL, $small['id']);
         $em = Database::getEntityManager();
         $em->persist(new \Chim\Core\Entities\Base\AbstractConfigSetting(
@@ -1166,8 +1207,8 @@ final class EntityEditorTest extends TestCase
         $routing = $this->editor->llmRouting();
         self::assertTrue($routing['dialogue_global_only']);
         self::assertSame($profile['id'], $routing['legacy_fallback_profile_id']);
-        self::assertSame($global['id'], $routing['conversation']['llm_primary_id']['connector_id']);
-        self::assertSame('global', $routing['conversation']['llm_primary_id']['source']);
+        self::assertSame($global['id'], $routing['conversation']['standard']['connector_id']);
+        self::assertSame(['global', 'Standard'], [$routing['conversation']['standard']['source'], $routing['conversation']['standard']['mode_name']]);
         self::assertSame($small['id'], $routing['background'][ConfigManager::LLM_BACKGROUND_SMALL]['connector_id']);
         self::assertNull($routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['connector_id']);
         self::assertSame('unset', $routing['background'][ConfigManager::LLM_BACKGROUND_LARGE]['source']);
@@ -1182,11 +1223,10 @@ final class EntityEditorTest extends TestCase
     }
 
     /**
-     * Once the settings migration is applied, NPCs without a profile show the Global connector settings, in every mode, and nothing when none is chosen.
+     * Once the settings migration is applied, NPCs without a profile show the Global connectors, and nothing when none is chosen.
      *
-     * Without a Global connector no connector is made up (source unset, vision
-     * disabled), before or after the migration. With the dialogue settings the
-     * apply seeds, the editor shows those connectors from Global. An empty NPC
+     * Chat modes are Global before and after the migration. Without a
+     * connector none is made up (source unset, vision disabled). An empty NPC
      * voice stays empty. The migration row is not a setting: it is neither
      * listed nor writable.
      */
@@ -1198,13 +1238,16 @@ final class EntityEditorTest extends TestCase
         $missing = $this->editor->llmRouting();
         self::assertNull($missing['profile']);
         self::assertSame(ConfigManager::defaultProfileId(), $missing['legacy_fallback_profile_id']);
-        $profile = $this->editor->create('profile', ['label' => 'Default fixture', 'llm_primary_id' => $standard['id'], 'llm_secondary_id' => $fast['id']]);
+        $profile = $this->editor->create('profile', ['label' => 'Default fixture']);
+        $standardMode = $this->chatMode('standard', 'Standard', $standard['id']);
+        $fastMode = $this->chatMode('quick', 'Quick', $fast['id']);
+        $this->chatMode('deep', 'Deep', null);
         self::assertSame(ConfigManager::defaultProfileId(), $profile['id']);
         $npc = $this->editor->create('npc', ['canonical_name' => 'Unassigned']);
         self::assertNull($npc['profile_id']);
         $read = fn (): array => [$this->editor->readSettings('npc', [(string) $npc['character_id']])['connectors'], $this->editor->globalConnectors()];
         [$connectors, $global] = $read();
-        self::assertSame([$standard['id'], 'default_profile'], [$connectors['Dialogue model']['connector_id'], $connectors['Dialogue model']['source']]);
+        self::assertSame([$standard['id'], 'global'], [$connectors['Dialogue model']['connector_id'], $connectors['Dialogue model']['source']]);
         $ids = static fn (array $summaries): array => array_map(static fn (array $s): array => [$s['connector_id'] ?? null, $s['effective_mode'] ?? null], $summaries);
         $before = [$ids($connectors), $ids($global)];
         self::assertSame($profile['id'], $this->editor->llmRouting()['legacy_fallback_profile_id']);
@@ -1220,30 +1263,32 @@ final class EntityEditorTest extends TestCase
         self::assertNull($this->editor->llmRouting()['legacy_fallback_profile_id']);
 
         // Nothing chosen: nothing is made up.
+        $this->editor->update('chat-mode', [(string) $standardMode['id']], ['connector_id' => null]);
+        $this->editor->update('chat-mode', [(string) $fastMode['id']], ['connector_id' => null]);
         [$connectors, $global] = $read();
-        foreach (['Dialogue model', 'llm_primary_id', 'llm_secondary_id', 'llm_tertiary_id', 'llm_quaternary_id', 'NPC voice'] as $label) {
+        foreach (['Dialogue model', 'standard', 'quick', 'deep', 'NPC voice'] as $label) {
             self::assertSame([null, 'unset', 'unset'], [$connectors[$label]['connector_id'], $connectors[$label]['source'], $connectors[$label]['readiness']['status']], $label);
         }
         self::assertSame([null, 'disabled'], [$connectors['Vision']['connector_id'], $connectors['Vision']['source']]);
         self::assertSame([null, 'unset'], [$global['Default dialogue model']['connector_id'], $global['Default dialogue model']['source']]);
 
-        // The Global settings the apply seeds from the default profile give the same connectors, from Global.
+        // The chat modes' connectors again give the same routes as before the migration.
         $config = new ConfigManager();
-        $config->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $standard['id']);
-        $config->set(ConfigManager::DIALOGUE_CONNECTORS['fast'], $fast['id']);
+        $this->editor->update('chat-mode', [(string) $standardMode['id']], ['connector_id' => $standard['id']]);
+        $this->editor->update('chat-mode', [(string) $fastMode['id']], ['connector_id' => $fast['id']]);
         [$connectors, $global] = $read();
         self::assertSame($before, [$ids($connectors), $ids($global)]);
-        self::assertSame([$fast['id'], 'fast', 'global'], [$connectors['llm_secondary_id']['connector_id'],
-            $connectors['llm_secondary_id']['effective_mode'], $connectors['llm_secondary_id']['source']]);
-        // A mode Global leaves empty still falls back to its Standard connector.
-        self::assertSame([$standard['id'], 'standard', 'global'], [$connectors['llm_tertiary_id']['connector_id'],
-            $connectors['llm_tertiary_id']['effective_mode'], $connectors['llm_tertiary_id']['source']]);
+        self::assertSame([$fast['id'], 'quick', 'global', 'Quick'], [$connectors['quick']['connector_id'],
+            $connectors['quick']['effective_mode'], $connectors['quick']['source'], $connectors['quick']['mode_name']]);
+        // A mode with no connector falls back to Standard's.
+        self::assertSame([$standard['id'], 'standard', 'global'], [$connectors['deep']['connector_id'],
+            $connectors['deep']['effective_mode'], $connectors['deep']['source']]);
         self::assertSame('global', $global['Default dialogue model']['source']);
         self::assertSame([null, 'unset'], [$connectors['NPC voice']['connector_id'], $connectors['NPC voice']['source']]);
-        // A profile's preview shows what its NPCs inherit; the default profile's own row is its own.
+        // A profile's preview shows the same Global chat modes.
         $preview = $this->editor->readSettings('profile', [(string) $profile['id']])['connectors'];
         self::assertSame([null, 'unset'], [$preview['NPC voice']['connector_id'], $preview['NPC voice']['source']]);
-        self::assertSame([$fast['id'], 'npc_profile'], [$preview['llm_secondary_id']['connector_id'], $preview['llm_secondary_id']['source']]);
+        self::assertSame([$fast['id'], 'global'], [$preview['quick']['connector_id'], $preview['quick']['source']]);
         // The Global connector settings are ordinary editable settings.
         self::assertContains(ConfigManager::NPC_TTS_CONNECTOR_ID, array_column($config->definitions(), 'key'));
 
@@ -1255,7 +1300,7 @@ final class EntityEditorTest extends TestCase
     /**
      * An NPC's diary connector is only the one stored on its assigned ordinary profile.
      *
-     * The default profile, a dialogue slot, a Global dialogue setting, NPC Defaults
+     * The default profile, a chat mode, NPC Defaults
      * and a diary id left in profile metadata do not fill it in.
      */
     public function testNpcSettingsDiaryConnectorFollowsTheAssignedProfileOnly(): void
@@ -1265,11 +1310,11 @@ final class EntityEditorTest extends TestCase
         $other = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'other-diary']);
         $router = $this->editor->create('llm-connector', ['driver' => 'openaijson', 'url' => 'http://127.0.0.1:9', 'model' => 'typesafe/jev-router']);
         $legacy = $this->editor->create('profile', [
-            'label' => 'Legacy default', 'llm_primary_id' => $dialogue['id'], 'diary_connector_id' => $other['id'],
+            'label' => 'Legacy default', 'diary_connector_id' => $other['id'],
         ]);
         self::assertSame(ConfigManager::defaultProfileId(), $legacy['id']);
         $assigned = $this->editor->create('profile', [
-            'label' => 'Assigned', 'llm_primary_id' => $dialogue['id'], 'diary_connector_id' => $diary['id'],
+            'label' => 'Assigned', 'diary_connector_id' => $diary['id'],
         ]);
         $defaults = $this->editor->create('profile', ['label' => 'Hollow defaults', 'diary_connector_id' => $other['id']]);
         $connection = Database::getEntityManager()->getConnection();
@@ -1282,7 +1327,7 @@ final class EntityEditorTest extends TestCase
             ['metadata' => json_encode(['diary_connector_id' => $other['id']], JSON_THROW_ON_ERROR), 'id' => $assigned['id']]
         );
         Database::getEntityManager()->clear();
-        (new ConfigManager())->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $dialogue['id']);
+        $this->chatMode('standard', 'Standard', $dialogue['id']);
         $npc = $this->editor->create('npc', ['canonical_name' => 'Diary', 'profile_id' => $assigned['id']]);
         $bare = $this->editor->create('npc', ['canonical_name' => 'Bare']);
 
@@ -1294,7 +1339,7 @@ final class EntityEditorTest extends TestCase
             $summary['connector_id'], $summary['source'], $summary['profile_id'], $summary['type'],
             $summary['readiness']['status'], $summary['readiness']['provider_tested'],
         ]);
-        self::assertSame($dialogue['id'], $connectors['llm_primary_id']['connector_id']);
+        self::assertSame($dialogue['id'], $connectors['standard']['connector_id']);
         foreach (['url', 'api_key', 'prompt', 'driver', 'requested_mode'] as $hidden) {
             self::assertArrayNotHasKey($hidden, $summary);
         }
