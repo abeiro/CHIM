@@ -2884,7 +2884,7 @@ namespace chim {
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = Crosshair::target(pick);
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-            if (canAnswer(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
+            if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange()) {
                 argReason = "crosshair";
                 return actor;
             }
@@ -2893,14 +2893,31 @@ namespace chim {
         return nearestListener();
     }
 
+    float DialogueRequests::hearingRange() {
+        const auto mode = PlayerLineDelivery::speechMode();
+        float      scale = 1.0f;
+        if (mode == "whisper") {
+            scale = 0.35f;
+        } else if (mode == "close") {
+            scale = 0.2f;
+        } else if (mode == "shout") {
+            scale = 2.0f;
+        }
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        if (player && player->IsSneaking()) {
+            scale *= 0.5f;
+        }
+        return (std::min)(MAX_LISTENER_DISTANCE * scale, (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
+    }
+
     RE::Actor* DialogueRequests::nearestListener() {
         // highActorHandles holds the actors fully processed near the player. Sleepers answer only when
         // looked at. An NPC in a scene is taken only when no awake NPC outside one is in reach.
         auto*      processLists = RE::ProcessLists::GetSingleton();
         RE::Actor* nearest = nullptr;
         RE::Actor* nearestBusy = nullptr;
-        float      nearestDistance = MAX_LISTENER_DISTANCE;
-        float      busyDistance = MAX_LISTENER_DISTANCE;
+        float      nearestDistance = hearingRange();
+        float      busyDistance = nearestDistance;
         if (!processLists) {
             return nullptr;
         }

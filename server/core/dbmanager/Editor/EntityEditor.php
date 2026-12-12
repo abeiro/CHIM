@@ -2025,7 +2025,8 @@ final class EntityEditor
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
-            ConfigManager::LLM_DIRECTOR => [ConfigManager::DIRECTOR_ENABLED, []],
+            // Director Mode is always on, so its connector has no switch.
+            ConfigManager::LLM_DIRECTOR => [null, []],
         ] as $key => [$switch, $fallbacks]) {
             $chosen = null;
             foreach ([$key => null] + $fallbacks as $candidate => $resolvedFrom) {

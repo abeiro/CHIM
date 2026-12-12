@@ -60,13 +60,14 @@
                             <button id="chat-tab-narrator" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-narrator" tabindex="-1">Narrator</button>
                             <button id="chat-tab-description" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-description" tabindex="-1">Description</button>
                         </div>
+                        <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
+                        <!-- The NPC who answers now; only on this tab, so the Narrator tab never shows an NPC. -->
                         <div class="chatbox-target-item active" aria-label="Current target">
                             <span class="chatbox-target-meta">
                                 <span id="chat-target-rail" class="chatbox-target-name">No target</span>
                             </span>
                             <span class="chatbox-target-distance">Current</span>
                         </div>
-                        <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
                         <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
                              added, the members are listed with Add people and End beside them. chat.js fills the list. -->
                         <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
@@ -253,7 +254,6 @@
                 </div>
             </aside>
 
-            <div class="chat-main-column">
             <div class="focus-chatbox-panel">
                 <div class="focus-chatbox-header">
                     <button id="chat-menu" class="focus-chatbox-title" type="button" aria-label="CHIM Chat: open the CHIM menu" title="Open the CHIM menu"><span id="chat-title">CHIM Chat</span></button>
@@ -268,6 +268,8 @@
                     <button id="chat-advanced-toggle" class="chat-drawer-toggle" type="button" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced drawer (Ctrl+])">Advanced &#9654;</button>
                     <button id="chat-close" class="focus-btn focus-btn-close" type="button" aria-label="Close chat" title="Close (Esc)">&times;</button>
                 </div>
+                <!-- chat.js moves the Recent Context here while the window is open. -->
+                <div id="chat-log-slot" class="chat-log-slot"></div>
                 <div class="focus-chatbox-main chat-composer">
                     <!-- The choices for your next line, beside the message box, as icon chips: the icon is the choice in use
                          (copied by chat.js from its tile) and a click opens the list with each choice's icon and name.
@@ -433,10 +435,6 @@
                         <span class="chat-shortcut-hint" aria-hidden="true"><kbd>Ctrl [</kbd> scene <kbd>Ctrl ]</kbd> advanced</span>
                     </div>
                 </div>
-            </div>
-            <!-- chat.js moves the Recent Context here while the window is open: its own section under the window, with
-                 its header and the toggle that shows or hides it. -->
-            <div id="chat-log-slot" class="chat-log-slot"></div>
             </div>
 
             <aside id="chat-advanced-drawer" class="chatbox-targets-window chat-drawer chat-drawer-advanced" aria-labelledby="chat-advanced-title" hidden>

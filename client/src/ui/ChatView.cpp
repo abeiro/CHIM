@@ -192,6 +192,9 @@ namespace chim {
 
         // Game-thread only. The opening's object is plain data and expires with its page or load.
         std::optional<NarratorObjectSelection> openingObject;
+        // The item aimed at when the chat opened, whatever the narrator allows: the CHIM menu's Make this an NPC is
+        // handed it when the chat's title opens the menu, since the crosshair pick is gone by then. Game thread only.
+        std::optional<NarratorObjectSelection> menuObject;
         std::string openingObjectReason;
         std::uint64_t objectEpoch = 0;
         std::uint64_t objectPage = 0;
@@ -646,6 +649,35 @@ namespace chim {
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    void ChatView::showRecentLines(const LoadSession& argSession) {
+        // The same public history read the deletion check makes; its items come newest first. Only the answer for
+        // the game still being played is shown, at most RECENT_LINES of it.
+        constexpr std::size_t RECENT_LINES = 30;
+        const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
+        ApiClient::get().post("/api/v1/context/history", body, [argSession](const ApiResponse& argResponse) {
+            const auto response = argResponse;
+            ViewSupport::onGameThread([response, argSession]() {
+                const auto& data = response.body;
+                if (!LoadEpoch::matches(argSession) || response.status != 200 || !data.is_object() || !data.contains("items") ||
+                    !data["items"].is_array()) {
+                    return;
+                }
+                const auto& items = data["items"];
+                const auto count = (std::min)(items.size(), RECENT_LINES);
+                for (std::size_t index = count; index-- > 0;) {
+                    const auto& item = items[index];
+                    if (!item.is_object() || !item.contains("speaker") || !item["speaker"].is_string() || !item.contains("text") ||
+                        !item["text"].is_string()) {
+                        continue;
+                    }
+                    const bool player = item.value("kind", std::string()) == "player";
+                    addLine(Text::limit(item["speaker"].get<std::string>(), 128), Text::limit(item["text"].get<std::string>(), MAX_LINE_LENGTH),
+                        player ? "player" : "npc");
+                }
+            });
+        }, argSession.localEpoch);
+    }
+
     void ChatView::clearContext() {
         // A web edit approved in the previous game never reports into this one.
         applyingWebOperation.clear();
@@ -904,6 +936,8 @@ namespace chim {
         }
         spdlog::info("player_line_delivery_chosen speech_mode={} player_mood={}", PlayerLineDelivery::speechMode(), PlayerLineDelivery::mood());
         showLineDelivery();
+        // The Speech mode sets how far the line carries, so who answers and the group list are shown again.
+        publishGroup(LoadEpoch::current());
     }
 
     void ChatView::readModelMode() {
@@ -1206,9 +1240,13 @@ namespace chim {
         openingObject.reset();
         openingObjectReason.clear();
         objectLifetimeAtOpen = objectLifetime.generation.load();
+        menuObject.reset();
         NarratorObjectSelection selection;
-        if (narratorAdmission() != 0 && !NarratorObject::capture(openingObjectReason, &selection).is_null()) {
-            openingObject = std::move(selection);
+        if (!NarratorObject::capture(openingObjectReason, &selection).is_null()) {
+            menuObject = selection;
+            if (narratorAdmission() != 0) {
+                openingObject = std::move(selection);
+            }
         }
         objectEpoch = currentEpoch;
         objectPage = domGeneration;
@@ -1270,7 +1308,9 @@ namespace chim {
                 !api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
                 return;
             }
-            // The chat closes first; a menu that cannot open leaves the game running.
+            // The chat closes first; a menu that cannot open leaves the game running. The item aimed at when the
+            // chat opened goes along for Make this an NPC.
+            MasterMenuView::handObject(menuObject ? &*menuObject : nullptr);
             close();
             MasterMenuView::openAfterHandoff();
         } else if (action == "soulgaze") {

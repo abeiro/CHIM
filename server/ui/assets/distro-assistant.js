@@ -72,7 +72,7 @@
     panel.hidden = true;
     panel.setAttribute('role', 'dialog');
     var top = el('div', 'da-top');
-    var title = el('h2', 'da-title', 'Distro Assistant');
+    var title = el('h2', 'da-title', 'Assistant');
     var chip = el('span', 'da-chip', '…');
     var gear = iconButton('gear', 'Assistant settings', function () { showView(state.view === 'settings' ? 'chat' : 'settings'); });
     top.appendChild(title);
@@ -142,9 +142,9 @@
         return request('GET', '/status').then(function (status) {
             state.status = status;
             root.hidden = false;
-            title.textContent = status.name || 'Distro Assistant';
+            title.textContent = status.name || 'Assistant';
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
-            bubble.title = status.name || 'Distro Assistant';
+            bubble.title = status.name || 'Assistant';
             bubble.classList.toggle('is-off', !status.enabled);
             setChip(status.state);
             return status;
@@ -452,7 +452,7 @@
             request('POST', '/settings', {
                 enabled: enabled.input.checked,
                 in_game: inGame.input.checked,
-                name: name.input.value.trim() || 'Distro Assistant',
+                name: name.input.value.trim() || 'Assistant',
                 brain: brain.input.value,
                 connector_id: model.input.value ? parseInt(model.input.value, 10) : null,
                 tts_connector_id: tts.input.value ? parseInt(tts.input.value, 10) : null,

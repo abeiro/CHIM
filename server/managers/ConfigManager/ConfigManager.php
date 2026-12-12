@@ -803,7 +803,7 @@ final class ConfigManager
             'description' => 'Lets the player talk to the distro assistant in game.',
         ],
         self::ASSISTANT_NAME => [
-            'type' => 'display_name', 'default' => 'Distro Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'type' => 'display_name', 'default' => 'Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
             'description' => 'The name the assistant uses on the web pages and in game.',
         ],
         self::ASSISTANT_CONNECTOR_ID => [
@@ -885,8 +885,8 @@ final class ConfigManager
             'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
         self::DIRECTOR_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets players submit Director instructions for eligible companions and short scene notes for NPC dialogue.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Director Mode is always on; no runtime reads this any more. Kept so a stored value stays readable.',
         ],
         self::LLM_DIRECTOR => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,

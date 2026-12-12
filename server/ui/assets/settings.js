@@ -441,7 +441,6 @@ window.ChimSettings = (() => {
         'llm.background.small_connector_id':['global-connectors','Task connectors'],
         'llm.background.large_connector_id':['global-connectors','Task connectors'],
         'llm.character_connector_id':['global-connectors','Task connectors'],
-        'director.enabled':['global-connectors','Task connectors'],
         'llm.director_connector_id':['global-connectors','Task connectors'],
         'director.auto.enabled':['global-connectors','Task connectors'],
         'director.auto.chance':['global-connectors','Task connectors'],

@@ -9230,8 +9230,7 @@ function oghmaMayRoute(ConfigManager $config, int $npcId, ?string $playerText): 
 function directorSceneNotes(array $input, string $playthroughId, ?int $npcId, PromptContextSelection $selection): array
 {
     $session = $input['session_id'] ?? null;
-    if ($npcId === null || !is_string($session) || $selection->excludes('scene_notes')
-        || !(new ConfigManager())->isOn(ConfigManager::DIRECTOR_ENABLED)) {
+    if ($npcId === null || !is_string($session) || $selection->excludes('scene_notes')) {
         return [];
     }
     try {

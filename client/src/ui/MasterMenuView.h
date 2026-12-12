@@ -15,6 +15,9 @@
 #include <string>
 
 namespace chim {
+    // An item located for a narrator or Make this an NPC; see features/narrator/NarratorObject.h.
+    struct NarratorObjectSelection;
+
     // Single CHIM menu. Every public method runs on the game's main thread; PrismaUI callbacks, which
     // arrive on PrismaUI's own thread, are moved to the game thread before they act.
     class MasterMenuView {
@@ -47,6 +50,11 @@ namespace chim {
         // For a CHIM window that owned the keyboard with a pause and has just closed itself: opens the
         // menu as openFromWindow() does once that pause has lifted, which may take a few frames.
         static void openAfterHandoff();
+
+        // The chat's title hands the item aimed at when the chat opened, or null, just before openAfterHandoff(): the
+        // crosshair pick is gone once the chat had focus. The next opening uses it when it finds nothing under the
+        // crosshair itself, only within a few seconds and while that item is still loaded.
+        static void handObject(const NarratorObjectSelection* argSelection);
 
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
