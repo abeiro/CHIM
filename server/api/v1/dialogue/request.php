@@ -4591,13 +4591,13 @@ function processDialogue(
             }
         }
         unset($backupEligible);
-        $ordinaryReplyBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
-            || $relationship !== null || $journalOrigin !== null || isSceneTurn($input);
+        $groupOrdersBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
+            || $journalOrigin !== null || isSceneTurn($input);
         // Decide once for the whole turn. Ordinary replies keep the existing action resolver and streaming.
         $groupScope = null;
         $groupRoster = [];
         $groupOrders = [];
-        if ($groupOffer !== null && $readsActions && $actionReceipts && !$ordinaryReplyBlocked
+        if ($groupOffer !== null && $readsActions && $actionReceipts && !$groupOrdersBlocked
             && !$offersCheatConsole && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
             $groupResolver = ActionResolver::forDecisions();
             $groupCancelled = supersededCheck($messages, $request);
@@ -4615,6 +4615,8 @@ function processDialogue(
                 $replyInstructions .= ' This is a group request. Use only group_orders for commands. Leave action empty.';
             }
         }
+        // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
+        $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;
         $inlineNarration = inlineNarrationFor(
             $input, $config, $speaker, $listener, $npcId, $playerText, $ordinaryReplyBlocked
         );

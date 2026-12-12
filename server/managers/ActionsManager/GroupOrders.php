@@ -70,6 +70,7 @@ final class GroupOrders {
         $roster = [];
         $wait = CompanionOrders::readPolicy();
         $sleep = CompanionOrders::readSleepPolicy();
+        ActionEligibility::forget();
         foreach ($offer['members'] as $index => $row) {
             $rid = $row['rid'] ?? null;
             if (!is_string($rid) || !in_array($rid, $present, true) || in_array($rid, array_column($roster, 'rid'), true)) {
@@ -97,6 +98,9 @@ final class GroupOrders {
                 if (($row['follow'] ?? false) === true && FollowActorAction::available($playthrough, $id, $input['gamets'])) {
                     $actions[] = FollowActorAction::ACTION;
                 }
+                // Apply the same saved restrictions as direct dialogue to each recipient, including targeted follow.
+                $rows = array_map(static fn (string $name): array => ['name' => $name], $actions);
+                $actions = array_column(ActionEligibility::filterRows($rows, $id)['rows'], 'name');
             }
             $roster['n' . ($index + 1)] = ['rid' => $rid, 'id' => $id, 'name' => $row['name'], 'actions' => $actions];
         }
