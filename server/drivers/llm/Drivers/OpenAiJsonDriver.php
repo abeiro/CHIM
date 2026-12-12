@@ -143,7 +143,7 @@ class OpenAiJsonDriver implements LLMDriverInterface
 
         try {
             $connection = $stream->getConnection();
-            $rawData = $connection->read($stream->getRequest()->processWaitSeconds);
+            $rawData = $connection->read($stream->getWaitSeconds());
             if ($rawData !== '') {
                 $stream->appendBody($rawData);
             }
