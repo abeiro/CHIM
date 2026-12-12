@@ -10,9 +10,9 @@
     enterAtTop();
     window.addEventListener('pageshow', event => { if (event.persisted) enterAtTop(); });
     let disposed = false;
-    let retireMods = null, retireSaves = null, retireQuickstart = null, manifestSequence = 0, manifestCountKnown = false;
+    let retireMods = null, retireSaves = null, manifestSequence = 0, manifestCountKnown = false;
     const manifestController = new AbortController(), serverController = new AbortController();
-    window.addEventListener('pagehide', event => { if (!event.persisted) { disposed = true; manifestController.abort(); serverController.abort(); retireMods?.(); retireSaves?.(); retireServer?.(); retireQuickstart?.(); } });
+    window.addEventListener('pagehide', event => { if (!event.persisted) { disposed = true; manifestController.abort(); serverController.abort(); retireMods?.(); retireSaves?.(); retireServer?.(); } });
     const api = async (path, signal, headers = {}) => {
         const response = await fetch(root.dataset.apiBase + path,{signal,cache:'no-store',headers:{Accept:'application/json',...headers}});
         const data = await response.json();
@@ -116,27 +116,6 @@
                 if (error.name !== 'AbortError') { status.dataset.state = 'error'; status.textContent = 'Saved record not read. ' + sentence(error.message) + ' Refresh to retry.'; }
             }).finally(() => { if (!closed) refresh.disabled = false; });
         }
-        dialog.showModal(); dialog.querySelector('[data-close]').focus();
-    });
-
-    // Quickstart: a static checklist of links to the pages that own each setup step. It issues no request.
-    const quickstartButton = root.querySelector('[data-home-quickstart]'), quickstartTemplate = root.querySelector('[data-home-quickstart-template]');
-    quickstartButton?.addEventListener('click', () => {
-        if (disposed || retireQuickstart || !quickstartTemplate) return;
-        const dialog = document.createElement('dialog');
-        dialog.className = 'home-quickstart-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-quickstart-heading'); dialog.setAttribute('aria-describedby','home-quickstart-help');
-        dialog.append(quickstartTemplate.content.cloneNode(true));
-        document.body.append(dialog);
-        let closed = false;
-        const close = () => {
-            if (closed) return;
-            closed = true; dialog.close(); dialog.remove(); retireQuickstart = null;
-            if (!disposed) quickstartButton.focus();
-        };
-        retireQuickstart = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
-        dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
-        closeOnBackdrop(dialog,close);
         dialog.showModal(); dialog.querySelector('[data-close]').focus();
     });
 

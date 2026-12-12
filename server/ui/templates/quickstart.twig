@@ -1,0 +1,106 @@
+{# First-run setup and the permanent Settings page share one server-wide form. #}
+{% extends 'herika-shell.twig' %}
+{% block title %}Quickstart · CHIM{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/quickstart.css">{% endblock %}
+{% block content %}
+<div class="qs" data-api-base="{{ api_base_path|e }}" data-home="{{ ui_base_path|e }}/?section=home">
+    <div data-setup>
+        <section aria-labelledby="qs-choose">
+            <div class="qs-heading">
+                <h1 id="qs-choose"><span>1</span> Choose an AI provider</h1>
+                <button type="button" data-skip>Skip setup →</button>
+            </div>
+            <div class="qs-options" role="group" aria-label="AI provider">
+                {% for id, item in {
+                    openrouter: ['OpenRouter', 'openrouter.jpg', 'Pay as you go. Choose from a wide range of AI models.'],
+                    ploofy: ['Ploofy', 'ploofy.png', 'Monthly subscription for fast, in-character conversations.'],
+                    nanogpt: ['NanoGPT', 'nanogpt.jpg', 'Use multiple AI models with one subscription.'],
+                    local: ['DwemerDistro LLM', 'dwemerdistro.webp', 'Run AI on your own computer. No API key required.']
+                } %}
+                    <button type="button" data-provider="{{ id }}" aria-pressed="{{ loop.first ? 'true' : 'false' }}">
+                        <img src="{{ ui_base_path|e }}/assets/herika/llm/{{ item[1] }}" width="36" height="36" alt="">
+                        <strong>{{ item[0] }}</strong><span>{{ item[2] }}</span>
+                        {% if loop.first %}<small>Recommended</small>{% endif %}
+                    </button>
+                {% endfor %}
+            </div>
+        </section>
+        <div class="qs-grid">
+            <section class="qs-panel">
+                <h2><span>2</span> <b data-heading>Connect OpenRouter</b></h2>
+                <div data-cloud>
+                    <div data-entry hidden>
+                        <label for="qs-key">API key</label>
+                        <input type="password" id="qs-key" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="qs-note">
+                    </div>
+                    <p id="qs-note" data-key-note role="status">Checking DwemerDistro…</p>
+                </div>
+                <p data-local hidden>Load a chat model in <a href="{{ distro_home_url|replace({'index.php':'lmstudio.php'})|e }}" target="_blank" rel="noopener">LLM Studio ↗</a>, then select it below. No API key is needed.</p>
+                <label data-override hidden><input type="checkbox" data-single> Use one custom model for all text tasks</label>
+                <div data-custom hidden>
+                    <label for="qs-model">Model ID</label>
+                    <div class="qs-line"><input id="qs-model" list="qs-models" placeholder="Choose or type a model ID" autocomplete="off" spellcheck="false"><button type="button" data-models>Load models</button></div>
+                    <datalist id="qs-models"></datalist>
+                    <p>This model handles Standard, Powerful, Director and background tasks. Default vision and Jev decisions will be off.</p>
+                </div>
+                <label data-nano hidden><input type="checkbox" data-turbo> Enable Turbo</label>
+                <details data-details>
+                    <summary>View recommended models</summary>
+                {% for provider, models in {
+                    openrouter: ['DeepSeek V4 Flash', 'GLM 5.2', 'DeepSeek V4 Flash', 'Gemini 3.1 Flash Lite', 'DeepSeek V4 Pro', 'Jev 1.13', 'Gemini 3.5 Flash Lite'],
+                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Off', 'Off'],
+                    nanogpt: ['DeepSeek V4 Flash 0423', 'GLM 5.2', 'DeepSeek V4 Flash 0423', 'GLM 5.3 Flash', 'DeepSeek V4 Pro 0423', 'Off', 'GLM 5.3 Flash']
+                } %}
+                    <dl data-defaults="{{ provider }}" {% if provider != 'openrouter' %}hidden{% endif %}>
+                        <dt>Standard &amp; default background</dt><dd>{{ models[0] }}</dd>
+                        <dt>Powerful</dt><dd>{{ models[1] }}</dd>
+                        <dt>Director</dt><dd>{{ models[2] }}</dd>
+                        <dt>Small background</dt><dd>{{ models[3] }}</dd>
+                        <dt>Large background</dt><dd>{{ models[4] }}</dd>
+                        <dt>Decisions</dt><dd>{{ models[5] }}</dd>
+                        <dt>Vision</dt><dd>{{ models[6] }}</dd>
+                    </dl>
+                {% endfor %}
+                </details>
+                <p data-race>Turbo requests faster replies from up to three providers. Each may charge you.</p>
+                <div class="qs-line"><button type="button" data-test>Test dialogue</button><span data-cost></span></div>
+                <p role="status" data-test-result></p>
+            </section>
+            <section class="qs-panel">
+                <h2><span>3</span> Speech &amp; microphone</h2>
+                <label><input type="checkbox" data-speech checked> Use recommended speech services</label>
+                <div data-audio>
+                    <div class="qs-service"><div><strong>NPC voices</strong> · PocketTTS</div><span data-tts>Checking…</span></div>
+                    <div class="qs-service"><div><strong>Speech recognition</strong> · Parakeet</div><span data-stt>Checking…</span></div>
+                    <p data-service-note>Start both services in DwemerDistro. You can also type in chat.</p>
+                </div>
+                <p data-keep hidden>Your current NPC voice and speech recognition settings will stay in place.</p>
+                <div class="qs-line"><button type="button" data-mic>Test microphone</button><a href="{{ ui_base_path|e }}/tts-studio" target="_blank" rel="noopener">Preview voices ↗</a></div>
+                <p role="status" data-mic-result></p>
+            </section>
+        </div>
+        <section class="qs-player">
+            <h2><span>4</span> Your character <small>Optional</small></h2>
+            <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
+            <a href="{{ ui_base_path|e }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
+        </section>
+        <footer>
+            <div class="qs-checks" role="status" aria-label="Setup checks">
+                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span><span data-mic-state>Mic untested</span>
+            </div>
+            <div class="qs-scope">
+                <p>Applies to all playthroughs. Custom overrides stay in place.</p>
+                <p role="alert" data-error></p>
+            </div>
+            <button type="button" class="qs-primary" data-save>Save setup →</button>
+        </footer>
+    </div>
+    <section class="qs-panel" data-done hidden>
+        <h2 tabindex="-1">Settings saved</h2>
+        <p data-summary></p>
+        <p>Start Skyrim with CHIM enabled and load a save. Open chat to speak to an NPC or bind Push to Talk in the game settings.</p>
+        <div class="qs-line"><a class="qs-primary" href="{{ ui_base_path|e }}/?section=home">Go to Home →</a><a href="{{ ui_base_path|e }}/configuration?tab=player">Edit player biography</a></div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/quickstart.js"></script>{% endblock %}
