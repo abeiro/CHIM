@@ -49,6 +49,14 @@ final class FakeTtsConnection implements TTSHttpConnectionInterface
     }
 
     /**
+     * Reports whether the transfer has ended; the scripted chunks stay for read().
+     */
+    public function poll(): bool
+    {
+        return $this->isFinished();
+    }
+
+    /**
      * Returns the scripted HTTP status.
      */
     public function getStatusCode(): int
