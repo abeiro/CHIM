@@ -7,8 +7,9 @@
  * all taking {"text": "..."}. A dialogue line asks /action-trigger and /embed
  * in parallel within one 400 ms budget, so MiniMe costs one round trip; the
  * memory answer is not asked for, because every line searches memories (see
- * MemoryManager). A caller may pass a tighter remaining limit or a longer
- * background timeout; the curl limit still ends the call. A call that fails,
+ * MemoryManager). start() sends the two calls and collects them later, so the
+ * dialogue can ask MiniMe while it admits the line. A caller may pass a tighter
+ * remaining limit or a longer background timeout. A call that fails,
  * times out or answers INVALID gives no answer instead of an error: the
  * dialogue must never wait on, or break because of, MiniMe.
  *
@@ -25,6 +26,7 @@ use Chim\Core\Entities\System\Memory;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
+use Closure;
 use CurlHandle;
 
 final class MiniMeClient implements MiniMeClientInterface
@@ -79,45 +81,79 @@ final class MiniMeClient implements MiniMeClientInterface
      */
     public function analyze(string $text): DialogueIntent
     {
+        return $this->start($text)();
+    }
+
+    /**
+     * Sends both calls of analyze() now and returns the function that waits for their answers.
+     *
+     * The budget counts from now, so the caller may do other work while MiniMe answers. Collecting
+     * never waits past the budget; an answer that arrived meanwhile is still read when collected later.
+     *
+     * @return Closure(): DialogueIntent
+     */
+    public function start(string $text): Closure
+    {
         $handles = [
             'action' => $this->postHandle(self::ACTION_TRIGGER, $text),
             'embed' => $this->postHandle(self::EMBED, $text),
         ];
         $multi = curl_multi_init();
         foreach ($handles as $handle) {
+            // Only the polling below ends the wait, so cURL never drops an answer that is collected late.
+            curl_setopt($handle, CURLOPT_TIMEOUT_MS, 0);
             curl_multi_add_handle($multi, $handle);
         }
         // Keep the polling wait inside the same budget as both transfers.
         $deadline = hrtime(true) + $this->timeoutMs * 1_000_000;
+        // Both requests are sent before returning, so MiniMe works while the caller does.
+        $bodyBytes = strlen(self::requestBody($text));
         do {
             $status = curl_multi_exec($multi, $running);
             $remaining = ($deadline - hrtime(true)) / 1_000_000_000;
-            if ($running === 0 || $status !== CURLM_OK || $remaining <= 0) {
+            $sent = curl_getinfo($handles['action'], CURLINFO_SIZE_UPLOAD_T) >= $bodyBytes
+                && curl_getinfo($handles['embed'], CURLINFO_SIZE_UPLOAD_T) >= $bodyBytes;
+            if ($sent || $running === 0 || $status !== CURLM_OK || $remaining <= 0) {
                 break;
             }
             curl_multi_select($multi, min(0.05, $remaining));
         } while (true);
 
-        // A handle run by curl_multi reports its transfer error here, not through curl_error().
-        $errors = [];
-        while (($info = curl_multi_info_read($multi)) !== false) {
-            $errors[spl_object_id($info['handle'])] = $info['result'] === CURLE_OK ? '' : curl_strerror($info['result']);
-        }
-        $answers = [];
-        $this->lastDurationsMs = [];
-        foreach ($handles as $name => $handle) {
-            $this->lastDurationsMs[$name] = round(1000 * (float) curl_getinfo($handle, CURLINFO_TOTAL_TIME), 1);
-            $error = $errors[spl_object_id($handle)] ?? 'no answer within the time budget';
-            $answers[$name] = $this->decode($handle, (string) curl_multi_getcontent($handle), $error);
-            curl_multi_remove_handle($multi, $handle);
-        }
-        curl_multi_close($multi);
+        return function () use ($handles, $multi, $deadline): DialogueIntent {
+            do {
+                $status = curl_multi_exec($multi, $running);
+                $remaining = ($deadline - hrtime(true)) / 1_000_000_000;
+                if ($running === 0 || $status !== CURLM_OK || $remaining <= 0) {
+                    break;
+                }
+                curl_multi_select($multi, min(0.05, $remaining));
+            } while (true);
+            // Past the budget, an answer already received is read without waiting for more.
+            for ($reads = 0; $running > 0 && $status === CURLM_OK && $reads < 100 && curl_multi_select($multi, 0.0) > 0; $reads++) {
+                $status = curl_multi_exec($multi, $running);
+            }
 
-        return new DialogueIntent(
-            null,
-            self::triggerOf($answers['action']),
-            $this->vectorOf($answers['embed'])
-        );
+            // A handle run by curl_multi reports its transfer error here, not through curl_error().
+            $errors = [];
+            while (($info = curl_multi_info_read($multi)) !== false) {
+                $errors[spl_object_id($info['handle'])] = $info['result'] === CURLE_OK ? '' : curl_strerror($info['result']);
+            }
+            $answers = [];
+            $this->lastDurationsMs = [];
+            foreach ($handles as $name => $handle) {
+                $this->lastDurationsMs[$name] = round(1000 * (float) curl_getinfo($handle, CURLINFO_TOTAL_TIME), 1);
+                $error = $errors[spl_object_id($handle)] ?? 'no answer within the time budget';
+                $answers[$name] = $this->decode($handle, (string) curl_multi_getcontent($handle), $error);
+                curl_multi_remove_handle($multi, $handle);
+            }
+            curl_multi_close($multi);
+
+            return new DialogueIntent(
+                null,
+                self::triggerOf($answers['action']),
+                $this->vectorOf($answers['embed'])
+            );
+        };
     }
 
     /**
@@ -159,7 +195,7 @@ final class MiniMeClient implements MiniMeClientInterface
         $handle = curl_init($this->baseUrl . $endpoint);
         curl_setopt_array($handle, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['text' => $text], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            CURLOPT_POSTFIELDS => self::requestBody($text),
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT_MS => $this->timeoutMs,
@@ -168,6 +204,14 @@ final class MiniMeClient implements MiniMeClientInterface
         ]);
 
         return $handle;
+    }
+
+    /**
+     * Encodes the {"text": ...} body every endpoint takes.
+     */
+    private static function requestBody(string $text): string
+    {
+        return json_encode(['text' => $text], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
