@@ -1022,7 +1022,10 @@ namespace chim {
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
             }
-            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+            GameTask::add(tasks, [formId = argEvent.formID]() {
+                HeadTracking::onActorLoaded(formId);
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId));
+            });
         });
 
         // Cell transitions can happen within one named location. Use the event payload as

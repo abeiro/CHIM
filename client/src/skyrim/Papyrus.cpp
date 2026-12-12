@@ -663,16 +663,19 @@ namespace chim {
         }
     }
 
-    void Papyrus::clearLookAt(RE::Actor* argNpc) {
+    bool Papyrus::clearLookAt(RE::Actor* argNpc) {
+        // Let the caller retry when the request could not be queued.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         if (!vm || !argNpc || argNpc->IsPlayerRef()) {
-            return;
+            return false;
         }
         RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
         auto* args = RE::MakeFunctionArguments(std::move(argNpc));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ClearLookAt", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ClearLookAt", HELPERS_SCRIPT);
+            return false;
         }
+        return true;
     }
 
     void Papyrus::lookAtTracked(RE::Actor* argNpc, RE::Actor* argTarget, std::int32_t argToken) {
