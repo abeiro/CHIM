@@ -67,8 +67,8 @@ local fake (`Dialogue/Support/fake-world.php`, PHP's built-in server): the
 dialogue model's SSE stream, Jev decisions, the voice provider (Piper), MiniMe,
 notify-server and the game's `/rpc` reads. The fake logs each call with its
 timing, and marks each announced line delivered, as the game does when it
-fetches it. Its scenarios: a three-line reply, the player's own voice, a
-two-step action, a reply cancelled while it streams, and a failing voice
+fetches it. Its scenarios: a three-line reply, the player's own voice (slow,
+and ready while the reply is prepared), a two-step action, a reply cancelled while it streams, and a failing voice
 provider.
 
 It needs `CHIM_TEST_DATABASE_URL`, Linux, and a tree **without**

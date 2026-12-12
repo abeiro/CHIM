@@ -89,8 +89,9 @@ final class MiniMeClient implements MiniMeClientInterface
      *
      * The budget counts from now, so the caller may do other work while MiniMe answers. Collecting
      * never waits past the budget; an answer that arrived meanwhile is still read when collected later.
+     * The returned function may be given a callback that it calls between short waits while MiniMe answers.
      *
-     * @return Closure(): DialogueIntent
+     * @return Closure(?Closure=): DialogueIntent
      */
     public function start(string $text): Closure
     {
@@ -119,14 +120,18 @@ final class MiniMeClient implements MiniMeClientInterface
             curl_multi_select($multi, min(0.05, $remaining));
         } while (true);
 
-        return function () use ($handles, $multi, $deadline): DialogueIntent {
+        return function (?Closure $whileWaiting = null) use ($handles, $multi, $deadline): DialogueIntent {
             do {
                 $status = curl_multi_exec($multi, $running);
                 $remaining = ($deadline - hrtime(true)) / 1_000_000_000;
                 if ($running === 0 || $status !== CURLM_OK || $remaining <= 0) {
                     break;
                 }
-                curl_multi_select($multi, min(0.05, $remaining));
+                if ($whileWaiting !== null) {
+                    $whileWaiting();
+                }
+                // Shorter waits while a callback runs between them, so it is called soon after it has work to do.
+                curl_multi_select($multi, min($whileWaiting === null ? 0.05 : 0.002, $remaining));
             } while (true);
             // Past the budget, an answer already received is read without waiting for more.
             for ($reads = 0; $running > 0 && $status === CURLM_OK && $reads < 100 && curl_multi_select($multi, 0.0) > 0; $reads++) {

@@ -3,9 +3,10 @@
 /**
  * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
  *
- * Each test is one scenario: a plain three-line reply, the player's own voice, a two-step action, a reply
- * cancelled while it streams, and a voice provider that fails. Each also records its snapshot and timings when
- * CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can show its turn is unchanged:
+ * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
+ * two-step action, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
+ * show its turn is unchanged:
  *
  *   CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-base vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php   (base tree)
  *   CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-branch vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php (branch tree)
@@ -77,6 +78,22 @@ final class DialogueTurnHarnessTest extends TestCase
         // Each voice takes 100 ms, so a change that voices the player alongside the reply shows in the timings.
         $turn = $this->harness->run(['llm' => self::reply(), 'tts_delay_ms' => 100]);
         DialogueTurnHarness::record('player-voice', $turn);
+
+        $this->assertSame('player_line', $turn['messages'][0]['kind'], $turn['answer'] . $turn['log']);
+        $this->assertSame('delivered', $turn['messages'][0]['status']);
+        $this->assertNotSame('', $turn['messages'][0]['audio_file'], $turn['answer'] . $turn['log']);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * A player voice that is ready while the reply is still being prepared is queued before the NPC's lines.
+     */
+    public function testPlayerVoiceReadyDuringPrep(): void
+    {
+        $this->harness->setting(ConfigManager::PLAYER_TTS, true);
+        // The voice takes 20 ms and MiniMe 300 ms, so the timings show whether the player's line waits for the model call.
+        $turn = $this->harness->run(['llm' => self::reply(), 'tts_delay_ms' => 20, 'minime_delay_ms' => 300]);
+        DialogueTurnHarness::record('player-voice-during-prep', $turn);
 
         $this->assertSame('player_line', $turn['messages'][0]['kind'], $turn['answer'] . $turn['log']);
         $this->assertSame('delivered', $turn['messages'][0]['status']);

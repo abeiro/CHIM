@@ -136,6 +136,7 @@ use Chim\Managers\ActionsManager\InspectSurroundingsAction;
 use Chim\Managers\CharacterManager\NpcBoredInstruction;
 use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\PendingNpcAudio;
+use Chim\Managers\CharacterManager\PendingPlayerAudio;
 use Chim\Managers\CharacterManager\SpeechTagSpeech;
 use Chim\Managers\CharacterManager\PronunciationSpeaker;
 use Chim\Managers\CharacterManager\DirectorSpokenLine;
@@ -143,7 +144,6 @@ use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\CharacterManager\PlayerRespeech;
-use Chim\Managers\CharacterManager\PlayerVoiceFilter;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
@@ -3724,18 +3724,43 @@ function processDialogue(
     // The message being produced, and the ones queued after it, are cancelled when a step fails.
     $messageIds = [$dialogueId];
     $deferredPlayerSpeech = null;
+    // The player's line voicing while the NPC reply is prepared; null once published, or when there is none.
+    $pendingPlayerSpeech = null;
+    // The respeech rewrite of the player's line, asked before the NPC reply and used only when the NPC's action allows it.
+    $respeechRewrite = null;
+    // Publishes the player's line as soon as its voice is ready. $wait is used right before an NPC line goes out,
+    // so the game always plays the player's line first.
+    $publishPlayerSpeech = static function (bool $wait) use (&$pendingPlayerSpeech): void {
+        $publish = $pendingPlayerSpeech;
+        if ($publish !== null && $publish(!$wait)) {
+            $pendingPlayerSpeech = null;
+            DialogueStageTiming::mark('player_speech');
+        }
+    };
+    // Called while the turn waits on a side call before the model is asked, so a player line whose voice is ready
+    // goes out then rather than when the model is called. Never cancels, so it also serves as a cancel check.
+    $publishReadyPlayerSpeech = static function () use ($publishPlayerSpeech): bool {
+        $publishPlayerSpeech(false);
+
+        return false;
+    };
     try {
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
                 || $listener === null || !$listener->isResolved() || characterId($listener) === null
                 || ($presentationControl['playthrough_id'] ?? null) !== $playthroughId) {
-                processPlayerSpeech($input, $request, $playerSpeechId, $speaker, $listener);
+                $pendingPlayerSpeech = startPlayerSpeech($input, $request, $playerSpeechId, $speaker, $listener);
+                // Without a voice, or with one already cached, the line goes out at once.
+                $publishPlayerSpeech(false);
             } else {
                 // The original NPC prompt selects any book control before we style the player's presentation.
                 $deferredPlayerSpeech = $playerSpeechId;
             }
         }
-        DialogueStageTiming::mark('player_speech');
+        // Without a player line the stage passes here; a player line marks it once it is published.
+        DialogueStageTiming::mark('player_speech', $pendingPlayerSpeech === null && $deferredPlayerSpeech === null);
+        // The side calls below poll the player's line while they wait only when it is still voicing.
+        $playerSpeechPoll = $pendingPlayerSpeech === null ? null : $publishReadyPlayerSpeech;
 
         $relationship = RelationshipDialogue::accept(
             $playthroughId, $input['session_id'] ?? null, $relationshipEcho
@@ -3786,6 +3811,9 @@ function processDialogue(
         if ($pluginTurn !== null && $pluginTurn['as_player'] === null) {
             $playerText = $pluginTurn['instruction'];
         }
+        if ($deferredPlayerSpeech !== null && $playerText !== null) {
+            $respeechRewrite = $respeech->startRewrite($playerText);
+        }
         // The player is identified by the admitted RID and has no NPC character record.
         if ($spellObservation !== null && $playerText !== null
             && $speaker->rid === '00000014' && $listener !== null && $listener->isResolved()
@@ -3796,7 +3824,7 @@ function processDialogue(
         }
         $intent = $playerText === null
             ? new DialogueIntent(memoryTrigger: false, actionTrigger: false)
-            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText));
+            : ($npcId === null ? new DialogueIntent() : $memories->intentFor($playerText, $playerSpeechPoll));
         DialogueStageTiming::mark('minime');
         DialogueStageTiming::note('minime_ms', $memories->miniMeDurationsMs());
         if ($playerText !== null && $intent->actionTrigger === false && CheatConsoleAction::cheatLine($input)) {
@@ -4291,18 +4319,21 @@ function processDialogue(
             // Every read is sent first, so the game answers them together; each answer is then collected within the shared deadline.
             $pendingReads = [];
             if ($listener->rid === ($journalOrigin['owner_rid'] ?? null)) {
-                $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline);
+                $pendingReads['journal'] = startJournalFact($journalOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
+                    whileWaiting: $playerSpeechPoll);
             }
             if ($listener->rid === ($factionOrigin['owner_rid'] ?? null)) {
-                $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['faction'] = startListenerFactionFact($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
+                    $playerSpeechPoll);
             }
             if ($listener->rid === ($nearbyItemOrigin['owner_rid'] ?? null)) {
-                $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline);
+                $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
+                    $playerSpeechPoll);
             }
             // Automatic objectives: the same scoped one-use read, only while the follower's current inherited opt-in is on.
             if ($listener->rid === ($activeQuestsOrigin['owner_rid'] ?? null) && $config->activeQuestsEnabled($npcId)) {
                 $pendingReads['active_quests'] = startJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
-                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO));
+                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $playerSpeechPoll);
             }
             $journalFact = isset($pendingReads['journal']) ? $pendingReads['journal']() : $journalFact;
             $factionFact = isset($pendingReads['faction']) ? $pendingReads['faction']() : $factionFact;
@@ -4311,6 +4342,7 @@ function processDialogue(
             unset($pendingReads);
         }
         DialogueStageTiming::mark('game_reads');
+        $publishReadyPlayerSpeech();
         // Relative strength, decided before Oghma routing: only the admitted NPC's own reading, on its direct
         // ordinary answer to the player, with the global switch on and neither nearby_actors nor its subsection left out.
         $actorPowerContext = null;
@@ -4356,6 +4388,7 @@ function processDialogue(
             }
         }
         DialogueStageTiming::mark('quest_facts');
+        $publishReadyPlayerSpeech();
         // Other actors in combat, only on the admitted NPC's direct ordinary answer to the player, as for relative strength.
         $combatRids = $presentCombat !== [] && $observation === null && $rechat === null && $bookContext === null
             && !isset($input['rechat_mode']) && !isset($input['rechat_child_mode'])
@@ -4682,6 +4715,8 @@ function processDialogue(
             $admittedActionOffers = is_array($rendered['admitted_action_offers'] ?? null)
                 ? $rendered['admitted_action_offers']
                 : [];
+            // Building the prompt can take a while; a player line voiced meanwhile goes out before the plugin hooks run.
+            $publishReadyPlayerSpeech();
             $prompt = $plugins->filter(
                 Hooks::DIALOGUE_PROMPT_MESSAGES,
                 new PromptMessagesPayload($request->requestId, $rendered['messages'], $turnKind)
@@ -5034,14 +5069,18 @@ function processDialogue(
             $privatePrompt = true;
         }
         DialogueStageTiming::mark('context_built');
+        $publishReadyPlayerSpeech();
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
         if ($sceneLane !== null && $prompt !== []) {
-            $sceneCue = sceneToneCue($sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines']);
+            $sceneCue = sceneToneCue(
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll
+            );
             if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
         DialogueStageTiming::mark('scene_classified');
+        $publishReadyPlayerSpeech();
         // The NPC's own newest requested diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
         // Never in prompt hooks, stored prompts, payload logs or the action resolver's request; any observation, book or
@@ -5150,8 +5189,8 @@ function processDialogue(
 
         // Shows the player's own line, once the NPC's action says whether it can be restyled.
         $showPlayerSpeech = static function (string $action) use (
-            &$deferredPlayerSpeech, $respeech, $playerText, $input, $request, $speaker, $listener, $originalEventId, $presentationControl,
-            &$markPublished
+            &$deferredPlayerSpeech, &$pendingPlayerSpeech, &$respeechRewrite, $respeech, $playerText, $input, $request, $speaker, $listener,
+            $originalEventId, $presentationControl, &$markPublished
         ): void {
             if ($deferredPlayerSpeech === null) {
                 return;
@@ -5159,14 +5198,21 @@ function processDialogue(
             if (!isPendingPlayerSpeech($deferredPlayerSpeech)) {
                 throw new MessageStateException($deferredPlayerSpeech, null, MessageStatus::Completed);
             }
-            $effective = $action === '' ? $respeech->rewrite($playerText) : null;
+            $rewrite = $respeechRewrite;
+            $respeechRewrite = null;
+            if ($action === '') {
+                $effective = $respeech->finishRewrite($rewrite, $playerText);
+            } else {
+                $respeech->cancelRewrite($rewrite);
+                $effective = null;
+            }
             if (!isPendingPlayerSpeech($deferredPlayerSpeech)) {
                 throw new MessageStateException($deferredPlayerSpeech, null, MessageStatus::Completed);
             }
             $speechId = $deferredPlayerSpeech;
             $deferredPlayerSpeech = null;
             $markPublished();
-            processPlayerSpeech(
+            $pendingPlayerSpeech = startPlayerSpeech(
                 $input, $request, $speechId, $speaker, $listener, $effective, $originalEventId, $presentationControl
             );
         };
@@ -5263,7 +5309,8 @@ function processDialogue(
             $relationship, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
             &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
-            &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode
+            &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
+            $publishPlayerSpeech
         ): void {
             if ($journalGrounded && !mayUseJournal($journalOrigin, $request->requestId, $npcId, $messageIds[0])) {
                 throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
@@ -5545,6 +5592,7 @@ function processDialogue(
                 if ($moreFollow) {
                     $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
                 }
+                $publishPlayerSpeech(true);
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
@@ -5557,6 +5605,7 @@ function processDialogue(
             if ($moreFollow) {
                 $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
             }
+            $publishPlayerSpeech(true);
             $markPublished();
             // The reply event must exist before complete() notifies the DLL, so a playback report always finds it.
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
@@ -5848,6 +5897,23 @@ function processDialogue(
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
         $loadBoundPrompt = $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
+        // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
+        // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
+        $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
+            $pendingPlayerSpeech === null && $deferredPlayerSpeech === null
+                ? ($cancelled === null ? $llm : withCancelCheck($llm, $cancelled))
+                : withCancelCheck($llm, static function (bool $now = false) use ($cancelled, $publishPlayerSpeech): bool {
+                    $publishPlayerSpeech(false);
+
+                    return $cancelled !== null && $cancelled($now);
+                });
+        // Between stream reads, a player line still voicing caps the wait at 2 ms, so the check above publishes it
+        // right after its voice is ready. Otherwise the stream waits as $onStreamStep says.
+        $playerSpeechStep = static function () use ($onStreamStep, &$pendingPlayerSpeech): ?float {
+            $wait = $onStreamStep();
+
+            return $pendingPlayerSpeech === null ? $wait : min($wait ?? 0.002, 0.002);
+        };
         DialogueStageTiming::mark('llm_sent');
         if ($backupConnectorId === null) {
             // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
@@ -5856,7 +5922,9 @@ function processDialogue(
                 $lineId = $messageIds[0] ?? $dialogueId;
                 throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
-            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run($llmRequest, $onUpdate, $onStreamStep);
+            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
+                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
+            );
         } else {
             // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
             $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
@@ -5872,7 +5940,7 @@ function processDialogue(
             // A first attempt silent past the deadline is closed unread and the backup answers instead.
             $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
             $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
-                withCancelCheck($llmRequest, $attemptCancelled),
+                $pollingPlayerSpeech($llmRequest, $attemptCancelled),
                 static function (int $attempt, Closure $commit) use (
                     &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
                     &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
@@ -5899,7 +5967,7 @@ function processDialogue(
 
                     return $onUpdate;
                 },
-                $onStreamStep
+                $playerSpeechStep
             );
             if ($response === null && ($diaryStale || $replyCancelled(true))) {
                 // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
@@ -6390,6 +6458,7 @@ function processDialogue(
         $showPlayerSpeech($action);
         $bookAction = $isBookAction($action);
         if ($bookAction) {
+            $publishPlayerSpeech(true);
             $replyData['message'] = CompanionReading::control(
                 $action,
                 is_string($replyData['action_item'] ?? null) ? $replyData['action_item'] : '',
@@ -6843,8 +6912,11 @@ function processDialogue(
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
+        $respeech?->cancelRewrite($respeechRewrite);
+        $publishPlayerSpeech(true);
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
             processPlayerSpeech($input, $request, $deferredPlayerSpeech, $speaker, $listener);
+            DialogueStageTiming::mark('player_speech');
         }
         DialogueStageTiming::emit();
     }
@@ -6853,11 +6925,13 @@ function processDialogue(
 /**
  * Sends the private journal reading within the normal optional observation budget; the returned function redeems it once.
  * A non-null $activeQuestsMarkdown renders it as the automatic active_quests section instead of the grounded answer.
+ * $whileWaiting is called while the answer is awaited; true abandons the read.
  *
  * @return Closure(): ?string
  */
 function startJournalFact(
-    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null
+    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null,
+    ?Closure $whileWaiting = null
 ): Closure {
     if (!mayUseJournal($origin, $requestId, $characterId, $dialogueId)) {
         return static fn (): ?string => null;
@@ -6870,7 +6944,7 @@ function startJournalFact(
         unset($origin['text']);
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(JournalObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): ?string => null;
@@ -7056,12 +7130,14 @@ function attachThoughtInTurn(array $owner, MessageHandler $messages, MessageRequ
 
 /**
  * Sends the listener's faction reading; the returned function gives it, or '' when it is stale, disabled or unavailable.
- * A stale, disabled or unavailable observation leaves ordinary dialogue intact.
+ * A stale, disabled or unavailable observation leaves ordinary dialogue intact. $whileWaiting is called while the
+ * answer is awaited; true abandons the read.
  *
  * @return Closure(): string
  */
 function startListenerFactionFact(
-    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
+    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline,
+    ?Closure $whileWaiting = null
 ): Closure
 {
     $failed = static function (Throwable $exception): string {
@@ -7079,7 +7155,7 @@ function startListenerFactionFact(
         }
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(FactionObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): string => '';
@@ -7135,11 +7211,13 @@ function listenerFactionTimelineHolds(array $origin, array $captured): bool
 
 /**
  * Sends a nearby item read within the time left for this turn's optional observations; the returned function gives the sample.
+ * $whileWaiting is called while the answer is awaited; true abandons the read.
  *
  * @return Closure(): ?array
  */
 function startNearbyItemObservation(
-    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline
+    array $origin, string $requestId, int $characterId, int $dialogueId, ConfigManager $config, int $deadline,
+    ?Closure $whileWaiting = null
 ): Closure {
     if (hrtime(true) >= $deadline || !mayUseDialogueObservation($origin, $requestId, $characterId, $dialogueId, $config, nearby: true)) {
         return static fn (): ?array => null;
@@ -7152,7 +7230,7 @@ function startNearbyItemObservation(
     try {
         $binding = $origin + ['request_id' => $requestId, 'character_id' => $characterId];
         $reply = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php')
-            ->startUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline);
+            ->startUntil(NearbyItemObservation::METHOD, $binding, max(1, (int) ceil(($deadline - hrtime(true)) / 1_000_000)), $deadline, $whileWaiting);
     } catch (Throwable $exception) {
         $failed($exception);
         return static fn (): ?array => null;
@@ -7216,6 +7294,33 @@ function processPlayerSpeech(
     ?int $originalEventId = null,
     ?array $control = null
 ): void {
+    startPlayerSpeech($input, $request, $messageId, $speaker, $listener, $effectiveText, $originalEventId, $control)();
+}
+
+/**
+ * Starts the voice of the player's line and returns the step that publishes it, as processPlayerSpeech() does.
+ *
+ * The voice generates while the caller prepares the NPC reply. The step waits
+ * for the voice and publishes the line; with $onlyIfReady it publishes only
+ * when the voice is already done, without waiting. It returns true once the
+ * line went out or was dropped. The caller runs it at the latest right before
+ * the NPC's first line is published, so the game plays the player's line first.
+ * A failure to start the voice is reported when the line is published, and the
+ * line then goes out as text.
+ *
+ * @param array<string, mixed> $input
+ * @return Closure(bool): bool
+ */
+function startPlayerSpeech(
+    array $input,
+    MessageRequest $request,
+    int $messageId,
+    ReferenceResolution $speaker,
+    ?ReferenceResolution $listener,
+    ?string $effectiveText = null,
+    ?int $originalEventId = null,
+    ?array $control = null
+): Closure {
     $messages = MessageHandler::createDefault();
     try {
         $text = $effectiveText ?? requiredString($input['dialogue']['text'] ?? null, 'dialogue.text');
@@ -7237,32 +7342,74 @@ function processPlayerSpeech(
         } else {
             $voiceText = $text;
         }
-        $audio = $playerTts && $voiceText !== '' ? audioOrNull(
-            static fn (): array => synthesizePlayerSpeech($input, $voiceText,
-                playerVoiceId($speaker, $request->requestId), $effectiveText !== null, $request->requestId),
-            $request->requestId,
-            'Player line',
-            omitErrorDetail: $effectiveText !== null
-        ) : null;
-        $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text);
-        if ($effectiveText === null || $originalEventId === null) {
-            $messages->complete($messageId, $payload);
-            return;
+        // A voice that cannot be started is kept and reported when the line is published, like a failed synthesis.
+        $pendingAudio = null;
+        if ($playerTts && $voiceText !== '') {
+            try {
+                $pendingAudio = startPlayerSynthesis($input, $voiceText,
+                    playerVoiceId($speaker, $request->requestId), $effectiveText !== null, $request->requestId);
+            } catch (Throwable $exception) {
+                $pendingAudio = $exception;
+            }
         }
+    } catch (Throwable $exception) {
+        // The line could not be prepared; publishing it fails the same way, with the same log line.
+        return static function (bool $onlyIfReady = false) use ($messages, $request, $messageId, $exception): bool {
+            publishPlayerSpeech($messages, $request, $messageId, static fn () => throw $exception);
 
-        $payload['result']['player_presentation'] = [
-            'event_id' => $originalEventId,
-            'control_revision' => $control['control_revision'],
-        ];
-        $publication = Playthrough::withCurrentWorkerCapture($control, static fn () =>
-            Playthrough::withActivePlaythrough($input['playthrough_id'], static fn () =>
-                $messages->complete($messageId, $payload, announceNow: false), serializeDialogue: true));
-        if (isset($publication['result']['result'])) {
-            $messages->announce($publication['result']['result']);
-        } elseif (isPendingPlayerSpeech($messageId)) {
-            // A normal save also advances the revision. Use only original speech if still pending.
-            processPlayerSpeech($input, $request, $messageId, $speaker, $listener);
+            return true;
+        };
+    }
+
+    return static function (bool $onlyIfReady = false) use (
+        $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+    ): bool {
+        if ($onlyIfReady && $pendingAudio instanceof PendingPlayerAudio && !$pendingAudio->isReady()) {
+            return false;
         }
+        publishPlayerSpeech($messages, $request, $messageId, static function () use (
+            $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+        ): void {
+            $audio = $pendingAudio === null ? null : audioOrNull(
+                static fn (): array => $pendingAudio instanceof Throwable ? throw $pendingAudio : $pendingAudio->finish(),
+                $request->requestId,
+                'Player line',
+                omitErrorDetail: $effectiveText !== null
+            );
+            $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text);
+            if ($effectiveText === null || $originalEventId === null) {
+                $messages->complete($messageId, $payload);
+                return;
+            }
+
+            $payload['result']['player_presentation'] = [
+                'event_id' => $originalEventId,
+                'control_revision' => $control['control_revision'],
+            ];
+            $publication = Playthrough::withCurrentWorkerCapture($control, static fn () =>
+                Playthrough::withActivePlaythrough($input['playthrough_id'], static fn () =>
+                    $messages->complete($messageId, $payload, announceNow: false), serializeDialogue: true));
+            if (isset($publication['result']['result'])) {
+                $messages->announce($publication['result']['result']);
+            } elseif (isPendingPlayerSpeech($messageId)) {
+                // A normal save also advances the revision. Use only original speech if still pending.
+                processPlayerSpeech($input, $request, $messageId, $speaker, $listener);
+            }
+        });
+
+        return true;
+    };
+}
+
+/**
+ * Runs one publication of the player's line, keeping any failure to the player's line alone.
+ *
+ * @param Closure(): void $publish
+ */
+function publishPlayerSpeech(MessageHandler $messages, MessageRequest $request, int $messageId, Closure $publish): void
+{
+    try {
+        $publish();
     } catch (MessageStateException $exception) {
         // The player line was cancelled or expired while its voice was generated; it is simply not sent.
         Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: player line dropped: " . $exception->getMessage());
@@ -7584,16 +7731,19 @@ function checkLineStillWanted(array $input, int $messageId): void
  *
  * @param array{lane: string, connector_id: int} $lane
  * @param list<string> $lines The bounded delivered lines buildPromptMessages() read from its loaded context.
+ * @param (Closure(): bool)|null $whileWaiting Called while the answer is awaited; true abandons the call like a newer line.
  */
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
-    int $dialogueId, ?string $playerText, array $lines
+    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
         }
-        $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, supersededCheck($messages, $request));
+        $superseded = supersededCheck($messages, $request);
+        $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
+            : static fn (): bool => $whileWaiting() || $superseded());
 
         return $cue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId) ? $cue : null;
     } catch (Throwable $exception) {
@@ -11303,22 +11453,22 @@ function audioOrNull(callable $synthesize, string $requestId, string $lineName, 
 
 
 /**
- * Generates and publishes the audio file for the player's validated line.
+ * Sends the player's validated line to the player's TTS connector and returns its job without waiting for the audio.
  *
- * The player's voice filter is applied once synthesis completes; the result
- * describes the filtered file, or the dry one when there is no filter or it fails.
+ * PendingPlayerAudio::finish() collects the file and applies the player's voice
+ * filter once synthesis completes; it describes the filtered file, or the dry one
+ * when there is no filter or it fails.
  *
  * @param string $voiceId The player's voice, from playerVoiceId().
  * @param string $requestId Names the request in the filter's log lines.
- * @return array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool}
  */
-function synthesizePlayerSpeech(
+function startPlayerSynthesis(
     array $input,
     string $text,
     string $voiceId,
     bool $omitPayloadLogs = false,
     string $requestId = ''
-): array {
+): PendingPlayerAudio {
     $cacheKey = hash('sha256', 'player|' . $text . '|' . ($input['dialogue']['speaker_name'] ?? '') . '|' . $voiceId) . '.wav';
     $tts = TTSWrapper::fromConnectorId(ConfigManager::getPlayerTtsConnectorId());
     $request = new TTSRequest(
@@ -11331,25 +11481,8 @@ function synthesizePlayerSpeech(
         options: ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName()),
         omitPayloadLogs: $omitPayloadLogs,
     );
-    $job = $tts->open($request);
-    try {
-        $result = $tts->process($job);
-        if (!$result->isCompleted() || $result->audioPath === null) {
-            throw new TTSException('Player TTS synthesis did not produce a completed audio file.');
-        }
-    } finally {
-        $tts->close($job);
-    }
-    // The player's voice filter, if any, gives the delivered file; a failed filter keeps the dry one.
-    $result = PlayerVoiceFilter::apply($result, ConfigManager::getPlayerTtsFilterPreset(), requestId: $requestId);
 
-    // Describes the delivered file: the filtered copy under its own key, or the dry file under the driver's effective key.
-    return [
-        'cache_key' => $result->cacheKey,
-        'audio_path' => $result->audioPath,
-        'audio_bytes' => $result->audioBytes,
-        'from_cache' => $result->fromCache,
-    ];
+    return new PendingPlayerAudio($tts, $tts->open($request), $requestId);
 }
 
 /**

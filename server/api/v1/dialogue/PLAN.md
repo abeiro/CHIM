@@ -737,8 +737,10 @@ speaker reference and the request's `gamets` and `gametm`, so the DLL can
 display the player's subtitle before the NPC response. When `player.tts` is
 enabled it also carries synthesized audio metadata and the DLL plays it. With
 `player.tts` off, or when the synthesis fails, the line is delivered as text
-(`audio` null) and the DLL shows it for its reading time. The LLM response
-proceeds separately.
+(`audio` null) and the DLL shows it for its reading time. The player's voice
+generates while the NPC reply is prepared: the line is published as soon as
+its voice is ready (checked while the model is awaited) and at the latest
+right before the NPC's first line, so the DLL always receives it first.
 
 Rules:
 
@@ -2735,12 +2737,14 @@ the player respeech model, then Characters & World, then the background
 default. Missing or unusable settings fall back to the original. Settings
 inspection does not contact a provider.
 
-After the original NPC reply identifies any action, eligible turns allow one
-bounded rewrite call using the original line and authored playthrough
-background. Scene, Rechat, active reading, and recognized action turns skip
+Eligible turns allow one bounded rewrite call using the original line and
+authored playthrough background. It is sent as soon as the player's text is
+known, so it runs alongside the NPC reply, and it is used only after the
+original NPC reply identifies no action; otherwise it is closed unread (the
+request log shows it cancelled). Its four seconds count from when it was sent. Scene, Rechat, active reading, and recognized action turns skip
 rewriting. The model can still miss a natural-language command or change a
 name, so rewriting never supplies action arguments or targets. Eligible player
-presentation waits for NPC generation and up to four seconds of rewrite work.
+presentation waits for the NPC's action, any rewrite time left, and its voice.
 The original stays recorded from admission, including on cancellation.
 
 `player.respeech_stage_directions` is off by default. Off tells the respeech model not to add a stage direction and removes an unexpected leading direction from the generated voice only. On, the model may keep one brief leading direction that the source line already had. `player.input_asterisks` still applies only to the original player line, so it does not remove a generated direction this setting allows. Subtitles and the recorded input stay the respeech or original text they already used.

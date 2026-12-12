@@ -127,7 +127,7 @@ final class MemoryManager implements MemoryManagerInterface
     // True when this manager asks the configured MiniMe, so it may collect a call prefetchIntent() started.
     private readonly bool $usesConfiguredMiniMe;
 
-    /** @var array{text: string, intent: \Closure(): DialogueIntent}|null The line prefetchIntent() sent to MiniMe, until intentFor() takes it. */
+    /** @var array{text: string, intent: \Closure(?\Closure=): DialogueIntent}|null The line prefetchIntent() sent to MiniMe, until intentFor() takes it. */
     private static ?array $prefetched = null;
 
     /**
@@ -170,9 +170,9 @@ final class MemoryManager implements MemoryManagerInterface
      * MiniMe's action answer is kept while MiniMe is on and minime.action_trigger is on (the default).
      * With that switch off the action answer is dropped, so actions are offered. No answer still offers actions.
      * An empty line and a disabled MiniMe make no call. A call prefetchIntent() started for the same line is collected
-     * instead of asking again.
+     * instead of asking again; $whileWaiting is then called between short waits while MiniMe answers.
      */
-    public function intentFor(string $playerText): DialogueIntent
+    public function intentFor(string $playerText, ?\Closure $whileWaiting = null): DialogueIntent
     {
         try {
             $prefetched = self::$prefetched;
@@ -183,7 +183,7 @@ final class MemoryManager implements MemoryManagerInterface
             }
 
             $intent = $this->usesConfiguredMiniMe && $prefetched !== null && $prefetched['text'] === $playerText
-                ? ($prefetched['intent'])()
+                ? ($prefetched['intent'])($whileWaiting)
                 : $miniMe->analyze($playerText);
             if ($intent->actionTrigger !== null
                 && (new ConfigManager())->get(ConfigManager::MINIME_ACTION_TRIGGER) === false) {
