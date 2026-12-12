@@ -84,7 +84,7 @@ count as well.
 
 1. The first line closes at the first complete sentence end of any kind
    (`.` `!` `?` `…`, with any closing quotes or brackets) once the line has at
-   least 30 characters and a letter or digit. "Ok." alone waits for more words;
+   least 15 characters and a letter or digit. "Ok." alone waits for more words;
    a whole reply shorter than that is one line, said when the reply ends.
    Only such a first line may go out before the reply is complete
    (`firstLineMayGoEarly()`): one closed for another listener, by the limit
@@ -104,7 +104,9 @@ count as well.
    sentence of a reply always comes out when the reply ends. A cut also needs
    a letter or digit after it. The period of a title or initials
    (`Mr.` `Mrs.` `Ms.` `Dr.` `St.` `Jr.` `Sr.` `Prof.` `e.g.` ..., `J.`,
-   `J.R.R.`) and a decimal point (`3.5`) never end a sentence.
+   `J.R.R.`) and a decimal point (`3.5`) never end a sentence. An ellipsis
+   (`...` `…`) before a lowercase word is a pause inside the sentence
+   ("It's nothing... just tired"), so a line never starts mid-sentence there.
 
 The words are never changed or dropped: text received in pieces split
 anywhere gives the same lines as the whole text.
@@ -119,7 +121,7 @@ the cap.
 
 | Length | Characters | Rule |
 | --- | --- | --- |
-| First line minimum | 30 | 1 |
+| First line minimum | 15 | 1 |
 | Later line minimum | 120 | 2 |
 | Line cap | 200 | 3 |
 | Shortest cut inside a sentence | 30 | 3 |

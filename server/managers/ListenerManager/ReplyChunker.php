@@ -13,8 +13,12 @@ final class ReplyChunker
 {
     // Built-in line lengths. ReplyLineLimits carries the values in use; callers may pass other limits.
 
-    /** Characters the first line of a reply needs before the end of a sentence can close it. */
-    public const FIRST_LINE_MIN_CHARACTERS = 30;
+    /**
+     * Characters the first line of a reply needs before the end of a sentence can close it. Short enough that an
+     * opening such as "Dangerous work, eh?" is voiced on its own instead of waiting for the next sentence, and long
+     * enough that its audio outlasts the time the second line needs to be written and voiced.
+     */
+    public const FIRST_LINE_MIN_CHARACTERS = 15;
 
     /** Characters every later line needs: the game is already speaking, so these lines can be longer. */
     public const LATER_LINE_MIN_CHARACTERS = 120;
@@ -74,6 +78,9 @@ final class ReplyChunker
 
     /** Text that ends in "etc.", whose period does not end the sentence when a lowercase word follows. */
     private const ETC_END = '/(?:^|[\s(\["\'\x{00AB}\x{201C}\x{2018}])etc\.$/u';
+
+    /** Text that ends in an ellipsis, which is a pause inside the sentence when a lowercase word follows. */
+    private const ELLIPSIS_END = '/(?:\.\.\.|\x{2026})$/u';
 
     /** Text that ends in the "z." of "z. B.". */
     private const LOWERCASE_INITIAL_END = '/(?:^|[\s(\["\'\x{00AB}\x{201C}\x{2018}])z\.$/u';
@@ -284,8 +291,8 @@ final class ReplyChunker
      * Returns the byte position and length of the space after the first real sentence end, or null when none has arrived.
      *
      * The length is 0 after a wide CJK or Arabic mark that no space follows.
-     * The period of a title or an initial ("Mr. Smith", "J. Smith") is not a sentence end, nor is "etc." before a
-     * lowercase word, nor the "z." of "z. B.". A "z." waits while only the "B" of the next word has arrived, so text split there gives the same lines as the whole text.
+     * The period of a title or an initial ("Mr. Smith", "J. Smith") is not a sentence end, nor is "etc." or an
+     * ellipsis before a lowercase word ("It's nothing... just tired"), nor the "z." of "z. B.". A "z." waits while only the "B" of the next word has arrived, so text split there gives the same lines as the whole text.
      *
      * @param bool $finishing True when the reply is complete, so a "B" after "z." can no longer gain its period.
      * @param int $from Byte position no sentence end may come before: the end of a narration pair kept whole. A
@@ -315,6 +322,12 @@ final class ReplyChunker
                     }
                 }
                 $offset = $next;
+                continue;
+            }
+            // The match waits for the next letter or digit, so the word after an ellipsis is known here.
+            if ($space !== '' && preg_match(self::ELLIPSIS_END, substr($text, 0, $position)) === 1
+                && preg_match(self::LOWERCASE_START, $text, $unused, 0, $position + strlen($space)) === 1) {
+                $offset = $position + strlen($space);
                 continue;
             }
             // Only a period can be that of a title, an initial or "etc."; a wide or Arabic mark never is.
