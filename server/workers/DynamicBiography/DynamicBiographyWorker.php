@@ -51,6 +51,7 @@ use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\CommentHistory;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
@@ -90,12 +91,6 @@ final class DynamicBiographyWorker implements WorkerInterface
 
     // Event types whose text somebody says.
     private const SPOKEN_TYPES = ['dialogue', 'ambient_dialogue', 'menu_dialogue'];
-    // Lines that say nothing about who an NPC is, by event type: furniture, weapons in hand, and menu topics the game never shows.
-    private const NOISE = [
-        'npc.action' => '/ (?:(?:starts|stops) using the|draws|sheathes) /',
-        'player.action' => '/ (?:(?:starts|stops) using the|draws|sheathes) /',
-        'menu_dialogue' => '/\A(?:DialogueGeneric\w*|\(Invisible .*\))\z/',
-    ];
 
     /**
      * Uses the given completion, or else the large background model, or else llm.character_connector_id.
@@ -762,7 +757,7 @@ final class DynamicBiographyWorker implements WorkerInterface
     /**
      * Returns the events the NPC was present for after its last update, oldest first, as text lines.
      *
-     * Lines that tell nothing about a person (NOISE) are left out.
+     * Lines that tell nothing about a person (CommentHistory::isNoise()) are left out.
      * They are read as a dialogue with this NPC reads its history, within
      * biography.dynamic.max_events and biography.dynamic.max_event_tokens.
      * A private type that must never become lasting text is left out, the
@@ -795,8 +790,7 @@ final class DynamicBiographyWorker implements WorkerInterface
             }
             $text = trim($line['text']);
             $type = (string) ($line['event_type'] ?? '');
-            $pattern = self::NOISE[$type] ?? null;
-            if ($pattern !== null && preg_match($pattern, $text) === 1) {
+            if (CommentHistory::isNoise($type, $text)) {
                 continue;
             }
             $clock = WorldManager::clock((int) $line['gamets']);
