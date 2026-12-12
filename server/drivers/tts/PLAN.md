@@ -185,15 +185,6 @@ When the provider completes successfully:
 
 Partial or failed files must never be published under the final cache key.
 
-### `poll`
-
-`poll(TTSJob)` takes in the reply data that already arrived, without waiting,
-and returns true once `process()` would return at once (finished, failed or
-not open). It handles the data exactly as `process()` does; a failure found
-here is kept on the job and thrown by `process()`. A caller that must not
-block, such as the player's line waiting while the NPC reply streams, polls
-and calls `process()` only when it may wait.
-
 ### `close`
 
 `close()` is safe to call more than once. An open job becomes `Cancelled`,

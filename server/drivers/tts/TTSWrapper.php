@@ -437,16 +437,6 @@ final class TTSWrapper
     }
 
     /**
-     * Takes in the audio that already arrived without waiting; true once process() would return at once.
-     *
-     * A failure found here is reported by process(), so it is journaled once, as usual.
-     */
-    public function poll(TTSJob $job): bool
-    {
-        return $this->driver->poll($job);
-    }
-
-    /**
      * Releases the job's connection and temporary file. Safe to call in any state, any number of times.
      */
     public function close(TTSJob $job): void

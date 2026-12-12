@@ -56,15 +56,17 @@ final class PendingPlayerAudio
     }
 
     /**
-     * Tells, without waiting, whether finish() would now return at once. Any doubt answers true, so finish() reports it.
+     * Returns without waiting whether finish() would now return at once: the provider's reply has fully arrived,
+     * the job ended or was served from the cache. Only the player's voice filter may still run in finish().
      */
     public function isReady(): bool
     {
-        try {
-            return $this->closed || $this->tts->poll($this->job);
-        } catch (Throwable) {
+        if ($this->closed || $this->job->isComplete()) {
             return true;
         }
+        $connection = $this->job->getConnection();
+
+        return $connection === null || $connection->poll();
     }
 
     /**

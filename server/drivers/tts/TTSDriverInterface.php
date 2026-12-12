@@ -36,11 +36,6 @@ interface TTSDriverInterface
     public function process(TTSJob $job): TTSProcessResult;
 
     /**
-     * Takes in the audio that already arrived without waiting; true once process() would return at once.
-     */
-    public function poll(TTSJob $job): bool;
-
-    /**
      * Releases the job's connection and temporary file. Safe to call in any state, any number of times.
      */
     public function close(TTSJob $job): void;

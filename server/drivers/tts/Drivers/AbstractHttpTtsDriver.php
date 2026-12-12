@@ -158,40 +158,6 @@ abstract class AbstractHttpTtsDriver implements TTSDriverInterface
     }
 
     /**
-     * Takes in the reply data that already arrived, without waiting, and tells whether process() would now return at once.
-     *
-     * The data is handled exactly as process() handles it. A failure found here is
-     * kept on the job, which is released, and process() throws it.
-     */
-    public function poll(TTSJob $job): bool
-    {
-        $connection = $job->getConnection();
-        if ($job->getState() !== TTSJobState::Open || $connection === null) {
-            return true;
-        }
-
-        try {
-            $data = $connection->read(0.0);
-            if ($data !== '') {
-                $job->recordReceived(strlen($data));
-                if ($this->isSuccessStatus($connection->getStatusCode())) {
-                    $this->receiveAudio($job, $data);
-                } else {
-                    $job->appendErrorBody($data);
-                }
-            }
-        } catch (TTSException $exception) {
-            $job->fail($exception);
-            $this->release($job);
-            $this->logResult($job, $exception);
-
-            return true;
-        }
-
-        return $connection->isFinished();
-    }
-
-    /**
      * Waits until the job's audio has arrived and is published, then reports the result.
      *
      * Audio is written to the temporary file while it arrives. Only a complete,
