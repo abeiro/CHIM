@@ -105,6 +105,28 @@ namespace chim {
             return actor;
         }
 
+        // Check on the game thread both at dispatch and after a previous order finishes releasing.
+        bool groupOrderCurrent(const CompanionOrderCommand& argCommand) {
+            if (!argCommand.groupMember) {
+                return true;
+            }
+            const auto& handshake = ServerHandshake::get();
+            if (handshake.groupOrdersGeneration() != argCommand.groupGeneration ||
+                (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && handshake.sleepOrdersGeneration() != argCommand.groupGeneration) ||
+                (argCommand.verb == CompanionOrderCommand::Verb::SIT && handshake.seatOutcomesGeneration() != argCommand.groupGeneration)) {
+                return false;
+            }
+            // A new registration or a rejoined member cannot inherit the old order.
+            const auto currentMember = [&](const GroupOrderMember& member) {
+                auto* live = resolve(member.actor, member.formId);
+                const auto agent = AgentRegistry::get().findRequest(member.rid, argCommand.session.sessionId, member.registration);
+                return live && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == member.characterId &&
+                    (member.joined ? DialogueRequests::isGroupMember(member.rid, member.joined)
+                                   : PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
+            };
+            return currentMember(*argCommand.groupMember) && (!argCommand.groupTarget || currentMember(*argCommand.groupTarget));
+        }
+
         // A cancellation word that is safe to send as a reason code. Anything else is "cancelled".
         const char* cancelReason(const char* argReason) {
             if (!argReason) {
@@ -1280,14 +1302,6 @@ namespace chim {
         auto* actor = resolve(argCommand.actor, argCommand.formId);
         auto* slot = slotOf(argCommand.actor, argCommand.formId);
         const bool owner = slot != nullptr;
-        // Rejoining a group, changing registration or losing a follower never redirects a pending order.
-        const auto currentMember = [&](const GroupOrderMember& member) {
-            auto* live = resolve(member.actor, member.formId);
-            const auto agent = AgentRegistry::get().findRequest(member.rid, argCommand.session.sessionId, member.registration);
-            return live && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == member.characterId &&
-                (member.joined ? DialogueRequests::isGroupMember(member.rid, member.joined)
-                               : PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
-        };
         // Follow is left to the follower system for a follower: an active one keeps its own follow
         // package. Only the explicit Make Follower action can recruit a new party member.
         const bool targeted = argCommand.verb == CompanionOrderCommand::Verb::FOLLOW_ACTOR;
@@ -1310,10 +1324,7 @@ namespace chim {
         if (argCommand.fence != fence.load() ||
             (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session)) {
             refusal = "stale";
-        } else if (argCommand.groupMember && (ServerHandshake::get().groupOrdersGeneration() != argCommand.groupGeneration ||
-            (argCommand.verb == CompanionOrderCommand::Verb::SLEEP && ServerHandshake::get().sleepOrdersGeneration() != argCommand.groupGeneration) ||
-            (argCommand.verb == CompanionOrderCommand::Verb::SIT && ServerHandshake::get().seatOutcomesGeneration() != argCommand.groupGeneration) ||
-            !currentMember(*argCommand.groupMember) || (argCommand.groupTarget && !currentMember(*argCommand.groupTarget)))) {
+        } else if (!groupOrderCurrent(argCommand)) {
             refusal = "actor_unavailable";
         } else if (revokedScene()) {
             return;
@@ -1547,9 +1558,12 @@ namespace chim {
             }
             return;
         }
-        appliedGeneration = argGeneration;
+        // Slots can finish cleanup out of order. Only the game thread publishes generations for disconnect cleanup.
+        if (argGeneration > appliedGeneration.load()) {
+            appliedGeneration = argGeneration;
+        }
         if (argCommand.fence != fence.load() ||
-            (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session) || argGeneration != lastGeneration ||
+            (argCommand.rechatParent && argCommand.rechatFence != rechatSleepFence.load()) || !LoadEpoch::matches(argCommand.session) || argSlot.busy() ||
             resolve(argCommand.actor, argCommand.formId) != &argActor) {
             spdlog::info("companion_order_refused verb={} reason=cancelled chain_id={}", verb, argCommand.chainId);
             if (LoadEpoch::matches(argCommand.session)) {
@@ -1971,6 +1985,10 @@ namespace chim {
                 } else {
                     finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
                 }
+                return;
+            }
+            if (!groupOrderCurrent(staged.command)) {
+                finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_unavailable");
                 return;
             }
             start(argSlot, staged.command, *actor, staged.generation);
