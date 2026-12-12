@@ -1,0 +1,70 @@
+/* Three columns with angular borders, cold steel and bold labels. */
+:root {
+    --chim-menu-columns: 3;
+    --chim-menu-width: 970px;
+    --chim-menu-height: 66px;
+    --chim-surface: #111820dc;
+    --chim-text: #e7e9e8;
+    --chim-accent: #f4f6f6;
+    --chim-frame: #728087;
+    --chim-primary-fill: #414c51;
+    --chim-font-display: 'Georgia', serif;
+    --chim-font-body: 'Segoe UI', sans-serif;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 2px solid #9da7aa;
+    outline: 1px solid #b5bdbf;
+    outline-offset: 5px;
+}
+
+#master-modal .breadcrumb:before, #master-modal .breadcrumb:after {
+    content: "";
+    width: 45px;
+    height: 5px;
+    border-block: 1px solid #bdc7ca;
+    transform: skew(-40deg);
+}
+
+#master-modal .prisma-panels-layout {
+    gap: 13px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    isolation: isolate;
+    position: relative;
+    border: 0;
+    background: #aebabc;
+    clip-path: polygon(0 50%,14px 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,14px 100%);
+    font: 18px 'Bahnschrift SemiCondensed';
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    padding: 0 21px;
+}
+
+#master-modal .setting-btn:before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 2px;
+    background: #141c23;
+    clip-path: inherit;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: white;
+}
+
+#master-modal .setting-btn:is(:focus, :hover):before {
+    background: #49606d;
+}
+
+#master-modal .breadcrumb {
+    font: bold 32px 'Bahnschrift';
+}
+
+#focus-chatbox-shell .focus-btn, #focus-chatbox-shell .chat-drawer-toggle {
+    border: 1px solid #c6cdd0;
+    text-transform: uppercase;
+    font: 15px Bahnschrift;
+}

@@ -1,0 +1,161 @@
+/* Installed before the selected palette in the same override stylesheet. */
+:root {
+    --chim-menu-gap: 8px;
+    --chim-chat-height: 495px;
+    --chim-font-control: var(--chim-font-body);
+    --chim-frame-image: none;
+    --chim-divider-image: none;
+    --chim-frame-dim: var(--chim-frame);
+    --chim-frame-bright: var(--chim-accent);
+    --chim-text-strong: var(--chim-text);
+    --chim-text-muted: var(--chim-text);
+    --chim-heading: var(--chim-text);
+    --chim-speaker-npc: var(--chim-accent);
+    --chim-speaker-player: var(--chim-text);
+    --chim-help-active: var(--chim-text);
+    --chim-enabled: var(--chim-accent);
+    --chim-enabled-border: var(--chim-frame);
+    --chim-primary-fill-hover: var(--chim-primary-fill);
+    --chim-hud-surface: var(--chim-surface);
+    --chim-surface-strong: var(--chim-surface);
+    --chim-surface-raised: rgba(130, 130, 130, .16);
+    --chim-panel-soft: rgba(130, 130, 130, .09);
+    --chim-button-fill: var(--chim-surface-raised);
+    --chim-button-fill-hover: var(--chim-primary-fill);
+    --chim-chat-button-fill: var(--chim-surface-raised);
+    --chim-chat-button-fill-hover: var(--chim-primary-fill);
+    --chim-progress-fill: var(--chim-accent);
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border-image: none;
+    border: 1px solid var(--chim-frame);
+    border-radius: 0;
+    background: var(--chim-surface);
+    box-shadow: 0 22px 50px #0009,0 0 0 5px #13151955;
+}
+
+#master-modal .modal-header, #master-modal .menu-footer, #focus-chatbox-shell .focus-chatbox-header {
+    background: transparent;
+    border-color: var(--chim-frame);
+}
+
+#master-modal .master-menu-server:not(.is-offline) {
+    color: var(--chim-text);
+    font: 13px var(--chim-font-body);
+    opacity: .84;
+}
+
+#master-modal .breadcrumb {
+    font: normal 30px var(--chim-font-display);
+    letter-spacing: .19em;
+    color: var(--chim-accent);
+}
+
+#master-modal .master-menu-icon {
+    filter: grayscale(1) brightness(1.5);
+    width: 30px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    background: transparent;
+    color: var(--chim-text);
+    font: 18px var(--chim-font-body);
+    border: 1px solid var(--chim-frame);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: var(--chim-primary-fill);
+    color: var(--chim-text);
+    border-color: var(--chim-accent);
+    box-shadow: inset 3px 0 var(--chim-accent);
+}
+
+#master-modal .modal-content {
+    padding: 22px 30px;
+}
+
+#master-modal .menu-footer {
+    padding: 13px;
+}
+
+#master-modal .menu-version {
+    color: var(--chim-text);
+    opacity: .66;
+}
+
+#master-modal .hint-text {
+    font: italic 16px var(--chim-font-body);
+    color: var(--chim-text);
+}
+
+#master-modal #menu-close, #focus-chatbox-shell .focus-btn-close {
+    background: transparent;
+    color: var(--chim-text);
+    border: 1px solid var(--chim-frame);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+#focus-chatbox-shell .focus-chatbox-title {
+    font: 23px var(--chim-font-display);
+    letter-spacing: .06em;
+    color: var(--chim-accent);
+}
+
+#focus-chatbox-shell .chat-drawer-toggle, #focus-chatbox-shell .focus-btn, #focus-chatbox-shell #chat-input {
+    color: var(--chim-text);
+    background: transparent;
+    border-color: var(--chim-frame);
+    border-radius: 0;
+}
+
+#focus-chatbox-shell #chat-halt {
+    border-color: #b45c50;
+    color: var(--chim-text);
+}
+
+#focus-chatbox-shell #chat-send {
+    background: var(--chim-primary-fill);
+    border-color: var(--chim-accent);
+    color: var(--chim-text);
+}
+
+#focus-chatbox-shell #chat-input::placeholder {
+    color: var(--chim-text);
+    opacity: .75;
+}
+
+#focus-chatbox-shell .focus-chatbox-story-log {
+    font: 18px var(--chim-font-body);
+}
+
+#focus-chatbox-shell .chat-shortcut-help {
+    color: var(--chim-accent);
+    border-color: var(--chim-frame);
+}
+
+#focus-chatbox-shell .focus-chatbox-story-log>div {
+    padding-block: 7px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:focus-visible {
+    outline: 2px solid var(--chim-focus);
+    outline-offset: -3px;
+}
+#focus-chatbox-shell .focus-btn:enabled:hover,
+#focus-chatbox-shell .chat-drawer-toggle:hover {
+    background: var(--chim-primary-fill);
+}
+
+@media (max-height: 720px) {
+    #master-modal {
+        --chim-menu-height: 46px;
+        --chim-menu-gap: 6px;
+    }
+    #master-modal .modal-content {
+        padding-block: 12px;
+    }
+}

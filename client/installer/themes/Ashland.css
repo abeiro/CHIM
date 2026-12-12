@@ -1,0 +1,41 @@
+/* Two columns with warm stone borders and ivory lettering. */
+:root {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 815px;
+    --chim-menu-height: 49px;
+    --chim-surface: #241f1bf5;
+    --chim-text: #ede1cb;
+    --chim-accent: #dfcfaa;
+    --chim-frame: #8e8169;
+    --chim-primary-fill: #514638;
+    --chim-font-display: 'Times New Roman', serif;
+    --chim-font-body: 'Georgia', serif;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 4px double var(--chim-frame);
+    border-radius: 12px;
+    box-shadow: inset 0 0 28px #0009,0 10px 25px #0008;
+}
+
+#master-modal .prisma-panels-layout {
+    gap: 1px 20px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    border: 0;
+    border-bottom: 1px solid #8e816955;
+    font-size: 17px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    border: 1px solid var(--chim-accent);
+    border-radius: 6px;
+}
+
+#master-modal .modal-header, #master-modal .menu-footer {
+    margin-inline: 16px;
+    border-width: 3px;
+    border-style: double;
+    border-inline: none;
+}

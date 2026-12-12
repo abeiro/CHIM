@@ -574,3 +574,23 @@ add_custom_target(
 	VERBATIM
 )
 add_dependencies(deploy chim papyrus companion_orders_plugin)
+
+# Stage a clean copy separately so an installer never reads a player's deployed settings.
+if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
+	set(installerCore "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/Core")
+	add_custom_target(installer
+		COMMAND "${CMAKE_COMMAND}"
+			"-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+			"-DCHIM_BINARY_DIR=${CMAKE_BINARY_DIR}"
+			"-DCHIM_DEPLOY_DIR=${installerCore}"
+			"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
+			"-DCHIM_PAPYRUS_OUTPUT_DIR=${CHIM_PAPYRUS_OUTPUT_DIR}"
+			"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
+			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
+		COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/installer/package.py"
+			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}"
+		COMMENT "Packaging CHIM with selectable interface themes"
+		VERBATIM
+	)
+	add_dependencies(installer chim papyrus companion_orders_plugin)
+endif()
