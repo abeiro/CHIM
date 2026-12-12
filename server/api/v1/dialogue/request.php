@@ -4715,6 +4715,8 @@ function processDialogue(
             $admittedActionOffers = is_array($rendered['admitted_action_offers'] ?? null)
                 ? $rendered['admitted_action_offers']
                 : [];
+            // Building the prompt can take a while; a player line voiced meanwhile goes out before the plugin hooks run.
+            $publishReadyPlayerSpeech();
             $prompt = $plugins->filter(
                 Hooks::DIALOGUE_PROMPT_MESSAGES,
                 new PromptMessagesPayload($request->requestId, $rendered['messages'], $turnKind)
