@@ -360,6 +360,23 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
+     * A line that may be answered with an action says that agreeing to it needs the action named, not only the words.
+     */
+    public function testTwoStepTurnAsksForTheActionTheNpcAgreesTo(): void
+    {
+        $turn = fn (bool $freeAction): string => implode("\n", array_column((new PromptManager())->render(
+            $this->context([]),
+            'Nodie',
+            answering: ['speaker' => 'Varek', 'text' => 'Take a seat.'],
+            freeAction: $freeAction
+        ), 'content'));
+
+        $reminder = 'If it asks for something on the available actions list and you agree, name that action in the answer.';
+        $this->assertStringContainsString($reminder, $turn(true));
+        $this->assertStringNotContainsString($reminder, $turn(false));
+    }
+
+    /**
      * In the standard mode the answering NPC's own replies are assistant messages with its JSON answer.
      */
     public function testStandardHistoryWritesOwnRepliesAsAssistantJson(): void
