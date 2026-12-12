@@ -3684,6 +3684,7 @@ function processDialogue(
     ?array $nearbyItemOrigin = null,
     mixed $relationshipEcho = null,
     ?array $companionOrderOrigin = null,
+    ?array $groupOffer = null,
     ?array $confirmedTradingOrigin = null,
     ?array $confirmedTradingTwoStepOrigin = null,
     ?array $dialogueActionsOrigin = null,
@@ -3751,7 +3752,6 @@ function processDialogue(
     ?array $nearbyFactions = null,
     ?array $pluginTurn = null,
     bool &$voicedReply = false,
-    ?array $groupOffer = null,
 ): void {
     $messages = MessageHandler::createDefault();
     $npcEventId = null;
@@ -5367,12 +5367,12 @@ function processDialogue(
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null) use (
-            &$hasNpcAudio, &$groupOrders,
+            &$hasNpcAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
-            &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
+            &$groupOrders, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
             $publishPlayerSpeech
@@ -5654,6 +5654,8 @@ function processDialogue(
                     'answers' => $speaker->rid,
                 ];
             }
+            // Decide before either publisher can claim a cooldown or create an action message.
+            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
             if ($rechat !== null || isset($input['rechat_mode'])) {
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
@@ -5663,7 +5665,7 @@ function processDialogue(
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
-                    $contextText, $historyVisible, $narrationProof);
+                    $contextText, $historyVisible, $narrationProof, $batch);
                 DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
@@ -5678,7 +5680,6 @@ function processDialogue(
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
             $orderVerb = $payload['result'][CompanionOrders::RESULT_FIELD]['verb'] ?? null;
             $heldOrder = CompanionOrders::heldActionForVerb($orderVerb) !== null;
-            $batch = $index === 0 ? $groupOrders : [];
             if (isset($payload['relationship_origin']) || $heldOrder || $batch) {
                 $outcome = Playthrough::withActivePlaythrough($playthroughId, static function () use (
                     $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof, $batch
@@ -5724,8 +5725,10 @@ function processDialogue(
         // Relationship receipts and journal answers require the complete line set. A Rechat turn streams only for a game
         // that opted in, as it reads a null segment count as "more lines follow". Since plugin API 2 no plugin
         // hook can turn streaming off.
-        $canStreamLines = $groupScope === null && !$journalGrounded && $relationship === null
+        $canStreamLines = !$journalGrounded && $relationship === null
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
+        // Wait for the complete proposal before publishing the first group reply.
+        $canStreamLines = $canStreamLines && $groupScope === null;
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
@@ -7738,11 +7741,12 @@ function publishRechatSegment(
     bool $endsConversation = false,
     ?string $contextText = null,
     bool $showInHistory = true,
-    ?array $narrationProof = null
+    ?array $narrationProof = null,
+    array $batch = []
 ): void {
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
-        $contextText, $showInHistory, $narrationProof
+        $contextText, $showInHistory, $narrationProof, $batch
     ) {
         $root = DialogueRechat::root($input);
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
@@ -7782,6 +7786,10 @@ function publishRechatSegment(
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
         }
 
+        // Only the opening player turn can carry a batch. Publish in the same transaction as its speech.
+        if ($batch && !isset($input['rechat_root'])) {
+            $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $input['playthrough_id']);
+        }
         $payload = settlePublishedOrder($payload, $input, $messageId);
         return $messages->complete($messageId, relationshipPublication($input, $payload, $eventId), announceNow: false);
     }, serializeDialogue: true);

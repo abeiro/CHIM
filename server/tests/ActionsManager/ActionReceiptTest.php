@@ -61,6 +61,22 @@ final class ActionReceiptTest extends TestCase
 
     private DateTimeImmutable $now;
 
+    /** Weak evidence for a group must not turn a normal question into a request for names. */
+    public function testUncertainGroupRouting(): void {
+        $offer = ['members' => [['name' => 'Lydia'], ['name' => 'Aela']]];
+        $input = ['dialogue' => ['text' => 'Can we wait here?']];
+        foreach ([
+            [0.4, 0.3, null],
+            [0.35, 0.35, null],
+            [0.3, 0.4, 'clarify'],
+        ] as [$normal, $group, $expected]) {
+            $service = new TypedChoice(decide: static fn (): array => [
+                'o1' => $normal, 'o2' => $group, 'o3' => 0.1, 'o4' => 0.1, 'o5' => 0.1,
+            ]);
+            self::assertSame($expected, GroupOrders::route($offer, $input, new ActionResolver($service), static fn (): bool => false));
+        }
+    }
+
     /** A normal player turn may publish two distinct orders. A refusal must not settle the other NPC's receipt. */
     public function testGroupOrderReceipts(): void {
         $roster = [
@@ -96,7 +112,12 @@ final class ActionReceiptTest extends TestCase
 
         $handler = new MessageHandler(new FakeMessageNotifier(), 60, 1024, fn (): DateTimeImmutable => $this->now);
         $request = $handler->createRequest('player', $input, $this->now);
-        $batch = GroupOrders::publish($orders, $input, $request, $handler, self::PLAYTHROUGH);
+        // A Rechat opening carries the orders once. Directions, later segments and follow-ups carry none.
+        self::assertSame([], GroupOrders::forSegment($orders, 0, false, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 1, true, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 0, true, true));
+        $opening = GroupOrders::forSegment($orders, 0, true, false);
+        $batch = GroupOrders::publish($opening, $input + ['rechat_mode' => 'group'], $request, $handler, self::PLAYTHROUGH);
         self::assertCount(2, $batch);
         self::assertNotSame($batch[0]['message_id'], $batch[1]['message_id']);
         foreach ($batch as $index => $row) {

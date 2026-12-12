@@ -46,9 +46,11 @@ final class GroupOrders {
             fallback: 'normal',
             cancelWhen: $cancel,
         ));
-        // A tie or weak vote must never turn an unclear group request into a command for the nearest NPC.
+        // Clarify uncertain recipients only when a group option outranks ordinary dialogue.
+        // TypedChoice ranks options by probability. A tie with normal keeps the existing listener flow.
         if ($result?->reason === ChoiceResult::REASON_LOW_CONFIDENCE) {
-            return 'clarify';
+            $top = $result->options[0]['probability'] ?? 0.0;
+            return $top > $result->probabilityOf('normal') ? 'clarify' : null;
         }
         $scope = $result?->chosen ?? 'normal';
         if ($scope === 'normal') {
@@ -144,6 +146,7 @@ final class GroupOrders {
         if ($scope !== 'named' && count($seen) !== count($roster)) {
             return [];
         }
+        // Reject cycles before converting any target token to a runtime ID.
         foreach ($selected as $token => $row) {
             $path = [$token => true];
             for ($next = $row['target']; $next !== null; $next = $selected[$next]['target'] ?? null) {
@@ -186,6 +189,11 @@ final class GroupOrders {
         ));
 
         return $answer?->isFromModel() && $answer->chosen === 'approve' && !$cancel();
+    }
+
+    /** Only the first NPC reply to the player can carry orders, including when that reply opens Rechat. */
+    public static function forSegment(array $orders, int $index, bool $npcSpeaks, bool $continuation): array {
+        return $index === 0 && $npcSpeaks && !$continuation ? $orders : [];
     }
 
     /** Publish under the reply's dialogue lock. Deliver the individual marked messages inside its first segment. */
