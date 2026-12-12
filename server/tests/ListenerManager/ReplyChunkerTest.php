@@ -160,11 +160,11 @@ final class ReplyChunkerTest extends TestCase
         self::assertSame(["{$second} And"], array_column($chunker->finish(), 'text'));
     }
 
-    /** The reply that set the rule: the first period past the minimum closes the line, and the rest stays together. */
+    /** The first sentence end past the minimum closes the line, and the rest stays together. */
     public function testFirstPeriodPastTheMinimumClosesTheLine(): void
     {
-        $first = "Oh, hello there! You've arrived just in time to help me stir the pot, so to speak.";
-        $second = "Life is just a stew, and you're the one holding the ladle today, aren't you? It's a lovely afternoon for a chat, don't you think?";
+        $first = 'Oh, hello there!';
+        $second = "You've arrived just in time to help me stir the pot, so to speak. Life is just a stew, and you're the one holding the ladle today, aren't you? It's a lovely afternoon for a chat, don't you think?";
 
         self::assertSame([$first, $second], self::cut("{$first} {$second}"));
     }
@@ -235,10 +235,11 @@ final class ReplyChunkerTest extends TestCase
     /** A decimal point stays inside its sentence and a closing quote stays with the sentence it closes. */
     public function testDecimalsAndQuotesKeepTheirText(): void
     {
-        $first = 'It costs 3.5 septims. ' . self::sentence(20);
-        $quoted = '"' . self::sentence(60) . '"';
+        // "It now costs 3." alone would be long enough for a first line, so a decimal taken as a sentence end would show.
+        $first = 'It now costs 3.5 septims.';
+        $second = self::sentence(20) . ' "' . self::sentence(60) . '"';
 
-        self::assertSame([$first, $quoted, 'Bye.'], self::cut("{$first} {$quoted} Bye."));
+        self::assertSame([$first, $second, 'Bye.'], self::cut("{$first} {$second} Bye."));
     }
 
     /** Multibyte text is measured in characters and never cut inside one. */
