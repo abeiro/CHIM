@@ -14,10 +14,9 @@
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
-#include "ui/SettingsView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 
@@ -678,7 +677,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -758,7 +757,7 @@ namespace chim {
             }
             return;
         }
-        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || SettingsView::isVisible() || ConfigManagerView::isVisible()) {
+        if (UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() || BrowserView::isVisible() || ConfigManagerView::isVisible()) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();

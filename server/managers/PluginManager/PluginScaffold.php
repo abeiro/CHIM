@@ -28,7 +28,7 @@ final class PluginScaffold
     public const PARTS = ['section', 'action', 'page', 'event', 'worker', 'papyrus'];
 
     private const ID_PATTERN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/';
-    private const SCHEMA_URL = 'https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
+    private const SCHEMA_URL = 'https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json';
     // Where the server half sits inside a Skyrim mod, as the game syncs it.
     private const PLUGINS_PATH = 'CHIM/Plugins';
 

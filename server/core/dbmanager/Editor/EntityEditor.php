@@ -123,6 +123,8 @@ final class EntityEditor
     private const NPC_ACTOR = 'npc-actor';
     private const NPC_PROFILE_RULE = 'npc-profile-rule';
     private const PROFILE = 'profile';
+    private const CHAT_MODE = 'chat-mode';
+    private const CHAT_MODE_LIMIT = 8;
     /** A profile's dialogue backup connector, used only while its metadata sets LLM_FALLBACK_ENABLED. */
     private const FALLBACK = 'llm_fallback_id';
     // The NPC column that assigns a profile; never the NPC defaults profile.
@@ -1369,9 +1371,12 @@ final class EntityEditor
         }
 
         $change = fn () => $this->entityManager->persist($record);
-        // A new profile's backup connector is checked like its slots; there is no earlier value to compare.
-        $slots = $name === self::PROFILE
-            ? array_intersect_key($values, array_flip([...NpcDialogueModel::SLOTS, self::FALLBACK])) : [];
+        // A new profile's backup connector is checked; there is no earlier value to compare.
+        $slots = $name === self::PROFILE ? array_intersect_key($values, array_flip([self::FALLBACK])) : [];
+        if ($name === self::CHAT_MODE
+            && (int) $this->entityManager->getConnection()->fetchOne('SELECT count(*) FROM core_chat_mode') >= self::CHAT_MODE_LIMIT) {
+            throw EditError::conflict('There can be at most ' . self::CHAT_MODE_LIMIT . ' chat modes. Delete one first.');
+        }
         if ($name === self::NPC_PROFILE_RULE) {
             $rule = $this->toArray($name, $metadata, $record);
             NpcProfileRuleValues::checkMatchers($rule);
@@ -1472,22 +1477,13 @@ final class EntityEditor
             });
         }
 
-        $slots = $name === 'profile' ? array_intersect_key($values, array_flip(NpcDialogueModel::SLOTS)) : [];
         $writesMetadata = in_array($name, ['npc', 'profile'], true) && array_key_exists('metadata', $values);
         // The dialogue backup connector, or only its expected value, is compared and written under the row lock.
         $writesFallback = $name === self::PROFILE
             && (array_key_exists(self::FALLBACK, $values) || array_key_exists('expected_' . self::FALLBACK, $values));
-        if ($slots !== [] || $writesMetadata || $writesFallback) {
+        if ($writesMetadata || $writesFallback) {
             $expectedMetadata = $values['expected_metadata'] ?? $values['metadata_revision'] ?? null;
             unset($values['expected_metadata'], $values['metadata_revision']);
-            $expectedSlots = [];
-            foreach (array_keys($slots) as $column) {
-                $expected = 'expected_' . $column;
-                if (array_key_exists($expected, $values)) {
-                    $expectedSlots[$column] = $values[$expected];
-                    unset($values[$expected]);
-                }
-            }
             // Only a profile consumes it; elsewhere it stays and is refused as an unknown column.
             $hasExpectedFallback = $writesFallback && array_key_exists('expected_' . self::FALLBACK, $values);
             $expectedFallback = $hasExpectedFallback ? $values['expected_' . self::FALLBACK] : null;
@@ -1499,24 +1495,9 @@ final class EntityEditor
             }
 
             $edit = function (?array $stored, object $record, ClassMetadata $mapping) use (
-                $name, $values, $expectedMetadata, $slots, $expectedSlots, $writesMetadata,
+                $name, $values, $expectedMetadata, $writesMetadata,
                 $writesFallback, $hasExpectedFallback, $expectedFallback
             ): array {
-                foreach ($slots as $column => $value) {
-                    $field = $this->knownField($mapping, $column);
-                    $current = $mapping->getFieldValue($record, $field);
-                    $proposed = $this->convertInput($mapping, $field, $value);
-                    // Once migrated the old default profile is an ordinary profile.
-                    $isDefault = $mapping->getFieldValue($record, 'id') === ConfigManager::settingsFallbackProfileId();
-                    if (array_key_exists($column, $expectedSlots)
-                        ? $expectedSlots[$column] !== $current
-                        : $isDefault && $proposed !== $current) {
-                        throw EditError::conflict('The conversation slot changed or its previous value was omitted. Reload the profile before saving.');
-                    }
-                    if ($proposed !== $current && $proposed !== null) {
-                        $this->validateDialogueConnector($proposed);
-                    }
-                }
                 if ($writesFallback) {
                     $field = $this->knownField($mapping, self::FALLBACK);
                     $current = $mapping->getFieldValue($record, $field);
@@ -1801,8 +1782,9 @@ final class EntityEditor
             ];
         } elseif ($name === 'profile') {
             $connection = $this->entityManager->getConnection();
-            $llm = $connection->fetchAllAssociative('SELECT id, label, model FROM core_llm_connector ORDER BY label, id');
-            $choices = array_fill_keys(NpcDialogueModel::SLOTS, $llm) + [
+            $choices = [
+                // The profile's LLM choices (diary, fallback, formatter); chat models are the Global chat modes.
+                'diary_connector_id' => $connection->fetchAllAssociative('SELECT id, label, model FROM core_llm_connector ORDER BY label, id'),
                 'tts_connector_id' => $connection->fetchAllAssociative('SELECT id, label FROM core_tts_connector ORDER BY label, id'),
                 'itt_connector_id' => $connection->fetchAllAssociative("SELECT id, label, metadata ->> 'model' AS model FROM core_itt_connector ORDER BY label, id"),
             ];
@@ -1835,11 +1817,11 @@ final class EntityEditor
     /**
      * Returns the diary connector an NPC diary would use, or none.
      *
-     * The join is the one in RequestedDiaryDAO::readSubject: the profile
-     * assigned on core_npc, then that profile's diary_connector_id. A role
-     * row such as NPC Defaults is not an assigned profile. Dialogue slots,
-     * Global connector settings and metadata are not read. A missing connector
-     * is the same as none, which is how that join behaves.
+     * The choice is the one in RequestedDiaryDAO::readSubject: the profile
+     * assigned on core_npc and its diary_connector_id, else the global diary
+     * model (ConfigManager::diaryConnectorId(), source "global"). A role row
+     * such as NPC Defaults is not an assigned profile. A missing connector is
+     * the same as none, which is how that join behaves.
      *
      * @return array{connector_id: int|null, source: string, profile_id: int|null}
      */
@@ -1858,11 +1840,14 @@ final class EntityEditor
         }
         $connectorId = self::positiveInt($row['connector_id']);
         $profileId = self::positiveInt($row['profile_id']);
-        if ($connectorId === null || $profileId === null) {
-            return $unset;
+        if ($connectorId !== null && $profileId !== null) {
+            return ['connector_id' => $connectorId, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
         }
+        $global = ConfigManager::diaryConnectorId();
+        $exists = $global !== null
+            && $this->entityManager->getConnection()->fetchOne('SELECT 1 FROM core_llm_connector WHERE id = ?', [$global]) !== false;
 
-        return ['connector_id' => $connectorId, 'source' => NpcVoice::SOURCE_NPC_PROFILE, 'profile_id' => $profileId];
+        return $exists ? ['connector_id' => $global, 'source' => 'global', 'profile_id' => null] : $unset;
     }
 
     /** Returns a stored id when it is a positive integer, as the diary subject requires. */
@@ -1930,29 +1915,22 @@ final class EntityEditor
         return $connectors;
     }
 
-    /** Shows the active route without hiding a corrupt saved mode. */
+    /** Shows the active route; a saved mode that no longer exists reads as Standard. */
     private function activeConversationConnector(?int $profileId): array
     {
-        try {
-            $mode = NpcDialogueModel::storedMode();
-        } catch (\UnexpectedValueException) {
-            $result = $this->connectorSummary('llm', ['connector_id' => null, 'source' => 'invalid_mode', 'profile_id' => null]);
-            $result['readiness'] = ['status' => 'incomplete', 'message' => 'Choose a valid conversation mode.', 'provider_tested' => false];
-            return $result;
-        }
-
+        $mode = NpcDialogueModel::storedMode();
         $routeMode = $mode === NpcDialogueModel::ROTATE ? NpcDialogueModel::STANDARD : $mode;
         return $this->connectorSummary('llm', NpcDialogueModel::forProfile($profileId, $routeMode), dialogue: true)
             + ['requested_mode' => $mode];
     }
 
-    /** Shows which saved connector each mode would select for this profile. */
+    /** Shows which connector each chat mode selects, keyed by mode key. Chat modes are Global, so every profile sees the same. */
     private function conversationConnectors(?int $profileId): array
     {
         $connectors = [];
-        foreach (NpcDialogueModel::SLOTS as $mode => $column) {
-            $connectors[$column] = $this->connectorSummary('llm', NpcDialogueModel::forProfile($profileId, $mode), dialogue: true)
-                + ['requested_mode' => $mode];
+        foreach (NpcDialogueModel::modes() as $mode => $definition) {
+            $connectors[$mode] = $this->connectorSummary('llm', NpcDialogueModel::forProfile($profileId, $mode), dialogue: true)
+                + ['requested_mode' => $mode, 'mode_name' => $definition['name']];
         }
 
         return $connectors;
@@ -2025,7 +2003,8 @@ final class EntityEditor
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background', ConfigManager::LLM_CHARACTER => 'characters']],
             ConfigManager::QUEST_CREATION_CONNECTOR_ID => [ConfigManager::QUEST_CREATION_ENABLED,
                 [ConfigManager::LLM_BACKGROUND_LARGE => 'large_background']],
-            ConfigManager::LLM_DIRECTOR => [ConfigManager::DIRECTOR_ENABLED, []],
+            // Director Mode is always on, so its connector has no switch.
+            ConfigManager::LLM_DIRECTOR => [null, []],
         ] as $key => [$switch, $fallbacks]) {
             $chosen = null;
             foreach ([$key => null] + $fallbacks as $candidate => $resolvedFrom) {
@@ -2049,11 +2028,16 @@ final class EntityEditor
             ]) + ['enabled' => $switch === null || $manager->get($switch) === true, 'resolved_from' => $chosen === null ? null : $fallbacks[$chosen] ?? null];
         }
         $memory = [];
-        // The summary route is the stored legacy row only: a positive id, otherwise off. The background default is not used.
-        $summaryId = ConfigManager::storedMemorySummaryConnectorId();
+        // A stored legacy row decides; without one the large background model writes the summaries.
+        $storedSummaryId = ConfigManager::storedMemorySummaryConnectorId();
+        $summaryId = ConfigManager::memorySummaryConnectorId();
         $memory['Event summaries'] = $this->connectorSummary('llm', [
             'connector_id' => $summaryId,
-            'source' => $summaryId === null ? 'disabled' : 'global',
+            'source' => match (true) {
+                $summaryId === null => 'disabled',
+                $storedSummaryId !== null => 'global',
+                default => 'large_background',
+            },
             'profile_id' => null,
         ]);
         if ($summaryId !== null && $manager->get(ConfigManager::MEMORY_SUMMARY_ENABLED) === false) {
@@ -2095,14 +2079,9 @@ final class EntityEditor
             $routes[$key] = $this->decisionSettingSummary($manager, $key, $emptyMessage);
         }
 
-        $slots = [];
-        foreach (NpcDialogueModel::SLOTS as $mode => $column) {
-            $slots[$column] = $profile?->dialogueConnectorId($mode);
-        }
-
         return [
             'background' => $routes,
-            'profile' => $profile === null ? null : ['id' => $defaultId, 'slots' => $slots],
+            'profile' => $profile === null ? null : ['id' => $defaultId],
             // The configured legacy fallback profile ID until the settings migration is applied, then null, whether
             // or not that profile row exists: profile alone is null in both cases.
             'legacy_fallback_profile_id' => $defaultId,
@@ -2594,6 +2573,9 @@ final class EntityEditor
         }
         $record = $this->findRecord($name, $metadata, $key);
         $change = fn () => $this->entityManager->remove($record);
+        if ($name === self::CHAT_MODE && $this->toArray($name, $metadata, $record)['is_standard'] === true) {
+            throw EditError::conflict('Standard cannot be deleted. Every other chat mode falls back to it.');
+        }
         if ($name === 'profile') {
             $id = (int) $key[0];
             $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($id, $change): void {
@@ -3566,6 +3548,37 @@ final class EntityEditor
     }
 
     /**
+     * Checks one chat-mode column, with the same rules as the core_chat_mode checks, so a bad value gets a clear message.
+     *
+     * The key is fixed once the mode exists, because llm.conversation_mode and captured exchanges store it.
+     */
+    private static function checkChatModeValue(string $column, mixed $value, mixed $stored): mixed
+    {
+        if ($column === 'mode_key') {
+            if ($stored !== null && $value !== $stored) {
+                throw EditError::invalid("A chat mode's key cannot change. Create a new mode instead.");
+            }
+            if (!is_string($value) || preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $value) !== 1 || $value === NpcDialogueModel::ROTATE) {
+                throw EditError::invalid("Column 'mode_key' must be 1-32 lower-case letters, digits or underscores, start with a letter, and not be 'rotate'.");
+            }
+        }
+        if ($column === 'name') {
+            $value = is_string($value) ? trim($value) : $value;
+            if (!is_string($value) || $value === '' || mb_strlen($value) > 40) {
+                throw EditError::invalid("Column 'name' must be 1-40 characters.");
+            }
+        }
+        if ($column === 'icon' && (!is_string($value) || preg_match('/\A[a-z][a-z0-9-]{0,31}\z/', $value) !== 1)) {
+            throw EditError::invalid("Column 'icon' must be an icon name such as chat or shield.");
+        }
+        if ($column === 'color' && (!is_string($value) || ($value !== '' && preg_match('/\A#[0-9a-fA-F]{6}\z/', $value) !== 1))) {
+            throw EditError::invalid("Column 'color' must be empty or a colour such as #3a7bd5.");
+        }
+
+        return $value;
+    }
+
+    /**
      * Applies the rules a column has beyond its type, and returns what is stored.
      *
      * $stored is the value before the change, null on create.
@@ -3574,6 +3587,9 @@ final class EntityEditor
     {
         if ($name === self::NPC_PROFILE_RULE) {
             return NpcProfileRuleValues::normalize($column, $value);
+        }
+        if ($name === self::CHAT_MODE) {
+            return self::checkChatModeValue($column, $value, $stored);
         }
         if ($name === self::NPC && $column === self::VOICE_FILTER_FIELD) {
             return $this->checkVoiceFilter($value, $stored);

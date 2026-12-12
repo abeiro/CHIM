@@ -1,0 +1,259 @@
+/* Read-only Diaries: the NPCs who wrote in this game on the left, the chosen NPC's diary book on the
+   right, ten entries a page, newest first. Receipt-gated rendering; no requests, storage or mutation.
+   Web -> native: window.chim4DiariesCommand(json) with {"action": "close" | "refresh" | "book",
+   "opening", "request"?, "character"?, "offset"?}. Native -> web: window.chim4DiariesSetState(json)
+   {"opening", "request", "status": "loading" | "ready" | "error" | "closed", "kind": "diarists" | "book",
+   "data"}: the diarists [{id, name, entries, latest}] or one book page {character, offset, entries:
+   [{id, text, provenance, date, time}], more}. */
+(function () {
+    'use strict';
+    window.chim4DiariesVersion = 1;
+    // Entries on one book page, as the server reads them.
+    var PAGE_SIZE = 10;
+    var PROVENANCE = {
+        requested: 'Written when asked',
+        after_wait: 'After waiting',
+        after_sleep: 'After sleeping',
+        background_life: 'Background Life'
+    };
+    var opening = '', request = '', active = false, retired = false;
+    // The diarists shown, the one chosen and the book page shown.
+    var authors = [], chosen = 0, offset = 0, lastBook = null;
+    var number = /^[1-9][0-9]{0,19}$/;
+    var authorList = document.getElementById('diaries-authors');
+    var book = document.getElementById('diaries-book');
+    var bookTitle = document.getElementById('diaries-book-title');
+    var list = document.getElementById('diaries-list');
+    var newer = document.getElementById('diaries-newer');
+    var older = document.getElementById('diaries-older');
+
+    // Decimal receipts stay exact even beyond JavaScript's integer precision.
+    function isNewer(left, right) {
+        return left.length !== right.length ? left.length > right.length : left > right;
+    }
+
+    // The receipt after request, counted as decimal text; '' when it would overflow.
+    function nextRequest() {
+        var digits = request.split(''), i = digits.length - 1;
+        while (i >= 0 && digits[i] === '9') { digits[i--] = '0'; }
+        if (i < 0) { digits.unshift('1'); } else { digits[i] = String(Number(digits[i]) + 1); }
+        var next = digits.join('');
+        return next.length > 20 || isNewer(next, '18446744073709551615') ? '' : next;
+    }
+
+    // Sends one command of this opening; a read takes the next receipt first, so older answers are stale.
+    function command(action, extra) {
+        if (!active || retired || typeof window.chim4DiariesCommand !== 'function') { return; }
+        var message = {action: action, opening: opening};
+        if (action !== 'close') {
+            var next = nextRequest();
+            if (!next) { return; }
+            request = next;
+            message.request = next;
+        }
+        Object.keys(extra || {}).forEach(function (key) { message[key] = extra[key]; });
+        window.chim4DiariesCommand(JSON.stringify(message));
+    }
+
+    function showOnly(state) {
+        document.getElementById('loading-indicator').hidden = state !== 'loading';
+        document.getElementById('empty-message').hidden = state !== 'empty';
+        document.getElementById('error-message').hidden = state !== 'error';
+    }
+
+    function authorNamed(id) {
+        for (var i = 0; i < authors.length; i++) { if (authors[i].id === id) { return authors[i]; } }
+        return null;
+    }
+
+    // Asks for a page of the chosen NPC's book; the shown entries stay, dimmed, until it answers.
+    function readBook(id, at) {
+        chosen = id;
+        offset = at;
+        lastBook = 'book';
+        renderAuthors();
+        list.classList.add('is-stale');
+        list.setAttribute('aria-busy', 'true');
+        if (list.childElementCount === 0) { showOnly('loading'); }
+        command('book', {character: id, offset: at});
+    }
+
+    function refresh() {
+        lastBook = 'diarists';
+        list.classList.add('is-stale');
+        if (authors.length === 0) { showOnly('loading'); }
+        command('refresh');
+    }
+
+    function renderAuthors() {
+        authorList.textContent = '';
+        authors.forEach(function (author) {
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'diaries-author' + (author.id === chosen ? ' is-selected' : '');
+            button.setAttribute('aria-pressed', author.id === chosen ? 'true' : 'false');
+            var name = document.createElement('span');
+            name.className = 'diaries-author-name';
+            name.textContent = author.name;
+            var meta = document.createElement('span');
+            meta.className = 'diaries-author-meta';
+            meta.textContent = author.entries + (author.entries === 1 ? ' entry' : ' entries') + (author.latest ? ' · ' + author.latest : '');
+            if (typeof author.portrait === 'string' && author.portrait.startsWith('http://')) {
+                var portrait = document.createElement('img');
+                portrait.alt = '';
+                portrait.className = 'list-portrait';
+                portrait.loading = 'lazy';
+                portrait.addEventListener('error', function () { this.remove(); });
+                portrait.src = author.portrait;
+                button.appendChild(portrait);
+            }
+            button.appendChild(name);
+            button.appendChild(meta);
+            button.addEventListener('click', function () { readBook(author.id, 0); });
+            item.appendChild(button);
+            authorList.appendChild(item);
+        });
+    }
+
+    function renderBook(page) {
+        var author = authorNamed(page.character);
+        bookTitle.textContent = author ? author.name + '’s diary' : '';
+        list.textContent = '';
+        var lastDate = null;
+        page.entries.forEach(function (entry) {
+            // A heading starts each date; entries of one day stay under it.
+            if (entry.date && entry.date !== lastDate) {
+                lastDate = entry.date;
+                var heading = document.createElement('h4');
+                heading.className = 'diary-day';
+                heading.textContent = entry.date;
+                list.appendChild(heading);
+            }
+            var row = document.createElement('article');
+            row.className = 'diary-entry';
+            var header = document.createElement('div');
+            header.className = 'entry-header';
+            var kind = document.createElement('span');
+            kind.className = 'entry-speaker';
+            kind.textContent = PROVENANCE[entry.provenance] || '';
+            var time = document.createElement('span');
+            time.className = 'entry-timestamp';
+            time.textContent = entry.time;
+            header.appendChild(kind);
+            header.appendChild(time);
+            var text = document.createElement('div');
+            text.className = 'entry-text';
+            text.textContent = entry.text;
+            row.appendChild(header);
+            row.appendChild(text);
+            list.appendChild(row);
+        });
+        newer.hidden = page.offset === 0;
+        older.hidden = !page.more;
+        showOnly(page.entries.length === 0 ? 'empty' : '');
+        book.scrollTop = 0;
+    }
+
+    function validAuthors(data) {
+        return Array.isArray(data) && data.length <= 200 && data.every(function (author) {
+            return author && typeof author.id === 'number' && author.id > 0 && typeof author.name === 'string'
+                && typeof author.entries === 'number' && typeof author.latest === 'string';
+        });
+    }
+
+    function validBook(data) {
+        return !!data && typeof data.character === 'number' && typeof data.offset === 'number' && typeof data.more === 'boolean'
+            && Array.isArray(data.entries) && data.entries.length <= PAGE_SIZE && data.entries.every(function (entry) {
+                return entry && typeof entry.id === 'string' && typeof entry.text === 'string' && typeof entry.provenance === 'string'
+                    && typeof entry.date === 'string' && typeof entry.time === 'string';
+            });
+    }
+
+    // A closed or older opening or read cannot restore rows, even after an asynchronous interop delay.
+    window.chim4DiariesSetState = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || typeof data.opening !== 'string' || !number.test(data.opening)
+            || typeof data.request !== 'string' || !number.test(data.request)
+            || ['loading', 'ready', 'error', 'closed'].indexOf(data.status) < 0) { return; }
+        if (isNewer(data.opening, opening)) {
+            if (data.status !== 'loading') { return; }
+            opening = data.opening;
+            request = '';
+            active = true;
+            retired = false;
+            authors = [];
+            chosen = 0;
+            offset = 0;
+            lastBook = 'diarists';
+            authorList.textContent = '';
+            bookTitle.textContent = '';
+            list.textContent = '';
+            newer.hidden = true;
+            older.hidden = true;
+            book.focus();
+        } else if (data.opening !== opening || !active || (retired && data.status !== 'closed')) { return; }
+        if (isNewer(request, data.request)) { return; }
+        request = data.request;
+        if (data.status === 'closed') {
+            active = false;
+            list.textContent = '';
+            authorList.textContent = '';
+            return;
+        }
+        if (data.status === 'loading') {
+            showOnly(list.childElementCount > 0 ? '' : 'loading');
+            return;
+        }
+        list.classList.remove('is-stale');
+        list.removeAttribute('aria-busy');
+        if (data.status === 'error') {
+            lastBook = data.kind === 'book' ? 'book' : 'diarists';
+            showOnly('error');
+            return;
+        }
+        if (data.kind === 'diarists') {
+            if (!validAuthors(data.data)) { showOnly('error'); return; }
+            authors = data.data;
+            if (authors.length === 0) {
+                chosen = 0;
+                renderAuthors();
+                bookTitle.textContent = '';
+                list.textContent = '';
+                newer.hidden = true;
+                older.hidden = true;
+                showOnly('empty');
+                return;
+            }
+            // The NPC read before stays chosen after a Refresh; otherwise the most recent writer.
+            var keep = authorNamed(chosen);
+            readBook(keep ? keep.id : authors[0].id, keep ? offset : 0);
+            return;
+        }
+        if (!validBook(data.data) || data.data.character !== chosen) { showOnly('error'); return; }
+        renderBook(data.data);
+    };
+
+    function closeDiaries() {
+        command('close');
+        retired = true;
+        list.textContent = '';
+        authorList.textContent = '';
+    }
+
+    document.getElementById('diaries-refresh').addEventListener('click', refresh);
+    document.getElementById('diaries-retry').addEventListener('click', function () {
+        if (lastBook === 'book' && chosen) { readBook(chosen, offset); } else { refresh(); }
+    });
+    document.getElementById('diaries-close').addEventListener('click', closeDiaries);
+    newer.addEventListener('click', function () { readBook(chosen, Math.max(0, offset - PAGE_SIZE)); });
+    older.addEventListener('click', function () { readBook(chosen, offset + PAGE_SIZE); });
+    // Escape gives input back to gameplay through the native owner.
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' || event.keyCode === 27) {
+            event.preventDefault();
+            closeDiaries();
+        }
+    });
+}());

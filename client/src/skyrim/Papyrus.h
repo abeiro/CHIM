@@ -39,8 +39,8 @@ namespace chim {
         static void endDialogue(RE::Actor* argNpc);
 
         // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that HeadTracking set.
-        // The player is left alone.
-        static void clearLookAt(RE::Actor* argNpc);
+        // Returns false if the request could not be queued. The player is left alone.
+        static bool clearLookAt(RE::Actor* argNpc);
 
         // Game thread only. Queues CHIM_Helpers.LookAtTracked(npc, target, token): the helper turns npc toward
         // target only while HeadTracking still holds argToken for it, so a call that runs late after a release
@@ -135,6 +135,9 @@ namespace chim {
     private:
         // The C++ interface for other SKSE plugins calls the integration natives below with the same rules.
         friend class ChimCppApi;
+        // The Settings window's CHIM MCM tab reads and writes the MCM's settings through the same natives,
+        // so both menus share the allowlists, the checks and when a change applies.
+        friend class ConfigManagerView;
 
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);
@@ -324,6 +327,9 @@ namespace chim {
         // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
         // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
+
+        // Starts the Utilities voice export from the MCM on the game thread.
+        static std::string startVoiceExport(RE::StaticFunctionTag*);
 
         // CHIM_Functions.startFactionExport(): the MCM's Send All Factions. Starts the faction export
         // (FactionExport) unless one runs; a running automatic one becomes the player's. Game thread.

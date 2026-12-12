@@ -1,9 +1,10 @@
 <?php
 
 /**
+ * GET/PUT speech/stream probes or consumes opt-in NPC audio before release.
  * Turns a push-to-talk recording into text for the DLL (POST /api/v1/speech/transcribe).
  *
- * The body is one 16 kHz mono 16-bit WAV (audio/wav) of 0.3 to 15 seconds. The
+ * The POST body is one 16 kHz mono 16-bit WAV (audio/wav) of 0.3 to 15 seconds. The
  * answer is {"type": "speech.transcript", "text": "..."} and nothing else: no
  * dialogue is created, and the DLL sends the text as a normal dialogue request.
  * Unlike dialogue, the answer comes in the same request, because the work is one
@@ -69,6 +70,37 @@ final class OpenMicLimitReached extends RuntimeException
 }
 
 try {
+    if ($route === 'speech/stream') {
+        // Never cache the selected connector across takes or accept hands-free audio here.
+        header('Cache-Control: no-store');
+        if (isset($_SERVER[INPUT_SOURCE_HEADER]) || ($method === 'PUT'
+            && ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/octet-stream')) {
+            sendJsonResponse(415, ['error' => 'Only push-to-talk PCM is accepted.']);
+            return;
+        }
+        $stt = STTWrapper::fromConnectorId(selectedSttConnectorId());
+        $mode = $stt->streamingMode();
+        if ($mode === null) {
+            sendJsonResponse(409, ['error' => 'Use a completed recording.']);
+            return;
+        }
+        if ($method === 'GET') {
+            header('X-Chim-Speech: pcm16-v1');
+            header('X-Chim-Speech-Mode: ' . $mode);
+            sendJsonResponse(200, ['type' => 'speech.stream']);
+            return;
+        }
+
+        // Stream directly from the request while holding the same single-provider lock as WAV uploads.
+        $text = transcribeAlone($stt, null);
+        if ($text === null) {
+            sendJsonResponse(429, ['error' => 'Speech input is busy; try again.']);
+            return;
+        }
+        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
+        return;
+    }
+
     $contentType = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
     if (!in_array($contentType, ['audio/wav', 'audio/wave', 'audio/x-wav'], true)) {
         sendJsonResponse(415, ['error' => 'The recording must be sent as audio/wav.']);
@@ -221,13 +253,14 @@ function listenerName(): ?string
  *
  * The lock is non-blocking, so a second request never queues behind a slow
  * provider; it is released when the call ends, even when the call fails.
+ * A null WAV selects the live request body for NPC push-to-talk only.
  * Once the lock is held, listenerName() runs and its transaction ends before
  * the provider call; a busy request skips the lookup.
  *
  * @throws STTException When the provider fails.
  * @throws RuntimeException When the lock file cannot be opened or the name lookup fails.
  */
-function transcribeAlone(STTWrapper $stt, string $wav, bool $privateNarrator = false, bool $openMic = false): ?string
+function transcribeAlone(STTWrapper $stt, ?string $wav, bool $privateNarrator = false, bool $openMic = false): ?string
 {
     // 'c' never truncates or replaces an existing lock file. When another account
     // created it and it is not writable here, a read-only handle can still be locked.
@@ -246,6 +279,18 @@ function transcribeAlone(STTWrapper $stt, string $wav, bool $privateNarrator = f
         try {
             if ($openMic && !openMicAdmitted()) {
                 throw new OpenMicLimitReached('Open mic per-minute limit reached.');
+            }
+
+            if ($wav === null) {
+                $input = fopen('php://input', 'rb');
+                if ($input === false) {
+                    throw new RuntimeException('The speech stream could not be opened.');
+                }
+                try {
+                    return $stt->transcribeStream($input, listenerName());
+                } finally {
+                    fclose($input);
+                }
             }
 
             return $stt->transcribe($wav, $privateNarrator ? null : listenerName());

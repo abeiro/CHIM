@@ -165,22 +165,4 @@ final class PickUpItemActionTest extends TestCase
         $this->assertTrue(ActionDefinitions::acceptsReceipt('pick_up_item'));
         ActionDefinitions::assertValid();
     }
-
-    /**
-     * A one-call (Cheat Mode) line keeps the pick up choice and drops the movement actions that stay two-step.
-     */
-    public function testOneCallChoicesKeepOnlyPickUpItem(): void
-    {
-        $objects = [['rid' => 'FF000ABC', 'name' => 'Salmon Steak', 'distance' => 102.0]];
-        $choices = [
-            'travel_to' => [['location_id' => 1, 'name' => 'Whiterun']],
-            'move_to' => [['rid' => '0001A694', 'name' => 'Lydia']],
-            'pick_up_item' => $objects,
-            'set_pace' => ['walk'],
-        ];
-
-        $this->assertSame(['pick_up_item' => $objects], PickUpItemAction::oneCallChoices($choices));
-        $this->assertSame([], PickUpItemAction::oneCallChoices(['move_to' => $choices['move_to']]));
-        $this->assertSame([], PickUpItemAction::oneCallChoices([]));
-    }
 }

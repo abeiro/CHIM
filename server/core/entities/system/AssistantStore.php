@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Gives the distro assistant its conversations, turns, messages, proposals and audit log.
+ * Gives the distro assistant its conversations, turns, messages, audit log and database tools.
  *
  * A thin business facade over AssistantDAO, so managers never call the DAO directly. Bounds:
  * at most MAX_CONVERSATIONS unarchived conversations per surface (older ones are archived, never
@@ -110,6 +110,71 @@ final class AssistantStore
     }
 
     /**
+     * Returns the turn that runs as a DwemerDistro Core request, with its data decoded, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function turnByCoreRequest(string $coreRequestId): ?array
+    {
+        return self::decodeData(AssistantDAO::turnByCoreRequest($coreRequestId));
+    }
+
+    /**
+     * Lists the open DwemerDistro-answered turns, oldest first, with their data decoded.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function distroTurns(int $limit = 20): array
+    {
+        return array_map(static fn (array $row): array => self::decodeData($row), AssistantDAO::distroTurns($limit));
+    }
+
+    /**
+     * Stores a turn's DwemerDistro link data and, once known, its Core request id.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function saveTurnData(string $turnId, array $data, ?string $coreRequestId = null): void
+    {
+        AssistantDAO::saveTurnData($turnId, $data, $coreRequestId);
+    }
+
+    /**
+     * Changes a turn's data under a row lock; $change gets the current data and returns the new data.
+     *
+     * @param \Closure(array<string, mixed>): array<string, mixed> $change
+     */
+    public static function changeTurnData(string $turnId, \Closure $change): void
+    {
+        AssistantDAO::changeTurnData($turnId, $change);
+    }
+
+    /**
+     * Records the DwemerDistro Core conversation a conversation continues in.
+     */
+    public static function setCoreConversation(string $conversationId, string $coreConversationId): void
+    {
+        AssistantDAO::setCoreConversation($conversationId, $coreConversationId);
+    }
+
+    /**
+     * Decodes a turn row's JSON data into an array (empty when absent).
+     *
+     * @param array<string, mixed>|null $row
+     * @return ($row is null ? null : array<string, mixed>)
+     */
+    private static function decodeData(?array $row): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+        $data = is_string($row['data'] ?? null) ? json_decode($row['data'], true) : null;
+        $row['data'] = is_array($data) ? $data : [];
+
+        return $row;
+    }
+
+    /**
      * Moves a turn between states under compare-and-swap.
      *
      * @param list<string> $from
@@ -127,24 +192,6 @@ final class AssistantStore
     public static function openTurn(string $conversationId): ?array
     {
         return AssistantDAO::openTurn($conversationId);
-    }
-
-    /**
-     * Returns the newest pending proposal of any conversation, or null.
-     *
-     * @return array<string, mixed>|null
-     */
-    public static function latestPending(): ?array
-    {
-        return AssistantDAO::latestPending();
-    }
-
-    /**
-     * Ends changes whose run was interrupted (a request stopped mid-run) as failed with an unknown outcome.
-     */
-    public static function sweepStaleRunning(): int
-    {
-        return AssistantDAO::sweepStaleRunning(15);
     }
 
     /**
@@ -194,73 +241,41 @@ final class AssistantStore
     }
 
     /**
-     * Stores a pending proposal and returns its id.
+     * Runs one read-only query for the assistant and returns at most $maxRows rows.
      *
-     * @param array<string, mixed> $card
-     * @param array<string, mixed> $plan
+     * @return array{columns: list<string>, rows: list<array<string, mixed>>, more: bool}
      */
-    public static function propose(string $conversationId, ?string $turnId, string $kind, array $card, array $plan, int $ttlSeconds): array
+    public static function readQuery(string $sql, int $maxRows, int $timeoutSeconds): array
     {
-        $id = self::uuid();
-        $hash = hash('sha256', json_encode([$id, $kind, $plan], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-        AssistantDAO::createProposal($id, $conversationId, $turnId, $kind, $card, $plan, $hash, $ttlSeconds);
-
-        return ['id' => $id, 'plan_hash' => $hash];
+        return AssistantDAO::readQuery($sql, $maxRows, $timeoutSeconds);
     }
 
     /**
-     * Returns a proposal, or null.
-     *
-     * @return array<string, mixed>|null
+     * Runs one data change for the assistant, commits it and returns the affected row count.
      */
-    public static function proposal(string $id): ?array
+    public static function writeQuery(string $sql, int $timeoutSeconds): int
     {
-        return AssistantDAO::proposal($id);
+        return AssistantDAO::writeQuery($sql, $timeoutSeconds);
     }
 
     /**
-     * Lists the pending proposals of a conversation.
+     * Lists the database tables with their column counts.
      *
      * @return list<array<string, mixed>>
      */
-    public static function pendingProposals(string $conversationId): array
+    public static function schemaTables(): array
     {
-        return AssistantDAO::pendingProposals($conversationId);
+        return AssistantDAO::schemaTables();
     }
 
     /**
-     * Returns whether any proposal waits for approval.
-     */
-    public static function anyPending(): bool
-    {
-        return AssistantDAO::anyPending();
-    }
-
-    /**
-     * Counts recent proposals, for rate limits.
-     */
-    public static function recentProposals(int $seconds): int
-    {
-        return AssistantDAO::recentProposals($seconds);
-    }
-
-    /**
-     * Moves a proposal under compare-and-swap.
+     * Lists the columns of one database table.
      *
-     * @param array<string, mixed>|null $result
-     * @param array<string, mixed>|null $undo
+     * @return list<array<string, mixed>>
      */
-    public static function moveProposal(string $id, string $from, string $to, ?array $result = null, ?array $undo = null): bool
+    public static function schemaColumns(string $table): array
     {
-        return AssistantDAO::moveProposal($id, $from, $to, $result, $undo);
-    }
-
-    /**
-     * Cancels the pending proposals of a conversation.
-     */
-    public static function voidPending(string $conversationId): int
-    {
-        return AssistantDAO::voidPending($conversationId);
+        return AssistantDAO::schemaColumns($table);
     }
 
     /**

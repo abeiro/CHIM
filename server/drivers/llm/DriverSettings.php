@@ -46,6 +46,7 @@ final class DriverSettings
         public readonly bool $jsonSchema = false,
         public readonly bool $reasoningModel = false,
         public readonly array $metadata = [],
+        public readonly bool $turbo = false,
     ) {
         $this->apiKey = new SensitiveParameterValue($apiKey);
     }
@@ -87,6 +88,7 @@ final class DriverSettings
             'json_schema' => $this->jsonSchema,
             'reasoning_model' => $this->reasoningModel,
             'metadata' => $this->metadata,
+            'turbo' => $this->turbo,
         ];
     }
 

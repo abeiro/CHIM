@@ -171,6 +171,9 @@ final class PostgresTestSchema
         'Version20261221100000' => [],
         // Plugin API 2: renames the extension tables, columns and values to plugin; no new table.
         'Version20261222090000' => [],
+        'Version20261224090000' => ['core_scene_note'],
+        // Chat modes with their checks and guard trigger, seeded Standard and Powerful.
+        'Version20261231090000' => ['core_chat_mode'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
@@ -394,7 +397,6 @@ final class PostgresTestSchema
                 . "setweight(to_tsvector('simple'::regconfig, coalesce(text, '')), 'A') || "
                 . "setweight(to_tsvector('simple'::regconfig, coalesce(tags, '')), 'B')) STORED, "
                 . 'ADD COLUMN embedding_384 vector(384) DEFAULT NULL, '
-                . 'ADD COLUMN embedding_768 vector(768) DEFAULT NULL, '
                 . 'ADD COLUMN embedding_model TEXT DEFAULT NULL, '
                 . 'ADD COLUMN embedded_at TIMESTAMP(6) WITH TIME ZONE DEFAULT NULL'
             );

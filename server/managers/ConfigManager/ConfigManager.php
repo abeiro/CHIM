@@ -35,6 +35,7 @@ use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Managers\BglManager\BglJobs;
+use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\ContextManager\EventCommentCatalog;
 use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
@@ -44,7 +45,6 @@ final class ConfigManager
 {
     public const LLM_DEFAULT = 'llm.background.default_connector_id';
     public const CONVERSATION_MODE = 'llm.conversation_mode';
-    public const CONVERSATION_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
@@ -97,6 +97,7 @@ final class ConfigManager
     public const ASSISTANT_CONNECTOR_ID = 'assistant.connector_id';
     public const ASSISTANT_TTS_CONNECTOR_ID = 'assistant.tts_connector_id';
     public const ASSISTANT_VOICE = 'assistant.voice';
+    public const ASSISTANT_BRAIN = 'assistant.brain';
     public const ASSISTANT_NAME_MAX = 40;
     public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
     // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
@@ -514,13 +515,6 @@ final class ConfigManager
     public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
     public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
     public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
-    // The Global connectors of NPC dialogue, voice and vision; read only once the settings migration is applied.
-    public const DIALOGUE_CONNECTORS = [
-        'standard' => 'dialogue.connector.standard',
-        'fast' => 'dialogue.connector.fast',
-        'powerful' => 'dialogue.connector.powerful',
-        'experimental' => 'dialogue.connector.experimental',
-    ];
     public const NPC_TTS_CONNECTOR_ID = 'tts.npc_connector_id';
     /**
      * Stored keys the typed API no longer reads or writes. Exact spelling only.
@@ -756,9 +750,6 @@ final class ConfigManager
      */
     public const DIALOGUE_GLOBAL_ONLY = 'dialogue.connector.global_only';
 
-    // Per-mode ownership is stored when a user edits a Global chat route.
-    public const DIALOGUE_GLOBAL_SELECTION_PREFIX = 'internal.dialogue.selected.';
-
     /**
      * NPC metadata field the settings migration writes for an unassigned NPC: {"profile_id": int, "settings": {...}}.
      *
@@ -783,6 +774,8 @@ final class ConfigManager
     // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
     // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
+    public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
@@ -802,7 +795,7 @@ final class ConfigManager
             'description' => 'Lets the player talk to the distro assistant in game.',
         ],
         self::ASSISTANT_NAME => [
-            'type' => 'display_name', 'default' => 'Distro Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'type' => 'display_name', 'default' => 'Assistant', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
             'description' => 'The name the assistant uses on the web pages and in game.',
         ],
         self::ASSISTANT_CONNECTOR_ID => [
@@ -814,20 +807,24 @@ final class ConfigManager
             'description' => 'TTS connector for the assistant in game. Empty uses the NPC voice connector.',
         ],
         self::ASSISTANT_VOICE => [
-            'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Voice ID for the assistant in game. Empty uses the connector default.',
+            'type' => 'voice', 'default' => 'malenord', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Voice ID for the assistant in game, malenord (the male Nord voice) by default. Empty uses the connector default.',
+        ],
+        self::ASSISTANT_BRAIN => [
+            'type' => 'choice', 'choices' => ['distro', 'local'], 'default' => 'distro', 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Who answers: distro is the DwemerDistro Launcher\'s assistant (its engine, CHIM 4\'s tools); local is the older CHIM 4 model loop.',
         ],
         self::CONVERSATION_MODE => [
             'type' => 'conversation_mode', 'default' => 'standard', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Active chat mode for new dialogue exchanges. Rotate can choose a different saved chat connector for an ordinary NPC reply.',
+            'description' => 'Active chat mode for new dialogue exchanges: the key of a chat mode, or rotate. Rotate can choose a different chat mode for an ordinary NPC reply.',
         ],
         self::DIALOGUE_CONNECTOR_ROTATE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Choose one configured chat model for each eligible exchange in Rotate mode.',
+            'description' => 'Choose one chat mode in rotation for each eligible exchange in Rotate mode.',
         ],
         self::LLM_DEFAULT => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Default background model. Chat uses profile slots.',
+            'description' => 'Default background model. Chat uses the chat modes.',
         ],
         self::LLM_BACKGROUND_SMALL => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
@@ -880,8 +877,8 @@ final class ConfigManager
             'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
         self::DIRECTOR_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets players submit Director instructions for eligible companions and short scene notes for NPC dialogue.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
+            'description' => 'Director Mode is always on; no runtime reads this any more. Kept so a stored value stays readable.',
         ],
         self::LLM_DIRECTOR => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
@@ -1829,9 +1826,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Middle-term summaries kept per NPC.',
         ],
-        // Both biography features are off by default and use the Characters & World model; an NPC opts in with its Dynamic profile flag.
+        // Both biography features are on by default and use the large background model, else the Characters & World model.
+        // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
         // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
@@ -1878,7 +1876,7 @@ final class ConfigManager
             'description' => 'Dedicated model for Generate Draft. Choose a connector to allow generation.',
         ],
         self::BIOGRAPHY_AUTOFILL_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Writes a first biography in the background for an NPC with no biography and no matching template, once it has spoken enough lines in the current playthrough. Uses the biography generation connector or the Characters & World model; locked profiles are never filled.',
         ],
         self::BIOGRAPHY_AUTOFILL_MIN_LINES => [
@@ -1895,12 +1893,13 @@ final class ConfigManager
             'description' => "Most memories the search for the player's line adds to a prompt.",
         ],
         self::MINIME_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Uses MiniMe for embeddings and action triggers.',
         ],
         self::MINIME_URL => [
-            'type' => 'url', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Base address of MiniMe, such as http://127.0.0.1:8000.',
+            // MiniMe v2 (memory and action triggers, embeddings) on its local port; tests/memory-eval.php recalls best with it on.
+            'type' => 'url', 'default' => 'http://127.0.0.1:8092', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Base address of MiniMe v2, such as http://127.0.0.1:8092.',
         ],
         self::MINIME_ACTION_TRIGGER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -1974,23 +1973,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Applies the built-in Skyrim pronunciations after the pronunciation rules.',
         ],
-        // The settings migration seeds these from the default profile; until it is applied that profile chooses instead.
-        self::DIALOGUE_CONNECTORS['standard'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Standard dialogue connector, for NPCs whose profile chooses none. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['fast'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Fast dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['powerful'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Powerful dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
-        self::DIALOGUE_CONNECTORS['experimental'] => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Global Experimental dialogue connector. Empty falls back to Standard. Used once the settings migration is applied.',
-        ],
         self::NPC_TTS_CONNECTOR_ID => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Global NPC voice connector, for NPCs whose profile chooses none. Used once the settings migration is applied, and while the fresh-install marker is stored. Empty leaves the NPC without a voice connector.',
@@ -2059,6 +2041,10 @@ final class ConfigManager
         self::PERCEPTION_NOTICE_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Writes a private note to the NPC history when it notices something notable in its line of sight, such as a body or a hostile; once per game day for each sighting.',
+        ],
+        self::DIARY_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Diary model for NPC and player diaries whose profile has no Diary Connector. Leave empty to use the large background model.',
         ],
         self::DIARY_COOLDOWN_SECONDS => [
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
@@ -3026,6 +3012,7 @@ final class ConfigManager
         return [
             self::MIDDLE_TERM_LLM_CONNECTOR_ID => 'llm',
             self::BGL_LLM_CONNECTOR_ID => 'llm',
+            self::DIARY_CONNECTOR_ID => 'llm',
             ...array_fill_keys(self::LLM_ROUTING_KEYS, 'llm'),
             self::LLM_DIRECTOR => 'llm',
             self::LLM_BACKGROUND_SMALL => 'llm',
@@ -3041,7 +3028,6 @@ final class ConfigManager
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
-            ...array_fill_keys(self::DIALOGUE_CONNECTORS, 'llm'),
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
             self::ASSISTANT_CONNECTOR_ID => 'llm',
@@ -3125,6 +3111,34 @@ final class ConfigManager
     }
 
     /**
+     * Returns the diary model a profile without a Diary Connector uses: diary.connector_id, else the large background model.
+     *
+     * Null when neither is set. A profile's own Diary Connector always comes first (see the diary DAOs).
+     */
+    public static function diaryConnectorId(): ?int
+    {
+        return self::resolveTaskConnector(self::DIARY_CONNECTOR_ID, self::LLM_BACKGROUND_LARGE)['connector_id'];
+    }
+
+    /**
+     * Returns the connector that writes memory summaries, or null when none is set.
+     *
+     * A stored legacy memory.summary.llm_connector_id row decides: a valid
+     * positive ID is used, and zero or any other value keeps summaries off.
+     * Without that row the large background model writes them, as it writes
+     * the middle-term summaries, so a server with a background model makes
+     * memories without a memory-only setting.
+     */
+    public static function memorySummaryConnectorId(): ?int
+    {
+        if (array_key_exists(self::MEMORY_SUMMARY_LLM_CONNECTOR_ID, ConfigSetting::readValues([self::MEMORY_SUMMARY_LLM_CONNECTOR_ID]))) {
+            return self::storedMemorySummaryConnectorId();
+        }
+
+        return self::resolveTaskConnector(null, self::LLM_BACKGROUND_LARGE)['connector_id'];
+    }
+
+    /**
      * Returns the stored context-summary connector, or null when that route is off.
      *
      * Reads only the retired memory.summary.llm_connector_id row. Older rows
@@ -3163,29 +3177,6 @@ final class ConfigManager
         }
 
         return $value;
-    }
-
-    /** Writes a Global chat selection and its ownership atomically without changing a profile. */
-    public function setDialogueConnector(string $key, mixed $value, array $expected, bool $present): void
-    {
-        $mode = array_search($key, self::DIALOGUE_CONNECTORS, true);
-        if ($mode === false) {
-            throw new InvalidArgumentException('Choose a chat connector setting.');
-        }
-        $owner = self::DIALOGUE_GLOBAL_SELECTION_PREFIX . $mode;
-        $saved = ConfigSetting::readValues([$owner]);
-        ConfigSettingDAO::updateAll([
-            $key => [
-                'value' => $present ? $this->validateValue($key, $value) : null,
-                'expected' => $expected,
-                'present' => $present,
-            ],
-            $owner => [
-                'value' => $present ? true : null,
-                'expected' => ['present' => array_key_exists($owner, $saved), 'value' => $saved[$owner] ?? null],
-                'present' => $present,
-            ],
-        ]);
     }
 
     /**
@@ -3360,7 +3351,7 @@ final class ConfigManager
                 'url' => ['type' => 'string', 'maxLength' => self::MAX_URL_LENGTH, 'pattern' => '^(https?://\\S+)?$'],
                 'skyrim_datetime' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'],
                 'float' => ['type' => 'number', 'minimum' => $range[0], 'maximum' => $range[1]],
-                'conversation_mode' => ['type' => 'string', 'enum' => self::CONVERSATION_MODES],
+                'conversation_mode' => self::conversationModeSchema(),
                 'history_mode' => ['type' => 'string', 'enum' => self::HISTORY_MODES],
                 'voice_filter' => [
                     'type' => 'string',
@@ -4090,13 +4081,30 @@ final class ConfigManager
     }
 
     /**
+     * The accepted llm.conversation_mode values: every chat mode key, in list order, then rotate, with their names.
+     *
+     * @return array{type: string, enum: list<string>, enumNames: list<string>}
+     */
+    private static function conversationModeSchema(): array
+    {
+        $modes = NpcDialogueModel::modes();
+
+        return [
+            'type' => 'string',
+            'enum' => [...array_keys($modes), NpcDialogueModel::ROTATE],
+            'enumNames' => [...array_column($modes, 'name'), 'Rotate'],
+        ];
+    }
+
+    /**
      * Checks a value against the setting's type and range, and returns it as it is stored.
      */
     private function validateValue(string $key, mixed $value): mixed
     {
         $type = self::SETTINGS[$key]['type'];
-        if ($type === 'conversation_mode' && !in_array($value, self::CONVERSATION_MODES, true)) {
-            throw new InvalidArgumentException('Choose Standard, Fast, Powerful, Experimental or Rotate.');
+        if ($type === 'conversation_mode' && $value !== NpcDialogueModel::ROTATE
+            && !(is_string($value) && isset(NpcDialogueModel::modes()[$value]))) {
+            throw new InvalidArgumentException('Choose one of the chat modes, or Rotate.');
         }
         if ($type === 'history_mode' && !in_array($value, self::HISTORY_MODES, true)) {
             throw new InvalidArgumentException('Choose Standard or Compact.');

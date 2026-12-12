@@ -623,7 +623,8 @@ final class NpcDynamicBiographyDAO
      * biography.dynamic.npc_default: the profile level (the assigned profile,
      * else :fallback, ConfigManager::settingsFallbackProfileId(); once
      * migrated and unassigned, the compatibility values kept on the NPC),
-     * then the NPC defaults profile, then the stored Global value, else off.
+     * then the NPC defaults profile, then the stored Global value, else off
+     * (the setting's default).
      * An invalid value at a level is skipped (SettingOverrideSql).
      */
     private static function dynamicSql(): string

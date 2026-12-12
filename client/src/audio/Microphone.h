@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -57,8 +58,9 @@ namespace chim {
         // argControl runs on the calling thread about every POLL_INTERVAL and must be quick.
         // argDeviceId is a Windows endpoint ID in UTF-8, used exactly as given; empty records from the
         // current default recording device. A given device that cannot be used fails the take; another
-        // device is never used instead.
-        static MicrophoneTake record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength);
+        // device is never used instead. argSamples receives new PCM valid only during that call.
+        static MicrophoneTake record(const std::string& argDeviceId, const std::function<Control()>& argControl, std::chrono::milliseconds argMaxLength,
+            const std::function<void(std::string_view)>& argSamples = {});
 
         // Logs every active recording device (friendly name and the endpoint ID to copy into the
         // settings), which one is the Windows default, and whether argSelectedId is among them. Only

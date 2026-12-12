@@ -7,7 +7,9 @@
 #include "audio/WavData.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/assistant/ConsoleCommand.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/narrator/NarratorActions.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorCondition.h"
@@ -22,6 +24,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -35,6 +38,8 @@ namespace chim {
         // The spoken part of an answer, used for the voice and the HUD cue.
         constexpr std::size_t MAX_SPOKEN = 1024;
         constexpr std::size_t MAX_NAME = 128;
+        // The most console commands one answer runs, as the server allows.
+        constexpr std::size_t MAX_CONSOLE_COMMANDS = 20;
         // The full answer goes to the chat log in lines the log accepts; anything past this is left out.
         constexpr std::size_t MAX_LOG_TEXT = 8000;
         constexpr std::size_t AUDIO_TOKEN_LENGTH = 32;
@@ -54,11 +59,14 @@ namespace chim {
             std::string operationId;
         };
 
-        // What a finished turn carries, read from the message payload.
+        // What a finished turn carries, read from the message payload. action is null or the game action result;
+        // console holds the console commands to run in order.
         struct Reply {
             std::string name;
             std::string text;
             std::string spoken;
+            Json action;
+            std::vector<std::string> console;
         };
 
         std::mutex turnMutex;
@@ -131,6 +139,12 @@ namespace chim {
             return true;
         }
 
+        // True while argOperation is still the pending turn and its answer is not being fetched.
+        bool isPending(const std::string& argOperation) {
+            std::lock_guard lock(turnMutex);
+            return pending && pending->operationId == argOperation && !pending->fetching;
+        }
+
         // Drops the presenting marker only while it is still argOperation's.
         void forgetPresenting(const std::string& argOperation) {
             std::lock_guard lock(turnMutex);
@@ -161,6 +175,10 @@ namespace chim {
                 sendCancel(dropped->session, dropped->operationId, argReason);
             }
             SpeakerManager::get().stopObsoleteNarrator();
+            // The assistant speaks as a narration line through the player, so its line is stopped with that speaker.
+            if (stopped) {
+                SpeakerManager::get().stopSpeaker(SpeechLine::NARRATOR_ID);
+            }
             if (dropped || stopped) {
                 spdlog::info("assistant_turn_cancelled reason={} pending={} presenting={}", argReason, dropped.has_value(), stopped);
             }
@@ -240,8 +258,9 @@ namespace chim {
         }
 
         // Presents the answer of argTurn while it is still the pending turn and its lane has not moved: the chat log
-        // gets the full text, and the spoken part goes through the narrator presentation with argAudio, or as timed
-        // text when there is none. Playback stops when the turn is cancelled or the load changes.
+        // gets the full text, and the spoken part plays as an ordinary narration line, voiced through the player with
+        // the game's subtitles reading "Name: text", with argAudio or as timed text when there is none. Playback stops
+        // when the turn is cancelled or the load changes.
         void present(const PendingTurn& argTurn, const Reply& argReply, std::shared_ptr<const WavData> argAudio) {
             {
                 std::lock_guard lock(turnMutex);
@@ -254,23 +273,42 @@ namespace chim {
                 presenting = PresentingTurn{argTurn.session, argTurn.operationId};
             }
             if (const auto* tasks = SKSE::GetTaskInterface()) {
-                GameTask::add(tasks, [session = argTurn.session, name = argReply.name, text = argReply.text]() {
-                    if (LoadEpoch::matches(session)) {
-                        addToChatLog(name, text);
+                // The game action and the console commands run with the answer, only while this turn's lane is unchanged
+                // and its load still plays.
+                GameTask::add(tasks, [session = argTurn.session, generation = argTurn.generation, name = argReply.name, text = argReply.text,
+                                         action = argReply.action, console = argReply.console]() {
+                    if (!LoadEpoch::matches(session)) {
+                        return;
+                    }
+                    addToChatLog(name, text);
+                    if (laneGeneration.load() != generation) {
+                        return;
+                    }
+                    if (action.is_object()) {
+                        NarratorActions::runForAssistant(session, action);
+                    }
+                    for (const auto& command : console) {
+                        // The console compiler reports no result; the log records each command handed to it.
+                        const bool run = ConsoleCommand::execute(command);
+                        spdlog::info("assistant_console_run command={} run={}", command, run);
                     }
                 });
             }
             SpeechLine line;
+            line.speakerId = SpeechLine::NARRATOR_ID;
             line.text = argReply.spoken;
+            // The subtitle is said by the narration speaker under the assistant's name, so it carries no name itself.
+            line.subtitleSpeaker = argReply.name;
+            line.audio = std::move(argAudio);
             line.utteranceId = argTurn.operationId;
             line.originEpoch = argTurn.session.localEpoch;
             line.microphoneEpoch = SpeakerManager::get().microphoneEpoch();
-            // The admission is read now, when the answer is ready, so a menu opened while the player waited does not
-            // lose the voice; the cue still refuses to show over a menu or while the game is not in front.
-            line.narrator = NarratorPresentation{argReply.name, std::move(argAudio), ChatView::narratorAdmissionWitness(),
-                [generation = argTurn.generation, session = argTurn.session]() {
-                    return laneGeneration.load() == generation && LoadEpoch::matches(session);
-                }};
+            // A line of a turn that was cancelled or replaced, or of another load, never starts.
+            line.journalCurrent = [generation = argTurn.generation, session = argTurn.session]() {
+                return laneGeneration.load() == generation && LoadEpoch::matches(session);
+            };
+            // The chat log already has the full answer, so the line itself adds nothing to it.
+            line.onPresentation = [](const char*, bool) {};
             line.onEnded = [operation = argTurn.operationId](SpeechOutcome argOutcome) {
                 forgetPresenting(operation);
                 spdlog::info("assistant_presentation_ended outcome={}", static_cast<int>(argOutcome));
@@ -291,6 +329,19 @@ namespace chim {
             }
             if (argReply.text.empty()) {
                 argReply.text = argReply.spoken;
+            }
+            // Only a server this connection told it runs game actions may send one.
+            const auto action = argPayload.find("action");
+            argReply.action = action != argPayload.end() && action->is_object() && ServerHandshake::get().assistantGameActions() ? *action : Json();
+            // Likewise console commands; each must still be one console line, and at most MAX_CONSOLE_COMMANDS run.
+            const auto console = argPayload.find("console");
+            if (console != argPayload.end() && console->is_array() && ServerHandshake::get().assistantConsole()) {
+                for (const auto& entry : *console) {
+                    const auto command = entry.is_string() ? ConsoleCommand::consoleLine(entry.get<std::string>()) : std::nullopt;
+                    if (command && argReply.console.size() < MAX_CONSOLE_COMMANDS) {
+                        argReply.console.push_back(*command);
+                    }
+                }
             }
             return !argReply.name.empty() && argReply.name.find_first_not_of(" \t") != std::string::npos && !argReply.spoken.empty();
         }
@@ -358,10 +409,24 @@ namespace chim {
         SpeakerManager::get().stopObsoleteNarrator();
         Json body{{"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}, {"operation_id", operation},
             {"text", argText}, {"source", argSource}};
+        // Older servers refuse unknown fields, so game_actions and console go only to a server that reports them.
+        if (ServerHandshake::get().assistantGameActions()) {
+            body["game_actions"] = true;
+        }
+        if (ServerHandshake::get().assistantConsole()) {
+            body["console"] = true;
+        }
+        if (ServerHandshake::get().assistantProgress()) {
+            body["progress"] = true;
+        }
         const auto bytes = argText.size();
         const auto queued = ApiClient::get().post(GAME_PATH, std::move(body), [operation](const ApiResponse& argResponse) {
             if (argResponse.status == 202) {
                 spdlog::info("assistant_turn_accepted");
+                // The answer can take a while; the player sees it is being worked on.
+                if (isPending(operation)) {
+                    tell(spokenName() + " is thinking...");
+                }
                 return;
             }
             // A turn withdrawn because the game changed, or already replaced, says nothing.
@@ -396,6 +461,14 @@ namespace chim {
             }
             const auto& payload = argResponse.body["payload"];
             const auto operation = field(payload, "operation_id");
+            // A "waiting" notice only says the request queues for the DwemerDistro assistant; the answer follows.
+            if (field(payload, "outcome") == "waiting") {
+                if (isPending(operation)) {
+                    spdlog::info("assistant_turn_waiting");
+                    tell(spokenName() + " is waiting for the DwemerDistro assistant...");
+                }
+                return;
+            }
             PendingTurn turn;
             {
                 std::lock_guard lock(turnMutex);

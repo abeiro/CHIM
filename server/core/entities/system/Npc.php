@@ -109,7 +109,7 @@ class Npc extends AbstractNpc
      * Tells whether the NPC has a dynamic profile: its own dynamic_profile when 0 or 1, else biography.dynamic.npc_default.
      *
      * The inherited value is read as ConfigManager resolves it for this NPC
-     * (profile, NPC defaults, Global, off), the same order the worker's SQL uses.
+     * (profile, NPC defaults, Global, else off), the same order the worker's SQL uses.
      */
     public function hasDynamicProfile(): bool
     {
@@ -260,6 +260,23 @@ class Npc extends AbstractNpc
     public static function fillMissingVoice(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
     {
         NpcDAO::fillMissingVoice($characterId, $voiceId, $voiceTypeRid);
+    }
+
+    /**
+     * Marks the NPC as an object the player turned into an NPC; the voice fills only an empty value, and the
+     * biography replaces the stored one only with $replaceBio (a new NPC).
+     */
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    {
+        NpcDAO::markObject($characterId, $bio, $voiceId, $replaceBio);
+    }
+
+    /**
+     * Tells whether the NPC is an object the player turned into an NPC, so it cannot move or act.
+     */
+    public static function isObject(int $characterId): bool
+    {
+        return NpcDAO::isObject($characterId);
     }
 
     /**

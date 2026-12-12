@@ -15,10 +15,9 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #include "skyrim/Crosshair.h"
@@ -194,8 +193,8 @@ namespace chim {
 
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() ||
-                SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible() ||
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() ||
+                ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible() ||
                 BrowserView::isVisible();
         }
 
@@ -267,7 +266,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView("CHIM4/background_life.html", [](PrismaView) {
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             view = 0;
@@ -282,7 +281,7 @@ namespace chim {
             const auto epoch = LoadEpoch::ready();
             auto json = Text::from(argJson);
             if (json.size() <= 256) {
-                ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+                UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
             }
         });
     }
@@ -297,7 +296,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4BglVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
@@ -515,6 +514,7 @@ namespace chim {
                         const auto finite = std::isfinite(placement.x) && std::isfinite(placement.y);
                         npcs.push_back({
                             {"id", std::to_string(characterId)},
+                            {"portrait", BrowserView::portraitUrl(npc)},
                             {"name", Text::limit(name.get<std::string>(), MAX_NAME)},
                             {"schedule", wordOf(npc, "schedule", {"standard", "daily"})},
                             {"control", wordOf(npc, "control", {"observe", "drive"})},

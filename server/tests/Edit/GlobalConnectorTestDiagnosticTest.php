@@ -298,7 +298,8 @@ final class GlobalConnectorTestDiagnosticTest extends TestCase
             'max_tokens' => 20,
         ]);
         ConfigSetting::saveValue(ConfigManager::SETTINGS_MIGRATION_KEY, ['applied' => true]);
-        (new ConfigManager())->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], $id);
+        Database::getEntityManager()->getConnection()->insert('core_chat_mode', ['mode_key' => 'standard', 'name' => 'Standard',
+            'connector_id' => $id, 'position' => 0, 'icon' => 'chat', 'color' => '', 'in_rotation' => 1, 'is_standard' => 1]);
         $config = dirname(__DIR__, 2) . '/config/config.inc.php';
         $createdConfig = false;
         if (!is_file($config)) {

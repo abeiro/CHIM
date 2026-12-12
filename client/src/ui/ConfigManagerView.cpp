@@ -1,4 +1,4 @@
-// Settings window. See ConfigManagerView.h. Built like HistoryView: the PrismaUI SDK header needs
+// Settings window. See ConfigManagerView.h. Built like DiariesView: the PrismaUI SDK header needs
 // <Windows.h> with the Unicode API, so it is only included here. Reads use the server's edit API
 // (GET /api/v1/edit/...) through the ordered ApiClient queue; each answer is checked against the
 // opening, read, page and game it was asked for before anything reaches the page. The Relationships
@@ -8,16 +8,20 @@
 // GET /api/v1/edit/npc-schedules/{playthrough_id}/{character_id}. The Profiles page creates and
 // deletes profiles (POST and DELETE /api/v1/edit/profile), copies one override to every profile
 // (/profile/{id}/settings/{key}/copy[/preview]) and uses /api/v1/edit/profile-settings-preset.
+// The CHIM MCM tab shows and changes the settings of CHIM's MCM page through the same Papyrus natives.
 
 #include "ui/ConfigManagerView.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
 #include "core/Text.h"
 #include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/Papyrus.h"
+#include "ui/BrowserView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -53,15 +57,33 @@ namespace chim {
         // The voice filter: one of the IDs the server lists in voice_filter.options of the NPC description.
         constexpr auto VOICE_FILTER_COLUMN = "voicefilter";
         constexpr auto VOICE_FILTER_NONE = "none";
-        // Profile connector columns with the names the editor shows. The first four are the chat model
-        // slots, whose saves must carry the value they replace.
-        constexpr std::array<std::pair<const char*, const char*>, 6> PROFILE_CONNECTORS = {{
-            {"llm_primary_id", "Standard LLM"}, {"llm_secondary_id", "Fast LLM"}, {"llm_tertiary_id", "Powerful LLM"},
-            {"llm_quaternary_id", "Experimental LLM"}, {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
-        constexpr std::size_t LLM_SLOT_COUNT = 4;
+        // Profile connector columns with the names the editor shows. Chat models are the server's Global chat modes.
+        constexpr std::array<std::pair<const char*, const char*>, 2> PROFILE_CONNECTORS = {{
+            {"tts_connector_id", "NPC Voice"}, {"itt_connector_id", "Vision"}}};
         // Global connector settings offered as a choice among the connectors the server lists for them
         // ("choices" of GET /api/v1/edit/config). Every other connector setting stays read only.
         constexpr std::array<std::string_view, 2> CONNECTOR_CHOICE_KEYS = {"stt.connector_id", "player.tts_connector_id"};
+        // The settings of CHIM's MCM page (CHIM_MCMConfig.psc) the CHIM MCM tab shows, by kind. Only
+        // these names are passed to the CHIM_Functions natives, which check them against their own lists.
+        constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
+            "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
+            "Interact.Key", "Npcs.EditKey"};
+        constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+            "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
+        constexpr std::array<std::string_view, 10> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
+            "Seat.SearchRadius", "Seat.DurationGameHours"};
+        constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
+        // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
+        constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
+        constexpr std::size_t  MAX_MCM_TEXT_LENGTH = 512;
+
+        // True when argSetting is one of argNames, written exactly as listed.
+        template <std::size_t N>
+        bool isMcmSetting(const std::array<std::string_view, N>& argNames, const std::string& argSetting) {
+            return std::ranges::find(argNames, std::string_view(argSetting)) != argNames.end();
+        }
+
         // Limits of a relationship as the server stores it.
         constexpr std::int64_t AFFINITY_MIN = -100;
         constexpr std::int64_t AFFINITY_MAX = 100;
@@ -488,7 +510,7 @@ namespace chim {
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("config_manager_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -507,7 +529,7 @@ namespace chim {
                 spdlog::warn("config_manager_command_ignored reason=too_long");
                 return;
             }
-            ViewSupport::onGameThread([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
+            UiHost::postFromPageCallback([json = std::move(json), page, epoch]() { onCommand(json, page, epoch); });
         });
         spdlog::info("config_manager_view_created path={}", VIEW_PATH);
     }
@@ -523,7 +545,7 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4ConfigVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
@@ -569,7 +591,7 @@ namespace chim {
         readGlobals();
     }
 
-    void ConfigManagerView::openNpcEditorFromKey() {
+    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId) {
         // The same gates as the menu's Settings button, but without a menu to take the focus from: any
         // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
         auto* ui = RE::UI::GetSingleton();
@@ -587,11 +609,12 @@ namespace chim {
             RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
-        // The crosshair actor first; with nobody there, the NPC the player spoke to last.
+        // The NPC the CHIM menu noted when it opened, else the crosshair actor; with nobody there, the NPC the
+        // player spoke to last.
         const auto* pick = RE::CrosshairPickData::GetSingleton();
         const auto target = Crosshair::target(pick);
-        auto* actor = target ? target->As<RE::Actor>() : nullptr;
-        const char* source = "crosshair";
+        auto* actor = argActorId != 0 ? RE::TESForm::LookupByID<RE::Actor>(argActorId) : (target ? target->As<RE::Actor>() : nullptr);
+        const char* source = argActorId != 0 ? "menu" : "crosshair";
         if (!actor || actor->IsPlayerRef()) {
             const auto last = ConversationManners::lastListener();
             actor = last != 0 ? RE::TESForm::LookupByID<RE::Actor>(last) : nullptr;
@@ -680,6 +703,8 @@ namespace chim {
             profileAction(command, current);
         } else if (action == "npcMove") {
             moveNpc(command, current);
+        } else if (action == "mcm") {
+            mcmCommand(command, current);
         } else {
             spdlog::warn("config_manager_command_ignored reason=unknown_action");
         }
@@ -964,7 +989,7 @@ namespace chim {
                     npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                         {"occupation", Text::limit(textOf(item, "occupation"), 80)},
                         {"favorite", member(item, "npc_favorite") == 1}, {"locked", member(item, "lock_profile") == 1},
-                        {"profileId", profileId ? Json(*profileId) : Json()}});
+                        {"profileId", profileId ? Json(*profileId) : Json()}, {"portrait", BrowserView::portraitUrl(item, textOf(item, "portrait_race"))}});
                 }
                 sendState("ready", {{"npcs", std::move(npcs)}, {"profiles", profiles}, {"total", *total},
                     {"offset", offset}, {"pageSize", NPC_PAGE_SIZE}});
@@ -1068,8 +1093,12 @@ namespace chim {
                         shown["race"] = race ? Text::limit(Text::from(race->GetFullName()), MAX_LABEL_LENGTH) : std::string();
                         shown["refId"] = actor ? std::format("{:08X}", actor->GetFormID()) : std::string();
                         const Json travel = {{"present", actor != nullptr}, {"canReturn", actor && NpcTravel::hasReturn(actor->GetFormID())}};
+                        // The record has no stored race; the loaded actor's race (its editor ID, else its name) picks
+                        // the art when there is no portrait.
+                        const char* raceId = race ? race->GetFormEditorID() : nullptr;
+                        const auto  portrait = BrowserView::portraitUrl(item, raceId && *raceId ? raceId : (race ? race->GetFullName() : ""));
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
-                            {"travel", travel},
+                            {"portrait", portrait}, {"travel", travel},
                             {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
                             {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
                             {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},
@@ -1649,6 +1678,92 @@ namespace chim {
         api(prisma)->InteropCall(view, MOVE_RESULT_FUNCTION, result.c_str());
     }
 
+    void ConfigManagerView::mcmCommand(const nlohmann::json& argCommand, bool argCurrent) {
+        // Game thread, where setConfigKey and the faction export must run. The page names a setting
+        // of the MCM page and a value of its kind; the native then checks the value as it does for
+        // the MCM and returns the same code, which the page turns into the MCM's messages.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= mcmWrite) {
+            return;
+        }
+        mcmWrite = serial;
+        const auto  op = textOf(argCommand, "op");
+        const auto  setting = textOf(argCommand, "setting");
+        const auto& value = member(argCommand, "value");
+        const auto  keyCode = wholeNumber(value);
+        const char* outcome = "done";
+        std::int32_t code = 0;
+        if (op == "read" || op == "factionProgress") {
+            // Reads change nothing; the values below are the answer.
+        } else if (!argCurrent) {
+            outcome = "not_sent";
+        } else if (op == "setKey" && isMcmSetting(MCM_KEYS, setting) && keyCode && *keyCode >= 0 &&
+                   (*keyCode <= MAX_KEYBOARD_CODE || (Config::get().vr && *keyCode >= Config::FIRST_VR_KEY && *keyCode <= Config::LAST_VR_KEY))) {
+            code = Papyrus::setConfigKey(nullptr, setting, static_cast<std::int32_t>(*keyCode));
+        } else if (op == "setFlag" && isMcmSetting(MCM_FLAGS, setting) && value.is_boolean()) {
+            code = Papyrus::setConfigFlag(nullptr, setting, value.get<bool>()) ? 1 : 0;
+        } else if (op == "setNumber" && isMcmSetting(MCM_NUMBERS, setting) && value.is_number()) {
+            code = Papyrus::setConfigNumber(nullptr, setting, value.get<float>());
+        } else if (op == "setText" && isMcmSetting(MCM_TEXTS, setting) && value.is_string() &&
+                   value.get_ref<const std::string&>().size() <= MAX_MCM_TEXT_LENGTH) {
+            code = Papyrus::setConfigText(nullptr, setting, value.get<std::string>());
+        } else if (op == "factionStart") {
+            // The MCM's Send All Factions: the export runs on its own; the page only follows its progress.
+            Papyrus::startFactionExport(nullptr);
+        } else {
+            outcome = "invalid";
+        }
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto result = Json{{"opening", std::to_string(opening)}, {"write", std::to_string(serial)}, {"op", op},
+            {"setting", Text::limit(setting, MAX_LABEL_LENGTH)}, {"outcome", outcome}, {"code", code}, {"values", mcmValues()}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, MCM_RESULT_FUNCTION, result.c_str());
+    }
+
+    nlohmann::json ConfigManagerView::mcmValues() {
+        // The MCM's own getters: a setting saved this session for the next start shows its saved value.
+        Json values = {{"keys", Json::object()}, {"flags", Json::object()}, {"numbers", Json::object()}, {"texts", Json::object()}};
+        for (const auto name : MCM_KEYS) {
+            const std::string setting(name);
+            values["keys"][setting] = {{"value", static_cast<std::int64_t>(Papyrus::getConfigNumber(nullptr, setting))},
+                {"default", Papyrus::getConfigKeyDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_FLAGS) {
+            const std::string setting(name);
+            values["flags"][setting] = {{"value", Papyrus::getConfigFlag(nullptr, setting)}, {"default", Papyrus::getConfigFlagDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_NUMBERS) {
+            const std::string setting(name);
+            values["numbers"][setting] = {{"value", Papyrus::getConfigNumber(nullptr, setting)},
+                {"default", Papyrus::getConfigNumberDefault(nullptr, setting)}};
+        }
+        for (const auto name : MCM_TEXTS) {
+            const std::string setting(name);
+            values["texts"][setting] = {{"value", Text::limit(Papyrus::getConfigText(nullptr, setting), MAX_MCM_TEXT_LENGTH)},
+                {"default", Text::limit(Papyrus::getConfigTextDefault(nullptr, setting), MAX_MCM_TEXT_LENGTH)}};
+        }
+        // Keyboard keys the game's own controls use, by code, so the page asks before taking one, as
+        // SkyUI's key dialog does.
+        auto controls = Json::object();
+        if (const auto* controlMap = RE::ControlMap::GetSingleton()) {
+            for (std::uint32_t keyCode = 1; keyCode <= static_cast<std::uint32_t>(MAX_KEYBOARD_CODE); ++keyCode) {
+                const auto control = controlMap->GetUserEventName(keyCode, RE::INPUT_DEVICE::kKeyboard);
+                if (!control.empty()) {
+                    controls[std::to_string(keyCode)] = Text::limit(std::string(control), MAX_LABEL_LENGTH);
+                }
+            }
+        }
+        values["controls"] = std::move(controls);
+        values["status"] = {{"version", Text::limit(Papyrus::getChimVersion(nullptr), MAX_LABEL_LENGTH)},
+            {"connected", Papyrus::isServerConnected(nullptr)}, {"prisma", Papyrus::isDependencyLoaded(nullptr, "PrismaUI")},
+            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")}};
+        values["faction"] = Papyrus::getFactionExportProgress(nullptr);
+        values["factionMessage"] = Text::limit(Papyrus::getFactionExportMessage(nullptr), MAX_TEXT_LENGTH);
+        return values;
+    }
+
     void ConfigManagerView::readSchedules(std::uint64_t argRequest) {
         // Read only: chim accepts schedule writes from its own web pages only (SameOriginRequest,
         // npc-schedules), so the plugin never adds, changes or switches off a schedule.
@@ -1943,7 +2058,7 @@ namespace chim {
         // Only the changed columns are sent, each one shown as editable by the completed read and
         // checked by name and type. Metadata is never among them, so a save here cannot replace
         // settings or plugin data stored beside the record. The server does not compare the previous
-        // value of these columns, except for the chat model slots: the last save wins.
+        // value of these columns: the last save wins.
         argIntent.kind = "record";
         argIntent.body = Json::object();
         for (const auto& [column, change] : columns.items()) {
@@ -1963,14 +2078,6 @@ namespace chim {
                     ++index;
                 }
                 allowed = index < PROFILE_CONNECTORS.size() && (change.is_null() || recordId(change));
-                if (allowed && index < LLM_SLOT_COUNT) {
-                    // The server compares the slot's previous value before it changes a chat model.
-                    const auto previous = expected.is_object() ? expected.find(column) : expected.end();
-                    allowed = expected.is_object() && previous != expected.end() && (previous->is_null() || recordId(*previous));
-                    if (allowed) {
-                        argIntent.body["expected_" + column] = *previous;
-                    }
-                }
             } else if (column == "profile_id") {
                 const auto profile = recordId(change);
                 allowed = change.is_null() || (profile && loaded.profileIds.contains(*profile));
@@ -2155,6 +2262,7 @@ namespace chim {
         relationWrite = 0;
         profileWrite = 0;
         moveWrite = 0;
+        mcmWrite = 0;
         presetRevisions.clear();
         copyProfile = 0;
         copyKey.clear();

@@ -42,6 +42,11 @@ if (in_array($route, ['dialogue/request', 'dialogue/observe', 'dialogue/director
     return;
 }
 
+if ($route === 'dialogue/scene-note' && $method === 'POST') {
+    require __DIR__ . '/v1/dialogue/scene-note.php';
+    return;
+}
+
 if ($route === 'dialogue/spoken' && $method === 'POST') {
     require __DIR__ . '/v1/dialogue/spoken.php';
     return;
@@ -178,6 +183,11 @@ if ($route === 'context/history' && $method === 'POST') {
     return;
 }
 
+if ($route === 'context/diaries' && $method === 'POST') {
+    require __DIR__ . '/v1/context/diaries.php';
+    return;
+}
+
 if ($route === 'context/event' && $method === 'POST') {
     require __DIR__ . '/v1/context/event.php';
     return;
@@ -190,6 +200,11 @@ if ($route === 'context/pickup-policy' && $method === 'GET') {
 
 if ($route === 'books/read' && $method === 'POST') {
     require __DIR__ . '/v1/books/read.php';
+    return;
+}
+
+if ($route === 'books/letter-page' && $method === 'POST') {
+    require __DIR__ . '/v1/books/letter-page.php';
     return;
 }
 
@@ -248,7 +263,8 @@ if ($route === 'vision/equipment' && $method === 'POST') {
     return;
 }
 
-if ($route === 'speech/transcribe' && $method === 'POST') {
+if (($route === 'speech/transcribe' && $method === 'POST')
+    || ($route === 'speech/stream' && in_array($method, ['GET', 'PUT'], true))) {
     // The script lives in v1/speech, not a directory named like the route (see the edit route below).
     require __DIR__ . '/v1/speech/transcribe.php';
     return;
@@ -353,6 +369,7 @@ if (in_array(
         'context/event',
         'context/pickup-policy',
         'books/read',
+        'books/letter-page',
         'locations/batch',
         'locations/upsert',
         'locations/place',
@@ -369,6 +386,7 @@ if (in_array(
         'npc-voice/silent-line',
         'npc-voice/silent-cancel',
         'speech/transcribe',
+        'speech/stream',
         'vision/describe',
         'vision/policy',
         'vision/equipment',

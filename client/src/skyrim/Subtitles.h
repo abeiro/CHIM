@@ -1,5 +1,8 @@
 // Shows the plugin's AI lines as game subtitles. The subtitles carry a mark so the ambient
 // dialogue capture (ContextEvents) does not report the plugin's own lines back to the server.
+// Narrator and assistant lines are shown on CHIM.esp's narration speaker (plugin/build_speaker_records.py), an
+// invisible marker placed next to the player and named after whoever speaks, so subtitle mods that put the speaker's
+// name before a line show that name and not the player's.
 
 #pragma once
 
@@ -20,5 +23,13 @@ namespace chim {
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
         // Game thread only.
         static void clear(RE::TESObjectREFR* argSpeaker);
+
+        // Shows argText as a narration line said by argName (the record's own "Narrator" when empty), on the narration
+        // speaker placed next to the player. Without that record in CHIM.esp, or while the player has no cell, it is
+        // shown on the player as before. Returns whether the entry was dispatched. Game thread only.
+        static bool showNarration(const std::string& argName, const std::string& argText);
+
+        // Takes a narration line off the screen and removes the narration speaker until the next one. Game thread only.
+        static void clearNarration();
     };
 }

@@ -7,28 +7,36 @@
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "ui/ChatView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/InteractView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/SettingsView.h"
 #include "core/Config.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "net/ServerSocket.h"
+#include "features/narrator/NarratorCheckpoint.h"
+#include "features/narrator/NarratorObject.h"
+#include "features/npcs/ObjectNpcs.h"
+#include "skyrim/Crosshair.h"
 
 #ifndef UNICODE
 #define UNICODE
 #endif
 #include <Windows.h>
+#include <shellapi.h>
 
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
 #include <format>
+#include <optional>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace chim {
@@ -36,6 +44,34 @@ namespace chim {
         // The SDK stays confined to this file; the header stores only its opaque pointer.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
+        }
+
+        // The item Make this an NPC binds: the one under the crosshair when the menu opened. The type belongs to the
+        // narrator feature, so it stays out of the header. Game thread only.
+        std::optional<NarratorObjectSelection> objectNpcTarget;
+        // The item the chat handed over and when, for the opening that follows its title press.
+        std::optional<NarratorObjectSelection> handedObject;
+        std::chrono::steady_clock::time_point handedAt;
+        constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
+        // The NPC under the crosshair when the menu opened, for Configure NPC; 0 for nobody.
+        RE::FormID configureNpcId = 0;
+
+        // Opens the CHIM server's home page in the player's web browser. Game thread only.
+        void openServerHome() {
+            // The address is checked as the in-game browser checks it (http only, no credentials), so nothing else is run.
+            const auto url = BrowserView::homeUrl();
+            if (url.empty()) {
+                RE::DebugNotification("The CHIM server address is not a plain http address.", nullptr, false);
+                return;
+            }
+            const std::wstring wide(url.begin(), url.end());
+            const auto result = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            if (result <= 32) {
+                spdlog::warn("server_home_open_failed code={}", result);
+                RE::DebugNotification("Your web browser could not be opened.", nullptr, false);
+                return;
+            }
+            RE::DebugNotification("The CHIM server opened in your web browser.", nullptr, false);
         }
     }
 
@@ -55,7 +91,7 @@ namespace chim {
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("master_menu_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -74,7 +110,7 @@ namespace chim {
                 spdlog::warn("master_menu_command_ignored reason=too_long");
                 return;
             }
-            ViewSupport::onGameThread([json = std::move(json), originEpoch, generation]() { onCommand(json, originEpoch, generation); });
+            UiHost::postFromPageCallback([json = std::move(json), originEpoch, generation]() { onCommand(json, originEpoch, generation); });
         });
         spdlog::info("master_menu_view_created path={}", VIEW_PATH);
     }
@@ -97,7 +133,7 @@ namespace chim {
         // PrismaUI's callback cannot carry data, so the script echoes this load's generation ("1/3").
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 // The result may come back as plain text or as a JSON string.
                 std::string_view answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
@@ -149,8 +185,50 @@ namespace chim {
         if (ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
             return;
         }
+        // A handoff still waiting from an earlier opening must not open a window over this one.
+        handoffTicket.fetch_add(1);
         ++openingSequence;
         openEpoch = LoadEpoch::current();
+        // The item under the crosshair now is the one Make this an NPC offers, named as the game shows it.
+        objectNpcTarget.reset();
+        objectNpcItem.clear();
+        objectNpcReason.clear();
+        configureNpcId = 0;
+        if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton())) {
+            if (const auto* actor = aimed->As<RE::Actor>(); actor && !actor->IsPlayerRef()) {
+                configureNpcId = actor->GetFormID();
+            }
+        }
+        NarratorObjectSelection selection;
+        bool found = !NarratorObject::capture(objectNpcReason, &selection, true).is_null();
+        // Nothing under the crosshair now: the item the chat noted, while it is fresh and still in the world.
+        if (!found && handedObject && std::chrono::steady_clock::now() - handedAt < HANDED_OBJECT_LIFETIME) {
+            const auto* handed = RE::TESForm::LookupByID<RE::TESObjectREFR>(handedObject->reference);
+            if (handed && !handed->IsDeleted() && handed->Is3DLoaded()) {
+                selection = *handedObject;
+                found = true;
+            }
+        }
+        handedObject.reset();
+        if (found) {
+            objectNpcReason.clear();
+            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(selection.reference);
+            objectNpcItem = reference ? Text::limit(Text::from(reference->GetDisplayFullName()), 128) : std::string();
+            if (objectNpcItem.empty()) {
+                objectNpcItem = "this item";
+            }
+            objectNpcTarget = std::move(selection);
+        } else if (objectNpcReason.empty()) {
+            objectNpcReason = "Aim at one item, then open the CHIM menu.";
+        }
+        if (!found) {
+            const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton());
+            const auto* aimedBase = aimed ? aimed->GetBaseObject() : nullptr;
+            spdlog::info("object_npc_no_item reason=\"{}\" power={} crosshair={:08X} base_type={}", objectNpcReason, objectNpcOpen,
+                aimed ? aimed->GetFormID() : 0, aimedBase ? static_cast<int>(aimedBase->GetFormType()) : -1);
+        } else {
+            spdlog::info("object_npc_item_found reference={:08X} power={}", objectNpcTarget ? objectNpcTarget->reference : 0, objectNpcOpen);
+        }
         sendState();
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
@@ -161,8 +239,38 @@ namespace chim {
         isOpen = true;
     }
 
+    void MasterMenuView::openAfterHandoff() {
+        // The window that asked has closed and given up the keyboard; its pause lifts a little later.
+        afterPauseLifts("menu", []() { openFromWindow(); });
+    }
+
+    void MasterMenuView::handObject(const NarratorObjectSelection* argSelection) {
+        handedObject.reset();
+        if (argSelection) {
+            handedObject = *argSelection;
+            handedAt = std::chrono::steady_clock::now();
+        }
+    }
+
+    void MasterMenuView::openForObjectNpc() {
+        // The page opens on the section for this opening only; close() clears the flag again.
+        if (isOpen) {
+            return;
+        }
+        objectNpcOpen = true;
+        openFromWindow();
+        if (!isOpen) {
+            objectNpcOpen = false;
+        }
+    }
+
     bool MasterMenuView::releaseFocus() {
         // The window that takes over focuses itself right after; if it cannot, the game simply goes on.
+        if (handingOver) {
+            // The menu checked its focus when the button was pressed and has closed since.
+            handingOver = false;
+            return true;
+        }
         if (!isOpen) {
             return false;
         }
@@ -174,6 +282,7 @@ namespace chim {
 
     void MasterMenuView::onGameEnding() {
         // No child is opened when its game ends; closing also retires the opening receipt.
+        handoffTicket.fetch_add(1);
         if (isOpen) {
             close();
         }
@@ -188,6 +297,8 @@ namespace chim {
         }
         isOpen = false;
         ++openingSequence;
+        objectNpcOpen = false;
+        objectNpcTarget.reset();
     }
 
     void MasterMenuView::sendState() {
@@ -198,6 +309,10 @@ namespace chim {
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
+            // A socket client id means the plugin is connected to the CHIM server now.
+            {"server", !ServerSocket::get().clientId().empty()},
+            // Make this an NPC: the item's name, or why there is none, and whether the page opens on that section.
+            {"objectNpc", {{"item", objectNpcItem}, {"reason", objectNpcTarget ? std::string() : objectNpcReason}, {"open", objectNpcOpen}}},
             {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -218,6 +333,16 @@ namespace chim {
             return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
         };
         const auto action = readText("action");
+        // A window button closes the menu now, while it still owns the keyboard, and opens its window
+        // once the menu's pause has lifted. The window's own openFromMenu() runs then, as before.
+        const auto handOff = [](const char* argTo, std::function<void()> argOpen) {
+            close();
+            afterPauseLifts(argTo, [argOpen = std::move(argOpen)]() {
+                handingOver = true;
+                argOpen();
+                handingOver = false;
+            });
+        };
         if (argGeneration != domGeneration || argGeneration != latestDomGeneration.load()) {
             spdlog::info("master_menu_command_ignored reason=other_page");
             return;
@@ -236,31 +361,36 @@ namespace chim {
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
         } else if (action == "chat") {
-            ChatView::openFromMenu();
+            handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
-            UtilitiesView::openFromMenu();
-        } else if (action == "history") {
-            HistoryView::openFromMenu();
+            handOff("utilities", []() { UtilitiesView::openFromMenu(); });
+        } else if (action == "customLocation") {
+            handOff("custom_location", []() { UtilitiesView::openFromMenu(true); });
         } else if (action == "browserHome") {
-            BrowserView::openFromMenu(BrowserView::Page::HOME);
-        } else if (action == "requestLogs") {
-            BrowserView::openFromMenu(BrowserView::Page::REQUEST_LOGS);
+            // The server home page opens in the player's web browser; the menu closes.
+            close();
+            openServerHome();
         } else if (action == "diaries") {
-            BrowserView::openFromMenu(BrowserView::Page::DIARIES);
+            handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
-            BackgroundLifeView::openFromMenu();
-        } else if (action == "questManager") {
-            BrowserView::openFromMenu(BrowserView::Page::QUEST_MANAGER);
+            handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
         } else if (action == "infoHud") {
+            // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();
-        } else if (action == "actions") {
-            SettingsView::openFromMenu();
+            sendState();
         } else if (action == "interact") {
-            if (releaseFocus()) {
-                InteractView::openFromCurrentCrosshair();
-            }
+            handOff("interact", []() {
+                if (releaseFocus()) {
+                    InteractView::openFromCurrentCrosshair();
+                }
+            });
+        } else if (action == "configureNpc") {
+            // The NPC editor, on the NPC noted when the menu opened, else the one last spoken to.
+            handOff("npc_editor", [actorId = configureNpcId]() { ConfigManagerView::openNpcEditorFromKey(actorId); });
         } else if (action == "settings") {
-            ConfigManagerView::openFromMenu();
+            handOff("settings", []() { ConfigManagerView::openFromMenu(); });
+        } else if (action == "objectNpcCreate") {
+            createObjectNpc(readText("name"), readText("bio"));
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -268,5 +398,92 @@ namespace chim {
         } else {
             spdlog::warn("master_menu_command_ignored reason=unknown_action");
         }
+    }
+
+    void MasterMenuView::afterPauseLifts(const char* argTo, std::function<void()> argOpen) {
+        // A short wait off the game thread asks the game thread to look again; it touches no game
+        // object and ends as soon as the handoff was started, dropped or replaced. The check queued
+        // last runs after the deadline and reports that the game did not come back in time.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session) {
+            return;
+        }
+        const auto ticket = handoffTicket.fetch_add(1) + 1;
+        const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
+        const auto origin = *session;
+        try {
+            std::thread([ticket, argTo, argOpen = std::move(argOpen), origin, deadline]() {
+                while (handoffTicket.load() == ticket) {
+                    std::this_thread::sleep_for(SETTLE_INTERVAL);
+                    ViewSupport::onGameThread([ticket, argTo, argOpen, origin, deadline]() { settleHandoff(ticket, argTo, argOpen, origin, deadline); });
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        break;
+                    }
+                }
+            }).detach();
+        } catch (const std::system_error&) {
+            handoffTicket.fetch_add(1);
+            spdlog::warn("master_menu_handoff_failed to={} reason=thread_start", argTo);
+            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+        }
+    }
+
+    void MasterMenuView::settleHandoff(std::uint64_t argTicket, const char* argTo, const std::function<void()>& argOpen,
+        const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline) {
+        // A newer handoff, an opening or a load changed the ticket: this handoff is over. Every way out
+        // below except waiting changes the ticket too, so the checks still queued do nothing.
+        if (handoffTicket.load() != argTicket) {
+            return;
+        }
+        // The clock decides first, so a check that waited in the queue never acts late.
+        if (std::chrono::steady_clock::now() >= argDeadline) {
+            handoffTicket.fetch_add(1);
+            spdlog::warn("master_menu_handoff_dropped to={} reason=release_not_settled", argTo);
+            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+            return;
+        }
+        // The game the menu was opened in must still be played; after a load nothing is said.
+        if (!LoadEpoch::matches(argSession)) {
+            handoffTicket.fetch_add(1);
+            spdlog::info("master_menu_handoff_dropped to={} reason=game_changed", argTo);
+            return;
+        }
+        // A game menu opened meanwhile keeps the keyboard and the screen.
+        if (ViewSupport::isGameMenuBlocking()) {
+            handoffTicket.fetch_add(1);
+            spdlog::info("master_menu_handoff_dropped to={} reason=game_menu_open", argTo);
+            return;
+        }
+        // Still paused or focused: the next check looks again.
+        auto* ui = RE::UI::GetSingleton();
+        if ((ui && ui->GameIsPaused()) || (prisma && api(prisma)->HasAnyActiveFocus())) {
+            return;
+        }
+        handoffTicket.fetch_add(1);
+        argOpen();
+    }
+
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio) {
+        // The item noted at opening is checked again now; a talking object keeps its private definition.
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!session || !objectNpcTarget || !NarratorObject::revalidate(*objectNpcTarget)) {
+            RE::DebugNotification("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
+            return;
+        }
+        if (const auto view = NarratorCheckpoint::view(*session)) {
+            for (const auto& entry : view->narrators) {
+                if (entry.is_object() && entry.contains("object") && entry["object"] == objectNpcTarget->binding) {
+                    RE::DebugNotification("CHIM: this item is a talking object already.", nullptr, false);
+                    return;
+                }
+            }
+        }
+        const auto problem = ObjectNpcs::create(*session, objectNpcTarget->binding, argName, argBio);
+        if (!problem.empty()) {
+            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+            return;
+        }
+        close();
+        RE::DebugNotification(("CHIM: making " + argName + " an NPC...").c_str(), nullptr, false);
     }
 }

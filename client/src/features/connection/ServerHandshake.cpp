@@ -134,9 +134,6 @@ namespace chim {
             // Cheat Mode lines go only to a server that says it takes dialogue.compliance.
             const auto compliance = capabilities->find("player_compliance");
             result.playerCompliance = compliance != capabilities->end() && compliance->is_boolean() && compliance->get<bool>();
-            // The Cheat Mode console command is offered only to a server that says it takes it.
-            const auto cheatConsole = capabilities->find("cheat_console");
-            result.cheatConsole = cheatConsole != capabilities->end() && cheatConsole->is_boolean() && cheatConsole->get<bool>();
             // The held item is sent, and take_held_item offered, only to a server that says it takes them.
             const auto takeHeldItem = capabilities->find("take_held_item");
             result.takeHeldItem = takeHeldItem != capabilities->end() && takeHeldItem->is_boolean() && takeHeldItem->get<bool>();
@@ -281,6 +278,9 @@ namespace chim {
             result.narratorBooks = narratorFlag("narrator_books");
             result.narratorPromptTexts = narratorFlag("narrator_prompt_texts");
             result.distroAssistant = narratorFlag("distro_assistant");
+            result.assistantGameActions = narratorFlag("assistant_game_actions");
+            result.assistantConsole = narratorFlag("assistant_console");
+            result.assistantProgress = narratorFlag("assistant_progress");
         }
         // server.assistant sits beside the capabilities. Absent on older servers; enabled false switches the
         // assistant off and in_game false keeps it on the web page only, even when the capability is true. Only a
@@ -685,17 +685,8 @@ namespace chim {
         return socketOpen && !apiDown && current.state == State::Compatible && current.playerCompliance;
     }
 
-    std::optional<std::uint64_t> ServerHandshake::cheatConsoleGeneration() const {
-        // The same connection rule as toastGeneration(), for the Cheat Mode console command alone.
-        std::lock_guard lock(stateMutex);
-        if (!socketOpen || apiDown || current.state != State::Compatible || !current.cheatConsole) {
-            return std::nullopt;
-        }
-        return generation;
-    }
-
     std::optional<std::uint64_t> ServerHandshake::narratorActionsGeneration() const {
-        // The same connection rule as cheatConsoleGeneration(), for the typed narrator actions alone.
+        // The same connection rule as toastGeneration(), for the typed narrator actions alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.narratorActions) {
             return std::nullopt;
@@ -704,7 +695,7 @@ namespace chim {
     }
 
     std::optional<std::uint64_t> ServerHandshake::takeHeldItemGeneration() const {
-        // The same connection rule as cheatConsoleGeneration(), for take_held_item alone.
+        // The same connection rule as toastGeneration(), for take_held_item alone.
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.takeHeldItem) {
             return std::nullopt;
@@ -767,6 +758,24 @@ namespace chim {
         std::lock_guard lock(stateMutex);
         const bool offered = socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant;
         return offered ? current.assistantName : std::string();
+    }
+
+    bool ServerHandshake::assistantGameActions() const {
+        // Only meaningful while the assistant itself is offered on this connection.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant && current.assistantGameActions;
+    }
+
+    bool ServerHandshake::assistantConsole() const {
+        // Only meaningful while the assistant itself is offered on this connection.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant && current.assistantConsole;
+    }
+
+    bool ServerHandshake::assistantProgress() const {
+        // Only meaningful while the assistant itself is offered on this connection.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.distroAssistant && current.assistantProgress;
     }
 
     std::optional<std::uint64_t> ServerHandshake::pluginSyncGeneration() const {
@@ -1327,7 +1336,10 @@ namespace chim {
             && logged.narratorPromptTexts == argResult.narratorPromptTexts
             && logged.narratorActions == argResult.narratorActions
             && logged.distroAssistant == argResult.distroAssistant
-            && logged.assistantName == argResult.assistantName) {
+            && logged.assistantName == argResult.assistantName
+            && logged.assistantGameActions == argResult.assistantGameActions
+            && logged.assistantConsole == argResult.assistantConsole
+            && logged.assistantProgress == argResult.assistantProgress) {
             return;
         }
         anythingLogged = true;

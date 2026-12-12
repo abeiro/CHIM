@@ -119,7 +119,7 @@ namespace chim {
     Config::KeyChange Config::setKey(Hotkey argKey, std::uint32_t argCode) {
         KeyChange change;
         const auto& spec = specOf(argKey);
-        if (argCode > 255) {
+        if (argCode > 255 && (!get().vr || argCode < FIRST_VR_KEY || argCode > LAST_VR_KEY)) {
             spdlog::warn("config_key_refused setting={} code={} reason=out_of_range", spec.name, argCode);
             return change;
         }
@@ -377,8 +377,9 @@ namespace chim {
         return instance;
     }
 
-    void Config::load(const std::filesystem::path& argPath) {
+    void Config::load(const std::filesystem::path& argPath, bool argVr) {
         // Reads "key=value" lines; ";" and "#" start comments and "[name]" opens a section.
+        get().vr = argVr;
         iniPath = argPath;
         std::ifstream file(argPath);
         if (!file) {
@@ -391,6 +392,16 @@ namespace chim {
         auto&       config = get();
         std::string section;
         std::string line;
+        // Reject the mouse and gamepad gap. Only VR installations accept controller codes.
+        const auto readKey = [argVr](const std::string& argName, const std::string& argValue, float& argTarget) {
+            float code = argTarget;
+            number(argName, argValue, 0.0f, argVr ? static_cast<float>(LAST_VR_KEY) : 255.0f, code);
+            if (code != std::floor(code) || (code > 255 && code < FIRST_VR_KEY)) {
+                spdlog::warn("config_ignored key={} value={} reason=invalid_key", argName, argValue);
+                return;
+            }
+            argTarget = code;
+        };
         while (std::getline(file, line)) {
             line = trim(line);
             if (line.empty() || line.front() == ';' || line.front() == '#') {
@@ -470,32 +481,34 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.headTrackingReleaseSeconds);
             } else if (section == "audio" && key == "mouthbusywaitseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
+            } else if (section == "vr" && key == "backgroundkeyboard") {
+                config.vrBackgroundKeyboard = argVr && flag(value);
             } else if (section == "npcs" && key == "activatekey") {
-                number(key, value, 0.0f, 255.0f, config.npcActivateKey);
+                readKey(key, value, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
-                number(key, value, 0.0f, 255.0f, config.npcResetKey);
+                readKey(key, value, config.npcResetKey);
             } else if (section == "npcs" && key == "editkey") {
-                number(key, value, 0.0f, 255.0f, config.npcEditKey);
+                readKey(key, value, config.npcEditKey);
             } else if (section == "inventory" && key == "grabkey") {
-                number(key, value, 0.0f, 255.0f, config.inventoryGrabKey);
+                readKey(key, value, config.inventoryGrabKey);
             } else if (section == "chat" && key == "togglekey") {
-                number(key, value, 0.0f, 255.0f, config.chatToggleKey);
+                readKey(key, value, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
                 config.chatShowRecentContext = flag(value);
             } else if (section == "chat" && key == "contextkey") {
-                number(key, value, 0.0f, 255.0f, config.chatContextKey);
+                readKey(key, value, config.chatContextKey);
             } else if (section == "menu" && key == "showinfohud") {
                 config.menuShowInfoHud = flag(value);
             } else if (section == "menu" && key == "togglekey") {
-                number(key, value, 0.0f, 255.0f, config.menuToggleKey);
+                readKey(key, value, config.menuToggleKey);
             } else if (section == "utilities" && key == "togglekey") {
-                number(key, value, 0.0f, 255.0f, config.utilitiesToggleKey);
+                readKey(key, value, config.utilitiesToggleKey);
             } else if (section == "utilities" && key == "autosynclocations") {
                 config.utilitiesAutoSyncLocations = flag(value);
             } else if (section == "utilities" && key == "autosyncfactions") {
                 config.utilitiesAutoSyncFactions = flag(value);
             } else if (section == "soulgaze" && key == "key") {
-                number(key, value, 0.0f, 255.0f, config.soulgazeKey);
+                readKey(key, value, config.soulgazeKey);
             } else if (section == "soulgaze" && key == "gestures") {
                 config.soulgazeGestures = flag(value);
             } else if (section == "perception" && key == "enabled") {
@@ -507,17 +520,19 @@ namespace chim {
             } else if (section == "perception" && key == "exteriorrange") {
                 number(key, value, 256.0f, 8192.0f, config.perceptionExteriorRange);
             } else if (section == "interact" && key == "key") {
-                number(key, value, 0.0f, 255.0f, config.interactKey);
+                readKey(key, value, config.interactKey);
             } else if (section == "vision" && key == "background") {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {
                 config.visionUseSoulGaze = flag(value);
             } else if (section == "voice" && key == "pushtotalkkey") {
-                number(key, value, 0.0f, 255.0f, config.voice.pushToTalkKey);
+                readKey(key, value, config.voice.pushToTalkKey);
+            } else if (section == "voice" && key == "streampushtotalk") {
+                config.voice.streamPushToTalk = flag(value);
             } else if (section == "voice" && key == "maxseconds") {
                 number(key, value, "Voice.MaxSeconds", config.voice.maxSeconds);
             } else if (section == "voice" && key == "openmickey") {
-                number(key, value, 0.0f, 255.0f, config.voice.openMicKey);
+                readKey(key, value, config.voice.openMicKey);
             } else if (section == "voice" && key == "microphonedeviceid") {
                 config.voice.microphoneDeviceId = value;
             } else if (section == "seat" && key == "searchradius") {

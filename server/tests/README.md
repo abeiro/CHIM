@@ -58,6 +58,45 @@ Percent-encode special characters in the user name and password. Add
 drop and recreate the database:
 `sudo -u postgres dropdb -p 5433 chim_test && sudo -u postgres createdb -p 5433 --owner=chim_test chim_test`.
 
+## Dialogue turn harness
+
+`Dialogue/DialogueTurnHarnessTest.php` runs whole player-to-NPC turns through
+the real `api/index.php` and `api/v1/dialogue/request.php`, each in its own PHP
+process, on a seeded PostgreSQL test schema. Every service the turn calls is a
+local fake (`Dialogue/Support/fake-world.php`, PHP's built-in server): the
+dialogue model's SSE stream, Jev decisions, the voice provider (Piper), MiniMe,
+notify-server and the game's `/rpc` reads. The fake logs each call with its
+timing, and marks each announced line delivered, as the game does when it
+fetches it. Its scenarios: a three-line reply, the player's own voice (slow,
+and ready while the reply is prepared), a two-step action, a Cheat Mode direction, a reply cancelled while it streams, and a failing voice
+provider.
+
+It needs `CHIM_TEST_DATABASE_URL`, Linux, and a tree **without**
+`config/config.inc.php`: it writes its own for the run and removes it after,
+and skips itself where one exists. A run takes about 10 seconds:
+
+```
+CHIM_TEST_DATABASE_URL='postgresql://...@127.0.0.1:5433/chim_test' timeout 10m vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php
+```
+
+To show a change made only for speed leaves the turn as it was, run the same
+test file on a base tree and on the branch tree, each with its own
+`CHIM_TURN_SNAPSHOT_DIR`, and compare:
+
+```
+CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-base   ... vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php   # base tree
+CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-branch ... vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php   # branch tree
+diff -r -x '*.timings.json' /tmp/turn-base /tmp/turn-branch
+```
+
+Each `<scenario>.json` holds the exact LLM request bodies, the services called,
+what the voice provider was asked to say, and every queued message (type,
+status, text, speaker, listener, line position, whether it has audio, any
+action). Each `<scenario>.timings.json` holds when each call ran and when each
+line was ready, in milliseconds from the turn's start, to measure the gain. A
+new scenario is one more test calling `DialogueTurnHarness::run()`; its doc
+comment lists the scenario keys.
+
 ## What each script needs
 
 | Script | Database | LLM | TTS | notify-server | Apache | Game | Writes |

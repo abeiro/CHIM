@@ -335,8 +335,8 @@ the same way. Load logs `npc_keys_registered activate=N reset=N`.
 These give the player's own order without a line, as the original's buttons did; the server is not
 asked and no receipt is posted.
 
-- **Wait Here** (CHIM Actions, for the NPC under the crosshair when the menu opened, and CHIM Chat,
-  for the NPC who would answer when the chat opened) and **Follow Me** (CHIM Actions) call
+- **Wait Here** and **Follow Me** (CHIM Chat's Scene drawer, for the NPC who would answer when the
+  chat opened) call
   `queuePlayerOrder()`. The NPC must pass the checks of a Director scene order (`sceneEligible`):
   managed in this game's session, near, eligible, a slot free. The command is queued with the
   current cancellation ticket and applied on the next player update by the usual `apply()`, so
@@ -347,8 +347,7 @@ asked and no receipt is posted.
 - **Halt AI Actions** (both windows) does what Cancel reply does, then `requestHalt()` drops offers
   and orders not yet applied and, on the next player update, ends the order or pending change of
   every slot through the usual release (`player_halt`), with one notification for all of them
-  (`companion_orders_halted slots=N`). CHIM Chat stays open; CHIM Actions closes first. In CHIM
-  Chat the first press only arms the button ("Press again to halt"); a second press within four
+  (`companion_orders_halted slots=N`). CHIM Chat stays open. The first press only arms the button ("Press again to halt"); a second press within four
   seconds sends it, and moving focus away disarms it.
 
 Another NPC's order does not matter: each NPC has its own slot. An NPC with no order takes the

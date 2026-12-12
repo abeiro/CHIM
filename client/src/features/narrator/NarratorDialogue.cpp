@@ -120,6 +120,7 @@ namespace chim {
             std::function<void(int, const std::string&)> answer;
             // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
             std::shared_ptr<QuestRelease> questRelease;
+            bool joining = false;
         };
 
         // What became of the newest random or bored line, by its reply id. Callbacks only record it here; the
@@ -695,6 +696,16 @@ namespace chim {
             }
         }
 
+        // A guest never takes over the selected narrator or changes either definition.
+        bool guestMatches(const Manifest& child, const Manifest& parent, const Addressee& guest) {
+            const auto entry = child.narrators.find(guest.narratorId);
+            return child.narratorId == parent.narratorId && child.definitionId == parent.definitionId &&
+                   guest.narratorId != child.narratorId && entry != child.narrators.end() && !entry->contains("object") &&
+                   field(*entry, "definition_id") == guest.definitionId;
+        }
+
+        void continueConversation(const PendingReply& reply, const Manifest& child, const std::string& guestId, const std::string& invitation);
+
         void present(const PendingReply& argReply, const ApiResponse& argResponse) {
             const auto& operation = argReply.operation;
             if (!ChatView::narratorAdmissionCurrent(argReply.admission)) {
@@ -713,7 +724,8 @@ namespace chim {
             const auto text = field(argResponse.body, "reply");
             // The server names the entry that spoke. It must be the frozen addressee, never the current selection.
             if (!child || child->token == operation.parent || field(argResponse.body, "narrator_id") != argReply.addressee.narratorId ||
-                !speaksAs(*child, *operation.applied, argReply.addressee) || text.empty() || text.size() > 1024) {
+                !(argReply.joining ? guestMatches(*child, *operation.applied, argReply.addressee) :
+                    speaksAs(*child, *operation.applied, argReply.addressee)) || text.empty() || text.size() > 1024) {
                 NarratorCheckpoint::finish(operation);
                 return;
             }
@@ -757,7 +769,8 @@ namespace chim {
             // Only complete output applies the child; only an applied reading child may arm the next item, and a
             // summary never does.
             // A trigger line that manual work overtook is never applied, so the manual turn keeps its parent.
-            line.onEnded = [reply = argReply, child = std::move(*child)](SpeechOutcome argOutcome) {
+            line.onEnded = [reply = argReply, child = std::move(*child), guestId = field(argResponse.body, "guest_id"),
+                                invitation = field(argResponse.body, "guest_operation")](SpeechOutcome argOutcome) {
                 forgetPresenting(reply.id);
                 if (!triggerCurrent(reply)) {
                     noteTriggerEnded(reply, false);
@@ -779,6 +792,9 @@ namespace chim {
                         continueBook(reply, child);
                     }
                     noteTriggerEnded(reply, applied);
+                    if (applied && !guestId.empty() && !reply.book && !reply.welcome && reply.trigger.empty() && reply.addressee.object.is_null()) {
+                        continueConversation(reply, child, guestId, invitation);
+                    }
                 } else {
                     noteTriggerEnded(reply, false);
                     NarratorCheckpoint::finish(reply.operation);
@@ -831,7 +847,7 @@ namespace chim {
         // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
         // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
         bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
-            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}) {
+            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}, std::string argInvitation = {}) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
@@ -853,9 +869,13 @@ namespace chim {
             if (smartWait && !Uuid::isValid(argBook->rid)) {
                 return false;
             }
-            const auto id = automatic && !plugin ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
+            const bool joining = !argInvitation.empty();
+            const auto id = joining ? argInvitation : automatic && !plugin ? field(argTrigger, "occurrence_id") : (smartWait ? argBook->rid : Uuid::random());
             auto body = request(operation, "generate", id);
             body["narrator_id"] = argTurn.addressee.narratorId;
+            if (joining) {
+                body["join_conversation"] = true;
+            }
             if (!argTurn.addressee.object.is_null()) {
                 body["object"] = argTurn.addressee.object;
             }
@@ -876,7 +896,7 @@ namespace chim {
                 body["book"] = {{"rid", argBook->rid}, {"op", argBook->op}};
             }
             // Only the selected narrator's own reply to the player's line may carry typed narrator actions.
-            if (argTrigger.is_null() && !argBook && !argCommentary && argTurn.addressee.object.is_null()) {
+            if (!joining && argTrigger.is_null() && !argBook && !argCommentary && argTurn.addressee.object.is_null()) {
                 if (auto offered = NarratorActions::get().offer(operation.session, id); offered.is_array()) {
                     body[NarratorActions::CAPABILITY] = std::move(offered);
                 }
@@ -888,6 +908,7 @@ namespace chim {
             } else {
                 reply.resultDeadline = std::chrono::steady_clock::now() + MANUAL_RESULT_WAIT;
             }
+            reply.joining = joining;
             reply.book = std::move(argBook);
             if (automatic) {
                 reply.trigger = kind;
@@ -952,6 +973,25 @@ namespace chim {
             return queued;
         }
 
+        // Claim only the exact just-heard child. New input, a load or cancellation invalidates this witness.
+        void continueConversation(const PendingReply& reply, const Manifest& child, const std::string& guestId, const std::string& invitation) {
+            if (!Uuid::isValid(guestId) || !Uuid::isValid(invitation) || guestId == child.narratorId ||
+                !ChatView::narratorAdmissionCurrent(reply.admission)) {
+                return;
+            }
+            const auto entry = child.narrators.find(guestId);
+            if (entry == child.narrators.end() || entry->contains("object")) {
+                return;
+            }
+            const auto definition = field(*entry, "definition_id");
+            const Operation witness{reply.operation.session, reply.operation.generation, child.token, nullptr};
+            const auto operation = NarratorCheckpoint::beginIfIdle(witness, child.narratorId, child.definitionId);
+            if (operation && !generate(NarratorDialogue::Turn{*operation, reply.admission, Addressee{guestId, definition, nullptr}},
+                    nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation)) {
+                NarratorCheckpoint::finish(*operation);
+            }
+        }
+
         // Sends one exclusive mutation that has already begun and applies its child. argApply, when set,
         // replaces NarratorCheckpoint::apply so a caller can check the child and apply it under its own lock;
         // argDone hears once, on the API worker, whether it was applied. When this returns false nothing was
@@ -1006,7 +1046,7 @@ namespace chim {
         }
 
         bool mutate(const LoadSession& argSession, const char* argAction, std::string argNarrator, std::string_view argExpectedParent, Json argSettings = {},
-            Json argObject = nullptr) {
+            Json argObject = nullptr, std::function<void(bool)> argDone = {}) {
             // The chat editor's path: any entry, created when it is new, under the current parent.
             if (!Uuid::isValid(argNarrator)) {
                 return false;
@@ -1015,7 +1055,7 @@ namespace chim {
             if (!operation) {
                 return false;
             }
-            return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject));
+            return postMutation(*operation, argAction, std::move(argNarrator), std::move(argSettings), std::move(argObject), {}, std::move(argDone));
         }
 
         // The welcome a restored manifest allows, frozen from that exact manifest: its selected ordinary
@@ -1098,14 +1138,15 @@ namespace chim {
                    argBase.book == argChild.book;
         }
 
-        // True when argChild keeps the base selection, transcript and object bindings. Settings may change.
+        // Only an explicit web selection may change the displayed transcript. Object bindings must stay intact.
         // An omitted addressed history or book is copied from the base so the applied child does not drop them.
         // Returns a reason code when the child must be rejected, or null when it may be applied.
-        const char* authoredChildPreserved(const Manifest& argBase, Manifest& argChild) {
-            if (argChild.narratorId != argBase.narratorId) {
+        const char* authoredChildPreserved(const Manifest& argBase, Manifest& argChild, std::string_view argSelection = {}) {
+            const bool switched = argChild.narratorId != argBase.narratorId;
+            if (switched && (argSelection.empty() || argSelection != argChild.narratorId)) {
                 return "selection";
             }
-            if (argChild.history != argBase.history) {
+            if (!switched && argChild.history != argBase.history) {
                 return "history";
             }
             for (const auto& [id, entry] : argBase.narrators.items()) {
@@ -1192,14 +1233,15 @@ namespace chim {
             }
         }
 
-        // Points an armed welcome at the child for the same narrator, preserving the original deadline.
+        // Points an armed welcome at the newly applied narrator, preserving the original deadline.
         void retargetWelcome(const AuthoredFlight& argFlight, const Manifest& argChild) {
             std::lock_guard lock(welcomeMutex);
             if (!armedWelcome || armedWelcome->restore.session != argFlight.session ||
                 armedWelcome->restore.generation != argFlight.generation || armedWelcome->restore.parent != argFlight.parent ||
-                armedWelcome->narratorId != argChild.narratorId) {
+                argChild.narratorId.empty()) {
                 return;
             }
+            armedWelcome->narratorId = argChild.narratorId;
             armedWelcome->definitionId = argChild.definitionId;
             armedWelcome->restore.parent = argChild.token;
             armedWelcome->restore.applied = std::make_shared<const Manifest>(argChild);
@@ -1261,7 +1303,7 @@ namespace chim {
                 return;
             }
             if (flight.applied) {
-                if (const char* reason = authoredChildPreserved(*flight.applied, *manifest)) {
+                if (const char* reason = authoredChildPreserved(*flight.applied, *manifest, field(argResponse.body, "authored_selection"))) {
                     completeAuthored(argAttempt, AuthoredOutcome::Settled, reason);
                     return;
                 }
@@ -2189,8 +2231,9 @@ namespace chim {
         return mutate(argSession, "edit", std::move(argNarrator), argExpectedParent, std::move(argSettings), std::move(argObject));
     }
 
-    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent) {
-        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent);
+    bool NarratorDialogue::select(const LoadSession& argSession, std::string argNarrator, std::string_view argExpectedParent,
+        std::function<void(bool)> argDone) {
+        return mutate(argSession, "select", std::move(argNarrator), argExpectedParent, {}, nullptr, std::move(argDone));
     }
 
     // The same exclusive mutation as select and edit, sent only to a server that reports narrator_retire. The

@@ -5,11 +5,10 @@
 #include "ui/ChatView.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/ConfirmationView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/InteractView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/SettingsView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #ifndef UNICODE
@@ -18,6 +17,8 @@
 #include <Windows.h>
 #include "ui/PrismaUI_API.h"
 #include <nlohmann/json.hpp>
+#include <cctype>
+#include <map>
 #include <regex>
 #include <system_error>
 #include <thread>
@@ -36,24 +37,18 @@ namespace chim {
             switch (argPage) {
             case BrowserView::Page::HOME:
                 return "/ui/";
-            case BrowserView::Page::REQUEST_LOGS:
-                return "/ui/?section=control&tab=requests";
             case BrowserView::Page::BACKGROUND_LIFE:
                 return "/ui/?section=roleplay&tab=backgroundlife";
             case BrowserView::Page::BACKGROUND_LIFE_HISTORY:
                 return "/ui/?section=roleplay&tab=backgroundlife&bgl_tab=history";
-            case BrowserView::Page::DIARIES:
-                return "/ui/?section=roleplay&tab=diaries";
-            case BrowserView::Page::QUEST_MANAGER:
-                return "/ui/?section=roleplay&tab=questgen";
             }
             return nullptr;
         }
 
         // A CHIM window that opened while an open was waiting keeps the keyboard and the screen.
         bool isOtherWindowOpen() {
-            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || HistoryView::isVisible() || BackgroundLifeView::isVisible() ||
-                SettingsView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
+            return ChatView::isVisible() || UtilitiesView::isVisible() || MasterMenuView::isVisible() || DiariesView::isVisible() || BackgroundLifeView::isVisible() ||
+                ConfirmationView::isVisible() || InteractView::isVisible() || ConfigManagerView::isVisible();
         }
     }
 
@@ -65,7 +60,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView("CHIM4/browser.html", [](PrismaView) {
             const auto next = latestGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([next]() { onDomReady(next); });
+            UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             view = 0;
@@ -77,7 +72,7 @@ namespace chim {
             const auto page = latestGeneration.load();
             auto json = Text::from(argJson);
             if (json.size() <= 256) {
-                ViewSupport::onGameThread([json = std::move(json), page]() { onCommand(json, page); });
+                UiHost::postFromPageCallback([json = std::move(json), page]() { onCommand(json, page); });
             }
         });
     }
@@ -92,13 +87,41 @@ namespace chim {
         compatible = false;
         const auto check = "String(window.chim4BrowserVersion) + '/" + std::to_string(generation) + "'";
         api(prisma)->Invoke(view, check.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 const auto expected = std::string(PAGE_VERSION) + "/" + std::to_string(generation);
                 if (generation == latestGeneration.load() && (result == expected || result == "\"" + expected + "\"")) {
                     compatible = true;
                 }
             });
         });
+    }
+
+    // The picture the server's own NPC cards show for an NPC (ui/assets/app.js): its Soulgaze gallery portrait, else
+    // the bundled art of its race, else the default picture. "" while the server address is not a plain http one.
+    std::string BrowserView::portraitUrl(const nlohmann::json& argItem, std::string_view argRace) {
+        const auto home = BrowserView::homeUrl();
+        if (!home.ends_with("/ui/")) {
+            return {};
+        }
+        const auto root = home.substr(0, home.size() - 3);
+        const auto image = argItem.find("portrait_image_id");
+        static const std::regex galleryId("^[0-9a-f-]{36}$");
+        if (image != argItem.end() && image->is_string() && std::regex_match(image->get_ref<const std::string&>(), galleryId)) {
+            return root + "api/v1/gallery/file/" + image->get<std::string>();
+        }
+        // "KhajiitRaceVampire" and "khajiit" both read as khajiit, as the server reduces race names.
+        std::string key;
+        for (const unsigned char character : argRace) {
+            if (std::isalnum(character)) {
+                key += static_cast<char>(std::tolower(character));
+            }
+        }
+        static const std::regex suffix("(race(child|vampire)*|vampire)$");
+        key = std::regex_replace(key, suffix, "");
+        static const std::map<std::string, std::string, std::less<>> RACE_ART = {{"argonian", "argonian"}, {"breton", "breton"},
+            {"orc", "orc"}, {"orsimer", "orc"}, {"khajiit", "khajit"}, {"khajit", "khajit"}, {"highelf", "highelf"}, {"altmer", "highelf"}};
+        const auto art = RACE_ART.find(key);
+        return root + (art != RACE_ART.end() ? "ui/assets/npc-races/" + art->second + ".png" : std::string("ui/assets/npc-default.png"));
     }
 
     std::string BrowserView::serverUrl(Page argPage) {
@@ -275,7 +298,8 @@ namespace chim {
         sendState("closed");
         ++opening;
         pendingOpen.fetch_add(1);
-        if (prisma && view) {
+        // The shell starts hidden. Avoid a synchronous VR focus query when there is no open to close.
+        if (prisma && view && (isOpen || !REL::Module::IsVR())) {
             if (api(prisma)->HasFocus(view)) {
                 api(prisma)->Unfocus(view);
             }

@@ -168,11 +168,23 @@ class Memory extends AbstractMemory
     /**
      * Reads and locks the memory an embedding is computed from, in a worker capture; null when gone or empty.
      *
-     * @return array{id: int, playthrough_id: string, text: string}|null
+     * @return array{id: int, playthrough_id: string, text: string, tags: string}|null
      */
     public static function captureEmbeddingWork(int $memoryId): ?array
     {
         return MemoryDAO::captureEmbeddingWork($memoryId);
+    }
+
+    /**
+     * Returns what a memory's vector is made from: its text, then its tags on a "Tags:" line when it has any.
+     *
+     * The tags the summary wrote name the people, places and things of the
+     * episode; with them the vector matches lines about those better, and
+     * fewer unrelated memories come back (tests/memory-eval.php).
+     */
+    public static function embeddingInput(string $text, string $tags): string
+    {
+        return trim($tags) === '' ? $text : "{$text}\nTags: {$tags}";
     }
 
     /**

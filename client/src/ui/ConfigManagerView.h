@@ -40,8 +40,10 @@ namespace chim {
         static constexpr auto PROFILE_RESULT_FUNCTION = "chim4ConfigProfileResult";
         // Native -> web answer of a Relationships or History read, kept apart from the state of the main read.
         static constexpr auto SET_RELATION_FUNCTION = "chim4ConfigSetRelation";
+        // Native -> web answer of a command of the CHIM MCM tab, with every value that tab shows.
+        static constexpr auto MCM_RESULT_FUNCTION = "chim4ConfigMcmResult";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "9";
+        static constexpr auto PAGE_VERSION = "11";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -85,7 +87,7 @@ namespace chim {
         // crosshair, or of the NPC last spoken to when the crosshair is on no actor. The NPC must be one
         // the server manages in this load; otherwise the player is told why and nothing opens. Esc or
         // the editor's close button then closes the whole window, asking first about unsaved edits.
-        static void openNpcEditorFromKey();
+        static void openNpcEditorFromKey(RE::FormID argActorId = 0);
         // A load or new game closes the window, withdraws a save not yet sent and retires every answer.
         static void onGameEnding();
         // True while the window is shown and owns the keyboard (game thread).
@@ -104,9 +106,18 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
         // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
-        // "relationSave" | "profileAction" | "npcMove", "opening", ...}. Commands of an earlier opening,
-        // page or game do nothing.
+        // "relationSave" | "profileAction" | "npcMove" | "mcm", "opening", ...}. Commands of an earlier
+        // opening, page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
+        // Runs one command of the CHIM MCM tab (game thread): {"op": "read" | "setKey" | "setFlag" |
+        // "setNumber" | "setText" | "factionStart" | "factionProgress", "write", "setting", "value"}.
+        // Settings go through the CHIM_Functions natives CHIM_MCMConfig.psc calls, so the tab and the MCM
+        // share values, checks and when a change applies. Every write number taken in gets one answer.
+        // argCurrent is false when the window lost its game or its focus; changes are then not sent.
+        static void mcmCommand(const nlohmann::json& argCommand, bool argCurrent);
+        // Every value the CHIM MCM tab shows: each setting with its built-in default, the keyboard keys
+        // the game's controls use, the plugin's status and the Send All Factions progress. Game thread.
+        static nlohmann::json mcmValues();
         // Starts the side read named by a "relation" command: {"read", "what": "npcs", "offset",
         // "search"}, {"read", "what": "pair", "source", "target"}, {"read", "what": "history",
         // "offset"} or {"read", "what": "schedules"}. "read" must name the
@@ -298,6 +309,8 @@ namespace chim {
         static inline std::uint64_t profileWrite = 0;
         // The newest Visit, Teleport or Return number the page sent in this opening.
         static inline std::uint64_t moveWrite = 0;
+        // The newest CHIM MCM tab command number the page sent in this opening.
+        static inline std::uint64_t mcmWrite = 0;
         static inline std::uint64_t pendingProfileWrite = 0;
         static inline std::map<std::int64_t, std::int64_t> presetRevisions;
         static inline std::int64_t  copyProfile = 0;

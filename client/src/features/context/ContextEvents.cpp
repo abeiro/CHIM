@@ -12,10 +12,12 @@
 #include "core/Uuid.h"
 #include "features/locations/LocationExport.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/Subtitles.h"
 #include "skyrim/WorldObservation.h"
+#include "ui/ChatView.h"
 
 #include <algorithm>
 #include <chrono>
@@ -116,6 +118,8 @@ namespace chim {
         if (const auto name = current ? Text::from(current->GetFullName()) : std::string(); entered && !name.empty()) {
             DialogueRequests::noteEventComment("location_entered", {{"name", Text::limit(name, 80)},
                 {"location_rid", ReferenceResolver::toRid(currentId)}});
+            // The Recent Context shows where the player went between the lines.
+            ChatView::addLine({}, "Entered " + Text::limit(name, 80) + ".", "system");
         }
         lastReportedEpoch = pending.originEpoch;
         lastReportedLocation = currentId;
@@ -212,10 +216,9 @@ namespace chim {
         // The selected node holds the player's line (topicText) and the NPC's reply (responses). The
         // reply is complete only when the topic ends. Reply lines are also marked as on screen, so
         // their subtitles are not reported a second time as ambient dialogue.
-        // The Vanilla Dialogue switch is off: the conversation is not added to AI context at all.
-        if (!VanillaDialogue::isEnabled()) {
-            return;
-        }
+        // The Recent Context shows the conversation either way; with the Vanilla Dialogue switch off it is not
+        // added to AI context at all.
+        const bool report = VanillaDialogue::isEnabled();
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* node = argMenu->selectedResponseNode;
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
@@ -223,7 +226,9 @@ namespace chim {
         if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
             return;
         }
-        NpcRegistration::registerActor(argNpc);
+        if (report) {
+            NpcRegistration::registerActor(argNpc);
+        }
         if (menuChainId.empty()) {
             menuChainId = Uuid::random();
         }
@@ -244,9 +249,12 @@ namespace chim {
 
         if (!playerLine.empty() && playerLine != lastMenuPlayerLine) {
             lastMenuPlayerLine = playerLine;
-            auto payload = details;
-            payload["text"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
-            sendSpoken("menu_dialogue", {{player, "speaker"}, {argNpc, "listener"}}, std::move(payload), menuChainId);
+            ChatView::addLine(Text::from(player->GetDisplayFullName()), Text::limit(playerLine, MAX_TEXT_LENGTH), "player");
+            if (report) {
+                auto payload = details;
+                payload["text"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
+                sendSpoken("menu_dialogue", {{player, "speaker"}, {argNpc, "listener"}}, std::move(payload), menuChainId);
+            }
         }
         if (!argEnded) {
             return;
@@ -263,9 +271,12 @@ namespace chim {
         }
         if (!reply.empty() && reply != lastMenuReply) {
             lastMenuReply = reply;
-            auto payload = details;
-            payload["text"] = Text::limit(reply, MAX_TEXT_LENGTH);
-            sendSpoken("menu_dialogue", {{argNpc, "speaker"}, {player, "listener"}}, std::move(payload), menuChainId);
+            ChatView::addLine(Text::from(argNpc->GetDisplayFullName()), Text::limit(reply, MAX_TEXT_LENGTH), "npc");
+            if (report) {
+                auto payload = details;
+                payload["text"] = Text::limit(reply, MAX_TEXT_LENGTH);
+                sendSpoken("menu_dialogue", {{argNpc, "speaker"}, {player, "listener"}}, std::move(payload), menuChainId);
+            }
         }
     }
 
@@ -337,8 +348,13 @@ namespace chim {
             const bool isNew = !subtitlesOnScreen.contains(key);
             onScreen.insert(std::move(key));
             // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
-            // later reports only lines that begin afterwards, never the ones already showing.
-            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker) || !VanillaDialogue::isEnabled()) {
+            // later reports only lines that begin afterwards, never the ones already showing. The Recent
+            // Context shows every new line within hearing; only the switch decides whether the AI hears it.
+            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+                continue;
+            }
+            ChatView::addLine(Text::from(speaker->GetDisplayFullName()), Text::limit(line.text, MAX_TEXT_LENGTH), "npc");
+            if (!VanillaDialogue::isEnabled()) {
                 continue;
             }
             // Registering first (idempotent) lets the npc.add reach the server before the event.
@@ -551,6 +567,13 @@ namespace chim {
                 continue;
             }
             scannedWitnesses.push_back(ReferenceResolver::toRid(actor->GetFormID()));
+        }
+        // Object NPCs within the same radius, or held, witness events too, so they remember what they heard.
+        for (const auto& object : ObjectNpcs::around(radius)) {
+            if (scannedWitnesses.size() >= WITNESS_LIMIT) {
+                break;
+            }
+            scannedWitnesses.push_back(object.rid);
         }
         return scannedWitnesses;
     }

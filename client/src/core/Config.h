@@ -81,6 +81,12 @@ namespace chim {
         // game being played, and each save keeps its own choice (VanillaDialogue).
         bool vanillaDialogue = true;
 
+        // VR controller buttons use six consecutive 64-button blocks after the keyboard, mouse and gamepad.
+        static constexpr std::uint32_t FIRST_VR_KEY = 282;
+        static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
+        bool vr = false;
+        bool vrBackgroundKeyboard = false;
+
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;
         // [Chat] ShowRecentContext: whether the passive Recent Context viewer is shown when the game starts.
@@ -109,10 +115,10 @@ namespace chim {
         // [Npcs] ResetKey: ends every companion order and Background Life slot CHIM holds on the NPC under the crosshair, so
         // only its own AI packages run again (75 = Numpad 4; 0 = no key).
         float npcResetKey = 75.0f;
-        // [Npcs] EditKey: opens CHIM Settings straight on the NPC editor (bio, roleplay texts, voice, profile and
-        // per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when none is (0 = no key,
-        // the default). It must differ from every other CHIM key.
-        float npcEditKey = 0.0f;
+        // [Npcs] EditKey, Configure CHIM NPC: opens CHIM Settings straight on the NPC editor (bio, roleplay texts,
+        // voice, profile and per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when
+        // none is (76 = Numpad 5, the default; 0 = no key). It must differ from every other CHIM key.
+        float npcEditKey = 76.0f;
         // [Inventory] GrabKey: inside the inventory, drops one of the selected item and puts it in the player's
         // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
         // inventory is open, so it may share a code with a key used outside menus.
@@ -180,6 +186,7 @@ namespace chim {
         // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.
         struct Voice {
             float pushToTalkKey = 0.0f;              // PushToTalkKey: DirectInput code held while speaking; 0 = off. Must differ from the chat, Utilities and activate keys
+            bool streamPushToTalk = false;  // Opt in to sending NPC speech before key release.
             float maxSeconds = MAX_VOICE_SECONDS;    // MaxSeconds: a recording still held at this length is discarded (1 to 15)
             // MicrophoneDeviceId: Windows endpoint ID of the microphone to record from, trimmed but
             // otherwise kept exactly as written (never parsed or changed). Empty uses the Windows default
@@ -236,7 +243,7 @@ namespace chim {
 
         // Reads argPath into the shared settings. A missing file keeps the defaults; unknown
         // sections and keys are ignored. Each outcome is written to the log.
-        static void load(const std::filesystem::path& argPath);
+        static void load(const std::filesystem::path& argPath, bool argVr);
 
         // Any thread: the DirectInput code argKey uses now, 0 when it has none.
         static std::uint32_t key(Hotkey argKey);
@@ -259,7 +266,7 @@ namespace chim {
             bool                  saved = false;    // every changed key was written to chim.ini
         };
 
-        // Game thread: gives argKey the code argCode (1..255, or 0 to unbind) from now on. No two CHIM
+        // Game thread: gives argKey the code argCode (keyboard or VR button, 0 to unbind) from now on. No two CHIM
         // keys share a code, so another CHIM key that has argCode is unbound, as chim.ini loading clears
         // a key that conflicts. Each changed key is written back to chim.ini in place.
         static KeyChange setKey(Hotkey argKey, std::uint32_t argCode);

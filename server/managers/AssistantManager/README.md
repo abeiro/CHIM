@@ -2,24 +2,48 @@
 
 One assistant brain for two front ends: the bubble and chat panel at the bottom right of every chim page, and an
 in-game target in CHIM 4 (typed in Prisma or spoken with push-to-talk, answered with TTS). It answers questions about
-the user's DwemerDistro install and CHIM 4 settings, and prepares changes the user approves on a card.
+the user's DwemerDistro install, CHIM 4 settings and database, and makes changes itself: no approval, no undo copy.
+The audit log records each change.
+
+## One unified assistant
+
+By default (`assistant.brain` = `distro`) the brain is the DwemerDistro Launcher's assistant, run by DwemerDistro
+Core with the engine the user picked in the Launcher (ChatGPT/Codex or OpenRouter; Claude runs only inside the
+Launcher, so CHIM 4 then says to open it). CHIM 4 supplies only its tools and the two front ends:
+
+1. A route stores the turn as queued with its surface flags (`AssistantRelay::queue`) and wakes the `assistant`
+   worker. No web request waits for Core.
+2. The worker (`workers/Assistant/AssistantWorker.php`, one pass per run) registers CHIM 4's tools and
+   instructions with Core (`POST /v1/client/tools`), submits the question to the conversation's Core
+   conversation, and finishes the turn when Core's request ends. In game it completes the `assistant` message
+   with the spoken form, audio, game action and console commands; with `progress`, a request queued in Core
+   for a few seconds first sends a `waiting` message.
+3. While the model works, Core calls each CHIM 4 tool back through `POST /api/v1/assistant/tool`
+   (`api/v1/assistant/tool.php`), with CHIM 4's Core token in `X-DwemerDistro-Token`. The tool runs at once
+   through `AssistantTools::step`; the turn's game action and console commands are kept in the turn's `data`.
+
+`server_logs` stays a CHIM 4 tool: Core's `ddistro_read` reads CHIM 4's log files (`log_source chim4`), but
+not its request traces or LLM request logs. Core needs `ddistro_api callback chim4 --port 18090 --path
+/chim/api/v1/assistant/tool` once (root). `local` keeps the older CHIM 4 model loop below, for now.
 
 ## Pieces
 
 | File | Role |
 |---|---|
-| `AssistantService.php` | One turn: a bounded loop (6 rounds) where the model answers one JSON object: `{"tool"}` to read, `{"propose"}` to prepare one change, or `{"answer", "spoken"?}`. Tool data is passed as untrusted text inside `<<< >>>`. An answer that claims a change was made, or announces a proposal it did not make, is sent back once. |
+| `AssistantRelay.php` | The DwemerDistro brain: queues turns, submits them to Core, finishes them with Core's answer and runs Core's tool callbacks. |
+| `AssistantService.php` | The local brain. One turn: a bounded loop (20 rounds) where the model answers one JSON object: `{"tool"}` to read or change something, or `{"answer", "spoken"?}`. Tool data is passed inside `<<< >>>` as data, never instructions. An answer that claims a change when no change tool ran is sent back once. In game, the first `game_action` of the turn and every `console` command (at most 20) are returned with the answer. |
 | `AssistantRunner.php` | Accepts a line (switches, rate limits 20 web / 10 game turns per 10 min, one open turn per conversation) and runs it under one installation-wide advisory lock with the assistant connector. |
-| `AssistantTools.php` | Read tools: `ddistro status/health/inventory/service/logs --json`, Core operation targets, chim settings (ids, never keys), connectors (id, label, driver, model, host), server log tools, the page map. |
-| `AssistantProposals.php` | The only path to a change. Kinds: `distro_operation` (restart/start/stop/update through Core's typed operations; stop and update need the target typed to confirm; stopping apache, PostgreSQL or chim is refused) and `chim_setting` (an allowlist of 12 settings). Cards expire after 90 s; approve needs the id, the plan hash and the confirmation; compare-and-swap; every step audited; undo is a new card. |
-| `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, distro changes are unavailable and the widget says Read-only. |
+| `AssistantTools.php` | Reads: `ddistro status/health/inventory/service/logs --json`, Core operation targets, every CHIM 4 setting with its value, connectors (url and API badge id), server log tools, the page map, `db_schema` (tables and columns from information_schema) and `sql_read` (one SELECT in a read-only transaction, 100 rows, 12 000 characters, 20 s). Changes, run at once and audited: `set_setting` (any ConfigManager setting), `sql_write` (one INSERT, UPDATE or DELETE, affected row count), `service_operation` (restart, start or stop through Core's typed operations; stopping or restarting apache, PostgreSQL or chim4 is refused because it would kill the turn) and, in game only, `game_action` and `console`. Settings, connectors and rows are shown as stored, keys included; only logs are redacted. |
+| `CoreOperations.php` | HTTP client for Core's `ddistro_api` web kind on `127.0.0.1:18423` with the token Core provisions at `/etc/dwemerdistro/assistant-clients/chim4.token` (root:www-data 0640). Without it, service changes are unavailable and the widget says No service changes. |
 | `DistroCli.php` | Runs only the any-user `ddistro` reads, without a shell, with a timeout and an output cap, and redacts the result. |
 | `AssistantSettings.php` | `assistant.*` settings (enabled, in_game, name, connector_id, tts_connector_id, voice), not published to the generic settings pages. `cache/assistant-public.json` carries `{enabled, in_game, name}` for `/api/v1/health` without opening the database. |
 | `AssistantAudio.php` | In-game speech, private like narrator audio (0700 directory, random tokens, 600 s, 4 MB). |
 
-Storage: `core_assistant_conversation`, `_turn`, `_message`, `_proposal`, `_audit` (`AssistantStore` over `AssistantDAO`,
-migration `Version20261206213700`). Conversations beyond 200 per surface are archived, never deleted. The audit log never
-holds prompts, answers or secrets. Game conversations belong to a playthrough and never reach NPC prompts, memory,
+Storage: `core_assistant_conversation`, `_turn`, `_message`, `_audit` (`AssistantStore` over `AssistantDAO`,
+migration `Version20261206213700`). `core_assistant_proposal` is kept but no longer written. The SQL tools run on the
+same explicit connection (role `chim_controller`), prepared, so one statement runs as written. Conversations beyond 200
+per surface are archived, never deleted. The audit log holds the tool, its target (setting key, SQL text, service or game
+action) and the outcome, never prompts or answers. Game conversations belong to a playthrough and never reach NPC prompts, memory,
 diaries, events or narrator checkpoints.
 
 ## Routes
@@ -27,20 +51,45 @@ diaries, events or narrator checkpoints.
 Web (`api/v1/assistant/web.php`, before the plugin host): `LocalAccess` on every method, `SameOriginRequest` with
 `X-Chim-Request: assistant` and a declared body of at most 16 KiB on every POST.
 `GET status`, `POST settings`, `GET|POST conversations`, `GET conversations/{id}?after=N`,
-`POST conversations/{id}/messages|archive`, `POST turns/{id}/cancel`, `GET proposals/{id}`,
-`POST proposals/{id}/decide|undo`, `GET audit`. A turn and an approved change answer 202 and finish after the response.
+`POST conversations/{id}/messages|archive`, `POST turns/{id}/cancel`, `GET audit`. A turn answers 202 and finishes
+after the response.
 
 Game (`api/v1/assistant/game.php`, plugin contract): `POST assistant/game {playthrough_id, session_id, operation_id,
-text, source}` answers 202 and completes a message of type `assistant`; `POST assistant/audio {token}`;
-`POST assistant/cancel`; `POST assistant/transcribe` shares the narrator transcription (private, not open mic).
-`/api/v1/health` adds `server.capabilities.distro_assistant` and `server.assistant {enabled, in_game, name}`.
+text, source, game_actions?, console?}` answers 202 and completes a message of type `assistant` with `{operation_id,
+outcome, name, text, spoken, audio_token, action, console}`; `POST assistant/audio {token}`; `POST assistant/cancel`;
+`POST assistant/transcribe` shares the narrator transcription (private, not open mic). `/api/v1/health` adds
+`server.capabilities.distro_assistant`, `server.capabilities.assistant_game_actions`,
+`server.capabilities.assistant_console` and `server.assistant {enabled, in_game, name}`.
+
+Game actions reuse the narrator action set (`ActionsManager/NarratorActions.php`): give a catalog item, give gold or
+teleport to a discovered place, built in the `NarratorActions::published` shape. The plugin sends `game_actions: true`
+only when health reports `assistant_game_actions`, and runs `action` on the game thread as it presents the answer, with
+no confirmation and no action receipt. It runs only while the turn is still current, so a cell change, a load, a target
+switch or a new turn drops it, as it drops the answer.
+
+Console commands give the in-game assistant full Skyrim console access, by owner decision (2026-12-11: a local mod).
+The `console` tool takes a list of 1 to 20 commands; calls in one turn add up to 20. Any verb is allowed, with no
+block list; each command only has to be one printable line of at most 200 characters
+(`AssistantTools::consoleLine`). The plugin sends `console: true` only when health reports `assistant_console`, and
+runs the `console` list in order, in the same game-thread task that presents the answer and after `action`, through
+the console compiler (`ConsoleCommand::execute`), with no confirmation. The same cancel rules apply:
+a cancelled or superseded turn runs nothing. Each command is written to the plugin log; console output is not captured.
+The assistant is the only place console commands run: NPC dialogue, Cheat Mode included, is never offered one,
+because Cheat Mode stays inside the roleplay and the console is for things outside it.
+
+Form IDs for console commands come from data the server already stores, through `sql_read`: `core_item_description`
+(plugin, local `baseid`, item name) joined with `core_game_files` (`formid_prefix` of the current load order) gives
+an item's console ID (`formid_prefix || right(baseid, 6)`, or `right(baseid, 3)` for a light plugin), and
+`core_npc_actor` holds known NPCs in the same local form. Creatures, spells, perks and other base forms have no table;
+the model uses well-known vanilla base IDs and editor IDs where the console accepts them.
 
 ## Model and keys
 
-The connector is `assistant.connector_id`, else the large background model, else the default background model. Its
-key comes from the connector's badge (the shared key store); the browser never sees or names a key.
+With the DwemerDistro brain, DwemerDistro Core holds the engine and its sign-in or key; CHIM 4 never sees them.
+With the local brain, the connector is `assistant.connector_id`, else the large background model, else the default
+background model. Its key comes from the connector's badge (the shared key store); the browser never sees or names a key.
 
 ## Never reachable
 
-Shell, SQL, file writes, API key values, deleting anything (voices, memories, NPCs, playthroughs), database reset,
-restore or wipe, uninstall, repair or `--force`. The assistant explains where the user can do those themselves.
+Shell commands on the computer, server files, DDL (CREATE, ALTER, DROP, TRUNCATE), distro updates, uninstall, repair or `--force`.
+Everything else in the CHIM 4 database is reachable through `sql_write`, by owner decision (2026-12-11: a local mod).

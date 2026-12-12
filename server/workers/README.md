@@ -113,6 +113,13 @@ with the memory LLM connectors and whether MiniMe answers `/embed` (that call
 also makes MiniMe load its embedding model). Runs that did something or
 failed are logged in `log/WorkerSupervisor.log`; quiet runs are not.
 
+## `assistant`
+
+Moves distro assistant turns through the DwemerDistro assistant (`AssistantRelay`): one unit is one open turn.
+Each run makes one pass (submit queued turns to Core, finish those Core answered) and exits. While Core is still
+working it reports `more_pending` without having produced anything (`WorkerReport::waiting`), so the supervisor
+checks again two seconds later; the web and game routes wake it at once. It calls no LLM: Core runs the model.
+
 ## `plugin-events`
 
 Delivers deferred plugin events (`dialogue.reply.completed`,
@@ -211,7 +218,8 @@ Summarizes context events into long-term memories (the old `compact`).
 Events after the last stored window are split by `ContextWindows`: a new
 segment at every `location` event, at every 1000000-gamets time
 bucket, and at 12000 estimated tokens; segments with fewer than
-5 events join the next ones. A window is closed when
+5 events join the next ones. A bucket change does not cut a conversation
+whose last spoken line is under 30 game minutes old. A window is closed when
 the next segment has started and it ended at least
 416667 gamets before the newest event. Those three sizes are fixed.
 Stored `memory.window.*` rows are ignored. Only spoken lines and
@@ -228,14 +236,34 @@ the Memories page or counted as an individual-memory window, and the next
 window still gets the newest summarized window as its previous memory. Quest
 lines of such a window are still stored as their own memory.
 
-Each closed window with dialogue is sent, with the previous summarized window's memories as reference,
-to the positive connector ID stored in `memory.summary.llm_connector_id`.
-An unset or zero ID leaves the run idle, even with a default background
-model. The summary connector answers 1 to 12
-episodes as JSON. They are stored together as `source_type = context`,
-`source_key = <first event id>-<last event id>`, with the characters present
-or in the party as `character_ids`. Windows are stored in order, so the whole
+Every memory belongs to one NPC. The NPCs of a closed window are grouped by
+the exact events each could see or hear, by the same rule as the individual
+bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
+locations and other switched types by presence or party, time skips for
+everyone). Each group that heard something said is sent once, with only its
+own events and the previous window's memories that every member remembers,
+to the memory summary connector, with a `--- Conversation N: ... ---` line
+before each conversation of the group's history: a spoken line starts one
+after 30 game minutes of silence, or when none of its speaking or listening
+NPCs spoke or listened in the conversation before. The summary writes one
+episode per conversation and names the conversations each episode covers;
+that episode's `character_ids` are then the NPCs present in those
+conversations. The connector is a saved `memory.summary.llm_connector_id`
+row, else the large background model (`ConfigManager::memorySummaryConnectorId()`).
+At most 6 groups are sent per window, the ones that saw the most first; NPCs
+past that get no memory of the window. A saved zero, or no row and no large
+background model, leaves the run idle. The summary connector answers
+1 to 12 episodes as JSON. Every member of the group gets its own copy of each
+episode, stored as `source_type = context`,
+`source_key = <first event id>-<last event id>`, with the member as
+`owner_character_id` and the group as `character_ids`, so only that member
+recalls it. An NPC that arrived late is in a different group and never owns
+what was said before it came. Windows are stored in order, so the whole
 playthrough is one unit lock and a failing window stops the run.
+
+Context memories stored before memories had one owner list everyone who was
+in the window. The migration `Version20261226090000` keeps in their
+`character_ids` only the NPCs present at every spoken line of the window.
 
 `memory.summary.enabled` (default true) switches new summaries off when it is
 stored as `false`; a missing row counts as on. It is read fresh, with no lock,
@@ -307,9 +335,11 @@ memories (`managers/MemoryManager/README.md`).
 
 Gives each long-term memory the installed MiniMe embedding that memory search
 uses (`managers/MemoryManager/README.md`): 384 numbers stored as
-`minime-384`. A memory is pending while both vector columns are empty and
-`embedding_model` is either empty or already `minime-384`. A row named for another model, including a vector in
-`embedding_768`, is not embedded again and is not searched as `minime-384`.
+`minime-384`, made from the memory's text and, when it has any, a `Tags:`
+line with its tags. A text or tag edit meanwhile stores nothing. A memory is
+pending while `embedding_384` is empty and `embedding_model` is either empty
+or already `minime-384`. A row named for another model is not embedded again
+and is not searched as `minime-384`.
 Saved `memory.embedding.dimensions` and `memory.embedding.enabled` rows are
 ignored. A unit is a batch of 50 memories, newest first. A memory MiniMe
 cannot embed waits like any failed unit (`memory:<id>`) and ends the run.
@@ -402,7 +432,7 @@ never a field.
 the default (`NpcDynamicBiography::resolveFields()`). A stored retired
 `skills` entry is dropped when read.
 
-**When.** An NPC takes part when `biography.dynamic.enabled` is on (off by
+**When.** An NPC takes part when `biography.dynamic.enabled` is on (on by
 default), it has a dynamic profile, its `lock_profile` is 0 and it is active
 with an actor link. It has a dynamic profile when its own `dynamic_profile` is
 1; when it is NULL ("Inherit") it follows `biography.dynamic.npc_default`: its

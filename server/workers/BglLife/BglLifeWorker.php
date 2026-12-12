@@ -2096,7 +2096,9 @@ final class BglLifeWorker implements WorkerInterface
     {
         $lines = ["# Where {$name} could go"];
         $lines[] = $input['destinations'] === [] ? "No other place is known now."
-            : "Places {$name} knows the way to:\n" . implode("\n", array_map(static fn (array $place): string => "- {$place['name']}", $input['destinations']));
+            : "Places {$name} knows the way to (where each is, and how long the walk takes from here):\n" . implode("\n", array_map(
+                static fn (array $place): string => "- {$place['name']}" . (($place['detail'] ?? null) === null ? '' : " ({$place['detail']})"),
+                $input['destinations']));
         $state = $input['drive_state'];
         if (($state['action'] ?? null) === BglDrive::TRAVEL) {
             $lines[] = "{$name} is on the way " . (empty($state['args']['return_home']) ? 'to ' : 'home to ') . "{$state['args']['place']}, since "
@@ -2344,7 +2346,8 @@ final class BglLifeWorker implements WorkerInterface
             ConfigManager::LLM_BACKGROUND_LARGE
         )['connector_id'];
 
-        return $connectorId === null ? null : new LlmTextCompletion($connectorId);
+        // Room for the run's answer, and for a reasoning model's thinking, whatever the connector's own limit.
+        return $connectorId === null ? null : new LlmTextCompletion($connectorId, ['max_tokens' => 3000]);
     }
 
     /**

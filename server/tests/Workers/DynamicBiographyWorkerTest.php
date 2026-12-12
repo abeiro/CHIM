@@ -695,6 +695,7 @@ Core identity", $completion->promptText(1));
         };
         $worker = $this->worker($this->script([]));
         NpcDynamicBiography::requestRefresh($this->lydia, WorkerDatabase::PLAYTHROUGH);
+        // Nothing set: off by default.
         $this->assertSame(0, $worker->pendingUnits());
         $this->assertFalse($status()['dynamic_profile']);
         $this->assertSame('default', $status()['inherited']['source']);

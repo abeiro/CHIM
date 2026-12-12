@@ -297,16 +297,17 @@ def stock_records(master):
     return effects
 
 
-def power_effect():
+def power_effect(edid="CHIM_InteractPowerEffect", name="Interact"):
     # The power's effect: a script-archetype effect with no script, built from zero. It has no art,
     # shader, light, sound, projectile or explosion, no magnitude or area, and is hidden in the UI.
+    # build_object_npc_records.py builds the Make this an NPC power's effect the same way, with its own names.
     data = bytearray(DATA_SIZE)
     struct.pack_into("<I", data, FLAGS, NO_MAGNITUDE | NO_AREA | HIDE_IN_UI | NO_HIT_EFFECT)
     for offset in (SKILL, RESIST, ACTOR_VALUE, SECOND_ACTOR_VALUE):
         struct.pack_into("<I", data, offset, NONE)
     struct.pack_into("<I", data, ARCHETYPE, SCRIPT)
     struct.pack_into("<II", data, CASTING_TYPE, FIRE_AND_FORGET, SELF)
-    return (text(b"EDID", "CHIM_InteractPowerEffect") + text(b"FULL", "Interact") + field(b"DATA", bytes(data))
+    return (text(b"EDID", edid) + text(b"FULL", name) + field(b"DATA", bytes(data))
             + text(b"DNAM", ""))
 
 
@@ -374,11 +375,12 @@ def effect_item(effect, magnitude, duration):
     return field(b"EFID", struct.pack("<I", effect)) + field(b"EFIT", struct.pack("<fII", magnitude, 0, duration))
 
 
-def power_spell():
-    # The Interact lesser power: cost 0, fire-and-forget, self, its one hidden script effect.
-    return (text(b"EDID", "CHIM_InteractPower") + field(b"OBND", bytes(12)) + text(b"FULL", "Interact")
-            + field(b"ETYP", struct.pack("<I", VOICE_SLOT)) + text(b"DESC", POWER_DESCRIPTION)
-            + spit(LESSER_POWER, SELF) + effect_item(POWER_EFFECT, 0.0, POWER_DURATION_SECONDS))
+def power_spell(edid="CHIM_InteractPower", name="Interact", description=POWER_DESCRIPTION, effect=POWER_EFFECT):
+    # The Interact lesser power: cost 0, fire-and-forget, self, its one hidden script effect. The Make this an NPC
+    # power is the same with its own names and effect (build_object_npc_records.py).
+    return (text(b"EDID", edid) + field(b"OBND", bytes(12)) + text(b"FULL", name)
+            + field(b"ETYP", struct.pack("<I", VOICE_SLOT)) + text(b"DESC", description)
+            + spit(LESSER_POWER, SELF) + effect_item(effect, 0.0, POWER_DURATION_SECONDS))
 
 
 def family_duration(family):

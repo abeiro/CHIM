@@ -111,8 +111,6 @@ namespace chim {
             bool        chatDeliveryExtras = false;
             // server.capabilities.player_compliance: dialogue.request accepts dialogue.compliance "obey".
             bool        playerCompliance = false;
-            // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
-            bool        cheatConsole = false;
             // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
             bool        takeHeldItem = false;
             // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
@@ -202,6 +200,15 @@ namespace chim {
             // server.assistant.name, trimmed, at most 128 bytes and without control characters, else empty.
             bool        distroAssistant = false;
             std::string assistantName;
+            // server.capabilities.assistant_game_actions, JSON true on its own: the assistant/game route takes
+            // game_actions and may answer with one narrator action for the plugin to run.
+            bool        assistantGameActions = false;
+            // server.capabilities.assistant_console, JSON true on its own: the assistant/game route takes console and
+            // may answer with console commands for the plugin to run.
+            bool        assistantConsole = false;
+            // server.capabilities.assistant_progress, JSON true on its own: the assistant/game route takes progress
+            // and may send a "waiting" message before the answer.
+            bool        assistantProgress = false;
             // server.capabilities.plugin_sync, JSON true on its own: the server takes plugins/sync and uploads.
             bool        pluginSync = false;
         };
@@ -313,8 +320,6 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.compliance "obey" (the chat's Cheat Mode).
         bool playerCompliance() const;
 
-        // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
-        std::optional<std::uint64_t> cheatConsoleGeneration() const;
 
         // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
         std::optional<std::uint64_t> narratorActionsGeneration() const;
@@ -367,6 +372,12 @@ namespace chim {
         // Any thread: the assistant name the current connection reported, or empty when it reported none or the
         // assistant is not offered.
         std::string assistantName() const;
+        // Any thread: true while the in-game assistant is offered and the connection reports assistant_game_actions.
+        bool assistantGameActions() const;
+        // Any thread: true while the in-game assistant is offered and the connection reports assistant_console.
+        bool assistantConsole() const;
+        // Any thread: true while the in-game assistant is offered and the connection reports assistant_progress.
+        bool assistantProgress() const;
 
         // Any thread: the current generation while this compatible connection reports plugin_sync as JSON true,
         // else nothing. PluginSync asks before every request of a sync and stops when the answer changes.

@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Managers\ConfigManager\ConfigManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -216,7 +217,8 @@ final class PlayerDiaryDAO
      * Returns the Diary Connector of the given (default) profile with the stored values that decide where the sources go.
      *
      * Only an ordinary profile counts, never the server-owned NPC defaults.
-     * No other profile, regular connector or fallback is used.
+     * Without a Diary Connector on it, the global diary model is used
+     * (ConfigManager::diaryConnectorId()). No other profile is used.
      *
      * @return array{profile_id: int, connector_id: int, destination: array{connector_id: int, label: ?string, driver: ?string,
      *         url: ?string, model: ?string, provider: ?string, api_badge_id: ?int}}
@@ -226,8 +228,8 @@ final class PlayerDiaryDAO
     {
         $row = self::connection()->fetchAssociative(
             'SELECT c.id, c.label, c.driver, c.url, c.model, c.provider, c.api_badge_id FROM core_profiles p '
-            . 'JOIN core_llm_connector c ON c.id = p.diary_connector_id WHERE p.id = ? AND p.settings_role IS NULL',
-            [$profileId]
+            . 'JOIN core_llm_connector c ON c.id = COALESCE(p.diary_connector_id, CAST(? AS integer)) WHERE p.id = ? AND p.settings_role IS NULL',
+            [ConfigManager::diaryConnectorId(), $profileId]
         );
         if ($row === false) {
             throw new DomainException('no_diary_connector');

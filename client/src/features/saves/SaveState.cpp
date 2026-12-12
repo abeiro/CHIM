@@ -15,6 +15,7 @@
 #include "features/orders/CompanionOrders.h"
 #include "features/narrator/NarratorDialogue.h"
 #include "features/npcs/NpcTravel.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/QuestAssets.h"
 #include "features/quests/QuestProgress.h"
@@ -303,6 +304,7 @@ namespace chim {
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
         NpcTravel::write(*argInterface);
+        ObjectNpcs::write(*argInterface);
         VanillaDialogue::write(*argInterface);
         CompanionOrders::get().write(*argInterface);
         if (epochExhausted) {
@@ -358,6 +360,10 @@ namespace chim {
                 NpcTravel::read(*argInterface, version, length);
                 continue;
             }
+            if (type == ObjectNpcs::RECORD_TYPE) {
+                ObjectNpcs::read(*argInterface, version, length);
+                continue;
+            }
             if (type == VanillaDialogue::RECORD_TYPE) {
                 VanillaDialogue::read(*argInterface, version, length);
                 continue;
@@ -393,6 +399,7 @@ namespace chim {
         QuestAssets::reset();
         BglRoster::reset();
         NpcTravel::reset();
+        ObjectNpcs::reset();
         VanillaDialogue::reset();
         CompanionOrders::get().resetSaved();
         currentPlaythroughId.clear();

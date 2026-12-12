@@ -31,6 +31,8 @@ final class RelationshipTextCompletion implements TextCompletion
             readTimeout: 20.0,
             totalTimeout: 35.0,
             maxResponseBytes: 32768,
+            // Room for the evaluation, and for a reasoning model's thinking, whatever the connector's own limit.
+            options: ['max_tokens' => 1500],
             meta: ['omit_payload_logs' => true] + $meta,
         ))->content;
     }

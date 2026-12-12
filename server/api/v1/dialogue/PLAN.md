@@ -240,16 +240,20 @@ Validation rules:
   included, is `400`, and so is a request that also carries
   `dialogue.player_mood`. `dialogue.compliance` (optional) is the chat's
   Cheat Mode: `obey` only, and only on a line with `input_mode` `standard` or
-  `voice`; any other value or input mode is `400`. The ordinary turn then
-  tells the NPC to do exactly what the line asks, with no refusal, bargaining
-  or price, using an offered action when one does it; the line is not called
-  story data. The game sends it only after health reports
+  `voice`; any other value or input mode is `400`. The text is then the
+  player's direction for the NPC ("Alva feels hot"), not something the player
+  says: no `player_line` result is queued, so it gets no subtitle and no
+  voice, and no history event is recorded, so no later prompt or memory has
+  it. It stays only in the stored request. This turn's prompt gives it as a
+  direction the NPC acts out as their own idea, with no refusal, bargaining
+  or price, using an offered action when one does it
+  (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With the console command
-  below it is resolved in one step; otherwise, with
+  actions, whatever the action trigger decided. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
-  rule and the resolver maps the intent as usual. See "Cheat Mode console
-  command". A whispered, close or shouted
+  rule and the resolver maps the intent as usual. Cheat Mode stays inside
+  the roleplay: it is never offered a console command (see "Console
+  commands"). A whispered, close or shouted
   line and a mood are named after the quoted line of the ordinary turn
   (`managers/PromptManager/README.md`, "The line the turn answers"); scene
   turns and Rechat do not use them. They are kept only in the stored request
@@ -737,8 +741,10 @@ speaker reference and the request's `gamets` and `gametm`, so the DLL can
 display the player's subtitle before the NPC response. When `player.tts` is
 enabled it also carries synthesized audio metadata and the DLL plays it. With
 `player.tts` off, or when the synthesis fails, the line is delivered as text
-(`audio` null) and the DLL shows it for its reading time. The LLM response
-proceeds separately.
+(`audio` null) and the DLL shows it for its reading time. The player's voice
+generates while the NPC reply is prepared: the line is published as soon as
+its voice is ready (checked while the model is awaited) and at the latest
+right before the NPC's first line, so the DLL always receives it first.
 
 Rules:
 
@@ -2144,6 +2150,26 @@ Use `Logger` with stable classifiers such as `DialogueApi`,
 Do not log the full player request, generated speech, credentials, or
 provider response when those values may contain sensitive content.
 
+### Stage timing per turn
+
+Every admitted player line and Rechat follow-up writes one `DialogueTiming` info line when its turn ends
+(`Chim\Lib\DialogueStageTiming`). It holds no text, only times:
+
+```text
+[DialogueTiming] ... turn {"request_id":"<server request id>","outcome":"completed","started_at":"...Z",
+  "line1_message_id":5,"stages_ms":{"received":0.5,"admitted":13.8,...,"end":1139.9},
+  "minime_ms":{"action":71.3,"embed":10.8}} [request_id=<game request id>]
+```
+
+Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
+absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
+(journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
+`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts`, `line1_published`,
+`game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
+memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
+`core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
+`core_message_queue.delivered_at` of `line1_message_id`.
+
 ## 15. Implementation Order
 
 1. Finalize the `DialogueRequest` entity columns, JSONB fields, indexes, and
@@ -2715,12 +2741,14 @@ the player respeech model, then Characters & World, then the background
 default. Missing or unusable settings fall back to the original. Settings
 inspection does not contact a provider.
 
-After the original NPC reply identifies any action, eligible turns allow one
-bounded rewrite call using the original line and authored playthrough
-background. Scene, Rechat, active reading, and recognized action turns skip
+Eligible turns allow one bounded rewrite call using the original line and
+authored playthrough background. It is sent as soon as the player's text is
+known, so it runs alongside the NPC reply, and it is used only after the
+original NPC reply identifies no action; otherwise it is closed unread (the
+request log shows it cancelled). Its four seconds count from when it was sent. Scene, Rechat, active reading, and recognized action turns skip
 rewriting. The model can still miss a natural-language command or change a
 name, so rewriting never supplies action arguments or targets. Eligible player
-presentation waits for NPC generation and up to four seconds of rewrite work.
+presentation waits for the NPC's action, any rewrite time left, and its voice.
 The original stays recorded from admission, including on cancellation.
 
 `player.respeech_stage_directions` is off by default. Off tells the respeech model not to add a stage direction and removes an unexpected leading direction from the generated voice only. On, the model may keep one brief leading direction that the source line already had. `player.input_asterisks` still applies only to the original player line, so it does not remove a generated direction this setting allows. Subtitles and the recorded input stay the respeech or original text they already used.
@@ -3067,43 +3095,19 @@ message. The instruction itself is still never stored or spoken. A failed,
 refused or cancelled line falls back to `director_no_action`. A late loss of a
 Follow or Wait claim still publishes `director_no_action` with no line.
 
-## Cheat Mode console command
+## Console commands
 
-On a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode` `standard`
-or `voice`) the game may also send the integer flag `cheat_console: 1`, held
-off the body like the other action flags, once health reports
-`server.capabilities.cheat_console`. The flag binds only when it is the
-integer 1 on that exact original line, which also offers dialogue actions to
-the same NPC; a rewritten line, a dropped mark, a Rechat continuation or any
-other input mode loses it.
+No dialogue line is offered a Skyrim console command, Cheat Mode
+included. Cheat Mode is a direction the NPC acts out inside the roleplay,
+with the actions the line already offers. Console commands, for things
+outside the roleplay, belong to the in-game assistant (Assistant Mode),
+which has its own `console` tool (see
+`managers/AssistantManager/README.md`, "Game").
 
-Such a line lists `run_console_command` after the actions it already offers,
-adds the reply field `console_command` and is always resolved in one step. A
-reply that names the action, with the same `console_command` in the model's
-reply and after plugins, publishes:
-
-```json
-{"type": "dialogue.action", "result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "FF000014", "character_id": 7, "console_command": "player.additem f 1000"}}
-```
-
-The command is trimmed and must be one line of 1 to 200 characters, valid
-UTF-8, without control characters. Its verb (the first word after an
-optional `reference.` prefix) may not be `qqq`, `quitgame`, `bat`,
-`runbatchscript`, `save`, `load`, `saveini`, `reloadallini`, `tm`,
-`togglemenus`, `tcl` or `togglecollision`. Anything else publishes nothing and
-the spoken reply stays. The game binds it to the offered line, accepts it at
-most once, and shows the exact command to the player before it runs (CHIM
-confirmation dialog or the game's message box, Cancel / Run). When the line
-carried `action_receipts: 1` the message is marked with `action_receipt: 1`
-(its `ActionDefinitions` receipt shape, `CheatConsoleAction::coversReceipt()`,
-accepts exactly one `console_command` that passes `acceptCommand()`), and the
-player's answer comes back as a receipt:
-`applied/command_run`, `cancelled/player_cancel` (also `new_line`,
-`push_to_talk`, `interrupted`, `expired`, `replaced`) or `refused`
-(`binding_mismatch`, `superseded`, `command_refused`, `confirm_unavailable`).
-The next ordinary turn shows the outcome in
-`<action_outcomes>`; no outcome asks for a reply. The command is logged when
-chosen, when confirmed and when run.
+The former Cheat Mode console action (`run_console_command`, request flag
+`cheat_console`, health capability `server.capabilities.cheat_console`) is
+retired: health no longer reports the capability, the flag is ignored and no
+`dialogue.action` names that action.
 
 ## Take the held item
 

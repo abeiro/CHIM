@@ -5,12 +5,19 @@
 
 #pragma once
 
+#include "core/LoadEpoch.h"
+
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace chim {
+    // An item located for a narrator or Make this an NPC; see features/narrator/NarratorObject.h.
+    struct NarratorObjectSelection;
+
     // Single CHIM menu. Every public method runs on the game's main thread; PrismaUI callbacks, which
     // arrive on PrismaUI's own thread, are moved to the game thread before they act.
     class MasterMenuView {
@@ -21,10 +28,11 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "9";
+        static constexpr auto PAGE_VERSION = "15";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
-        // Longest command the page may send; a longer one is malformed and ignored.
-        static constexpr std::size_t MAX_COMMAND_LENGTH = 256;
+        // Longest command the page may send; a longer one is malformed and ignored. Make this an NPC carries a name
+        // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
+        static constexpr std::size_t MAX_COMMAND_LENGTH = 8192;
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
@@ -39,11 +47,25 @@ namespace chim {
         // leaves the game running.
         static void openFromWindow();
 
+        // For a CHIM window that owned the keyboard with a pause and has just closed itself: opens the
+        // menu as openFromWindow() does once that pause has lifted, which may take a few frames.
+        static void openAfterHandoff();
+
+        // The chat's title hands the item aimed at when the chat opened, or null, just before openAfterHandoff(): the
+        // crosshair pick is gone once the chat had focus. The next opening uses it when it finds nothing under the
+        // crosshair itself, only within a few seconds and while that item is still loaded.
+        static void handObject(const NarratorObjectSelection* argSelection);
+
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
 
+        // The Make this an NPC power (game thread): opens the menu as openFromWindow() does, on its Make this an NPC
+        // section for the item under the crosshair.
+        static void openForObjectNpc();
+
         // Closes an open menu and says whether it still owned focus in this game. A child may open only
-        // after a true result, and must still check for another focus owner or game menu.
+        // after a true result, and must still check for another focus owner or game menu. While a
+        // button's handoff runs, the menu is already closed and this answers true once.
         static bool releaseFocus();
 
         // A load or revert retires the menu and its queued commands before the next game is played.
@@ -62,9 +84,25 @@ namespace chim {
         // Gives the keyboard back to the game and hides the page.
         static void close();
 
-        // Tells the page its opening, whether the Recent Context and the Info HUD are on, and the plugin
-        // version for the footer.
+        // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
+        // footer, and the item Make this an NPC would turn into an NPC.
         static void sendState();
+
+        // Make this an NPC (game thread): the item noted when the menu opened becomes an NPC named argName with argBio.
+        // A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio);
+
+        // How often, and for how long, a handoff waits for the released pause to lift.
+        static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
+        static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
+        // Runs argOpen on the game thread once the pause of the window that just closed has lifted. A
+        // window that pauses the game hands its pause back only on a later frame, and every window
+        // refuses to open while the game is paused. A newer handoff, an opening or a load ends this one.
+        static void afterPauseLifts(const char* argTo, std::function<void()> argOpen);
+        // One check of a waiting handoff (game thread). Waits while the game is paused or a view has
+        // focus; ends on a game menu, a load or the deadline.
+        static void settleHandoff(std::uint64_t argTicket, const char* argTo, const std::function<void()>& argOpen,
+            const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline);
 
         static inline void*         prisma = nullptr;
         static inline std::uint64_t view = 0;
@@ -81,6 +119,15 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
+        // Make this an NPC: the item under the crosshair when the menu opened (its name, or why there is none), and
+        // whether the menu opens on that section. Game thread only.
+        static inline std::string objectNpcItem;
+        static inline std::string objectNpcReason;
+        static inline bool objectNpcOpen = false;
+        // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
+        static inline std::atomic<std::uint64_t> handoffTicket = 0;
+        // True only while a settled button handoff calls its child, so releaseFocus() answers for it.
+        static inline bool handingOver = false;
         // [Menu] ToggleKey as DirectInput code; 0 when no key is set.
     };
 }

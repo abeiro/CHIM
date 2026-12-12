@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Transcribes speech with Deepgram's pre-recorded listen endpoint (raw WAV POST, JSON answer).
+ * Transcribes completed WAVs or opt-in live NPC speech through Deepgram.
  *
- * The whole recording is the request body (Content-Type: audio/wav). The model,
+ * For completed takes the whole recording is the request body (Content-Type: audio/wav). The model,
  * the optional language and the hint terms go in the query string; each hint
  * term is one repeated "keyterm" value, encoded per RFC 3986. The key is sent as
  * stored, after "Authorization: Token"; it is never logged or stored here. The
@@ -99,18 +99,7 @@ final class DeepgramTranscriptionDriver implements STTDriverInterface
      */
     public function transcribe(string $wav, ?string $language): string
     {
-        $query = ['model=' . rawurlencode($this->model), 'punctuate=true'];
-        if ($language !== null) {
-            $query[] = 'language=' . rawurlencode($language);
-        }
-        if (str_starts_with(strtolower($this->model), self::KEYTERM_MODEL_PREFIX)) {
-            foreach ($this->terms as $term) {
-                // rawurlencode follows RFC 3986, so a space is %20 and every reserved character is escaped.
-                $query[] = 'keyterm=' . rawurlencode($term);
-            }
-        }
-
-        $body = TranscriptionHttpClient::post($this->url . '?' . implode('&', $query), $wav, [
+        $body = TranscriptionHttpClient::post($this->url . '?' . $this->query($language), $wav, [
             'Content-Type: audio/wav',
             'Accept: application/json',
             'Authorization: Token ' . $this->apiKey,
@@ -125,5 +114,37 @@ final class DeepgramTranscriptionDriver implements STTDriverInterface
         }
 
         return $transcript;
+    }
+
+    /** Limit live audio to Nova-3. Other models keep their existing WAV path. */
+    public function supportsStreaming(): bool
+    {
+        return $this->model === self::DEFAULT_MODEL;
+    }
+
+    /**
+     * Keep authentication on the server and reuse the same language and vocabulary.
+     * @param resource $input
+     */
+    public function transcribeStream($input, ?string $language): string
+    {
+        return (new DeepgramStream())->transcribe($input, $this->query($language), $this->apiKey);
+    }
+
+    /** Build identical model and recognition hints for live and recorded audio. */
+    private function query(?string $language): string
+    {
+        $query = ['model=' . rawurlencode($this->model), 'punctuate=true'];
+        if ($language !== null) {
+            $query[] = 'language=' . rawurlencode($language);
+        }
+        if (str_starts_with(strtolower($this->model), self::KEYTERM_MODEL_PREFIX)) {
+            foreach ($this->terms as $term) {
+                // rawurlencode follows RFC 3986, so a space is %20 and every reserved character is escaped.
+                $query[] = 'keyterm=' . rawurlencode($term);
+            }
+        }
+
+        return implode('&', $query);
     }
 }

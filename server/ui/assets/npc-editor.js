@@ -1572,15 +1572,16 @@
                 return {names:shown.filter(entry => entry.changed()).map(entry => entry.name),others:othersOf(draft.value,keys) !== othersOf(base.value,keys)};
             };
         }
-        // Profile LLMs, the donor's one-line strip by the Profile row: the saved connector each dialogue mode resolves to for
+        // Profile LLMs, the donor's one-line strip by the Profile row: the saved connector each chat mode resolves to for
         // this NPC, read-only. It comes from the same settings GET (setSettings): its connectors object as
-        // EntityEditor::conversationConnectors reports the four real dialogue slots with ConnectorReadiness status. Only
-        // connector names, their source and readiness are shown; nothing is tested and no key is read or shown. The donor's
-        // Diary slot follows Experimental, as there, when the read reports connectors.diary_connector_id: diaries use only the
-        // assigned profile's Diary connector, with no dialogue, Global or NPC Defaults fallback. The donor's formatter slot has
-        // no runtime reader here, so it is not shown.
-        const llmSlots = [['llm_primary_id','standard','Standard','\u{1F579}\u{FE0F}'],['llm_secondary_id','fast','Fast','\u{1F3C3}\u{200D}\u{2642}\u{FE0F}\u{200D}\u{27A1}\u{FE0F}'],
-            ['llm_tertiary_id','powerful','Powerful','\u{1F4AA}'],['llm_quaternary_id','experimental','Experimental','\u{1F9EA}']];
+        // EntityEditor::conversationConnectors reports every user-defined chat mode (keyed by mode key, with mode_name, in
+        // list order) with ConnectorReadiness status. Chat modes are Global, so every NPC shows the same connectors. Only
+        // connector names, their source and readiness are shown; nothing is tested and no key is read or shown. The Diary
+        // slot follows the chat modes when the read reports connectors.diary_connector_id: diaries use only the assigned
+        // profile's Diary connector, with no dialogue, Global or NPC Defaults fallback. The donor's formatter slot has no
+        // runtime reader here, so it is not shown.
+        // [summary key, mode key, name, icon] per chat mode, from the latest read (setSettings); empty until then.
+        let llmSlots = [];
         const diarySlot = ['diary_connector_id','diary','Diary','\u{1F4D3}'];
         // undefined: not read yet (or being read again); null: the read failed or had no usable slots; else {slot: summary}.
         let llmConnectors;
@@ -1598,15 +1599,32 @@
             const title = document.createElement('span'); title.className = 'npc-llm-title'; title.id = uid+'-title'; title.textContent = 'Profile LLMs';
             const list = document.createElement('ul'); list.className = 'npc-llm-list'; list.dataset.npcLlmList = '';
             const items = new Map();
-            for (const [slot,mode,name,icon] of [...llmSlots,diarySlot]) {
+            // One list item per slot; chat mode items are made as reads report their modes.
+            const makeItem = ([slot,mode,name,icon]) => {
                 const entry = document.createElement('li'); entry.className = 'npc-llm-item'; entry.dataset.npcLlm = mode; entry.title = name;
                 const glyph = document.createElement('span'); glyph.className = 'npc-label-icon'; glyph.setAttribute('aria-hidden','true'); glyph.textContent = icon;
                 const spoken = document.createElement('span'); spoken.className = 'visually-hidden'; spoken.textContent = name+': ';
                 const text = document.createElement('span'); text.className = 'npc-llm-name';
                 const tag = document.createElement('span'); tag.className = 'npc-llm-tag'; tag.hidden = true;
-                // Diary joins the list only once a read reports it, so an older read keeps the four-slot list as it was.
-                entry.append(glyph,spoken,text,tag); if (slot !== diarySlot[0]) list.append(entry); items.set(slot,{entry,text,tag,name,mode});
-            }
+                entry.append(glyph,spoken,text,tag);
+                const item = {entry,spoken,text,tag,name,mode};
+                items.set(slot,item);
+                return item;
+            };
+            // Diary joins the list only once a read reports it.
+            makeItem(diarySlot);
+            // The chat mode items follow the latest read: one per mode, in its order, before Diary.
+            const placeModes = () => {
+                for (const [slot,item] of [...items]) {
+                    if (slot !== diarySlot[0] && !llmSlots.some(([key]) => key === slot)) { item.entry.remove(); items.delete(slot); }
+                }
+                const diaryEntry = items.get(diarySlot[0]).entry;
+                for (const spec of llmSlots) {
+                    const item = items.get(spec[0]) || makeItem(spec);
+                    item.name = spec[2]; item.spoken.textContent = spec[2]+': ';
+                    list.insertBefore(item.entry,diaryEntry.isConnected ? diaryEntry : null);
+                }
+            };
             const status = document.createElement('p'); status.className = 'muted npc-field-note npc-llm-status'; status.id = uid+'-status';
             status.setAttribute('aria-live','polite'); status.dataset.npcLlmStatus = '';
             row.setAttribute('aria-labelledby',title.id); row.setAttribute('aria-describedby',status.id);
@@ -1666,6 +1684,7 @@
                 else if (stale) { text = 'The saved profile changed since these were read; reopen this NPC to see its LLMs.'; kind = 'problem'; }
                 else {
                     const bySource = new Map(), fallbacks = [], unset = [], unready = [];
+                    placeModes();
                     for (const [slot] of llmSlots) {
                         const connector = llmConnectors[slot], item = items.get(slot);
                         const chosen = connector.connector_id !== null && connector.connector_id !== undefined;
@@ -6334,13 +6353,17 @@
                     // toggle hides); a failed read keeps what the last good read said.
                     if (entry) toggle.reported = true; else if (Array.isArray(response?.settings)) toggle.reported = false;
                 }
-                // Profile LLMs: all four dialogue slots must be present, each with the summary shape it is shown from.
+                // Profile LLMs: every chat mode the read reports (an entry keyed by its own mode key, with a mode name), each
+                // with the summary shape it is shown from; Standard must be among them.
                 const connectors = response?.connectors;
                 const summaryOk = connector => connector !== null && typeof connector === 'object' && typeof connector.source === 'string'
                     && (connector.connector_id === null || Number.isSafeInteger(connector.connector_id));
-                llmConnectors = connectors && typeof connectors === 'object' && llmSlots.every(([slot]) => summaryOk(connectors[slot]))
-                    ? Object.fromEntries(llmSlots.map(([slot]) => [slot,connectors[slot]])) : null;
-                // Diary is optional: an older read without it keeps the four slots and shows no Diary.
+                const modeEntries = connectors && typeof connectors === 'object' ? Object.entries(connectors).filter(([key,connector]) => connector?.requested_mode === key
+                    && typeof connector.mode_name === 'string' && connector.mode_name.trim() !== '') : [];
+                const modesOk = modeEntries.some(([key]) => key === 'standard') && modeEntries.every(([,connector]) => summaryOk(connector));
+                llmSlots = modesOk ? modeEntries.map(([key,connector]) => [key,key,connector.mode_name.trim(),key === 'standard' ? '\u{1F579}\u{FE0F}' : '\u{1F4AC}']) : [];
+                llmConnectors = modesOk ? Object.fromEntries(modeEntries) : null;
+                // Diary is optional: an older read without it shows no Diary.
                 llmDiary = llmConnectors && Object.hasOwn(connectors,diarySlot[0]) ? (summaryOk(connectors[diarySlot[0]]) ? connectors[diarySlot[0]] : null) : undefined;
                 const legacyId = response?.default_profile_id;
                 llmLegacyId = Number.isSafeInteger(legacyId) && legacyId > 0 ? legacyId : null;

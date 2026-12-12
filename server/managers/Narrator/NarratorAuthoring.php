@@ -131,6 +131,12 @@ final class NarratorAuthoring
         }
         $body = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
         if (is_array($body) && !array_is_list($body) && array_key_exists('action', $body)) {
+            if ($body['action'] === 'conversation') {
+                if (!is_string($body['playthrough_id'] ?? null) || preg_match(self::UUID, $body['playthrough_id']) !== 1) {
+                    throw new InvalidArgumentException('Choose a playthrough.');
+                }
+                return ['playthrough_id' => $body['playthrough_id'], 'conversation' => $body];
+            }
             return self::retireCommand($body);
         }
         $fields = ['playthrough_id', 'narrator_id', 'expected_revision', 'settings'];
@@ -295,6 +301,7 @@ final class NarratorAuthoring
             'target_id' => $target['target_id'] ?? null,
             'objects' => $objects,
             'observed' => $seen !== null,
+            'preferences' => NarratorConversation::forMenu(NarratorConversation::read($playthrough), $target),
             'selected_id' => $seen['selected_id'] ?? null,
             'connectors_global_only' => self::connectorsGlobalOnly(),
         ]];
@@ -484,6 +491,9 @@ final class NarratorAuthoring
             return $connection->transactional(static function () use ($connection, $command): array {
                 if (!NarratorAuthoredDAO::lockPlaythrough($connection, $command['playthrough_id'])) {
                     return ['status' => 404, 'body' => ['error' => 'not_found']];
+                }
+                if (isset($command['conversation'])) {
+                    return NarratorConversation::save($command['conversation']);
                 }
                 $chosen = $command['settings']['profile_id'];
                 if (is_int($chosen) && Profile::findById($chosen) === null) {

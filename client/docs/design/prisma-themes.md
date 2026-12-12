@@ -1,6 +1,6 @@
 # CHIM Prisma theme packs
 
-All twelve CHIM pages in `Data/PrismaUI/views/CHIM4` share one look: dark translucent panels in the
+All ten CHIM pages in `Data/PrismaUI/views/CHIM4` share one look: dark translucent panels in the
 kit's thin silver knotwork frame, off-white text and a white keyboard focus ring. Red (stop, danger),
 green (online) and cool blue (Soulgaze) keep their meaning. A theme pack changes this look by replacing
 one file, `theme/override.css`, and may add its own images beside it. It cannot add controls or
@@ -8,11 +8,12 @@ settings, and it changes no page logic: no HTML, script or DLL file is replaced.
 
 ## Files and load order
 
-Each of the twelve pages links, in this order:
+Each of the ten pages links, in this order:
 
 1. its own stylesheet(s), for example `chat.css`;
-2. `theme/default.css`: the tokens below on `:root`, then rules scoped by each page's root element ID;
-3. `theme/override.css`: shipped with no rules. A theme pack replaces this file.
+2. `theme/layout.css` for shared control sizing.
+3. `theme/default.css`: the tokens below on `:root`, then rules scoped by each page's root element ID;
+4. `theme/override.css`: shipped with no rules. A theme pack replaces this file.
 
 `override.css` loads last, so a token it sets on `:root` wins over `default.css`. A rule in it wins
 when its selector is at least as specific as the rule it replaces. Start every rule with a root ID,
@@ -21,12 +22,12 @@ as `default.css` does, so it never reaches another page:
 | Page | Root IDs |
 | --- | --- |
 | CHIM Chat (`chat.html`) | `#chim-chatbox` (idle viewer), `#focus-chatbox-shell` (focused window), `#narrator-panel` (private narrator popover, inside the window), `#narrator-cue` (narrator line above the viewer) |
-| CHIM menu (`master_menu.html`) | `#master-modal`, `#master-modal-help-tip` (compact help tip) |
+| CHIM menu (`master_menu.html`) | `#master-modal` |
 | Utilities (`utilities.html`) | `#utilities-modal`, `#utilities-modal-help-tip` (compact help tip) |
-| CHIM Actions (`settings_menu.html`) | `#settings-modal`, `#settings-modal-help-tip` (compact help tip) |
-| Purchase confirmation (`confirmation.html`) | `#chim-confirmation` |
+| Interact (`interact.html`) | `#chim-interact` |
+| Confirmation (`confirmation.html`) | `#chim-confirmation` |
 | Info HUD (`status_hud.html`) | `#chim-status-hud` |
-| Conversation History (`history.html`) | `#chim-history-panel` |
+| Diaries (`diaries.html`) | `#chim-diaries-panel` |
 | CHIM Settings (`config_manager.html`) | `#settings-shell` (the window, including the unsaved-changes question `#unsaved-dialog`), `#editor-backdrop` (the dimmed layer behind the NPC editor), `#editor-modal` (the NPC editor, inside the backdrop) |
 | Server browser (`browser.html`) | `#browser-container` |
 | Background Life (`background_life.html`) | `#bgl-panel` (the window; its map tokens `--bgl-map-*` and state colours `--bgl-travel`, `--bgl-stay`, `--bgl-own` are set on it) |
@@ -42,12 +43,8 @@ PrismaUI/views/CHIM4/theme/<pack>-<name>.png     (optional, any number)
 
 After installing, the game's `Data` folder (or the mod manager's virtual `Data`) contains
 `Data/PrismaUI/views/CHIM4/theme/override.css`. Nothing else in `PrismaUI/views/CHIM4` may be part of a
-pack. Name every image with a prefix of your own, such as `bronze-frame.png`, so it never replaces a
+pack. Name every image with a prefix of your own, such as `my-frame.png`, so it never replaces a
 CHIM file (`theme/default.css`, `images/*.png`) or another pack's image.
-
-`examples/prisma-theme-pack` in this repository is such a pack: a warm bronze accent with its own
-frame, divider and icon. Its `README.md` explains how to package and test it. It is not installed by
-the build or the deploy.
 
 ## Installing, choosing and removing a pack
 
@@ -74,9 +71,9 @@ default below is the shipped value, so a pack that leaves a token unset keeps th
 | Surfaces | `--chim-surface`, `--chim-surface-strong`, `--chim-surface-sunken`, `--chim-surface-popover`, `--chim-surface-raised`, `--chim-surface-raised-hover`, `--chim-backdrop-band`, `--chim-option-fill` |
 | Lines | `--chim-frame`, `--chim-frame-dim`, `--chim-frame-bright` |
 | Text | `--chim-text`, `--chim-text-strong`, `--chim-text-muted`, `--chim-text-dim`, `--chim-heading`, `--chim-speaker-player`, `--chim-speaker-npc` |
-| Footer help line | `--chim-help-idle` (resting line, `#999`), `--chim-help-active` (help or a status, `#e8e8e8`; also the text of the compact help tip), `--chim-help-error` (CHIM Actions' refused action or save, `var(--chim-text-muted)`) |
+| Footer help line | `--chim-help-idle` (resting line, `#999`), `--chim-help-active` (help or a status, `#e8e8e8`; also the text of the compact help tip), `--chim-help-error` (a refused action or save, `var(--chim-text-muted)`) |
 | Focus | `--chim-focus`, `--chim-focus-halo`, `--chim-input-focus-ring` (the Chat message box's quieter inset line) |
-| Buttons | `--chim-button-fill`, `--chim-button-fill-hover`, `--chim-primary-fill`, `--chim-primary-fill-hover`, `--chim-confirm-fill`, `--chim-confirm-fill-hover`, `--chim-confirm-text` (the one solid confirming answer: Buy, Give Gold, Submit, the chat's Send), `--chim-chat-button-fill`, `--chim-chat-button-fill-hover` (Chat's own neutral buttons) |
+| Buttons | `--chim-button-fill`, `--chim-button-fill-hover`, `--chim-primary-fill`, `--chim-primary-fill-hover`, `--chim-confirm-fill`, `--chim-confirm-fill-hover`, `--chim-confirm-text` (the one solid confirming answer: Buy, Give Gold, Submit, Allow), `--chim-chat-button-fill`, `--chim-chat-button-fill-hover` (Chat's own neutral buttons) |
 | Switches, open tabs | `--chim-toggle-on-border`, `--chim-toggle-on-fill`, `--chim-toggle-on-fill-hover` |
 | Meaning | `--chim-danger-border`, `--chim-danger-fill`, `--chim-danger-border-hover`, `--chim-danger-fill-hover`, `--chim-stop-border`, `--chim-stop-fill`, `--chim-stop-fill-hover`, `--chim-stop-border-hover`, `--chim-soulgaze-border`, `--chim-soulgaze-fill`, `--chim-soulgaze-border-hover`, `--chim-soulgaze-fill-hover`, `--chim-good-border`, `--chim-good-fill`, `--chim-good-text`, `--chim-bad-border`, `--chim-bad-fill`, `--chim-bad-text`, `--chim-progress-fill` |
 | Small washes | `--chim-wash-faint` (Info HUD squares), `--chim-wash` (Chat distance badge), `--chim-wash-ring` (Chat's chosen target), `--chim-paused-fill` (Chat's paused badge) |
@@ -118,7 +115,7 @@ fallback order exactly as a desktop browser does is not yet verified in the game
 ## Images
 
 A `url()` in `override.css` is relative to the `theme` folder, like those in `default.css`:
-`url('../images/panel-small.png')` is the shipped kit art, `url('bronze-frame.png')` is the pack's own
+`url('../images/panel-small.png')` is the shipped kit art, `url('my-frame.png')` is the pack's own
 file beside `override.css`. Use local files in the `theme` folder or the shipped `images` folder only:
 no web addresses, no `data:` URLs, no paths outside `PrismaUI/views/CHIM4`. Existing kit images do not
 need to be copied. Use PNG with a transparent outside.
@@ -131,7 +128,7 @@ need to be copied. Use PNG with a transparent outside.
   image's width and height.
 - The four corners are scaled evenly to the band width, never distorted; the edges stretch. Put
   ornaments in the corners and keep the edges plain straight lines.
-- The band is 12 px wide (14 px on the CHIM menu, Utilities and CHIM Actions, 9 px on the Info HUD)
+- The band is 12 px wide (14 px on the CHIM menu and Utilities, 9 px on the Info HUD)
   and reaches 3 to 5 px outside the panel. A slice about twice the band width (about 24 px) stays
   sharp. The panel's own edge falls about a third of the way into the band: draw the main line there.
 - The frame does not change layout or click areas. Tokens do not recolour frame art; a different
@@ -154,17 +151,68 @@ follow the pages; a hook not listed here may change in a later CHIM version.
 
 | Part | Hooks |
 | --- | --- |
-| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#settings-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-history-panel`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
-| Headers and titles | `.focus-chatbox-header`, `.focus-chatbox-context-header`, `.chatbox-side-header`, `.modal-header`, `.breadcrumb`, `.group-title`, `.confirmation-header`, `.confirmation-title`, `.overlay-header`, `.overlay-title`, `.panel-header`, `.panel-title`, `#settings-shell h1`, `h2`, `h3`, `#browser-container header` |
+| Panels (frame, fill) | `#focus-chatbox-shell .focus-chatbox-panel`, `#focus-chatbox-shell .chatbox-targets-window`, `#chim-chatbox`, `#narrator-panel`, `#narrator-cue`, `#master-modal`, `#utilities-modal`, `#chim-confirmation .confirmation-panel`, `#chim-status-hud`, `#chim-diaries-panel`, `#settings-shell`, `#editor-backdrop`, `#editor-modal`, `#browser-container`, `#browser-container #confirm section` |
+| Headers and titles | `.focus-chatbox-header`, `.focus-chatbox-context-header`, `.chatbox-side-header`, `.modal-header`, `.breadcrumb`, `.group-title`, `.confirmation-header`, `.confirmation-title`, `.panel-header`, `.panel-title`, `#settings-shell h1`, `h2`, `h3`, `#browser-container header` |
 | Buttons | Chat: `.focus-btn`, `.focus-btn-primary`, `.focus-btn-danger`, `.focus-btn-stop`, `.focus-btn-soulgaze`, `.focus-btn-close`, `.chatbox-profile-menu-toggle`, `.focus-chatbox-position-btn`. Menus: `.setting-btn`, `.setting-btn[aria-pressed="true"]`, `.layout-toggle-btn`, `.layout-reset-btn`, `.close-btn`. Others: `.confirmation-button-accept`, `.confirmation-button-cancel`, `.confirmation-button-resist`, `.confirmation-close`, `.panel-controls button`, `.button.primary`, `.button.secondary`, `.button.danger`, `.icon-button`, `#browser-container button`, `#browser-container #discard` |
 | Fields | `.focus-chatbox-input`, `.profile-menu-select`, `.narrator-form input`, `.narrator-form textarea`, `#settings-shell select`, `#editor-modal select` |
-| Footer help line | `.menu-footer`, `.hint-text`, and its states `.hint-text.is-help-idle`, `.hint-text.is-help-active`, `#settings-modal .hint-text.error` |
-| Compact help tip | `#master-modal-help-tip`, `#utilities-modal-help-tip`, `#settings-modal-help-tip` (each `.chim-help-tip`, shown beside the control under the mouse or with keyboard focus; it never takes the mouse) |
+| Footer help line | `.menu-footer`, `.hint-text`, and its states `.hint-text.is-help-idle`, `.hint-text.is-help-active` |
+| Compact help tip | `#master-modal-help-tip`, `#utilities-modal-help-tip` (each `.chim-help-tip`, shown beside the control under the mouse or with keyboard focus; it never takes the mouse) |
 | Chat text | `.story-entry`, `.story-entry.player`, `.story-entry.npc`, `.story-entry.system`, `.story-entry-speaker`, `.story-entry-time` |
-| Status | `#chim-status-hud .status-icon`, `.status-icon.active`, `.status-icon.offline`, `.badge`, `.badge.on`, `.badge.offline`, `#chim-overlay .toggle-indicator.on`, `.toggle-indicator.offline`, `#utilities-modal .tool-progress`, `.tool-progress-bar` |
+| Status | `#chim-status-hud .status-icon`, `.status-icon.active`, `.status-icon.offline`, `.badge`, `.badge.on`, `.badge.offline`, `#utilities-modal .tool-progress`, `.tool-progress-bar` |
 | Icon | `#master-modal .master-menu-icon`, `#utilities-modal .master-menu-icon` |
 
-## Appearance only
+## Layout and menu icons
+
+The loose mod folder uses the default three-column layout. The [installer](../build-and-deploy.md#build-the-pictured-installer)
+offers Classic and six optional CHIM styles named for their visual references. Classic installs the empty override. Each alternate
+combines `installer/themes/shared.css` with its own stylesheet in a single override.
+Only the selected file is installed. The pictures in `installer/previews` stay in the installer.
+When changing a style, refresh its matching picture from the master menu.
+Each pack supplies only `override.css` and optional local PNG artwork. Install one pack at a time.
+
+CHIM owns the buttons, labels, tab order, visibility, input and actions. Use the following custom
+properties on `:root`. Never add controls or scripts, replace pages, change the order of actions,
+or use generated text to imitate an action. The pages constrain lengths and switch to fewer
+columns on smaller screens. CSS values must still be valid for their property.
+
+| Property | Default | Supported values |
+| --- | --- | --- |
+| `--chim-menu-columns` | 3 | 2, 3 or 4. Use a wide panel or stacked icons for four columns. |
+| `--chim-menu-width` | 850px | 640–1120px |
+| `--chim-menu-height` | 54px | Minimum button height, 44–96px |
+| `--chim-menu-gap` | 10px | 6–18px |
+| `--chim-menu-stack` | row | row or column |
+| `--chim-menu-align` | flex-start | flex-start or center |
+| `--chim-state-margin` | auto | Use 0 for stacked buttons to center On and Off. |
+| `--chim-icon-size`, `--chim-icon-gap` | 21px, 10px | 16–32px, 4–14px |
+| `--chim-close-size` | 28px | 26–36px on shared close controls |
+| `--chim-chat-width`, `--chim-chat-height` | 700px, 560px | 600–960px, 480–850px |
+| `--chim-drawer-width`, `--chim-chat-gap` | 300px, 10px | 280–360px subject to viewport width, 8–20px |
+| `--chim-line-gap` | 3px | Padding above and below dialogue, 1–7px |
+| `--chim-editor-width`, `--chim-editor-columns` | 1180px, 6 | 920–1480px, 3–6 tabs per row |
+| `--chim-setting-gap` | 9px | MCM row padding, 5–16px |
+| `--chim-diary-width`, `--chim-author-width` | 1000px, 260px | 860–1360px, 210–320px |
+| `--chim-roster-width`, `--chim-tools-width`, `--chim-hud-width` | 1180px, 870px, 208px | 1080–1500px, 690–1100px, 190–280px |
+
+`--chim-accent` controls active choices, primary outlines and menu icons.
+`--chim-enabled` and `--chim-enabled-border` mark enabled or routine states.
+To replace a glyph, set `--chim-menu-icon` on the existing button only. Omit it for the built-in line icon.
+Use a square PNG beside your stylesheet. A missing image can leave a blank glyph. The text stays visible.
+
+```css
+:root {
+    --chim-menu-columns: 2;
+    --chim-menu-width: 720px;
+    --chim-accent: #e2b97f;
+}
+#master-modal #settings-button { --chim-menu-icon: url('my-settings.png'); }
+```
+
+Existing button IDs are `chim-chat-button`, `interact-button`, `configure-npc-button`, `object-npc-button`,
+`diaries-button`, `background-life-button`, `custom-location-button`, `utilities-button`, `browser-home-button`,
+`context-window-button`, `info-hud-button` and `settings-button`.
+
+## Appearance rules
 
 A pack may set, on the hooks above:
 
@@ -172,7 +220,7 @@ A pack may set, on the hooks above:
   `border-radius`, `border-image-*`, `box-shadow`, `text-shadow`, `outline-color`, `accent-color`;
 - faces through the font tokens, and `letter-spacing` or `text-transform` on headings only (both
   change text width, so check the narrow layout);
-- the icon through `--chim-icon-image` only.
+- the header and button images through the icon tokens above.
 
 A pack must not set `display`, `visibility`, `position`, `top`/`left`/`right`/`bottom`, `width`,
 `height`, `min-*`/`max-*`, `margin`, `padding`, `border-width`, `font-size`, `line-height`,
@@ -194,7 +242,7 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
 - Do not make disabled controls look enabled, or hide the unavailable mark. Keep the words and marks
   that go with a colour (On/Off, ONLINE/OFFLINE, the footer's error text): a pack may change colours,
   never remove what they label.
-- The Info HUD is passive: they never take the mouse. Keep them
+- The Info HUD is passive: it never takes the mouse. Keep it
   translucent enough to see the game through.
 
 ## Fallback
@@ -213,7 +261,7 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
   can hide, move or cover controls, remove the focus ring or make text unreadable. Install packs only
   from authors you trust, and test every page with the keyboard.
 - The server browser themes only its local frame, buttons and close question. The server page inside
-  the frame is remote content and keeps its own look. MCM and the server's web interface are not
+  the frame is remote content and keeps its own look. The separate SkyUI MCM and the server's web interface are not
   themed by a pack either.
 - Not yet verified in the game: `border-image-outset`, custom properties, `revert` and `inherit` as
   `var()` fallbacks, `content` on the icon, `outline-offset`, `:focus-visible`, installed fonts and the
@@ -237,7 +285,7 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
 
 1. Archive root holds only `PrismaUI/views/CHIM4/theme/override.css` and your prefixed images.
 2. Every rule starts with a root ID; tokens are set on `:root`.
-3. Only appearance properties; no `!important`, `@import`, remote or `data:` URLs.
+3. Use only documented layout tokens and appearance properties. Avoid `!important`, `@import`, remote or `data:` URLs.
 4. Frame, divider and icon are original or licensed for redistribution, transparent PNGs, with the
    sizes above; the pack still reads well with each image removed.
 5. Font lists end with a generic family; no bundled font without a redistribution licence.
@@ -245,6 +293,6 @@ move or cover controls, break the narrow layout or let the Info HUD catch the mo
 7. Text and footer help reach 4.5:1 on every page, including CHIM Settings and the NPC editor.
 8. With the keyboard alone: open every page, move through every control, press Escape. Check the
    narrow and ultrawide layouts, a long NPC name, a long footer help text and a refused save.
-9. The Info HUD stays see-through and never catch the mouse.
+9. The Info HUD stays see-through and never catches the mouse.
 10. Install with a mod manager, confirm the pack wins the `override.css` conflict, restart the game,
     then uninstall and confirm the default look returns.

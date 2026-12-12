@@ -15,6 +15,8 @@ use Chim\Drivers\Llm\Exception\DriverTimeoutException;
 use Chim\Drivers\Llm\Exception\ResponseParseException;
 use Chim\Drivers\Llm\Http\HttpRequest;
 use Chim\Drivers\Llm\Http\HttpTransportInterface;
+use Chim\Drivers\Llm\Http\ProviderRaceConnection;
+use Chim\Drivers\Llm\ProviderRace;
 use Chim\Drivers\Llm\LLMDriverInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMResponse;
@@ -90,8 +92,12 @@ class OpenAiJsonDriver implements LLMDriverInterface
         }
         Logger::log(Logger::DEBUG, 'LLMDriver', $diagnostic);
 
+        // Turbo sends a streamed reply to several providers of the same model and keeps the first that answers.
+        $raceProviders = $request->stream ? ProviderRace::providersFor($this->settings, $request->options) : [];
         try {
-            $connection = $this->transport->open($httpRequest);
+            $connection = $raceProviders === []
+                ? $this->transport->open($httpRequest)
+                : $this->openRace($httpRequest, $body, $raceProviders);
         } catch (DriverRequestException $exception) {
             // The transport's detail is outside text, so a dialogue request keeps neither it nor the exception.
             if (PrivateReplyAudit::applies($request)) {
@@ -136,9 +142,13 @@ class OpenAiJsonDriver implements LLMDriverInterface
         }
 
         try {
-            $rawData = $stream->getConnection()->read($stream->getRequest()->processWaitSeconds);
+            $connection = $stream->getConnection();
+            $rawData = $connection->read($stream->getWaitSeconds());
             if ($rawData !== '') {
                 $stream->appendBody($rawData);
+            }
+            if ($connection instanceof ProviderRaceConnection) {
+                $stream->mergeEnvelope(['turbo' => $connection->getReport()]);
             }
 
             $text = $this->readReplyText($stream, $rawData);
@@ -174,6 +184,10 @@ class OpenAiJsonDriver implements LLMDriverInterface
      */
     public function close(StreamHandle $stream): void
     {
+        $connection = $stream->getConnection();
+        if ($connection instanceof ProviderRaceConnection) {
+            $stream->mergeEnvelope(['turbo' => $connection->getReport()]);
+        }
         if ($stream->getState() === StreamState::Open) {
             $stream->cancel();
             $this->logReply($stream, null);
@@ -250,6 +264,42 @@ class OpenAiJsonDriver implements LLMDriverInterface
 
         return $stream->getResponse()
             ?? throw new DriverRequestException("The request to {$this->settings->describe()} was cancelled.");
+    }
+
+    /**
+     * Opens one leg per provider, each pinned to its provider, and races them on one connection.
+     *
+     * A leg that cannot even be started is left out; only when none starts does the
+     * last start failure stop the request.
+     *
+     * @param array<string, mixed> $body
+     * @param list<string> $providers
+     * @throws DriverRequestException When no leg can be started.
+     */
+    private function openRace(HttpRequest $template, array $body, array $providers): ProviderRaceConnection
+    {
+        $connections = [];
+        $lastFailure = null;
+        foreach ($providers as $provider) {
+            try {
+                $connections[$provider] = $this->transport->open(new HttpRequest(
+                    url: $template->url,
+                    headers: $template->getHeaders(),
+                    body: $this->encodeRequestBody(ProviderRace::pinTo($this->settings, $body, $provider)),
+                    connectTimeout: $template->connectTimeout,
+                    totalTimeout: $template->totalTimeout,
+                    maxResponseBytes: $template->maxResponseBytes,
+                    sendBeforeReturning: false,
+                ));
+            } catch (DriverRequestException $exception) {
+                $lastFailure = $exception;
+            }
+        }
+        if ($connections === []) {
+            throw $lastFailure ?? new DriverRequestException('No provider could be reached.');
+        }
+
+        return new ProviderRaceConnection($connections);
     }
 
     /**

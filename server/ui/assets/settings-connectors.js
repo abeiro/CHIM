@@ -4,10 +4,10 @@
  * setting rows that settings.js renders and wires, so drafts, the saved-value guards, Reset, the finder and Save All
  * behave as on every other row; only their help text is folded away here. This view has no presets, import or export.
  *
- * Chat shows the active chat mode, Rotate chat models, one Global row per chat mode (Standard, Fast, Powerful, Experimental), then Director
- * Mode and its own connector. Saving a chat mode's Global row makes that mode Global at once; clearing it restores the
- * existing inheritance. A clean chat row shows the model the server reports for its mode (llm_routing.conversation),
- * which on an existing installation may still be the default profile's slot; a drafted row previews its draft.
+ * Chat shows the active chat mode, Rotate chat models, then the Chat modes editor, then Director Mode and its own
+ * connector. Chat modes are user-defined records (the chat-mode edit entity, at most 8, Global only): each names its
+ * LLM connector (empty uses Standard's), icon, colour and whether Rotate may pick it. Unlike the setting rows, they save
+ * as they change and are not part of Save All; the Active chat mode choices follow them in place.
  *
  * Background shows the Small, Large and Decisions defaults, each followed by its own collapsed Overrides (Small: player
  * respeech; Large: middle-term memory, biography, dynamic biography, Background Life, quest creation, event summaries;
@@ -41,7 +41,7 @@ window.ChimSettingsConnectors = (() => {
         tts:{name:'TTS',page:'ttscfg'},
     };
     const SMALL = 'llm.background.small_connector_id', LARGE = 'llm.background.large_connector_id';
-    const STANDARD = 'dialogue.connector.standard', DIRECTOR = 'llm.director_connector_id', DECISIONS = 'llm.decisions_connector_id';
+    const DIRECTOR = 'llm.director_connector_id', DECISIONS = 'llm.decisions_connector_id';
     const RESPEECH = 'llm.player_respeech_connector_id', AUTO_CHAT = 'llm.player_auto_chat_connector_id';
     const MIDDLE = 'memory.middle_term.llm_connector_id', BIO = 'biography.generation.connector_id', BGL = 'bgl.llm_connector_id';
     const QUEST_CREATION = 'quest.creation.connector_id', QUEST_ENGINE = 'quest.engine.connector_id';
@@ -49,16 +49,11 @@ window.ChimSettingsConnectors = (() => {
     const RELATIONSHIP = 'relationship.evaluation.connector_id', STT = 'stt.connector_id', NPC_TTS = 'tts.npc_connector_id';
     const VISION = 'vision.connector_id', DYNAMIC = 'dynamic-biography', ACTION_FALLBACK = 'llm.action_fallback_connector_id';
     const CHAT_FALLBACK = 'llm.dialogue_fallback_connector_id', FIRST_TEXT = 'llm.dialogue_first_text_seconds';
-    const CHAT = [STANDARD,'dialogue.connector.fast','dialogue.connector.powerful','dialogue.connector.experimental'];
     // [type, short name, fallback steps (each read for its own value only, in order), what applies when none is set].
     // The steps follow the runtime readers (ConfigManager::resolveTaskConnector, EntityEditor's task summaries), minus the
     // legacy fallback connectors, which this view never names.
     const route = (type, short, steps, end, extra = {}) => ({type,short,steps,end,...extra});
     const ROUTES = {
-        [STANDARD]:route('llm','Standard chat',[],'Not selected'),
-        'dialogue.connector.fast':route('llm','Fast chat',[STANDARD],'Not selected'),
-        'dialogue.connector.powerful':route('llm','Powerful chat',[STANDARD],'Not selected'),
-        'dialogue.connector.experimental':route('llm','Experimental chat',[STANDARD],'Not selected'),
         [CHAT_FALLBACK]:route('llm','Chat fallback',[],'Not selected: profile fallbacks only'),
         [DIRECTOR]:route('llm','Director',[],'Not selected: Director Mode needs its own model'),
         [SMALL]:route('llm','Small default',[],'Not selected: tasks keep their current fallback'),
@@ -83,10 +78,9 @@ window.ChimSettingsConnectors = (() => {
         [VISION]:route('itt','NPC vision',[],'Not selected: vision disabled',{profile:true}),
     };
     const domId = (key) => String(key).replace(/[^a-z0-9]+/gi,'-');
-    // Decorative row icons (aria-hidden), one per route: the donor icon where Settings already has one (chat modes,
-    // Director, Decisions, memory, scene, Lore, Background Life, relationship, NPC voice), otherwise a plain emoji.
+    // Decorative row icons (aria-hidden), one per route: the donor icon where Settings already has one (Director,
+    // Decisions, memory, scene, Lore, Background Life, relationship, NPC voice), otherwise a plain emoji.
     const ICONS = {
-        [STANDARD]:'🕹️','dialogue.connector.fast':'🏃','dialogue.connector.powerful':'💪','dialogue.connector.experimental':'🧪',
         [DIRECTOR]:'🎬','director.enabled':'🎬',[SMALL]:'🪶',[LARGE]:'🏋️',[DECISIONS]:'⚖️',[ACTION_FALLBACK]:'🛟','llm.action_fallback_always':'🔁',[CHAT_FALLBACK]:'🛟',[FIRST_TEXT]:'⏳',
         [RESPEECH]:'🦜',[AUTO_CHAT]:'✒️',[MIDDLE]:'🧠',[BIO]:'📜',[DYNAMIC]:'✍️',[BGL]:'⏱️',[QUEST_CREATION]:'🗺️',
         [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',
@@ -95,6 +89,9 @@ window.ChimSettingsConnectors = (() => {
     // Picker: the modality beside the type badge; a connector option shows its driver's initial, else its modality.
     const TYPE_ICONS = {llm:'💭',stt:'🎙️',tts:'🔊',itt:'👁️'};
     const SPECIAL_ICONS = {off:'⊘',unset:'↺',missing:'!'};
+    // Chat mode icon names (core_chat_mode.icon) offered in the editor, with the emoji shown for each here.
+    const MODE_ICONS = {chat:'💬',shield:'🛡️',bolt:'⚡',star:'⭐',flask:'🧪',feather:'🪶',crown:'👑',scroll:'📜'};
+    const MODE_LIMIT = 8;
     const iconHtml = (key) => ICONS[key] ? `<span class="provider-icon cx-icon" aria-hidden="true">${ICONS[key]}</span>` : '';
     // Swaps the shared row's generic icon for the route's own (rows are plain HTML strings from settings.js).
     const withIcon = (key, html) => html && ICONS[key]
@@ -141,14 +138,14 @@ window.ChimSettingsConnectors = (() => {
         // One wrapper per modality: old #cx-panel-… links and ?connector_type=… bookmarks still find a route's group.
         const group = (type, body, kind = 'cx-group') => `<div class="${kind}" id="cx-panel-${type}" data-connector-type="${type}">${body}</div>`;
 
-        // LLM › Chat: one Global row per chat mode, then Director Mode with its own connector.
+        // LLM › Chat: the active chat mode, the Chat modes editor (filled by wire), then Director Mode with its own connector.
         // Rotate chat models follows the mode row; on a server that places it elsewhere, a note under the mode row names it.
         const rotateRow = take('dialogue.connector.rotate');
         const rotateNote = !rotateRow && has('dialogue.connector.rotate') ? `<p class="cx-note" data-cx-rotate-note>Rotate uses one configured chat model for each exchange where `
             + `<a data-settings-destination href="${escape(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#setting-global-dialogue-connector-rotate">Rotate chat models</a> is on, and Standard elsewhere.</p>` : '';
         // A reply whose chat model fails, or is silent past the deadline, tries the profile's fallback, else this one.
-        const chat = take('llm.conversation_mode') + rotateRow + rotateNote + CHAT.map(take).join('') + take(CHAT_FALLBACK) + take(FIRST_TEXT)
-            + legacyAnchor('Director-Mode') + take('director.enabled') + take(DIRECTOR);
+        const chat = take('llm.conversation_mode') + rotateRow + rotateNote + '<div class="cx-modes" data-cx-modes></div>' + take(CHAT_FALLBACK) + take(FIRST_TEXT)
+            + legacyAnchor('Director-Mode') + take(DIRECTOR);
 
         // LLM › Background: each workload default is followed by its own Overrides. Nothing here is a shared catch-all.
         const overrides = (sectionId, context, body, note = '') => more(sectionId,'Overrides',body,context,note);
@@ -188,7 +185,7 @@ window.ChimSettingsConnectors = (() => {
 
     /** Binds mirrors, current values and the typed picker after settings.js has wired every row. */
     function wire(ctx) {
-        const {container, entryOf, choices, itt, zeroOff, settingLabel, settingTab, categories, activate} = ctx;
+        const {container, entryOf, choices, itt, zeroOff, settingLabel, settingTab, categories, activate, api} = ctx;
         const root = container.querySelector('[data-cx-root]');
         if (!root) return {sync:() => {}, dispose:() => {}};
         const live = root.querySelector('[data-cx-live]');
@@ -238,26 +235,8 @@ window.ChimSettingsConnectors = (() => {
             }
             return {state:'end',text:spec.end};
         };
-        // Chat modes: the server's effective model while the row and the row it inherits from are clean (no draft).
-        const SLOT = {[STANDARD]:'llm_primary_id','dialogue.connector.fast':'llm_secondary_id','dialogue.connector.powerful':'llm_tertiary_id','dialogue.connector.experimental':'llm_quaternary_id'};
-        const SOURCE = {default_profile:'default profile',profile:'default profile',npc_defaults:'kept NPC exception',default:'built-in default',fallback:'built-in fallback'};
-        const effective = (key) => {
-            if (!SLOT[key] || [key,...ROUTES[key].steps].some(dirty)) return null;
-            const item = ctx.chatEffective?.(SLOT[key]);
-            if (!item || typeof item !== 'object') return null;
-            const from = 'dialogue.connector.' + item.effective_mode;
-            const note = [ROUTES[from] && from !== key ? 'via ' + labelOf(from) : '',SOURCE[item.source] || ''].filter(Boolean).join(', ');
-            if (item.invalid) return {text:'Invalid',note:note || 'choose again',tone:'bad'};
-            const id = Number(item.connector_id);
-            if (!Number.isSafeInteger(id) || id <= 0) return {text:'Not set',tone:'muted'};
-            const listed = record(key,id);
-            if (item.missing || (!listed && known.llm)) return {text:'Missing connector',note,tone:'bad'};
-            return {text:listed ? connectorName(listed,'llm') : connectorName(item,'llm'),note,tone:note ? 'muted' : ''};
-        };
         // The current value in a few words: {text, note, tone}. `note` says where an inherited value comes from.
         const brief = (key) => {
-            const shown = effective(key);
-            if (shown) return shown;
             const res = resolve(key);
             const bad = res.id !== undefined && missing(res.supplier,res.id);
             if (res.state === 'set') return {text:nameOf(key,res.id),tone:bad ? 'bad' : ''};
@@ -383,15 +362,8 @@ window.ChimSettingsConnectors = (() => {
             return entry?.override?.present ? Number(entry.override.value) : null;
         };
         // What an empty choice means for a route now.
-        // Chat modes: an upgraded database (not marked Global-only) keeps its previous dialogue routing while a mode is
-        // unset; a fresh one sends the other modes to Standard.
         const unsetMeaning = (target) => {
             const spec = ROUTES[target];
-            if (CHAT.includes(target) && !ctx.globalOnly) return 'Use the previous route';
-            if (CHAT.includes(target) && target !== STANDARD) {
-                const standard = own(STANDARD);
-                return standard.state === 'set' ? 'Use Standard: ' + nameOf(STANDARD,standard.id) : 'Use Standard';
-            }
             for (const step of spec.steps) {
                 const next = own(step);
                 if (next.state === 'absent') continue;
@@ -518,7 +490,7 @@ window.ChimSettingsConnectors = (() => {
             dialog.querySelector('[data-cx-badge]').textContent = type.name;
             dialog.querySelector('[data-cx-badge-icon]').textContent = TYPE_ICONS[spec.type] || '';
             dialog.querySelector('#cx-picker-title').textContent = settingLabel(target);
-            dialog.querySelector('#cx-picker-scope').textContent = (CHAT.includes(target) ? 'Global. Applies to all NPCs.' : spec.profile ? 'Global. Named profiles keep their own.' : 'Global.')
+            dialog.querySelector('#cx-picker-scope').textContent = (spec.profile ? 'Global. Named profiles keep their own.' : 'Global.')
                 + (button.closest('.cx-mirror') ? ` Staged in ${categories[settingTab(entryOf(target))] || 'its own category'}.` : '')
                 + ' Draft until Save All.';
             search.value = '';
@@ -526,6 +498,194 @@ window.ChimSettingsConnectors = (() => {
             dialog.showModal();
             search.focus();
         });
+
+        // Chat modes editor: one compact row per chat-mode record, in position order. Each change is written at once through
+        // the edit API (records, not settings: no draft and no Save All); a failed write shows the server's error and
+        // reads the list again. The Active chat mode select follows every add, rename, move and delete in place.
+        const modesBox = root.querySelector('[data-cx-modes]');
+        const chatList = Array.isArray(ctx.chatChoices) ? ctx.chatChoices : null;
+        const byOrder = (items) => [...items].sort((a,b) => (Number(a.position) - Number(b.position)) || (Number(a.id) - Number(b.id)));
+        let modes = Array.isArray(ctx.chatModes) ? byOrder(ctx.chatModes) : null;
+        let modeWrites = 0, modeMessage = '', modeProblem = false, adding = false;
+        const modeColor = (value) => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : '';
+        // The connector a mode names, as an option label; a chosen ID the chat list lacks stays visible and selected.
+        const modeConnectorOptions = (mode) => {
+            const id = Number.isSafeInteger(Number(mode.connector_id)) && mode.connector_id !== null ? Number(mode.connector_id) : null;
+            const empty = mode.is_standard ? 'Not selected' : 'Use Standard';
+            let html = `<option value=""${id === null ? ' selected' : ''}>${escape(empty)}</option>`;
+            if (id !== null && !(chatList || []).some((item) => Number(item.id) === id)) {
+                const other = lists.llm.find((item) => Number(item.id) === id);
+                let text = 'Missing connector';
+                if (other) text = connectorName(other,'llm') + ' (not a chat connector)';
+                else if (!chatList) text = 'Saved connector';
+                html += `<option value="${id}" selected>${escape(text)}</option>`;
+            }
+            return html + (chatList || []).map((item) => `<option value="${Number(item.id)}"${Number(item.id) === id ? ' selected' : ''}>${escape(connectorName(item,'llm'))}</option>`).join('');
+        };
+        const modeRow = (mode, index) => {
+            const id = Number(mode.id), name = String(mode.name ?? ''), color = modeColor(mode.color);
+            const icon = Object.hasOwn(MODE_ICONS,mode.icon) ? mode.icon : '';
+            const iconOptions = (icon ? '' : `<option value="${escape(mode.icon)}" selected>${escape(mode.icon)}</option>`)
+                + Object.entries(MODE_ICONS).map(([key,glyph]) => `<option value="${key}"${key === mode.icon ? ' selected' : ''}>${glyph} ${key}</option>`).join('');
+            const label = escape(name || 'chat mode');
+            return `<li class="cx-row cx-mode" data-mode-id="${id}"><span class="provider-title cx-title">`
+                + `<span class="provider-icon cx-icon"${color ? ` data-mode-color style="--mode-color:${color}"` : ''} aria-hidden="true">${MODE_ICONS[icon] || MODE_ICONS.chat}</span>`
+                + `<input type="text" class="cx-mode-name" data-mode-field="name" maxlength="40" required value="${escape(name)}" aria-label="Name of ${label}"></span>`
+                + `<div class="setting-control"><select class="cx-mode-connector" data-mode-field="connector_id" aria-label="LLM connector for ${label}">${modeConnectorOptions(mode)}</select>`
+                + `<select data-mode-field="icon" aria-label="Icon for ${label}">${iconOptions}</select>`
+                + `<input type="color" class="cx-mode-color" data-mode-field="color" value="${color || '#808080'}" aria-label="Colour for ${label}"${color ? '' : ' data-mode-unset'}>`
+                + (color ? `<button type="button" class="setting-action" data-mode-clear-color aria-label="Clear the colour of ${label}">No colour</button>` : '')
+                + `<label class="cx-mode-rotate"><input type="checkbox" data-mode-field="in_rotation"${mode.in_rotation ? ' checked' : ''}> Rotate</label>`
+                + `<span class="setting-actions"><button type="button" class="setting-action" data-mode-move="-1" aria-label="Move ${label} up"${index === 0 ? ' disabled' : ''}>↑</button>`
+                + `<button type="button" class="setting-action" data-mode-move="1" aria-label="Move ${label} down"${index === modes.length - 1 ? ' disabled' : ''}>↓</button>`
+                + (mode.is_standard ? '' : `<button type="button" class="setting-action" data-mode-delete aria-label="Delete ${label}">Delete</button>`)
+                + '</span></div></li>';
+        };
+        // Rebuilds the editor from `modes`, keeping focus on the same control of the same mode.
+        const renderModes = () => {
+            if (!modesBox) return;
+            const focused = document.activeElement && modesBox.contains(document.activeElement) ? document.activeElement : null;
+            const focusId = focused?.closest('[data-mode-id]')?.dataset.modeId;
+            const focusField = focused?.dataset.modeField || (focused?.dataset.modeMove ? 'move' + focused.dataset.modeMove : '') || (focused?.hasAttribute('data-mode-add') ? 'add' : '');
+            const full = modes !== null && modes.length >= MODE_LIMIT;
+            let body;
+            if (modes === null) body = '<p class="cx-note cx-mode-error" role="alert">Chat modes could not be read. Reload Settings to edit them.</p>';
+            else {
+                body = `<ul class="cx-mode-list" aria-labelledby="cx-modes-title">${modes.map(modeRow).join('')}</ul>`
+                    + `<div class="cx-mode-add">${adding ? `<input type="text" class="cx-mode-name" data-mode-new maxlength="40" placeholder="Mode name" aria-label="New chat mode name">`
+                        + '<button type="button" class="setting-action" data-mode-create>Add</button><button type="button" class="setting-action" data-mode-cancel>Cancel</button>'
+                        : `<button type="button" class="setting-action" data-mode-add${full ? ' disabled' : ''}>Add mode</button>`}<span class="cx-note">Up to ${MODE_LIMIT} chat modes.</span></div>`;
+            }
+            modesBox.innerHTML = '<div class="cx-modes-head"><h3 class="provider-subsection-title" id="cx-modes-title">Chat modes</h3>'
+                + '<span class="cx-note">Chat modes save as you change them.</span></div>' + body
+                + `<p class="cx-note${modeProblem ? ' cx-mode-error' : ''}" data-mode-status role="status">${escape(modeMessage)}</p>`;
+            for (const control of modesBox.querySelectorAll('input, select, button')) control.disabled ||= modeWrites > 0;
+            if (adding && modeWrites === 0) modesBox.querySelector('[data-mode-new]')?.focus();
+            else if (focusId || focusField === 'add') {
+                const scope = focusId ? modesBox.querySelector(`[data-mode-id="${CSS.escape(focusId)}"]`) : modesBox;
+                const selector = {add:'[data-mode-add]','move-1':'[data-mode-move="-1"]',move1:'[data-mode-move="1"]'}[focusField] || `[data-mode-field="${CSS.escape(focusField)}"]`;
+                scope?.querySelector(selector)?.focus();
+            }
+        };
+        // The Active chat mode choices follow the modes, Rotate last; drafts and the saved value are kept.
+        const syncModeChoices = () => {
+            if (!modes) return;
+            const entry = entryOf('llm.conversation_mode');
+            const keys = [...modes.map((mode) => String(mode.mode_key)),'rotate'], names = [...modes.map((mode) => String(mode.name)),'Rotate'];
+            if (entry?.json_schema) { entry.json_schema.enum = keys; entry.json_schema.enumNames = names; }
+            const control = formOf('llm.conversation_mode')?.elements.value;
+            if (control?.tagName !== 'SELECT') return;
+            const current = control.value;
+            control.replaceChildren(...keys.map((key, index) => new Option(names[index],key)));
+            // A drafted mode that was just deleted stays chosen until changed; the server reads a missing mode as Standard.
+            if (current && !keys.includes(current)) control.add(new Option('Deleted mode (uses Standard)',current));
+            control.value = current;
+        };
+        const setModeStatus = (text, problem = false) => { modeMessage = text; modeProblem = problem; };
+        // Reads the list again after a failed write, so the rows show what is stored.
+        const reloadModes = async () => {
+            try {
+                const list = await api('/chat-mode?' + new URLSearchParams({limit:'50'}));
+                if (Array.isArray(list?.items)) modes = byOrder(list.items);
+            } catch { /* keep the last list; the error is already shown */ }
+        };
+        // Runs one or more writes with the editor locked, then repaints it and the Active chat mode choices.
+        const write = async (work, done) => {
+            if (modeWrites || !modesBox?.isConnected) return;
+            modeWrites++;
+            setModeStatus('Saving…');
+            renderModes();
+            try {
+                await work();
+                setModeStatus(done);
+            } catch (error) {
+                setModeStatus(error?.message || 'The chat mode could not be saved.',true);
+                await reloadModes();
+            } finally {
+                modeWrites--;
+                if (modesBox.isConnected) { renderModes(); syncModeChoices(); }
+            }
+        };
+        const modeOf = (element) => modes?.find((mode) => String(mode.id) === element.closest('[data-mode-id]')?.dataset.modeId) || null;
+        const replaceMode = (item) => { if (item && typeof item === 'object') modes = byOrder(modes.map((mode) => (Number(mode.id) === Number(item.id) ? item : mode))); };
+        const patchMode = (mode, values, done) => write(async () => {
+            const result = await api('/chat-mode/' + encodeURIComponent(mode.id),values,'PATCH');
+            replaceMode(result?.item);
+        },done);
+        // A new mode's key: its name in lower case, other characters as underscores, starting with a letter, unique, never rotate.
+        const modeKeyFor = (name) => {
+            let base = name.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+            if (!/^[a-z]/.test(base)) base = base ? 'm_' + base : 'mode';
+            base = base.slice(0,32).replace(/_+$/,'');
+            const taken = new Set([...modes.map((mode) => String(mode.mode_key)),'rotate']);
+            let key = base;
+            for (let n = 2; taken.has(key); n++) key = base.slice(0,32 - String(n).length - 1).replace(/_+$/,'') + '_' + n;
+            return key;
+        };
+        const createMode = () => {
+            const input = modesBox.querySelector('[data-mode-new]');
+            const name = String(input?.value ?? '').trim();
+            if (!name) { setModeStatus('Enter a name for the new chat mode.',true); renderModes(); return; }
+            const position = Math.max(-1,...modes.map((mode) => Number(mode.position) || 0)) + 1;
+            adding = false;
+            write(async () => {
+                const result = await api('/chat-mode',{mode_key:modeKeyFor(name),name,position,icon:'chat'},'POST');
+                if (result?.item) modes = byOrder([...modes,result.item]);
+            },`Added ${name}.`);
+        };
+        if (modesBox) {
+            modesBox.addEventListener('change',(event) => {
+                const field = event.target.dataset?.modeField, mode = field ? modeOf(event.target) : null;
+                if (!mode) return;
+                let value;
+                if (field === 'name') {
+                    value = event.target.value.trim();
+                    if (!value || value.length > 40) { setModeStatus('A chat mode name is 1 to 40 characters.',true); renderModes(); return; }
+                    if (value === mode.name) return;
+                } else if (field === 'connector_id') value = event.target.value === '' ? null : Number(event.target.value);
+                else if (field === 'in_rotation') value = event.target.checked;
+                else value = event.target.value;
+                patchMode(mode,{[field]:value},`Saved ${field === 'name' ? value : mode.name}.`);
+            });
+            modesBox.addEventListener('keydown',(event) => {
+                if (event.key === 'Enter' && event.target.matches('[data-mode-new]')) { event.preventDefault(); createMode(); }
+                else if (event.key === 'Escape' && event.target.matches('[data-mode-new]')) { event.preventDefault(); adding = false; renderModes(); modesBox.querySelector('[data-mode-add]')?.focus(); }
+                else if (event.key === 'Enter' && event.target.matches('[data-mode-field="name"]')) { event.preventDefault(); event.target.blur(); }
+            });
+            modesBox.addEventListener('click',(event) => {
+                const button = event.target.closest('button');
+                if (!button || button.disabled) return;
+                const mode = modeOf(button);
+                if (button.hasAttribute('data-mode-add')) { adding = true; setModeStatus(''); renderModes(); return; }
+                if (button.hasAttribute('data-mode-cancel')) { adding = false; renderModes(); modesBox.querySelector('[data-mode-add]')?.focus(); return; }
+                if (button.hasAttribute('data-mode-create')) { createMode(); return; }
+                if (!mode) return;
+                if (button.hasAttribute('data-mode-clear-color')) { patchMode(mode,{color:''},`Cleared the colour of ${mode.name}.`); return; }
+                if (button.hasAttribute('data-mode-delete')) {
+                    if (!window.confirm(`Delete the chat mode “${mode.name}”? If it is the active chat mode, Standard is used.`)) return;
+                    write(async () => {
+                        await api('/chat-mode/' + encodeURIComponent(mode.id),{},'DELETE');
+                        modes = modes.filter((item) => Number(item.id) !== Number(mode.id));
+                    },`Deleted ${mode.name}.`);
+                    return;
+                }
+                if (button.dataset.modeMove) {
+                    // Moves the mode one place, then writes position = list index for every mode whose position differs.
+                    const order = [...modes], from = order.indexOf(mode), to = from + Number(button.dataset.modeMove);
+                    if (to < 0 || to >= order.length) return;
+                    order.splice(to,0,order.splice(from,1)[0]);
+                    write(async () => {
+                        for (const [index, item] of order.entries()) {
+                            if (Number(item.position) === index) continue;
+                            const result = await api('/chat-mode/' + encodeURIComponent(item.id),{position:index},'PATCH');
+                            replaceMode(result?.item);
+                        }
+                    },`Moved ${mode.name}.`);
+                }
+            });
+            renderModes();
+            syncModeChoices();
+        }
 
         sync();
         return {sync,dispose:() => { observer.disconnect(); clearTimeout(scheduled); clearTimeout(sayTimer); dialog.remove(); }};

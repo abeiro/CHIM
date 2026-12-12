@@ -376,13 +376,13 @@ final class ConfigManagerTest extends TestCase
         $manager->set(ConfigManager::PLAYER_TTS, 'true');
     }
 
-    public function testMiniMeIsOffUntilEnabledWithAUrl(): void
+    public function testMiniMeIsOnByDefaultAndOffWithoutAUrl(): void
     {
         $manager = new ConfigManager();
 
-        self::assertNull(ConfigManager::getMiniMeUrl());
-        $manager->set(ConfigManager::MINIME_ENABLED, true);
-        self::assertNull(ConfigManager::getMiniMeUrl(), 'Enabled without a URL is still off.');
+        self::assertSame('http://127.0.0.1:8092', ConfigManager::getMiniMeUrl(), 'MiniMe v2 is on by default at its local port.');
+        $manager->set(ConfigManager::MINIME_URL, '');
+        self::assertNull(ConfigManager::getMiniMeUrl(), 'Enabled without a URL is off.');
         self::assertSame('http://127.0.0.1:8000', $manager->set(ConfigManager::MINIME_URL, ' http://127.0.0.1:8000/ '));
         self::assertSame('http://127.0.0.1:8000', ConfigManager::getMiniMeUrl());
         $manager->set(ConfigManager::MINIME_ENABLED, false);
@@ -535,7 +535,9 @@ final class ConfigManagerTest extends TestCase
         ]));
         self::assertContains(ConfigManager::MINIME_ENABLED, $definitions);
         self::assertContains(ConfigManager::MINIME_URL, $definitions);
-        self::assertFalse($manager->get(ConfigManager::MINIME_ENABLED));
+        // MiniMe v2 is on by default at its local port.
+        self::assertTrue($manager->get(ConfigManager::MINIME_ENABLED));
+        self::assertSame('http://127.0.0.1:8092', $manager->get(ConfigManager::MINIME_URL));
     }
 
     public function testUnknownKeyIsRejected(): void
@@ -653,7 +655,7 @@ final class ConfigManagerTest extends TestCase
         self::assertSame(ReplyChunker::LATER_LINE_MIN_CHARACTERS, $limits->laterLineMin);
         self::assertSame(ReplyChunker::MAX_SENTENCE_CHARACTERS, $limits->max);
         self::assertSame(ReplyChunker::MIN_CUT_CHARACTERS, $limits->minCut);
-        self::assertSame([30, 120, 200, 30], [
+        self::assertSame([15, 120, 200, 30], [
             ReplyChunker::FIRST_LINE_MIN_CHARACTERS,
             ReplyChunker::LATER_LINE_MIN_CHARACTERS,
             ReplyChunker::MAX_SENTENCE_CHARACTERS,
@@ -730,7 +732,7 @@ final class ConfigManagerTest extends TestCase
             'other scripts' => ['語Jarl 語 Jarl «Jarl»', '語Jarl 語 Yarl «Yarl»'],
             'longest first' => ['Mehrunes Dagon, then Dagon.', 'Mehroons Daygon, then Dagon.'],
             'spaces and apostrophes' => ["Fus  Ro\u{00A0}Dah! The Thu\u{2019}um.", 'Foos Roh Dah! The Thoom.'],
-            'punctuation between words' => ['Molag, Bal and Dwemer-made', 'Molag, Bal and Dwehmer-made'],
+            'punctuation between words' => ['Molag, Bal and Dwemer-made', 'Molag, Bal and Dwemmer-made'],
             'invalid UTF-8' => ["Jarl \xFF", "Jarl \xFF"],
         ];
     }
@@ -748,6 +750,7 @@ final class ConfigManagerTest extends TestCase
             ['source' => 'gold', 'spoken' => '$1 \\1 ${0}'],
             ['source' => '42', 'spoken' => 'forty-two'],
             ['source' => '42 Septims', 'spoken' => 'forty-two Septims'],
+            ['source' => 'Dagon', 'spoken' => 'Daygon'],
         ], true);
 
         self::assertSame(
@@ -755,6 +758,7 @@ final class ConfigManagerTest extends TestCase
             $dictionary->apply('Jarl Dwemer Khajiit Ulfric gold 42 42 Septims')
         );
         self::assertSame('Jarl', PronunciationDictionary::fromRules([], false)->apply('Jarl'));
+        self::assertSame('Mehrunes Daygon', $dictionary->apply('Mehrunes Dagon'));
         // Replacements that would grow a line past the limit leave it as written.
         $long = str_repeat('gold ', 10000);
         self::assertSame($long, $dictionary->apply($long));

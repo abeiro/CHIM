@@ -349,6 +349,7 @@ final class QuestProgression
                 cancelWhen: static fn (): bool => hrtime(true) >= $deadline,
                 meta: ['request_id' => $evidence->requestId],
                 maxOptions: self::MAX_OPTIONS,
+                noneDescription: 'No listed quest step is completed by this line: it only promises, asks, refuses, mentions or partly progresses it.',
             ), $connectorId);
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('QuestProgression', 'Asking which quest step was reached', $exception);

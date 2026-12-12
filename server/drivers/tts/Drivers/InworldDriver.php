@@ -232,12 +232,17 @@ final class InworldDriver extends AbstractHttpTtsDriver
             }
 
             $decoded = json_decode($reply['body'], true);
-            if (!is_array($decoded)) {
+            // A partial lookup cannot prove a voice is missing. Sync may otherwise buy a duplicate clone.
+            if (!is_array($decoded['voices'] ?? null) || !array_is_list($decoded['voices'])
+                || !is_string($decoded['nextPageToken'] ?? '')) {
                 throw new TTSRequestException("{$this->settings->describe()} returned an unreadable voice list.");
             }
 
-            foreach (is_array($decoded['voices'] ?? null) ? $decoded['voices'] : [] as $row) {
-                if (is_array($row) && $this->belongsToWorkspace($row, $workspace)) {
+            foreach ($decoded['voices'] as $row) {
+                if (!is_string($row['voiceId'] ?? null) || trim($row['voiceId']) === '') {
+                    throw new TTSRequestException("{$this->settings->describe()} returned a voice without an ID.");
+                }
+                if ($this->belongsToWorkspace($row, $workspace)) {
                     $voices[] = [
                         'id' => (string) ($row['voiceId'] ?? ''),
                         'name' => (string) ($row['displayName'] ?? $row['voiceId'] ?? ''),
@@ -254,9 +259,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
             }
         }
 
-        $this->log(Logger::INFO, 'Voice list cut after the page limit', ['pages' => self::MAX_VOICE_PAGES]);
-
-        return $voices;
+        throw new TTSRequestException("{$this->settings->describe()} returned more voice pages than can be checked.");
     }
 
     /**

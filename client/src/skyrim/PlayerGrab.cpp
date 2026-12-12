@@ -45,6 +45,34 @@ namespace chim {
         }
     }
 
+    namespace {
+        // Deepest node level searched for a physics body. Item models keep theirs on the root or one or two levels below.
+        constexpr int MAX_BODY_DEPTH = 4;
+
+        // The first rigid body found on argNode or its children, depth first, or nullptr. Many models, bows among
+        // them, carry their collision on a child node rather than on the root. Game thread.
+        RE::bhkRigidBody* findRigidBody(RE::NiAVObject* argNode, int argDepth) {
+            if (!argNode || argDepth > MAX_BODY_DEPTH) {
+                return nullptr;
+            }
+            if (auto* collision = argNode->GetCollisionObject()) {
+                if (auto* body = skyrim_cast<RE::bhkRigidBody*>(collision->body.get())) {
+                    return body;
+                }
+            }
+            auto* node = argNode->AsNode();
+            if (!node) {
+                return nullptr;
+            }
+            for (auto& child : node->GetChildren()) {
+                if (auto* body = findRigidBody(child.get(), argDepth + 1)) {
+                    return body;
+                }
+            }
+            return nullptr;
+        }
+    }
+
     void PlayerGrab::connect() {
         // Only VR has hands. HIGGS registers its listener while plugins load, so it can answer after PostLoad.
         if (!REL::Module::IsVR() || higgs.load()) {
@@ -144,12 +172,10 @@ namespace chim {
         }
         pick->grabPickRef = argRef.GetHandle();
         pick->collisionPoint = argRef.GetPosition();
-        // The spring may attach to the picked body rather than the reference, so the object's own body is offered
-        // too when its root carries one. Without it only the reference is set, and the result check below decides.
-        if (auto* collision = root->GetCollisionObject()) {
-            if (auto* body = skyrim_cast<RE::bhkRigidBody*>(collision->body.get())) {
-                pick->targetCollider = body;
-            }
+        // The spring attaches to the picked body, so the object's own body is offered too, from the root or a child
+        // node. Without one only the reference is set, and the result check below decides.
+        if (auto* body = findRigidBody(root, 0)) {
+            pick->targetCollider = body;
         }
         player->StartGrabObject();
         return grabKeyRef().get() == &argRef;

@@ -255,7 +255,7 @@ stays in the table and is ignored. Every direct player line from a game that
 sends `dialogue_actions: 1` lets the reply name its intent in free text, and a
 short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
-game, and a Cheat Mode console line, keep the single-call path.
+game keeps the single-call path.
 
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
@@ -635,11 +635,13 @@ is `memory.summary.llm_connector_id`. Settings and preset imports skip these
 keys. Existing rows and preset snapshots stay stored. New preset writes
 that name these keys are refused.
 
-The worker still uses a saved positive summary connector ID, including
-older IDs stored as digit strings. Connector status is visible in Background
-work. An unset or zero ID leaves summaries idle, even when a default
-background model is set. The `memory.summary.enabled` switch pauses
-generation while keeping the saved assignment.
+A saved `memory.summary.llm_connector_id` row still decides, including
+older IDs stored as digit strings: a positive ID is used, and zero keeps
+summaries off. Without that row the large background model
+(`llm.background.large_connector_id`) writes the summaries, as it writes the
+middle-term summaries (`ConfigManager::memorySummaryConnectorId()`).
+Connector status is visible in Background work. The `memory.summary.enabled`
+switch pauses generation while keeping the saved assignment.
 To delete its connector, pause Memory summaries first. Deleting the connector
 then also clears the saved assignment.
 
@@ -649,8 +651,8 @@ These settings drive `MemoryManager` (see `managers/MemoryManager/README.md`).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `minime.enabled` | boolean | `false` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
-| `minime.url` | URL | `''` | Base address of MiniMe, such as `http://127.0.0.1:8000`; http or https, trailing `/` removed. |
+| `minime.enabled` | boolean | `true` | Uses MiniMe. On, player lines and memories use the installed 384-number embedding (`minime-384`). Off, or with an empty URL, MiniMe is not called, memory search is full-text only, and actions are always offered. |
+| `minime.url` | URL | `http://127.0.0.1:8092` | Base address of MiniMe v2; http or https, trailing `/` removed. On by default because memory recall is best with its vectors (`tests/memory-eval.php`); without a MiniMe at the address each call fails at once and the line uses full-text search. |
 | `minime.action_trigger` | boolean | `true` | With MiniMe on, a `NO_TRIGGER` answer from `/action-trigger` leaves the line without actions. Off, the action answer is dropped and actions are always offered; MiniMe still drives memories and embeddings. |
 | `memory.recall.enabled` | boolean | `true` | Recalls long-term memories into the prompt and keeps the one recalled after a reply. Off adds no recalled memories. |
 | `memory.recall.limit` | integer 1 to 20 | `3` | Most memories the search for the player's line adds to a prompt. |
@@ -668,8 +670,8 @@ the actions section empty, and no answer still offers actions. The dialogue
 route still authorizes which actions a line may offer. MiniMe is not called
 while it is off.
 
-The hybrid cutoffs (0.55 before the reply, 0.65 after it), the explicit-recall
-floor (0.25), the full-text cutoff (0.55), the bonus weights (recency 0.10,
+The hybrid cutoffs (0.45 before the reply, 0.65 after it, both raised with a
+memory's age), the full-text cutoff (0.55), the bonus weights (recency 0.10,
 people 0.10, place 0.05 with half credit for the same hold, mood 0.05,
 importance 0.10) and the 30-game-day recency half-life are fixed in
 `MemoryManager`. Recalled memories always say when they happened. History
@@ -688,9 +690,8 @@ settings API does not list or accept them. `memory.recall.enabled` and
 already stored under those names, and the old `MEMORY_EMBEDDING_DIMENSIONS`
 alias, stay in the database and are not read. There is no separate embedding
 switch: MiniMe on uses the installed 384-number model, and MiniMe off makes
-no MiniMe call. The `embedding_768` column is not searched or rewritten.
-Using it needs a real 768-number model with a stable name and storage kept
-apart from `minime-384`.
+no MiniMe call. A 768-number model would need its own column, with a stable
+name, kept apart from `minime-384`.
 
 ### Typed choices
 

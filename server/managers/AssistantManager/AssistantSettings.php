@@ -20,7 +20,7 @@ use Throwable;
 
 final class AssistantSettings
 {
-    public const DEFAULT_NAME = 'Distro Assistant';
+    public const DEFAULT_NAME = 'Assistant';
     private const PUBLIC_FILE = __DIR__ . '/../../cache/assistant-public.json';
     private const KEYS = [
         'enabled' => ConfigManager::ASSISTANT_ENABLED,
@@ -29,12 +29,13 @@ final class AssistantSettings
         'connector_id' => ConfigManager::ASSISTANT_CONNECTOR_ID,
         'tts_connector_id' => ConfigManager::ASSISTANT_TTS_CONNECTOR_ID,
         'voice' => ConfigManager::ASSISTANT_VOICE,
+        'brain' => ConfigManager::ASSISTANT_BRAIN,
     ];
 
     /**
      * Returns every assistant setting with its effective value.
      *
-     * @return array{enabled: bool, in_game: bool, name: string, connector_id: ?int, tts_connector_id: ?int, voice: string}
+     * @return array{enabled: bool, in_game: bool, name: string, connector_id: ?int, tts_connector_id: ?int, voice: string, brain: string}
      */
     public static function all(): array
     {
@@ -49,6 +50,7 @@ final class AssistantSettings
             'connector_id' => is_int($values[ConfigManager::ASSISTANT_CONNECTOR_ID] ?? null) ? $values[ConfigManager::ASSISTANT_CONNECTOR_ID] : null,
             'tts_connector_id' => is_int($values[ConfigManager::ASSISTANT_TTS_CONNECTOR_ID] ?? null) ? $values[ConfigManager::ASSISTANT_TTS_CONNECTOR_ID] : null,
             'voice' => is_string($values[ConfigManager::ASSISTANT_VOICE] ?? null) ? $values[ConfigManager::ASSISTANT_VOICE] : '',
+            'brain' => ($values[ConfigManager::ASSISTANT_BRAIN] ?? 'distro') === 'local' ? 'local' : 'distro',
         ];
     }
 

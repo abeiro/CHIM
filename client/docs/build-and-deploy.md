@@ -91,3 +91,16 @@ The check never reorders the folders, because that would also change where every
 ## What a build does not prove
 
 A successful build and deploy show that the code compiles and the files land in the right places. They do not show that the plugin loads or works in Skyrim; that needs an in-game check.
+
+
+## Build the pictured installer
+
+Configure with the game master file, script compiler and full script imports described above.
+Run `cmake --build <build-dir> --config Release --target installer` to write
+`<build-dir>/installer/Release/CHIM.zip`. The installer target requires the generated plugin
+and compiled scripts. It stages a clean mod folder under the build directory and ignores the
+configured deploy destination.
+
+Open the archive in your mod manager and choose one appearance. Classic is recommended.
+To switch, back up your edited `chim.ini`, reinstall and select a different picture.
+A separate mod that overrides `PrismaUI/views/CHIM4/theme/override.css` can take precedence.

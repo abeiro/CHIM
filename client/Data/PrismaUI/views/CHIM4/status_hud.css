@@ -43,7 +43,7 @@ body {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    width: min(232px, calc(100vw - 20px));
+    width: min(clamp(190px, var(--chim-hud-width, 208px), 280px), calc(100vw - 20px));
     animation: fadeIn 0.3s ease;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
 }
@@ -259,3 +259,9 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+#chim-status-hud .hud-header { position: absolute; top: 7px; right: 9px; }
+#chim-status-hud .target-row { padding-right: 30px; min-height: 26px; }
+#chim-status-hud .target-name { font-size: 1.12em; }
+#chim-status-hud .facts { gap: 5px; }
+#chim-status-hud .fact-wide { flex-direction: row; gap: 8px; align-items: baseline; }

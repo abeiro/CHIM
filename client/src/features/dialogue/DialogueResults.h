@@ -20,6 +20,8 @@
 #include <vector>
 
 namespace chim {
+    struct ObjectNpcPresence;
+
     // Turns dialogue.result messages into spoken lines. Only the guarded input poll
     // and initial request capture read Rechat actors.
     class DialogueResults {
@@ -46,9 +48,16 @@ namespace chim {
         // joining, while the audience and its hearers stay everyone who can hear.
         // argNarrationV2Generation is set only when both narration capabilities returned that same
         // generation. Follow-ups send both flags only while both still return it, and neither without it.
+        // argObjectResponder, with argResponder nullptr, is the object NPC the line was sent to. Object NPCs
+        // listed in actors.present join the audience as well; they speak and hear but take no action.
         static void beginRechat(nlohmann::json& argRequest, const LoadSession& argSession, RE::Actor* argResponder,
             const std::map<std::string, std::uint64_t>& argGroup = {},
-            std::optional<std::uint64_t> argNarrationV2Generation = std::nullopt);
+            std::optional<std::uint64_t> argNarrationV2Generation = std::nullopt,
+            const ObjectNpcPresence* argObjectResponder = nullptr);
+
+        // Any thread, plain IDs only: argReference was unloaded or detached, or a reference of argBase changed
+        // container. An exchange whose audience holds that object NPC stops its line and ends, on the server too.
+        static void onObjectChanged(RE::FormID argReference, RE::FormID argBase);
 
         // The active load's selected ordinary narrator token, when that narrator and token are usable.
         // Empty for object-only state, a private narrator, or a token this plugin would not accept.

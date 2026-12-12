@@ -97,8 +97,13 @@ namespace chim {
             active = true;
             pending = Pending{dropped, LoadEpoch::current(), name, 0, 0};
         }
+        // The Tab menu stays open, hidden and pausing the game, under an inventory opened from it, so it is closed
+        // too; otherwise the cursor stays on screen and the grab waits until the player presses Tab.
         if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
             queue->AddMessage(RE::InventoryMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+            if (ui->IsMenuOpen(RE::TweenMenu::MENU_NAME)) {
+                queue->AddMessage(RE::TweenMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+            }
         }
         spdlog::info("inventory_grab_dropped item={:08X} ref={:08X} worn_lists={}", object->GetFormID(), dropped.get()->GetFormID(), special);
     }

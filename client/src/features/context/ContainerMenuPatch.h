@@ -43,7 +43,7 @@ namespace chim {
         // next claim then fails.
         static constexpr std::size_t MAX_OPEN_RECEIPTS = 8;
 
-        // Plugin load only, before game threads run game code. Checks the runtime and every byte, then
+        // Plugin load only, after CodePatch::allocateTrampoline() and before game threads run game code. Checks the runtime and every byte, then
         // patches the OpenMenu call and, only when that succeeded, all three transfer calls or none.
         // Returns true only when every patch is in place.
         static bool install(TransferCallHandler argHandler);

@@ -83,9 +83,6 @@ try {
             return 'The Director instruction belongs to an old game or was already received.';
         }
         $config = new ConfigManager();
-        if (!$config->isOn(ConfigManager::DIRECTOR_ENABLED)) {
-            return 'Director Mode is off in Global Settings.';
-        }
         // The order is a JEV choice on the global Decisions connector. A chat Director model is not a fallback.
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
         if ($connectorId === null) {
@@ -135,8 +132,7 @@ try {
             return false;
         }
         $config = new ConfigManager();
-        return $config->isOn(ConfigManager::DIRECTOR_ENABLED)
-            && ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS)) === $connectorId;
+        return ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS)) === $connectorId;
     };
     try {
         if (!$current()) {

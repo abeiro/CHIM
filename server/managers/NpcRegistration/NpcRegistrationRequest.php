@@ -27,6 +27,9 @@ final class NpcRegistrationRequest
     private const MAX_FACTIONS = 128;
     private const MAX_FACTION_NAME_LENGTH = 128;
     private const MAX_FACTION_RANK = 127;
+    // npc.kind of a world object the player turned into an NPC; any other value is refused.
+    public const KIND_OBJECT = 'object';
+    private const MAX_BIO_LENGTH = 2000;
     private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
     /**
@@ -42,6 +45,8 @@ final class NpcRegistrationRequest
      * @param list<array{rid: RuntimeId, plugin: string, name: string, rank: int, vendor: bool, crime: bool}>|null $factions
      *     Every faction the actor belongs to; null when the DLL sent no list, [] when it belongs to none.
      * @param bool|null $essential Whether the game marks the actor essential now; null when the DLL did not say.
+     * @param bool $isObject Whether the reference is a world object the player turned into an NPC (npc.kind "object").
+     * @param string|null $bio The short biography the player wrote for that object; null when not sent.
      */
     private function __construct(
         public readonly string $sessionId,
@@ -62,6 +67,8 @@ final class NpcRegistrationRequest
         public readonly ?string $previousName = null,
         public readonly ?array $factions = null,
         public readonly ?bool $essential = null,
+        public readonly bool $isObject = false,
+        public readonly ?string $bio = null,
     ) {
     }
 
@@ -81,7 +88,10 @@ final class NpcRegistrationRequest
      * or "manual"; any other value is refused. is_essential is an optional
      * boolean (null counts as not sent); any other value is refused. gamets, session_id and
      * request_id come from the top level of the request, as in dialogue
-     * requests; both IDs are required UUIDs, trimmed and lowercased.
+     * requests; both IDs are required UUIDs, trimmed and lowercased. kind is
+     * absent, null or "object" (a world object the player turned into an
+     * NPC); bio, the player's short text for such an object, is read only
+     * with kind "object" and may hold line breaks.
      *
      * @throws InvalidArgumentException When a field is missing, has the wrong type, is too long, or is not a FormID or UUID.
      */
@@ -141,6 +151,20 @@ final class NpcRegistrationRequest
         if ($essential !== null && !is_bool($essential)) {
             throw new InvalidArgumentException('The npc.is_essential field must be a boolean.');
         }
+        $kind = $npc['kind'] ?? null;
+        if ($kind !== null && $kind !== self::KIND_OBJECT) {
+            throw new InvalidArgumentException('The npc.kind field must be object when sent.');
+        }
+        $bio = null;
+        if ($kind === self::KIND_OBJECT && ($npc['bio'] ?? null) !== null) {
+            $bio = is_string($npc['bio']) && mb_check_encoding($npc['bio'], 'UTF-8') && preg_match('/[\x00-\x09\x0B-\x1F\x7F]/', $npc['bio']) !== 1
+                ? trim($npc['bio'])
+                : throw new InvalidArgumentException('The npc.bio field must be printable text.');
+            if (mb_strlen($bio) > self::MAX_BIO_LENGTH) {
+                throw new InvalidArgumentException('The npc.bio field is longer than ' . self::MAX_BIO_LENGTH . ' characters.');
+            }
+            $bio = $bio === '' ? null : $bio;
+        }
 
         return new self(
             $sessionId,
@@ -161,6 +185,8 @@ final class NpcRegistrationRequest
             self::optionalText($npc, 'previous_name', self::MAX_NAME_LENGTH),
             self::factions($npc['factions'] ?? null),
             $essential,
+            $kind === self::KIND_OBJECT,
+            $bio,
         );
     }
 

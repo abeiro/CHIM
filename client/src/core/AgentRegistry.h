@@ -54,6 +54,10 @@ namespace chim {
         std::vector<AgentFaction> factions;
         // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
         std::string   activation;
+        // "object" for a world object the player turned into an NPC (npc.kind); empty for an actor.
+        std::string   kind;
+        // The player's short biography for that object (npc.bio); empty for an actor.
+        std::string   bio;
         // Whether the server made the NPC AI-driven, and why (npc.add.result active, activation_reason).
         // Stored together with state by setResult, so both always describe the same answer.
         bool          active = false;

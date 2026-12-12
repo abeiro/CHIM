@@ -98,9 +98,6 @@ final class DirectorMoments
         if (($this->setting)(ConfigManager::DIRECTOR_AUTO_ENABLED) !== true) {
             return self::skip('off');
         }
-        if (($this->setting)(ConfigManager::DIRECTOR_ENABLED) !== true) {
-            return self::skip('director_off');
-        }
         usort($roster, static fn (array $a, array $b): int => $a['distance'] <=> $b['distance']);
         $roster = array_slice($roster, 0, self::MAX_ROSTER);
 

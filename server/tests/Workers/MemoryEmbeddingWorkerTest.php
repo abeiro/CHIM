@@ -52,6 +52,8 @@ final class MemoryEmbeddingWorkerTest extends TestCase
     public function testEmbedsEveryMemory(): void
     {
         $this->enableMiniMe();
+        // A memory with tags is embedded with them; one without is embedded as its text alone.
+        $this->database->connection->executeStatement("UPDATE core_memory SET tags = 'Lydia, dragon' WHERE text = 'Lydia and the player fought a dragon'");
         $miniMe = new FakeMiniMe();
         $worker = new MemoryEmbeddingWorker($miniMe);
         $this->assertSame(1, $worker->pendingUnits());
@@ -60,9 +62,8 @@ final class MemoryEmbeddingWorkerTest extends TestCase
 
         $this->assertSame(1, $report->unitsDone);
         $this->assertSame(0, $worker->pendingUnits());
-        $this->assertSame(['The player bought a sweetroll', 'Lydia and the player fought a dragon'], $miniMe->embedded);
+        $this->assertSame(['The player bought a sweetroll', "Lydia and the player fought a dragon\nTags: Lydia, dragon"], $miniMe->embedded);
         $this->assertSame(2, $this->database->count('core_memory', "embedding_384 IS NOT NULL AND embedding_model = 'minime-384'"));
-        $this->assertSame(0, $this->database->count('core_memory', 'embedding_768 IS NOT NULL'));
     }
 
     /**
@@ -86,7 +87,7 @@ final class MemoryEmbeddingWorkerTest extends TestCase
         );
         $kept = $this->database->addMemory(3000, 'A letter about a different model', [1]);
         $this->database->connection->executeStatement(
-            "UPDATE core_memory SET embedding_768 = CAST(('[' || repeat('0,', 767) || '0]') AS vector), embedding_model = 'minime-768' WHERE id = :id",
+            "UPDATE core_memory SET embedding_model = 'minime-768' WHERE id = :id",
             ['id' => $kept]
         );
 
@@ -158,6 +159,8 @@ final class MemoryEmbeddingWorkerTest extends TestCase
      */
     public function testIdleWithoutMiniMe(): void
     {
+        // MiniMe is on by default; this worker run has it switched off.
+        (new ConfigManager())->set(ConfigManager::MINIME_ENABLED, false);
         $this->database->connection->executeStatement(
             "INSERT INTO core_config_setting (config_key, config_value, updated_at) VALUES ('memory.embedding.enabled', 'true'::jsonb, NOW())"
         );

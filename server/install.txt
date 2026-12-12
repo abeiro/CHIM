@@ -56,6 +56,62 @@ The internal_api setting should point to the notification server:
 The database connection is configured with SSL disabled for local use.
 
 
+3a. Prepare the database on install and update
+---------------------------------------------
+
+Stop the game and server workers and back up the database before updating.
+Run these commands from /var/www/html/chim with the server account.
+
+Only for a database upgraded from chevo, run this block first in psql as
+the database owner on the configured database. It repairs names in objects
+whose original migrations may already be recorded. If both archive schemas
+exist, stop and reconcile their contents before continuing.
+
+    BEGIN;
+    DO $repair$
+    DECLARE
+        definition text;
+    BEGIN
+        IF to_regnamespace('chevo_retired_20261106') IS NOT NULL THEN
+            IF to_regnamespace('chim_retired_20261106') IS NOT NULL THEN
+                RAISE EXCEPTION 'Both archive schemas exist';
+            END IF;
+            ALTER SCHEMA chevo_retired_20261106 RENAME TO chim_retired_20261106;
+        END IF;
+        IF to_regclass('public.chim_key_references') IS NULL AND EXISTS (
+            SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+            AND table_name = 'core_api_badge' AND column_name = 'shared_key_id'
+        ) THEN
+            CREATE VIEW public.chim_key_references AS
+                SELECT id, label, shared_key_id FROM public.core_api_badge;
+        END IF;
+        SELECT pg_get_functiondef(to_regprocedure('public.core_timeline_archive_row()'))
+            INTO definition;
+        IF strpos(definition, 'chevo.timeline_branch') > 0 THEN
+            EXECUTE replace(definition, 'chevo.timeline_branch', 'chim.timeline_branch');
+        END IF;
+    END;
+    $repair$;
+    COMMIT;
+
+On error, roll back and resolve the conflict before migrating. For both
+fresh and existing installations, use CHIM's migration runner. It changes
+Chevo\Migrations\ to Chim\Migrations\ in doctrine_migration_versions before
+checking pending versions. Running Doctrine directly skips that repair.
+
+    php -r 'require "managers/ServerStatus/ServerStatus.php"; print_r(Chim\Managers\ServerStatus\ServerStatus::runPendingMigrations());'
+
+After a successful migration, import the bundled Oghma catalog and check
+that status reports "imported". Missing lore data can block NPC replies.
+
+    php bin/oghma-catalog.php import --bundled
+    php bin/oghma-catalog.php status
+
+If a custom topic conflicts, resolve it in Oghma Infinium and retry.
+The portal also offers Sync Stock Catalog there. For diagnostic logs,
+create the shared directory in section 7 before starting services.
+
+
 4. Configure Apache
 -------------------
 
@@ -90,7 +146,16 @@ to the local notification WebSocket server on port 8090.
 5. Start the notification server
 ---------------------------------
 
-Start the notification server from the project directory:
+On DwemerDistro Launcher 3.5.0 the CHIM card opens the older portal.
+After a launcher restart, use the same WSL account to run the following
+from /var/www/html/chim, then open http://localhost/chim/ directly.
+
+    bash bin/chim-services.sh start
+    bash bin/chim-services.sh status
+
+This starts both processes. Skip the two manual commands below if using
+the script. To run them in separate terminals for troubleshooting, start
+the notification server from the project directory:
 
     php bin/notify-server.php
 

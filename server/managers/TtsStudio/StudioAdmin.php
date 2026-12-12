@@ -387,6 +387,10 @@ final class StudioAdmin
                 throw $exception;
             }
             if ($mode === 'account') {
+                // A failed account-only preview cannot be repaired by rebuilding from a sample.
+                if ($provider === 'inworld' && $this->samples->find($voiceId) === null) {
+                    throw $exception;
+                }
                 $synced = $this->cloudVoice($connector, $provider, $voiceId, 'resync');
                 if ($synced['success'] !== true) {
                     throw new DomainException('provider_failed');
@@ -760,9 +764,14 @@ final class StudioAdmin
         if ($mode === 'account') {
             $rows = $this->ledger()[(string) $connector->getId()] ?? [];
             $scope = StudioVoiceBindings::scope($connector);
-            foreach ($localIds as $voice) {
+            // Account-only links need the same scoped cache controls as local samples.
+            $voices = $provider === 'inworld' ? array_unique([...$localIds, ...$remote]) : $localIds;
+            foreach ($voices as $voice) {
                 $row = $rows[$voice] ?? null;
                 if (!is_array($row) || ($row['scope'] ?? null) !== $scope || !is_string($row['provider_voice_id'] ?? null)) {
+                    continue;
+                }
+                if (!isset($localSet[$voice]) && ($row['managed'] ?? false) === true) {
                     continue;
                 }
                 $bindings[$voice] = [
@@ -868,7 +877,7 @@ final class StudioAdmin
         }
         $names = [];
         foreach (array_slice($rows, 0, StudioCatalog::MAX_SPEAKERS) as $row) {
-            $names = array_merge($names, $this->acceptNames([(string) ($row['name'] ?? '')]));
+            $names = array_merge($names, $this->acceptNames([$this->inworldName($row)]));
         }
 
         return $names;
@@ -1150,31 +1159,36 @@ final class StudioAdmin
     {
         $this->requireCloud($connector, $provider);
         $local = $this->samples->find($voiceId) !== null;
-        if (in_array($operation, ['sync', 'resync'], true) && !$local) {
+        // Inworld can reuse a voice from an earlier install without its original WAV.
+        if (!$local && ($operation === 'resync' || ($operation === 'sync' && $provider !== 'inworld'))) {
             throw new DomainException('unknown_sample');
         }
         if ($operation === 'unsync') {
-            if (!$local) {
+            // Forget only a real, scoped link. A local sample is still required for managed voices.
+            if (!$local && ($provider !== 'inworld' || ($this->binding($connector, $voiceId)['managed'] ?? true) !== false)) {
                 throw new DomainException('unknown_sample');
             }
             $this->forgetBinding($connector, $voiceId);
 
-            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'cache_forgotten', true, false, null, 'The cached voice ID was forgotten. The account voice was not deleted.');
+            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'cache_forgotten', $local, false, null, 'The cached voice ID was forgotten. The account voice was not deleted.');
         }
         if ($operation === 'delete') {
             return $this->deleteManaged($connector, $provider, $voiceId, $local);
         }
         $existing = $operation === 'sync' ? $this->binding($connector, $voiceId) : null;
         if ($existing !== null) {
-            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'already_present', true, false, $existing['managed'], 'The cached voice ID was kept.');
+            return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'already_present', $local, false, $existing['managed'], 'The cached voice ID was kept.');
         }
         if ($operation === 'sync') {
             $found = $provider === 'cartesia' ? $this->findCartesia($connector, $voiceId) : $this->findInworld($connector, $voiceId);
             if ($found !== '') {
                 $this->putBinding($connector, $voiceId, $found, false, '');
 
-                return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'linked', true, false, false, 'An existing account voice was linked. It was not created by this server.');
+                return $this->result($connector, $provider, $voiceId, $operation, true, 'succeeded', 'linked', $local, false, false, 'An existing account voice was linked. It was not created by this server.');
             }
+        }
+        if (!$local) {
+            throw new DomainException('unknown_sample');
         }
         $created = $provider === 'cartesia' ? $this->cloneCartesia($connector, $voiceId) : $this->cloneInworld($connector, $voiceId);
         if ($operation === 'sync') {
@@ -1255,21 +1269,43 @@ final class StudioAdmin
         return '';
     }
 
-    private function findInworld(TtsConnector $connector, string $voiceId): string
-    {
+    /** Use the workspace ID suffix when the provider omits the display name. */
+    private function inworldName(array $row): string {
+        $id = (string) ($row['id'] ?? '');
+        $name = trim((string) ($row['name'] ?? ''));
+        if (($name === '' || $name === $id) && str_contains($id, '__')) {
+            return explode('__', $id, 2)[1];
+        }
+
+        return $name;
+    }
+
+    /** Reuse the exact workspace voice first, then a unique matching display name. */
+    private function findInworld(TtsConnector $connector, string $voiceId): string {
         try {
-            $rows = array_slice($this->driver($connector)->listVoices(), 0, StudioCatalog::MAX_SPEAKERS);
+            // The driver's paginated list already excludes other workspaces. The UI row limit does not apply here.
+            $rows = $this->driver($connector)->listVoices();
         } catch (TTSException) {
             throw new DomainException('provider_failed');
         }
+        $needle = strtolower(trim($voiceId));
+        $exact = [];
+        $matches = [];
         foreach ($rows as $row) {
-            $name = strtolower(trim((string) ($row['name'] ?? '')));
-            if ($name === $voiceId) {
-                return $this->remoteId((string) ($row['id'] ?? ''));
+            $id = (string) ($row['id'] ?? '');
+            if (str_contains($id, '__') && strtolower(explode('__', $id, 2)[1]) === $needle) {
+                $exact[$id] = $id;
+            } elseif (in_array($needle, $this->acceptNames([$this->inworldName($row)]), true)) {
+                $matches[$id] = $id;
             }
         }
+        // A duplicate display name must not pick an arbitrary voice or trigger a paid clone.
+        $matches = $exact ?: $matches;
+        if (count($matches) > 1) {
+            throw new DomainException('ambiguous_voice');
+        }
 
-        return '';
+        return $matches === [] ? '' : $this->remoteId(reset($matches));
     }
 
     private function cloneCartesia(TtsConnector $connector, string $voiceId): string

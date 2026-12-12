@@ -1,5 +1,5 @@
 /*
- * Compact help tip shared by the CHIM menu, Utilities and CHIM Actions. It shows the help text of the
+ * Compact help tip shared by Settings and Utilities. It shows the help text of the
  * control under the mouse, or of the control with keyboard focus, in a small box right beside that
  * control, so the player does not have to look down at the footer. Each page still decides which
  * text belongs to which control and keeps its footer line; the tip only repeats that text close to
@@ -21,7 +21,8 @@
 
     // Creates the hidden tip for the window root. It is named after the window, so a theme pack can
     // style it under its own ID.
-    function ChimHelpTip(root) {
+    function ChimHelpTip(root, allowOverlap) {
+        this.allowOverlap = !!allowOverlap;
         this.root = root;
         this.anchor = null;
         this.moving = false;
@@ -108,7 +109,10 @@
         var middle = box.top + (box.height - tipHeight) / 2;
         var position = [[left, below], [left, above], [box.right + GAP, middle], [box.left - GAP - tipWidth, middle]]
             .find(function (point) { return fits(point[0], point[1]); });
-        // The footer still shows the help when there is no space beside the control.
+        // Dense Settings rows have no footer. Overlap neighbouring rows only as a last resort.
+        if (!position && this.allowOverlap) {
+            position = [left, below + tipHeight <= viewHeight - EDGE ? below : Math.max(EDGE, above)];
+        }
         this.node.style.visibility = position ? '' : 'hidden';
         if (position) {
             this.node.style.left = Math.round(position[0]) + 'px';

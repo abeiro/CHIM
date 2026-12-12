@@ -1,6 +1,7 @@
 // Interact targeting, pickers and snapshot. See InteractSnapshot.h.
 
 #include "features/interact/InteractSnapshot.h"
+#include "skyrim/EffectList.h"
 #include "skyrim/Crosshair.h"
 
 #include "core/Text.h"
@@ -124,7 +125,7 @@ namespace chim {
         nlohmann::json activeEffects(RE::Actor* argActor) {
             nlohmann::json rows = nlohmann::json::array();
             auto* target = argActor ? argActor->AsMagicTarget() : nullptr;
-            auto* list = target ? target->GetActiveEffectList() : nullptr;
+            const auto list = EffectList::read(target);
             if (!list) {
                 return rows;
             }
@@ -153,7 +154,7 @@ namespace chim {
         nlohmann::json dispellable(RE::Actor* argActor, std::vector<RE::FormID>& argOut) {
             nlohmann::json rows = nlohmann::json::array();
             auto* target = argActor ? argActor->AsMagicTarget() : nullptr;
-            auto* list = target ? target->GetActiveEffectList() : nullptr;
+            const auto list = EffectList::read(target);
             if (!list) {
                 return rows;
             }

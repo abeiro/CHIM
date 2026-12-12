@@ -93,7 +93,7 @@ view is where the user sees it. A patch for someone else's plugin should be its 
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/abeiro/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "id": "my-mod",
   "name": "My Mod",
   "version": "1.0.0",

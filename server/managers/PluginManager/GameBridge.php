@@ -370,10 +370,6 @@ final class GameBridge
     public function director(string $pluginId, string $instruction, array $characterIds): ?string
     {
         $config = new ConfigManager();
-        if (!$config->isOn(ConfigManager::DIRECTOR_ENABLED)) {
-            Logger::log(Logger::INFO, 'Plugins', "Director scene of '{$pluginId}' dropped: Director Mode is off.");
-            return null;
-        }
         // No Director model chosen is a setup gap, not an error: warn once per process instead of letting the
         // connector check log an ERROR on every call.
         $connectorId = $config->get(ConfigManager::LLM_DIRECTOR);

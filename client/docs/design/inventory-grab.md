@@ -1,6 +1,7 @@
 # Inventory grab
 
-Status: prototype (2026-12-12). Builds are to be checked; not tested in game.
+Status: prototype (2026-12-12). Tested in game on SE/AE: the engine grab works (carrot, mead). First test
+found two problems, fixed after it: the Tab menu stayed open, and a bow was refused (see below).
 
 Inside the inventory, `[Inventory] GrabKey` takes one of the selected item out of the pack and puts it in
 the player's hands with the vanilla grab. From then on nothing is CHIM's: the player carries, drops or
@@ -18,15 +19,17 @@ Code: `src/features/interact/InventoryGrab` (the feature) and `PlayerGrab::start
 2. **Drop (game task).** Only while `InventoryMenu` is open, and never on VR. Reads the selected entry of
    the menu's item list. Refuses a quest item, and an item whose only copies are worn ("unequip it first").
    Drops **one** copy that is not worn, 70 units in front of the player and 100 units up, with
-   `RemoveItem(kDropping)`, then closes the inventory with a hide message. The dropped reference is kept
-   with the load epoch.
+   `RemoveItem(kDropping)`, then closes the inventory with a hide message. An inventory opened from the Tab
+   menu leaves that menu open, hidden and pausing the game (the cursor stays and the grab waits until Tab
+   is pressed), so the Tab menu is closed too when it is open. The dropped reference is kept with the
+   load epoch.
 3. **Grab (player update).** The player update runs only while the game is not paused, which is also when
    physics runs. Each update checks: same load, reference still there and enabled, no inventory open, 3D
    loaded, then two more updates so the physics body is in the world. After 300 updates without 3D it
    gives up. Then one attempt:
    - If the player already holds something, the item stays on the ground with a notice.
    - Otherwise `PlayerGrab::startGrabKey` points the crosshair's grab pick (`grabPickRef`, the collision
-     point and, when the root node carries one, the rigid body) at the item and calls the engine's
+     point and the item's rigid body, found on the root or a child node up to four levels down) at the item and calls the engine's
      `PlayerCharacter::StartGrabObject()`. It succeeds when `PlayerGrab::grabKeyRef()` then reports the item.
    - On failure the item stays on the ground and the player is told.
 
@@ -43,9 +46,10 @@ conflict checks, and changing it needs a restart.
 
 ## Assumptions to check in game
 
-- `StartGrabObject()` takes its object from `CrosshairPickData` (`grabPickRef`, and maybe `targetCollider`).
-  This is inferred from the field names; nothing public calls the function. The log line
-  `inventory_grab_failed reason=engine_refused` means the guess is wrong.
+- `StartGrabObject()` takes its object from `CrosshairPickData`: confirmed in the first test.
+- A bow was refused (`engine_refused`) although it could be grabbed by hand afterwards. Its collision is
+  probably on a child node, and only the root was searched; the body is now searched in the children too.
+  To be checked again.
 - The grab distance comes from where the item is when the grab starts. Dropping it in front of the player at
   chest height should give a normal hold; if it snaps or flies, the drop point needs tuning.
 - Items without a Havok body cannot be grabbed; they stay on the ground (`engine_refused`).

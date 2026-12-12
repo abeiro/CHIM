@@ -1,0 +1,227 @@
+<?php
+
+/**
+ * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
+ *
+ * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
+ * two-step action, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
+ * show its turn is unchanged:
+ *
+ *   CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-base vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php   (base tree)
+ *   CHIM_TURN_SNAPSHOT_DIR=/tmp/turn-branch vendor/bin/phpunit tests/Dialogue/DialogueTurnHarnessTest.php (branch tree)
+ *   diff -r -x '*.timings.json' /tmp/turn-base /tmp/turn-branch
+ *
+ * The *.timings.json files hold when each service call ran and when each line was ready, in ms from the turn's start.
+ * Needs CHIM_TEST_DATABASE_URL and a tree without config/config.inc.php (tests/README.md).
+ */
+declare(strict_types=1);
+
+namespace Chim\Tests\Dialogue;
+
+use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\SheatheWeaponAction;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Tests\Dialogue\Support\DialogueTurnHarness;
+use PHPUnit\Framework\TestCase;
+
+final class DialogueTurnHarnessTest extends TestCase
+{
+    private const FIRST = 'Whiterun is my home, my Thane.';
+    private const SECOND = 'The walls are old but they are strong, the guards are loyal to the Jarl, and the market below Dragonsreach is never quiet.';
+    private const THIRD = 'If dragons come again I will stand on those walls beside you, and I will not let a single one of them reach the Gildergreen.';
+
+    private DialogueTurnHarness $harness;
+
+    /**
+     * Starts the harness on a fresh test schema.
+     */
+    protected function setUp(): void
+    {
+        $this->harness = DialogueTurnHarness::start();
+    }
+
+    /**
+     * Stops the fake services and drops the schema.
+     */
+    protected function tearDown(): void
+    {
+        $this->harness->close();
+    }
+
+    /**
+     * A streamed reply of three sentences reaches the game as three voiced lines, in order, after the player's line.
+     */
+    public function testPlainReplyStreamsThreeVoicedLines(): void
+    {
+        // MiniMe takes 40 ms, so a change that overlaps it with other work shows in the timings.
+        $turn = $this->harness->run(['llm' => self::reply(), 'minime_delay_ms' => 40]);
+        DialogueTurnHarness::record('plain-reply', $turn);
+
+        $this->assertCount(1, $turn['llm_bodies'], $turn['answer'] . $turn['log']);
+        $this->assertStringContainsString('Lydia, what do you think of Whiterun?', $turn['llm_bodies'][0]);
+        $lines = $this->npcLines($turn);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($lines, 'text'), $turn['answer'] . $turn['log']);
+        $this->assertSame([0, 1, 2], array_map(static fn (array $line): int => $line['segment']['index'], $lines));
+        $this->assertSame(['delivered'], array_values(array_unique(array_column($lines, 'status'))));
+        $this->assertNotContains('', array_column($lines, 'audio_file'));
+        $this->assertSame('player_line', $turn['messages'][0]['kind']);
+        $this->assertSame('', $turn['messages'][0]['audio_file']);
+    }
+
+    /**
+     * With the player's voice on, the player's line is voiced and still queued before the NPC's lines.
+     */
+    public function testPlayerVoiceComesBeforeTheReply(): void
+    {
+        $this->harness->setting(ConfigManager::PLAYER_TTS, true);
+        // Each voice takes 100 ms, so a change that voices the player alongside the reply shows in the timings.
+        $turn = $this->harness->run(['llm' => self::reply(), 'tts_delay_ms' => 100]);
+        DialogueTurnHarness::record('player-voice', $turn);
+
+        $this->assertSame('player_line', $turn['messages'][0]['kind'], $turn['answer'] . $turn['log']);
+        $this->assertSame('delivered', $turn['messages'][0]['status']);
+        $this->assertNotSame('', $turn['messages'][0]['audio_file'], $turn['answer'] . $turn['log']);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * A player voice that is ready while the reply is still being prepared is queued before the NPC's lines.
+     */
+    public function testPlayerVoiceReadyDuringPrep(): void
+    {
+        $this->harness->setting(ConfigManager::PLAYER_TTS, true);
+        // The voice takes 20 ms and MiniMe 300 ms, so the timings show whether the player's line waits for the model call.
+        $turn = $this->harness->run(['llm' => self::reply(), 'tts_delay_ms' => 20, 'minime_delay_ms' => 300]);
+        DialogueTurnHarness::record('player-voice-during-prep', $turn);
+
+        $this->assertSame('player_line', $turn['messages'][0]['kind'], $turn['answer'] . $turn['log']);
+        $this->assertSame('delivered', $turn['messages'][0]['status']);
+        $this->assertNotSame('', $turn['messages'][0]['audio_file'], $turn['answer'] . $turn['log']);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * On a line the game offers two-step actions for, the reply's action is resolved by Jev and queued as an action.
+     */
+    public function testTwoStepActionIsProposed(): void
+    {
+        $turn = $this->harness->run(['llm' => self::reply('Sheathe my sword'), 'minime_action' => 'TRIGGER'], [
+            DialogueActions::CAPABILITY => 1,
+            SheatheWeaponAction::CAPABILITY => 1,
+            'routing' => ['target_mode' => 'direct'],
+            'location' => ['cell_rid' => '0001A26F'],
+            'actors' => ['present' => [['rid' => DialogueTurnHarness::NPC_RID, 'name' => DialogueTurnHarness::NPC_NAME]]],
+        ]);
+        DialogueTurnHarness::record('two-step-action', $turn);
+
+        $this->assertStringContainsString(
+            trim(json_encode(DialogueActions::FREE_ACTION_INSTRUCTION, JSON_THROW_ON_ERROR), '"'),
+            $turn['llm_bodies'][0] ?? '',
+            $turn['answer'] . $turn['log']
+        );
+        $this->assertContains('/jev/api/alpha/decisions', array_column($turn['calls'], 'path'), $turn['answer'] . $turn['log']);
+        $this->assertContains(DialogueActions::MESSAGE_TYPE, array_column($turn['messages'], 'type'), json_encode($turn['messages']) . $turn['answer'] . $turn['log']);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * A Cheat Mode direction reaches only its own turn: it gets no player line or voice, and the next prompt lacks it.
+     */
+    public function testCheatModeDirectionIsNeitherVoicedNorRemembered(): void
+    {
+        $this->harness->setting(ConfigManager::PLAYER_TTS, true);
+        $direction = 'Lydia feels unbearably hot';
+        $turn = $this->harness->run(['llm' => self::reply()], ['dialogue' => ['text' => $direction, 'compliance' => 'obey']]);
+
+        $this->assertStringContainsString($direction, $turn['llm_bodies'][0] ?? '', $turn['answer'] . $turn['log']);
+        $this->assertStringNotContainsString('speech_to_answer', $turn['llm_bodies'][0]);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'), $turn['answer'] . $turn['log']);
+        $this->assertNotContains('player_line', array_column($turn['messages'], 'kind'));
+
+        $next = $this->harness->run(['llm' => self::reply()]);
+        $this->assertSame('player_line', $next['messages'][0]['kind'], $next['answer'] . $next['log']);
+        $this->assertStringNotContainsString($direction, implode("\n", $next['llm_bodies']));
+    }
+
+    /**
+     * An actor the game sends without a name, such as a house mannequin, gets no row among the nearby actors.
+     */
+    public function testNamelessActorIsNotListedNearby(): void
+    {
+        $turn = $this->harness->run(['llm' => self::reply()], ['actors' => ['present' => [
+            ['rid' => DialogueTurnHarness::NPC_RID, 'name' => DialogueTurnHarness::NPC_NAME, 'distance' => 100.0],
+            ['rid' => '1B00EA37', 'name' => '', 'distance' => 1583.48],
+            ['rid' => '1B00EC67', 'name' => ' ', 'distance' => 1443.64],
+            ['rid' => '0001A670', 'name' => 'Nenya', 'distance' => 93.0],
+        ]]]);
+
+        $prompt = $turn['llm_bodies'][0] ?? '';
+        $this->assertStringContainsString('Nenya (93 units away)', $prompt, $turn['answer'] . $turn['log']);
+        $this->assertSame(1, substr_count($prompt, 'units away)'), $prompt);
+    }
+
+    /**
+     * A reply cancelled while it streams (as dialogue.cancel or a newer line does) publishes no later line.
+     *
+     * A line is published once the next one closes, so the first two are out when the cancel comes with the reply's end.
+     */
+    public function testCancelledReplyPublishesNoStaleLine(): void
+    {
+        $reply = self::reply();
+        $reply[3]['sql'] = "UPDATE core_message_queue SET status = 'cancelled', cancelled_at = NOW() WHERE status = 'pending'";
+        $turn = $this->harness->run(['llm' => $reply]);
+        DialogueTurnHarness::record('cancelled-reply', $turn);
+
+        $published = array_filter($this->npcLines($turn), static fn (array $line): bool => $line['status'] === 'delivered');
+        $this->assertSame([self::FIRST, self::SECOND], array_column($published, 'text'), json_encode($turn['messages']) . $turn['log']);
+        $this->assertNotContains(self::THIRD, array_column($turn['messages'], 'text'));
+    }
+
+    /**
+     * When the voice provider fails, every line still reaches the game, as text without audio.
+     */
+    public function testVoiceFailureSendsTextOnly(): void
+    {
+        $turn = $this->harness->run(['llm' => self::reply(), 'tts_status' => 500]);
+        DialogueTurnHarness::record('voice-failure', $turn);
+
+        $lines = $this->npcLines($turn);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($lines, 'text'), $turn['answer'] . $turn['log']);
+        $this->assertSame(['delivered'], array_values(array_unique(array_column($lines, 'status'))));
+        $this->assertSame([''], array_values(array_unique(array_column($lines, 'audio_file'))));
+    }
+
+    /**
+     * Returns the model's reply in streamed pieces: the side fields, then one sentence per piece, then the end.
+     *
+     * The sentences arrive 150 ms apart, so a line is published before the next sentence arrives.
+     *
+     * @return list<array{text: string, delay_ms?: int}>
+     */
+    private static function reply(string $action = ''): array
+    {
+        $head = json_encode([
+            'character' => DialogueTurnHarness::NPC_NAME, 'listener' => 'Player', 'emotion' => 'neutral', 'emotion_intensity' => 'medium',
+            'gesture' => '', 'lang' => 'en', 'action' => $action,
+        ], JSON_THROW_ON_ERROR);
+
+        return [
+            ['text' => substr($head, 0, -1) . ',"message":"' . self::FIRST . ' '],
+            ['text' => self::SECOND . ' ', 'delay_ms' => 150],
+            ['text' => self::THIRD, 'delay_ms' => 150],
+            ['text' => '"}', 'delay_ms' => 150],
+        ];
+    }
+
+    /**
+     * Returns the NPC's reply lines of a turn, in queue order.
+     *
+     * @param array<string, mixed> $turn
+     * @return list<array<string, mixed>>
+     */
+    private function npcLines(array $turn): array
+    {
+        return array_values(array_filter($turn['messages'], static fn (array $message): bool => $message['kind'] === 'npc_reply'));
+    }
+}

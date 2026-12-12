@@ -20,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -30,6 +31,53 @@ namespace chim {
         constexpr auto MOD_ID = "CHIM4";
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
         constexpr std::string_view MAGELIGHT_FOCUS_MENU = "MagelightFocus";
+
+        // SKSEVR holds its queue lock while a game task can be waiting on PrismaUI. The UI thread
+        // must be free to answer that call, even when it has another callback ready to post.
+        class VrViewPosts {
+        public:
+            // One outstanding post covers the whole batch. Never wait for SKSE under this mutex.
+            void enqueue(std::function<void()> argWork) {
+                std::lock_guard lock(mutex);
+                if (pending.size() >= MAX_PENDING) {
+                    spdlog::warn("vr_view_post_refused reason=queue_full");
+                    return;
+                }
+                pending.push_back(std::move(argWork));
+                if (pending.size() == 1 && !TrySubmitThreadpoolCallback(post, this, nullptr)) {
+                    pending.clear();
+                    spdlog::error("vr_view_post_refused reason=worker_unavailable");
+                }
+            }
+
+        private:
+            // Only the Windows worker may block adding the task. All game and view access stays
+            // inside SKSE's normal dispatch, with the original order and no lock held by CHIM.
+            static void CALLBACK post(PTP_CALLBACK_INSTANCE, void* argContext) {
+                auto* queue = static_cast<VrViewPosts*>(argContext);
+                const auto* tasks = SKSE::GetTaskInterface();
+                if (!tasks) {
+                    std::lock_guard lock(queue->mutex);
+                    queue->pending.clear();
+                    spdlog::error("vr_view_post_refused reason=tasks_unavailable");
+                    return;
+                }
+                GameTask::add(tasks, [queue]() {
+                    std::vector<std::function<void()>> batch;
+                    {
+                        std::lock_guard lock(queue->mutex);
+                        batch.swap(queue->pending);
+                    }
+                    for (const auto& work : batch) {
+                        work();
+                    }
+                });
+            }
+
+            static constexpr std::size_t MAX_PENDING = 256;
+            std::mutex mutex;
+            std::vector<std::function<void()>> pending;
+        };
 
         // True while Magelight runs one of the bridge's page callbacks on this thread.
         thread_local bool inPageCallback = false;
@@ -424,9 +472,18 @@ namespace chim {
         }
     }
 
-    bool UiHost::postFromPageCallback(std::function<void()>& argWork) {
+    void UiHost::postFromPageCallback(std::function<void()> argWork) {
         // Magelight forbids SKSE's AddTask inside its callbacks (it can hang Skyrim VR).
         auto* bridge = MagelightBridge::current.load();
-        return bridge && inPageCallback && bridge->post(argWork);
+        if (bridge && inPageCallback && bridge->post(argWork)) {
+            return;
+        }
+        if (!REL::Module::IsVR()) {
+            GameTask::add(SKSE::GetTaskInterface(), std::move(argWork));
+            return;
+        }
+        // Like the registered page callbacks, the queue must survive until process exit.
+        static auto* const posts = new VrViewPosts();
+        posts->enqueue(std::move(argWork));
     }
 }

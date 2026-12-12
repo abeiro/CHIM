@@ -54,6 +54,7 @@ final class ChoiceQuestion
      * @param (Closure(): bool)|null $cancelWhen True abandons the call.
      * @param array<string, mixed> $meta Labels for the request log, such as "request_id".
      * @param int $maxOptions The most options this question may list: MAX_OPTIONS unless the caller opts in to more, up to EXTENDED_MAX_OPTIONS.
+     * @param string|null $noneDescription What "none" means for this question, one line; null uses the generic text. Only with $allowNone.
      * @throws InvalidArgumentException When the question cannot be asked.
      */
     public function __construct(
@@ -68,6 +69,7 @@ final class ChoiceQuestion
         public readonly ?Closure $cancelWhen = null,
         public readonly array $meta = [],
         public readonly int $maxOptions = self::MAX_OPTIONS,
+        public readonly ?string $noneDescription = null,
     ) {
         if (preg_match('/^[a-z0-9_]+(\.[a-z0-9_]+)*$/', $purpose) !== 1) {
             throw new InvalidArgumentException('A choice needs a purpose in lowercase dotted words, such as "speaker".');
@@ -88,6 +90,10 @@ final class ChoiceQuestion
         }
         if ($confidenceFloor !== null && ($confidenceFloor < 0.0 || $confidenceFloor > 1.0)) {
             throw new InvalidArgumentException('A choice confidence floor must be from 0 to 1.');
+        }
+        if ($noneDescription !== null && (!$allowNone || trim($noneDescription) === ''
+            || mb_strlen($noneDescription) > self::MAX_DESCRIPTION_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $noneDescription) === 1)) {
+            throw new InvalidArgumentException('A "none" description needs allowNone and one line of at most ' . self::MAX_DESCRIPTION_LENGTH . ' characters.');
         }
     }
 

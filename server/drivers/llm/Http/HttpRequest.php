@@ -27,6 +27,8 @@ final class HttpRequest
         public readonly float $connectTimeout,
         public readonly float $totalTimeout,
         public readonly int $maxResponseBytes,
+        // False returns as soon as the request is started, so several requests can connect at the same time.
+        public readonly bool $sendBeforeReturning = true,
     ) {
         $this->headers = new SensitiveParameterValue($headers);
     }

@@ -67,7 +67,8 @@ final class TriggerRuleEditor
             'npcs' => TriggerRule::npcChoices(self::NPC_CHOICES),
             'limits' => ['rules' => TriggerRuleDefinition::MAX_RULES, 'conditions' => TriggerRuleDefinition::MAX_CONDITIONS],
             'director' => [
-                'enabled' => $config->get(ConfigManager::DIRECTOR_ENABLED) === true,
+                // Director Mode is always on.
+                'enabled' => true,
                 'auto_enabled' => $config->get(ConfigManager::DIRECTOR_AUTO_ENABLED) === true,
             ],
         ];

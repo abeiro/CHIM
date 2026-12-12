@@ -26,16 +26,10 @@ namespace chim {
     }
 
     void UtilitiesView::init(ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
-        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
-        // without a key, since the MCM can bind [Utilities] ToggleKey while the game runs.
+        // The window opens only from the CHIM menu; [Utilities] ToggleKey is no longer listened to.
         onExportVoices = std::move(argOnExportVoices);
         onStopVoices = std::move(argOnStopVoices);
         onOpen = std::move(argOnOpen);
-        ViewSupport::listenForKeys([](std::uint32_t argKey) {
-            if (const auto toggleKey = Config::key(Hotkey::UtilitiesToggle); toggleKey != 0 && argKey == toggleKey) {
-                toggle();
-            }
-        });
 
         prisma = UiHost::request();
         if (!prisma) {
@@ -44,7 +38,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("utilities_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -57,7 +51,7 @@ namespace chim {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
             const auto epoch = LoadEpoch::current();
             const auto generation = latestDomGeneration.load();
-            ViewSupport::onGameThread([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
+            UiHost::postFromPageCallback([json = Text::from(argJson), epoch, generation]() { onCommand(json, epoch, generation); });
         });
         spdlog::info("utilities_view_created path={} toggle_key={}", VIEW_PATH, Config::key(Hotkey::UtilitiesToggle));
     }
@@ -74,7 +68,7 @@ namespace chim {
         pageCompatible = false;
         const auto script = std::string(PAGE_CHECK_SCRIPT) + " + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 auto answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
                     answer = answer.substr(1, answer.size() - 2);
@@ -214,16 +208,16 @@ namespace chim {
         open();
     }
 
-    bool UtilitiesView::openFromMenu() {
+    bool UtilitiesView::openFromMenu(bool argPlaceOnly) {
         // The menu closes first. If this window then cannot open, the game simply goes on.
         if (isOpen || !MasterMenuView::releaseFocus()) {
             return false;
         }
-        open();
+        open(argPlaceOnly);
         return true;
     }
 
-    void UtilitiesView::open() {
+    void UtilitiesView::open(bool argPlaceOnly) {
         // Shows the window with mouse focus; the game pauses while it is open, as with the chat.
         if (!prisma || !view) {
             RE::DebugNotification("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
@@ -243,7 +237,7 @@ namespace chim {
         }
         ++openingSequence;
         openEpoch = LoadEpoch::current();
-        const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}}.dump();
+        const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"place", argPlaceOnly}}.dump();
         api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
@@ -287,7 +281,7 @@ namespace chim {
             if (argEpoch == openEpoch && LoadEpoch::current() == openEpoch && api(prisma)->HasFocus(view) &&
                 !ViewSupport::isGameMenuBlocking()) {
                 close();
-                MasterMenuView::openFromWindow();
+                MasterMenuView::openAfterHandoff();
             }
         } else if (action == "export_voices") {
             if (onExportVoices) {

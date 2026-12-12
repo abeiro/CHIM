@@ -810,13 +810,16 @@ filesystem.
 ### Voice filters
 
 An NPC can have a voice filter: a fixed ffmpeg treatment of its finished
-speech, as in the original CHIM. This stage adds only the shared backend;
-the dialogue call site, the preview and the editor come later.
+speech, as in the original CHIM.
 
 - `Audio/VoiceFilterCatalog.php` holds `none` and the 19 selectable filters,
-  copied unchanged (IDs, labels, descriptions and filter graphs) from
+  originally copied from
   HerikaServer `5fe38b7`, `lib/core/tts_filter_presets.php`, catalogue
-  version 3. Filter graphs exist only in this
+  version 3. CHIM tunes the existing sneaking and combat presets for lighter,
+  clearer quiet speech and faster, more forceful combat speech. Dedicated combat
+  barks use combat when the saved filter is none or sneaking. Other saved
+  effects stay in place because barks carry no live form. No saved choice
+  changes. Filter graphs exist only in this
   class; no request, metadata or import field is ever read as filter text.
 - The saved choice is the NPC column `core_npc.voicefilter` (the original's
   metadata `tts_filter_preset` was copied into it once by migration
@@ -851,10 +854,10 @@ the dialogue call site, the preview and the editor come later.
 - On one 16 MiB line (about 170 s of speech) the slowest filter took 2.5 s.
   The longest output, `drawling`, is about 9 MB.
 
-Planned, not in this stage:
+Integration:
 
 - Dialogue: resolve the filter once per reply from the responding NPC's
-  metadata, apply it after synthesis and before the line is completed, and
+  saved filter and current voice state, apply it after synthesis and before the line is completed, and
   on any filter failure log it and deliver the dry audio unchanged.
 - Editor: the generic edit API accepts for `voicefilter` (or its PATCH alias
   `voice_filter_preset`) only an exact catalogue ID, `none` stored as `none`, and
@@ -927,12 +930,18 @@ changed is never reused for the new spelling. The voice filter key follows from
 the dry key.
 
 The rules are the global settings `tts.pronunciation.rules` and
-`tts.pronunciation.defaults` (the 48 built-in Skyrim spellings copied from
-HerikaServer `origin/aiagent` `deaeba56`, on by default), edited through the
-generic configuration API; see `managers/ConfigManager/README.md`. Matching
-follows HerikaServer: whole words in any script, case ignored, the longest rule
-first, one left-to-right pass so replaced text is never matched again, and the
-spoken text inserted literally. `’` and `'` are the same in a rule and any run
+`tts.pronunciation.defaults` (on by default). TTS Studio's Pronunciations tab
+and dialogue share 155 English spellings for characters, places and lore.
+Whole-word forms such as `Jarl` and `Jarls` have separate entries.
+Use the text preview to check replacements and audition the spoken spelling
+with the intended voice.
+
+An active custom pronunciation for part of a built-in phrase takes priority.
+For example, a custom `Dagon` applies inside `Mehrunes Dagon`. A custom entry
+for the full phrase still wins. Matching ignores case and uses whole words
+in any script. The longest remaining match at each word wins. The dictionary
+inserts spoken text literally in one pass without matching it again.
+`’` and `'` are the same in a rule and any run
 of spaces matches one space. It is a lookup over the text's words, not a regular
 expression built from the rules, so its cost is bounded by the text (at most 64
 KiB, before and after) and the rules (at most 256, 120 and 240 characters). A
@@ -940,5 +949,5 @@ text that is too long, or not valid UTF-8, is spoken as written. Rules that
 cannot be read are logged and the text is spoken as written. Unicode
 normalization (NFC/NFD) is not applied.
 
-Not ported from HerikaServer: per-NPC, race and Oghma tag filters, its database
-table and its preview page. There is no web editor.
+The editor supports custom rules scoped by speaking NPC, race and Oghma tags.
+Edit a built-in entry to override its spelling or disable it for all speakers.

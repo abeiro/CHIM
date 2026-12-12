@@ -57,7 +57,7 @@ final class MemoryContextWorkerTest extends TestCase
     }
 
     /**
-     * Each closed window becomes its episodes, with the characters who were there; the open window waits.
+     * Each closed window becomes its episodes, one copy for each NPC who was there; the open window waits.
      */
     public function testClosedWindowsBecomeEpisodes(): void
     {
@@ -69,9 +69,11 @@ final class MemoryContextWorkerTest extends TestCase
 
         $this->assertSame(2, $report->unitsDone);
         $this->assertSame(WorkerReport::DONE, $report->status());
-        $this->assertSame(4, $this->database->count('core_memory'));
-        $this->assertSame(2, $this->database->count('core_memory', "episode = 2 AND tags = 'Road, Argument'"));
+        $this->assertSame(8, $this->database->count('core_memory'));
+        $this->assertSame(4, $this->database->count('core_memory', "tags = 'Road, Argument'"));
+        $this->assertSame(4, $this->database->count('core_memory', 'owner_character_id = :id', ['id' => $this->faendal]));
         $memories = Memory::findRememberedAfter(WorkerDatabase::PLAYTHROUGH, $this->faendal, -1, 10);
+        $this->assertCount(4, $memories);
         $this->assertSame([$this->lydia, $this->faendal], $memories[0]->getCharacterIds());
         $this->assertStringContainsString('Lydia: Line 0 at 1000000', $completion->promptText(0));
         $this->assertStringContainsString('#PREVIOUS MEMORY', $completion->promptText(1));
@@ -99,6 +101,66 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertStringContainsString('Lydia: Line 0 at 1000000', $completion->promptText(0));
         $this->assertStringNotContainsString('RECALLED DRAGON FIGHT', $completion->promptText(0));
         $this->assertStringNotContainsString('quest.objective_displayed', $completion->promptText(0));
+    }
+
+    /**
+     * Each conversation of a window is marked, an episode lists the NPCs of the conversations it names, and an NPC
+     * that saw only one conversation sees no other's marker or lines.
+     */
+    public function testConversationsBecomeTheirOwnEpisodes(): void
+    {
+        $belethor = $this->database->addNpc('Belethor');
+        $this->database->addLine(1000500, $belethor, 'Everything is for sale, my friend.', [$this->lydia]);
+        $this->database->addLine(1000510, $belethor, 'Come back any time.', [$this->lydia]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1
+            ? '{"memories":[{"summary":"Lydia talked with Faendal.","tags":[],"conversations":[1]},'
+                . '{"summary":"Belethor tried to sell everything.","tags":[],"conversations":["2"]},'
+                . '{"summary":"They walked on.","tags":[],"conversations":[]}]}'
+            : '{"memories":[{"summary":"ANSWER ' . $call . '","tags":[]}]}');
+
+        (new MemoryContextWorker($completion))->run(new WorkerLimits(1));
+
+        // Lydia saw both conversations; Faendal only the first, Belethor only his own.
+        $this->assertCount(3, $completion->calls);
+        $this->assertStringContainsString('--- Conversation 1: Player with Lydia ---', $completion->promptText(0));
+        $this->assertStringContainsString('--- Conversation 2: Player with Belethor ---', $completion->promptText(0));
+        foreach ([1, 2] as $call) {
+            $this->assertStringNotContainsString('--- Conversation 2: Player', $completion->promptText($call));
+        }
+        // The groups run by size: Lydia, then Faendal, then Belethor.
+        $this->assertStringNotContainsString('Everything is for sale', $completion->promptText(1));
+        $this->assertStringNotContainsString('Line 0 at 1000000', $completion->promptText(2));
+        $lydias = array_column(array_map(static fn ($memory): array => [$memory->getText(), $memory->getCharacterIds()],
+            Memory::findRememberedAfter(WorkerDatabase::PLAYTHROUGH, $this->lydia, -1, 10)), 1, 0);
+        $this->assertSame([$this->lydia, $this->faendal], $lydias['Lydia talked with Faendal.']);
+        $this->assertSame([$this->lydia, $belethor], $lydias['Belethor tried to sell everything.']);
+        // An episode about no conversation is listed under the whole group.
+        $this->assertSame([$this->lydia], $lydias['They walked on.']);
+    }
+
+    /**
+     * An NPC that arrives late is summarized apart, from what it heard, and never owns what was said before it came.
+     */
+    public function testLateArrivalRemembersOnlyWhatItHeard(): void
+    {
+        $gerdur = $this->database->addNpc('Gerdur');
+        $this->database->addLine(1000450, $this->lydia, 'Gerdur walks in on this line', [$this->faendal, $gerdur]);
+        $completion = new FakeTextCompletion(static fn (int $call): string => '{"memories":[{"summary":"ANSWER ' . $call . '","tags":[]}]}');
+
+        (new MemoryContextWorker($completion))->run(new WorkerLimits(1));
+
+        // The group that heard the most is summarized first: Lydia and Faendal, then Gerdur alone.
+        $this->assertCount(2, $completion->calls);
+        $this->assertStringContainsString('Lydia: Line 0 at 1000000', $completion->promptText(0));
+        $this->assertStringContainsString('Gerdur walks in on this line', $completion->promptText(1));
+        $this->assertStringNotContainsString('Line 0 at 1000000', $completion->promptText(1));
+        // The fake counts calls from 1, so Gerdur's group got answer 2.
+        $this->assertSame(['ANSWER 2'], array_map(
+            static fn ($memory): string => $memory->getText(),
+            Memory::findRememberedAfter(WorkerDatabase::PLAYTHROUGH, $gerdur, -1, 10)
+        ));
+        $this->assertSame(0, $this->database->count('core_memory', "text = 'ANSWER 1' AND owner_character_id = :id", ['id' => $gerdur]));
+        $this->assertSame(0, $this->database->count('core_memory', "source_type = 'context' AND status = 'active' AND owner_character_id IS NULL"));
     }
 
     /**
@@ -161,7 +223,7 @@ final class MemoryContextWorkerTest extends TestCase
         foreach (['HIDDEN OMEN', 'SWITCHED OFF OMEN', 'DISABLED PLUGIN EVENT'] as $text) {
             $this->assertStringNotContainsString($text, $prompt);
         }
-        $this->assertSame(4, $this->database->count('core_memory'));
+        $this->assertSame(8, $this->database->count('core_memory'));
     }
 
     /**
@@ -181,7 +243,7 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertSame(0, $again->unitsDone);
         $this->assertSame(WorkerReport::DONE, $again->status());
         $this->assertCount(2, $completion->calls);
-        $this->assertSame(4, $this->database->count('core_memory'));
+        $this->assertSame(8, $this->database->count('core_memory'));
     }
 
     /**
@@ -244,20 +306,20 @@ final class MemoryContextWorkerTest extends TestCase
         $completion = FakeTextCompletion::always(self::ANSWER);
         $worker = new MemoryContextWorker($completion);
         $worker->run(new WorkerLimits(10));
-        $this->assertSame(4, $this->database->count('core_memory'));
+        $this->assertSame(8, $this->database->count('core_memory'));
         $this->database->save(2000400);
 
         $this->database->load(2000400);
 
         // The first window survives; the second ended after the save, so it is gone with every later event.
-        $this->assertSame(2, $this->database->count('core_memory'));
+        $this->assertSame(4, $this->database->count('core_memory'));
         $this->assertSame(0, $worker->pendingUnits());
 
         // Play continues: the five lines that remain close again once a later bucket starts.
         $this->database->addLine(3000000, $this->lydia, 'After the load', [$this->faendal]);
         $this->assertSame(1, $worker->pendingUnits());
         $worker->run(new WorkerLimits(10));
-        $this->assertSame(4, $this->database->count('core_memory'));
+        $this->assertSame(8, $this->database->count('core_memory'));
         $this->assertStringContainsString('Line 4 at 2000000', $completion->promptText(count($completion->calls) - 1));
         $this->assertStringNotContainsString('Line 5 at 2000000', $completion->promptText(count($completion->calls) - 1));
     }
@@ -374,8 +436,8 @@ final class MemoryContextWorkerTest extends TestCase
     {
         $episodes = MemoryContextWorker::parseEpisodes("```json\n" . self::ANSWER . "\n```");
 
-        // Missing fields get the neutral defaults.
-        $neutral = ['emotion' => '', 'importance' => 0.5, 'type' => 'experience'];
+        // Missing fields get the neutral defaults, and no conversation.
+        $neutral = ['emotion' => '', 'importance' => 0.5, 'type' => 'experience', 'conversations' => []];
         $this->assertSame([
             ['text' => 'Lydia swore to protect the Dragonborn.', 'tags' => 'Lydia, Whiterun'] + $neutral,
             ['text' => 'They argued about the road.', 'tags' => 'Road, Argument'] + $neutral,
@@ -383,7 +445,8 @@ final class MemoryContextWorkerTest extends TestCase
 
         $fields = static fn (string $json): array => array_slice(
             MemoryContextWorker::parseEpisodes('{"memories":[{"summary":"S","tags":[],' . $json . '}]}')[0],
-            2
+            2,
+            3
         );
         // Valid fields are kept, whatever their letter case.
         $this->assertSame(

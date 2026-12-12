@@ -366,11 +366,17 @@ final class LLMWrapper
      * from it cancels the request. The connection is always released, also when
      * an exception is thrown.
      *
+     * The optional step callback is called after every step that left the request
+     * running, also when nothing new arrived, so the caller can act on its own
+     * work between updates. It returns the longest time the next step may wait
+     * for reply data, or null for the request's own wait.
+     *
      * @param callable(StreamResult): (bool|null) $onUpdate
+     * @param (callable(): (float|null))|null $onStep
      * @return LLMResponse|null The validated reply, or null when the request was cancelled.
      * @throws DriverException On network, provider, timeout, or response validation failures.
      */
-    public function run(LLMRequest $request, callable $onUpdate): ?LLMResponse
+    public function run(LLMRequest $request, callable $onUpdate, ?callable $onStep = null): ?LLMResponse
     {
         $stream = $this->open($request);
 
@@ -379,6 +385,9 @@ final class LLMWrapper
                 $result = $this->process($stream);
                 if ($result->hasUpdates() && $onUpdate($result) === false) {
                     $this->close($stream);
+                }
+                if ($onStep !== null && !$stream->isComplete()) {
+                    $stream->limitWait($onStep());
                 }
             }
 
@@ -436,6 +445,7 @@ final class LLMWrapper
             jsonSchema: $connector->getJsonSchema() === 1,
             reasoningModel: $connector->getReasoningModel() === 1,
             metadata: $connector->getMetadata() ?? [],
+            turbo: $connector->getTurbo() === 1,
         );
     }
 

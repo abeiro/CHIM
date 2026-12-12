@@ -19,6 +19,7 @@
     <title>CHIM Utilities</title>
     <link rel="stylesheet" href="utilities.css">
     <link rel="stylesheet" href="help_tip.css">
+    <link rel="stylesheet" href="theme/layout.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
@@ -45,9 +46,10 @@
                 </div>
 
                 <div class="tools-grid" id="tools-list">
-                    <section class="layout-card" aria-labelledby="locations-export" data-help-id="locations-help">
-                        <button type="button" class="setting-btn" id="locations-export"
-                                aria-describedby="locations-help">Send locations</button>
+                    <section class="layout-card" aria-labelledby="locations-export-title" data-help-id="locations-help">
+                        <strong id="locations-export-title">Send locations</strong>
+                        <button type="button" class="setting-btn" aria-labelledby="locations-export locations-export-title" id="locations-export"
+                                aria-describedby="locations-help">Start</button>
                         <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="locations-readback-label">Locations progress</span>
@@ -57,13 +59,14 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
                             <p id="locations-counts" class="tool-counts"></p>
-                            <p id="locations-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                            <p id="locations-status" class="tool-status" role="status" aria-live="polite">Ready</p>
                         </div>
                     </section>
 
-                    <section class="layout-card" aria-labelledby="map-tiles-build" data-help-id="map-tiles-help">
-                        <button type="button" class="setting-btn" id="map-tiles-build"
-                                aria-describedby="map-tiles-help">Build map tiles</button>
+                    <section class="layout-card" aria-labelledby="map-tiles-build-title" data-help-id="map-tiles-help">
+                        <strong id="map-tiles-build-title">Build map tiles</strong>
+                        <button type="button" class="setting-btn" aria-labelledby="map-tiles-build map-tiles-build-title" id="map-tiles-build"
+                                aria-describedby="map-tiles-help">Start</button>
                         <div class="tool-readback" role="group" aria-labelledby="map-tiles-readback-label">
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="map-tiles-readback-label">Map tiles progress</span>
@@ -73,13 +76,14 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="map-tiles-bar" class="tool-progress-bar"></div></div>
                             <p id="map-tiles-counts" class="tool-counts"></p>
-                            <p id="map-tiles-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                            <p id="map-tiles-status" class="tool-status" role="status" aria-live="polite">Ready</p>
                         </div>
                     </section>
 
-                    <section class="layout-card" aria-labelledby="voices-export" data-help-id="voices-help">
-                        <button type="button" class="setting-btn" id="voices-export"
-                                aria-describedby="voices-help">Export game voices</button>
+                    <section class="layout-card" aria-labelledby="voices-export-title" data-help-id="voices-help">
+                        <strong id="voices-export-title">Export game voices</strong>
+                        <button type="button" class="setting-btn" aria-labelledby="voices-export voices-export-title" id="voices-export"
+                                aria-describedby="voices-help">Start</button>
                         <div class="tool-readback" role="group" aria-labelledby="voices-readback-label">
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="voices-readback-label">Game voices progress</span>
@@ -89,13 +93,14 @@
                             </div>
                             <div class="tool-progress" aria-hidden="true"><div id="voices-bar" class="tool-progress-bar"></div></div>
                             <p id="voices-counts" class="tool-counts"></p>
-                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Not run yet.</p>
+                            <p id="voices-status" class="tool-status" role="status" aria-live="polite">Ready</p>
                         </div>
                     </section>
 
-                    <section class="layout-card" aria-labelledby="quests-stop" data-help-id="quests-stop-help">
-                        <button type="button" class="setting-btn" id="quests-stop"
-                                aria-describedby="quests-stop-help">Stop all AI quests</button>
+                    <section class="layout-card quest-stop-row" aria-labelledby="quests-stop-title" data-help-id="quests-stop-help">
+                        <strong id="quests-stop-title">All AI quests</strong>
+                        <button type="button" class="setting-btn" aria-labelledby="quests-stop quests-stop-title" id="quests-stop"
+                                aria-describedby="quests-stop-help">Stop</button>
                         <div class="tool-readback" role="group" aria-labelledby="quests-readback-label">
                             <div class="tool-readback-head">
                                 <span class="layout-label" id="quests-readback-label">AI quests</span>
@@ -104,7 +109,7 @@
                         </div>
                     </section>
 
-                    <section class="layout-card tool-card-wide" aria-labelledby="place-create" data-help-id="place-help">
+                    <section id="place-card" class="layout-card tool-card-wide" aria-labelledby="place-create" data-help-id="place-help">
                         <span class="layout-label tool-card-title" id="place-card-title">Custom location</span>
                         <label class="layout-label" for="place-name">Name</label>
                         <input type="text" id="place-name" class="tool-input" maxlength="80" autocomplete="off"

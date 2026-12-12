@@ -32,7 +32,6 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -64,6 +63,7 @@
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/actions/CastSpellCapture.h"
@@ -77,6 +77,7 @@
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/QuestDialogue.h"
 #include "features/narrator/NarratorDialogue.h"
+#include "features/narrator/NarratorObject.h"
 #include "features/assistant/AssistantDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -107,16 +108,17 @@
 #include "skyrim/PlayerGrab.h"
 #include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
-#include "ui/HistoryView.h"
+#include "ui/DiariesView.h"
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
-#include "ui/SettingsView.h"
+#include "features/vision/SoulgazeHandoff.h"
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
+#include "skyrim/VrInput.h"
 
 namespace chim {
     namespace {
@@ -215,8 +217,6 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
-            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
-            CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
@@ -402,6 +402,22 @@ namespace chim {
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
+                // Desktop input preserves the native key timing and the existing thread checks.
+                process(argEvents ? *argEvents : nullptr, {});
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            // VR actions run from one game task, even when another plugin owns the player update slot.
+            static void onVrInput(std::span<const VrInput::Key> argKeys, bool argCancelTalk) {
+                if (argCancelTalk && PushToTalk::get().keyTakeActive()) {
+                    PushToTalk::get().cancel("vr_input_reset");
+                }
+                process(nullptr, argKeys);
+            }
+
+        private:
+            // Share voice delivery, interruptions and narrator admission between both input paths.
+            static void process(RE::InputEvent* argEvents, std::span<const VrInput::Key> argKeys) {
                 const auto talkKey = Config::key(Hotkey::PushToTalk);
                 const auto chatKey = Config::key(Hotkey::ChatToggle);
                 const auto visionKey = Config::key(Hotkey::Soulgaze);
@@ -415,22 +431,67 @@ namespace chim {
                     }
                     return *actorThread;
                 };
-                for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
-                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
-                        continue;
+                while (argEvents || !argKeys.empty()) {
+                    std::uint32_t key;
+                    bool down;
+                    bool up;
+                    float held;
+                    const bool desktop = argEvents != nullptr;
+                    const auto binding = desktop ? Hotkey::Count : argKeys.front().binding;
+                    if (desktop) {
+                        auto* event = argEvents;
+                        argEvents = event->next;
+                        const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                        if (!button || event->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
+                            continue;
+                        }
+                        key = button->GetIDCode();
+                        down = button->IsDown();
+                        up = button->IsUp();
+                        held = button->HeldDuration();
+                    } else {
+                        const auto& press = argKeys.front();
+                        argKeys = argKeys.subspan(1);
+                        if (Config::key(press.binding) != press.code) {
+                            // A rebind between input and dispatch must not swallow the old take's release.
+                            if (press.binding == Hotkey::PushToTalk && press.up && ptt.keyTakeActive()) {
+                                ptt.cancel("vr_key_changed");
+                            }
+                            continue;
+                        }
+                        key = press.code;
+                        down = press.down;
+                        up = press.up;
+                        held = press.seconds;
+                        // A VR event already names its action. Never reinterpret another binding as a voice press.
+                        if (press.binding != Hotkey::PushToTalk && press.binding != Hotkey::OpenMic) {
+                            if (press.binding == Hotkey::Soulgaze) {
+                                SoulgazeKey::get().onButton(down, up, held);
+                            } else if (down) {
+                                switch (press.binding) {
+                                    case Hotkey::NpcActivate: activateCrosshairActor(); break;
+                                    case Hotkey::NpcReset: resetCrosshairActor(); break;
+                                    case Hotkey::NpcEdit: editNpcFromKey(); break;
+                                    case Hotkey::Interact: InteractPower::get().onKey(); break;
+                                    default: ViewSupport::onVrKeyDown(key); break;
+                                }
+                            }
+                            if (down && (press.binding == Hotkey::ChatToggle || press.binding == Hotkey::Soulgaze)) {
+                                deferDelivery = true;
+                            }
+                            continue;
+                        }
                     }
-                    const auto key = button->GetIDCode();
-                    if (button->IsDown() && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
+                    if (down && ((chatKey != 0 && key == chatKey) || (visionKey != 0 && key == visionKey))) {
                         // Let the other sink handle this interrupt before the next poll.
                         deferDelivery = true;
                     }
-                    if (openMicKey != 0 && key == openMicKey) {
+                    if ((desktop || binding == Hotkey::OpenMic) && openMicKey != 0 && key == openMicKey) {
                         // Acted on at release: a short press mutes or unmutes, a long hold calibrates. Both run on
                         // the game thread, where menus and the chat can be checked.
-                        const auto* tasks = button->IsUp() ? SKSE::GetTaskInterface() : nullptr;
+                        const auto* tasks = up ? SKSE::GetTaskInterface() : nullptr;
                         if (tasks) {
-                            const bool calibrate = button->HeldDuration() >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
+                            const bool calibrate = held >= OPEN_MIC_CALIBRATE_HOLD_SECONDS;
                             GameTask::add(tasks, [calibrate]() {
                                 if (PushToTalk::inputBlocked()) {
                                     return;
@@ -444,12 +505,10 @@ namespace chim {
                         }
                         continue;
                     }
-                    if (talkKey != 0 && key == talkKey) {
-                        const bool down = button->IsDown();
+                    if ((desktop || binding == Hotkey::PushToTalk) && talkKey != 0 && key == talkKey) {
                         if (down && onActorThread() && (ConfirmationView::isVisible() || InteractView::isVisible())) {
                             continue;
                         }
-                        const bool up = button->IsUp();
                         if ((down && ptt.onNarratorKeyDown()) || (up && ptt.onNarratorKeyUp())) {
                             spdlog::info("push_to_talk_input_receipt key={} outcome=narrator_{}", talkKey, down ? "down" : "up");
                             continue;
@@ -483,7 +542,6 @@ namespace chim {
                     }
                     DialogueResults::onInputPoll();
                 }
-                return RE::BSEventNotifyControl::kContinue;
             }
         };
     }
@@ -673,14 +731,21 @@ namespace chim {
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
                 MasterMenuView::init();
-                HistoryView::init();
+                if (Config::get().vr) {
+                    // All view key handlers are now registered. The VR sink replaces the desktop listeners.
+                    if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+                        input->AddEventSink<RE::InputEvent*>(new VrInput(PushToTalkInputSink::onVrInput, PushToTalk::gameInForeground));
+                    } else {
+                        spdlog::warn("vr_input_disabled reason=no_input_manager");
+                    }
+                }
+                DiariesView::init();
                 BackgroundLifeView::init();
                 BrowserView::init();
                 StatusHudView::init();
                 ConfirmationView::init();
                 InteractView::init();
                 InteractActions::get().setCompletionHandler(InteractView::notifyCompletion);
-                SettingsView::init();
                 ConfigManagerView::init();
                 SaveState::setEndingHandler([]() {
                     // Every epoch move reaches here, including revert and reactivate. Those two do not
@@ -702,13 +767,13 @@ namespace chim {
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
                             MasterMenuView::onGameEnding();
-                            HistoryView::onGameEnding();
+                            DiariesView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
                             BrowserView::onGameEnding();
                             StatusHudView::onGameEnding();
                             ConfirmationView::onGameEnding();
                             InteractView::onGameEnding();
-                            SettingsView::onGameEnding();
+                            SoulgazeHandoff::onGameEnding();
                             ConfigManagerView::onGameEnding();
                             ChatView::clearContext();
                         }
@@ -730,6 +795,13 @@ namespace chim {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
                     });
+                    // The Recent Context starts with the save's latest lines.
+                    if (session) {
+                        ChatView::showRecentLines(*session);
+                    }
+                    // Object NPCs of this save are registered again, before anything else unfinished is resent.
+                    ObjectNpcs::registerAll();
+                    ObjectNpcs::grantPower();
                     NpcRegistration::sendUnfinished();
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
@@ -781,7 +853,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -833,7 +904,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -944,12 +1014,16 @@ namespace chim {
             // An addressed narrator object that unloads ends its turn; only the plain ID is compared.
             if (!argEvent.loaded) {
                 NarratorDialogue::onObjectChanged(argEvent.formID, 0);
+                ObjectNpcs::onObjectChanged(argEvent.formID, 0);
             }
             const auto* tasks = SKSE::GetTaskInterface();
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
             }
-            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+            GameTask::add(tasks, [formId = argEvent.formID]() {
+                HeadTracking::onActorLoaded(formId);
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId));
+            });
         });
 
         // Cell transitions can happen within one named location. Use the event payload as
@@ -1003,6 +1077,7 @@ namespace chim {
                 DialogueRequests::invalidateNearbyScene(event.movedRef->GetFormID());
                 if (!event.isCellAttached) {
                     NarratorDialogue::onObjectChanged(event.movedRef->GetFormID(), 0);
+                    ObjectNpcs::onObjectChanged(event.movedRef->GetFormID(), 0);
                 }
             }
         });
@@ -1059,18 +1134,18 @@ namespace chim {
         // a key while the game runs; each sink reads its key on every batch of input events.
         // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         auto* input = RE::BSInputDeviceManager::GetSingleton();
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }
 
         // [Npcs] ResetKey: a key-down outside menus ends every companion order and Background Life slot
         // CHIM holds on the actor under the crosshair, so its own packages (a follower framework's too)
         // run again.
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcReset, "reset", resetCrosshairActor);
         }
         // [Npcs] EditKey: opens CHIM Settings on the NPC editor of the crosshair NPC or the NPC last spoken to.
-        if (input) {
+        if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcEdit, "edit", editNpcFromKey);
         }
         spdlog::info("npc_keys_registered activate={} reset={} edit={} input={}", Config::key(Hotkey::NpcActivate), Config::key(Hotkey::NpcReset),
@@ -1078,7 +1153,7 @@ namespace chim {
 
         // [Interact] Key: opens Interact like the power and the Master Menu entry. The press is only matched
         // here; the view's own checks run on the game thread and refuse menus, a paused game or a busy view.
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
                 const auto interactKey = Config::key(Hotkey::Interact);
                 if (interactKey == 0) {
@@ -1114,11 +1189,11 @@ namespace chim {
 
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new PushToTalkInputSink());
         }
 
-        if (input) {
+        if (input && !Config::get().vr) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
                 const auto visionKey = Config::key(Hotkey::Soulgaze);
                 if (visionKey == 0) {
@@ -1187,8 +1262,10 @@ namespace chim {
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
-                    // A letter note closed to show its letter opens again with that text.
+                    // Without BookMenuPatch, a letter note closed to show its letter opens again with that text.
                     BglLetterNotes::get().onBookMenuClosed();
+                } else if (!argEvent.opening && argEvent.menuName == RE::InventoryMenu::MENU_NAME) {
+                    BglLetterNotes::showDropped(BglLetterNotes::INVENTORY_CLOSED);
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
@@ -1319,6 +1396,13 @@ namespace chim {
                 }
                 return;
             }
+            // So does the Make this an NPC power, which opens the CHIM menu on Make this an NPC.
+            if (const auto* objectPower = ObjectNpcs::powerSpell(); objectPower && argEvent.spell == objectPower->GetFormID()) {
+                if (caster && caster->IsPlayerRef()) {
+                    ViewSupport::onGameThread([]() { MasterMenuView::openForObjectNpc(); });
+                }
+                return;
+            }
             CastSpellExecute::get().onSpellCast(caster, argEvent.spell);
             ActionEvents::onSpellCast(caster, argEvent.spell);
         });
@@ -1337,6 +1421,13 @@ namespace chim {
         listen<RE::TESSwitchRaceCompleteEvent>([](const RE::TESSwitchRaceCompleteEvent& argEvent) {
             ActionEvents::onRaceSwitched(argEvent.subject ? argEvent.subject->As<RE::Actor>() : nullptr);
         });
+
+        // The item last aimed at, for Item NPC when a power or menu has cleared the crosshair. SKSE sends this on the game thread.
+        if (auto* crosshair = SKSE::GetCrosshairRefEventSource()) {
+            crosshair->AddEventSink(new CallbackEventSink<SKSE::CrosshairRefEvent>([](const SKSE::CrosshairRefEvent& argEvent) {
+                NarratorObject::noteAimed(argEvent.crosshairRef.get());
+            }));
+        }
 
         // Weapon draw and sheathe and shouts come from SKSE's action events, which the game may send
         // from an animation thread. Only IDs are copied here; the actor is read later on the game thread.
@@ -1374,9 +1465,14 @@ namespace chim {
             ItemEvents::get().onContainerChanged(argEvent);
             // Any move of the addressed object's base ends its turn; the binding itself stays.
             NarratorDialogue::onObjectChanged(0, argEvent.baseObj);
+            ObjectNpcs::onObjectChanged(0, argEvent.baseObj);
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
+                // Letters already on the ground near the player are fixed too, so they are looked for.
+                BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;

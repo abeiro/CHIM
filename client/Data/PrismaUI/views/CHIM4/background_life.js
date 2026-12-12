@@ -166,8 +166,16 @@
             var name = element('td', 'bgl-name');
             var title = element('strong', '', npc.name);
             title.tabIndex = -1;
+            if (typeof npc.portrait === 'string' && npc.portrait.startsWith('http://')) {
+                var portrait = document.createElement('img');
+                portrait.alt = '';
+                portrait.className = 'list-portrait';
+                portrait.loading = 'lazy';
+                portrait.addEventListener('error', function () { this.remove(); });
+                portrait.src = npc.portrait;
+                name.appendChild(portrait);
+            }
             name.appendChild(title);
-            name.appendChild(element('small', '', '#' + npc.id));
             row.appendChild(name);
 
             var modes = element('td');
@@ -202,7 +210,7 @@
             var buttons = element('div', 'bgl-action-buttons');
             var runState = runs[npc.id] || null;
             var sending = !!(runState && runState.pending);
-            var runNow = element('button', 'btn-action', sending ? 'Queuing...' : (npc.runPending ? 'Queued' : 'Run now'));
+            var runNow = element('button', 'btn-action', sending ? 'Queuing...' : (npc.runPending ? 'Queued' : 'Run'));
             runNow.type = 'button';
             runNow.disabled = sending || npc.runPending;
             runNow.title = npc.runPending ? 'A run is already queued. The next Background Life pass runs it.'
@@ -231,6 +239,8 @@
             rows.appendChild(row);
         });
         document.getElementById('bgl-roster').querySelector('.bgl-table-wrap').hidden = npcs.length === 0;
+        // An empty roster is said in the Roster tab only, so the Map and History tabs stay usable.
+        document.getElementById('bgl-empty').hidden = npcs.length !== 0;
     }
 
     // Remove asks once, inside the row; Cancel or Escape puts the buttons back.
@@ -479,9 +489,6 @@
         renderHistoryPicker();
         renderHistory();
         if (map) { map.setNpcs(npcs); }
-        if (npcs.length === 0) {
-            showMessage('No NPC is on the Background Life roster yet. To enrol one, look at them, open this page and choose Enrol.', false);
-        }
         selectTab(currentTab);
     };
 

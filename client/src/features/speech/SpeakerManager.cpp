@@ -18,6 +18,7 @@
 #include "core/Text.h"
 #include "features/dialogue/PlayerAttention.h"
 #include "features/narrator/NarratorCheckpoint.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "net/ApiClient.h"
 #include "skyrim/Papyrus.h"
 #include "skyrim/Subtitles.h"
@@ -1341,9 +1342,18 @@ namespace chim {
         // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
         auto* actor = speakerActor(argSpeakerId);
         if (!actor) {
+            // An object NPC only shows a subtitle; once its line ends its reply no longer needs watching.
+            std::string objectName;
+            if (auto* object = ObjectNpcs::speaker(argSpeakerId, objectName)) {
+                Subtitles::clear(object);
+            }
+            ObjectNpcs::onLineEnded(argSpeakerId);
             return;
         }
         Subtitles::clear(actor);
+        if (argSpeakerId == SpeechLine::NARRATOR_ID) {
+            Subtitles::clearNarration();
+        }
         // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine) {
@@ -1472,6 +1482,9 @@ namespace chim {
     }
 
     std::shared_ptr<const WavData> SpeakerManager::download(const SpeechLine& argLine) const {
+        if (argLine.audio) {
+            return argLine.audio;
+        }
         // The path comes from the server; it is used only below /cache/audio/ on the configured API.
         if (argLine.audioPath.empty()) {
             return nullptr;
@@ -1508,13 +1521,36 @@ namespace chim {
             }
         }
         auto* actor = speakerActor(argLine.speakerId);
+        // An object NPC speaks from its object, or from the player while it is held, with its name on the subtitle. It has
+        // no face, vanilla voice or head to turn, so nothing else of an NPC line applies to it.
+        std::string objectName;
+        if (auto* object = actor ? nullptr : ObjectNpcs::speaker(argLine.speakerId, objectName)) {
+            const auto& said = argLine.subtitle.empty() ? argLine.text : argLine.subtitle;
+            const bool shown = !argLine.hideSubtitle && Subtitles::show(object, objectName + ": " + said);
+            if (argSubtitleDispatched) {
+                *argSubtitleDispatched = shown;
+            }
+            if (!argLine.onPresentation && !argLine.gameLine) {
+                ChatView::addLine(objectName, said, "npc");
+            }
+            PluginApi::sendModEvent(PluginApi::LINE_SPOKEN_EVENT, said, 0.0f, argLine.speakerId);
+            return true;
+        }
         if (!actor || !actor->Is3DLoaded() || !ableToSpeak(*actor, argLine.speakerId)) {
             return false;
         }
         if (argLine.commentCurrent && (!argLine.commentCurrent() || argLine.commentSpeaker.get().get() != actor)) {
             return false;
         }
-        const bool dispatched = !argLine.hideSubtitle && Subtitles::show(actor, argLine.subtitle.empty() ? argLine.text : argLine.subtitle);
+        // Narration is shown on CHIM's named narration speaker, never under the player's name.
+        const auto& onScreen = argLine.subtitle.empty() ? argLine.text : argLine.subtitle;
+        bool        dispatched = false;
+        if (!argLine.hideSubtitle && argLine.speakerId == SpeechLine::NARRATOR_ID) {
+            const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
+            dispatched = Subtitles::showNarration(name, onScreen);
+        } else if (!argLine.hideSubtitle) {
+            dispatched = Subtitles::show(actor, onScreen);
+        }
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }
@@ -1586,18 +1622,22 @@ namespace chim {
         Snapshot snapshot;
         auto*    actor = speakerActor(argSpeakerId);
         auto*    playerCharacter = RE::PlayerCharacter::GetSingleton();
-        if (!actor || !playerCharacter || !actor->Is3DLoaded() || !ableToSpeak(*actor, argSpeakerId)) {
+        // An object NPC has no mouth: only its position is read, the object's or the player's while held.
+        std::string objectName;
+        auto*       object = actor ? nullptr : ObjectNpcs::speaker(argSpeakerId, objectName);
+        const bool  speakerPresent = object ? object->Is3DLoaded() : actor && actor->Is3DLoaded() && ableToSpeak(*actor, argSpeakerId);
+        if (!playerCharacter || !speakerPresent) {
             snapshot.speakerGone = true;
             return snapshot;
         }
-        if (argMoveMouth) {
+        if (argMoveMouth && actor) {
             if (auto* face = actor->GetFaceGenAnimationData()) {
                 actor->GetActorRuntimeData().voiceTimer = SPEAKING_VOICE_TIMER;
                 LipSync::apply(*face, argFrame);
             }
         }
 
-        const auto speaker = headPosition(actor);
+        const auto speaker = actor ? headPosition(actor) : object->GetPosition();
         auto       listener = playerCharacter->GetPosition();
         auto*      camera = RE::PlayerCamera::GetSingleton();
         if (REL::Module::IsVR() && camera && camera->cameraRoot) {

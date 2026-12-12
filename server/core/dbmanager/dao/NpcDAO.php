@@ -21,6 +21,11 @@ use LogicException;
 
 class NpcDAO
 {
+    // metadata.kind of an object the player turned into an NPC.
+    public const OBJECT_KIND = 'object';
+    // The NPC setting that puts an NPC on the Background Life roster (BglDAO reads the same key).
+    private const BACKGROUND_LIFE_SETTING = 'bgl.enabled';
+
     private static ?self $instance = null;
 
     private function __construct(private readonly EntityManagerInterface $entityManager)
@@ -879,6 +884,55 @@ class NpcDAO
         );
 
         return self::activationOf($metadata);
+    }
+
+    /**
+     * Marks an NPC as an object the player turned into an NPC, filling its biography and voice where still empty.
+     *
+     * metadata.kind becomes "object". Background Life is switched off in the
+     * NPC's own settings unless the user already chose a value, so it is never
+     * enrolled automatically. lock_profile 1 and dynamic_profile 0 keep the
+     * biography writers from rewriting the authored text. $replaceBio writes
+     * $bio over a biography template applied at creation; otherwise it only
+     * fills an empty one. The metadata is read and written back under a row
+     * lock, like activate(), so no other key is lost.
+     */
+    public static function markObject(int $characterId, ?string $bio, ?string $voiceId, bool $replaceBio): void
+    {
+        $connection = self::getInstance()->entityManager->getConnection();
+        $connection->transactional(static function () use ($connection, $characterId, $bio, $voiceId, $replaceBio): void {
+            $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
+            $stored = $connection->fetchOne('SELECT metadata FROM core_npc WHERE character_id = :characterId' . $lock, ['characterId' => $characterId]);
+            if ($stored === false) {
+                return;
+            }
+            $metadata = self::decodeMetadata($stored);
+            $metadata['kind'] = self::OBJECT_KIND;
+            $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
+            $settings += [self::BACKGROUND_LIFE_SETTING => false];
+            $metadata['settings'] = $settings;
+            $connection->executeStatement(
+                'UPDATE core_npc SET metadata = :metadata, lock_profile = 1, dynamic_profile = 0, '
+                . ($replaceBio && $bio !== null ? 'npc_static_bio = :bio, ' : "npc_static_bio = COALESCE(NULLIF(npc_static_bio, ''), :bio), ")
+                . "voiceid = COALESCE(NULLIF(voiceid, ''), :voiceId) "
+                . 'WHERE character_id = :characterId',
+                ['metadata' => $metadata, 'bio' => $bio, 'voiceId' => $voiceId, 'characterId' => $characterId],
+                ['metadata' => Types::JSON]
+            );
+        });
+    }
+
+    /**
+     * Tells whether the NPC is an object the player turned into an NPC (metadata.kind "object").
+     */
+    public static function isObject(int $characterId): bool
+    {
+        $stored = self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :characterId',
+            ['characterId' => $characterId]
+        );
+
+        return $stored !== false && (self::decodeMetadata($stored)['kind'] ?? null) === self::OBJECT_KIND;
     }
 
     /**

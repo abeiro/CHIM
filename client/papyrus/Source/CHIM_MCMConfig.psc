@@ -67,6 +67,7 @@ int rowCount
 
 ; The Send All Factions option of the Status page, or -1 on other pages.
 int sendFactionsOption = -1
+int exportVoicesOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
 int pageGeneration
 
@@ -124,6 +125,7 @@ event OnPageReset(string a_page)
 	rowZeroTexts = new string[32]
 	rowCount = 0
 	sendFactionsOption = -1
+	exportVoicesOption = -1
 	pageGeneration += 1
 	SetCursorFillMode(TOP_TO_BOTTOM)
 
@@ -201,6 +203,12 @@ endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
+	if a_option == exportVoicesOption && exportVoicesOption >= 0
+		if ShowMessage("Send game voice samples to your CHIM server?\n\nThe export continues after you close this menu.", true, "$Yes", "$No")
+			ShowMessage(CHIM_Functions.startVoiceExport(), false)
+		endif
+		return
+	endif
 	if a_option == sendFactionsOption && sendFactionsOption >= 0
 		SendAllFactions(a_option)
 		return
@@ -290,7 +298,6 @@ function ShowControls()
 	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.")
 	AddKey("Chat", "Chat.ToggleKey", "Opens the CHIM chat window.")
 	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
-	AddKey("Utilities", "Utilities.ToggleKey", "Opens the Utilities window, such as Export game voices.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
 	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.")
@@ -301,7 +308,7 @@ function ShowControls()
 	AddKey("Activate NPC", "Npcs.ActivateKey", "Makes the actor under the crosshair AI-driven.")
 	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
 	AddKey("Interact", "Interact.Key", "Opens Interact on what the crosshair points at, like the Interact power.")
-	AddKey("Edit NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
+	AddKey("Configure CHIM NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
 endFunction
 
 ; How AI voice lines are played and recorded.
@@ -355,6 +362,8 @@ function ShowStatus()
 
 	AddHeaderOption("Server Catalog")
 	int[] progress = CHIM_Functions.getFactionExportProgress()
+	exportVoicesOption = AddTextOption("Export Game Voices", "Send")
+	AddHelp(exportVoicesOption, "Sends one available sample per voice type to your CHIM server. Use TTS Studio to prepare provider voices after the export finishes.")
 	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))
 	AddHelp(sendFactionsOption, "Sends every faction of your load order, all plugins, so the server's Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.")
 
@@ -449,32 +458,30 @@ string function KeyOwner(int a_keyCode, string a_except)
 	if a_keyCode <= 0
 		return ""
 	endif
-	string[] settings = new string[11]
-	string[] labels = new string[11]
+	string[] settings = new string[10]
+	string[] labels = new string[10]
 	settings[0] = "Menu.ToggleKey"
 	labels[0] = "CHIM Menu"
 	settings[1] = "Chat.ToggleKey"
 	labels[1] = "Chat"
 	settings[2] = "Chat.ContextKey"
 	labels[2] = "Context Window"
-	settings[3] = "Utilities.ToggleKey"
-	labels[3] = "Utilities"
-	settings[4] = "Voice.PushToTalkKey"
-	labels[4] = "Push-to-Talk"
-	settings[5] = "Voice.OpenMicKey"
-	labels[5] = "Open Mic"
-	settings[6] = "Soulgaze.Key"
-	labels[6] = "Soulgaze"
-	settings[7] = "Npcs.ActivateKey"
-	labels[7] = "Activate NPC"
-	settings[8] = "Npcs.ResetKey"
-	labels[8] = "Release CHIM Orders"
-	settings[9] = "Interact.Key"
-	labels[9] = "Interact"
-	settings[10] = "Npcs.EditKey"
-	labels[10] = "Edit NPC"
+	settings[3] = "Voice.PushToTalkKey"
+	labels[3] = "Push-to-Talk"
+	settings[4] = "Voice.OpenMicKey"
+	labels[4] = "Open Mic"
+	settings[5] = "Soulgaze.Key"
+	labels[5] = "Soulgaze"
+	settings[6] = "Npcs.ActivateKey"
+	labels[6] = "Activate NPC"
+	settings[7] = "Npcs.ResetKey"
+	labels[7] = "Release CHIM Orders"
+	settings[8] = "Interact.Key"
+	labels[8] = "Interact"
+	settings[9] = "Npcs.EditKey"
+	labels[9] = "Edit NPC"
 	int i = 0
-	while i < 11
+	while i < 10
 		if settings[i] != a_except && (CHIM_Functions.getConfigNumber(settings[i]) as int) == a_keyCode
 			return "CHIM " + labels[i]
 		endif

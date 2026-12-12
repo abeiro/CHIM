@@ -41,10 +41,6 @@ try {
         if (!Playthrough::companionCommentSessionMatches($playthrough, $session)) {
             return 'The Director scene note belongs to an old game.';
         }
-        if (!(new ConfigManager())->isOn(ConfigManager::DIRECTOR_ENABLED)) {
-            return 'Director Mode is off in Global Settings.';
-        }
-
         return match (DirectorSceneNote::admit($playthrough, $session, $noteId, $text)) {
             DirectorSceneNote::STORED, DirectorSceneNote::REPEATED => '',
             DirectorSceneNote::CONFLICT => 'Another Director scene note already uses this chain_id.',

@@ -1,0 +1,60 @@
+/* Three columns with diamond icons and fine gold rules. */
+:root {
+    --chim-menu-columns: 3;
+    --chim-menu-width: 960px;
+    --chim-menu-height: 70px;
+    --chim-surface: #1c1b1bf0;
+    --chim-text: #eeeae4;
+    --chim-accent: #e7c278;
+    --chim-frame: #827454;
+    --chim-primary-fill: #453e2c;
+    --chim-font-display: 'Georgia', serif;
+    --chim-font-body: 'Segoe UI', sans-serif;
+}
+
+#master-modal, #focus-chatbox-shell .focus-chatbox-panel {
+    border: 0;
+    border-top: 2px solid var(--chim-accent);
+    border-bottom: 2px solid var(--chim-accent);
+}
+
+#master-modal .prisma-panels-layout .setting-btn {
+    background: linear-gradient(90deg, #fff1,transparent);
+    border: 0;
+    border-left: 1px solid var(--chim-frame);
+    font-size: 17px;
+}
+
+#master-modal .prisma-panels-layout .setting-btn:is(:focus, :hover) {
+    background: linear-gradient(90deg, #a3864e90, #c3ab611f);
+}
+
+#master-modal .prisma-panels-layout .menu-glyph {
+    padding: 6px;
+    width: 35px;
+    height: 35px;
+    border: 1px solid #bfa86c66;
+    transform: rotate(45deg);
+    margin: 0 10px 0 4px;
+}
+
+#master-modal .menu-glyph svg {
+    transform: rotate(-45deg);
+}
+
+#master-modal .modal-header {
+    margin: 0 30px;
+    padding-inline: 0;
+}
+
+#master-modal .breadcrumb {
+    grid-column: 1/3;
+    justify-self: start;
+}
+
+#master-modal .master-menu-server {
+    grid-column: 2/4;
+    justify-self: end;
+    grid-row: 1;
+    margin-right: 50px;
+}

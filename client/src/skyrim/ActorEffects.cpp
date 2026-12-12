@@ -1,4 +1,5 @@
 // Reads a listener's eligible live effects without holding game pointers after capture.
+#include "skyrim/EffectList.h"
 #include "skyrim/ActorEffects.h"
 
 #include "core/Text.h"
@@ -20,7 +21,9 @@ namespace chim {
         }
 
         auto* target = actor->AsMagicTarget();
-        auto* list = target->GetActiveEffectList();
+        constexpr std::size_t SCAN_LIMIT = 256;
+        // One extra entry tells us whether the bounded scan covered the entire list.
+        const auto list = EffectList::read(target, SCAN_LIMIT + 1);
         // An empty native list has not been qualified as an available reading.
         if (!list || list->empty()) {
             return std::nullopt;
@@ -28,7 +31,6 @@ namespace chim {
 
         using Flag = RE::ActiveEffect::Flag;
         using Condition = RE::ActiveEffect::ConditionStatus;
-        constexpr std::size_t SCAN_LIMIT = 256;
         constexpr std::size_t ENTRY_LIMIT = 8;
         constexpr std::size_t NAME_BYTES = 160;
         ActorEffectsReading result;

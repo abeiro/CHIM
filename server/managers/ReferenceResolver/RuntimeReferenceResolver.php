@@ -6,7 +6,9 @@
  * The runtime ID is decoded into a plugin and local FormID here, the same way
  * for every reference type. Looking that pair up is left to the resolver
  * registered for the type, so new types such as locations or objects are added
- * by registering a resolver, not by changing this class.
+ * by registering a resolver, not by changing this class. Object NPCs (npc.add
+ * kind "object") are a deliberate exception: they resolve as actors, through
+ * core_npc_actor, so every NPC feature finds them (NpcRegistration README §6).
  *
  * Runtime IDs created while the game runs (FF prefix) have no plugin. They go
  * to the type's RuntimeFormResolver, which looks up the full FormID: the

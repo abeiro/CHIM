@@ -62,9 +62,9 @@ final class NpcGreetingDialogueTest extends TestCase
         (new LoadOrderSynchronizer())->synchronize([['name' => 'Skyrim.esm', 'compile_index' => 0]], new DateTimeImmutable(self::START));
         Playthrough::recordSave(self::PLAYTHROUGH, 0, 50, self::SESSION);
         $this->schema->connection->insert('core_llm_connector', ['id' => 901, 'enforce_json' => 1, 'prefill_json' => 0]);
-        $this->schema->connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'llm_primary_id' => 901]);
-        $this->schema->connection->insert('core_profiles', ['id' => 2, 'label' => 'Court wizard', 'llm_primary_id' => 901]);
-        (new ConfigManager())->set(ConfigManager::DIALOGUE_CONNECTORS['standard'], 901);
+        $this->schema->connection->insert('core_profiles', ['id' => 1, 'label' => 'Default']);
+        $this->schema->connection->insert('core_profiles', ['id' => 2, 'label' => 'Court wizard']);
+        $this->schema->connection->update('core_chat_mode', ['connector_id' => 901], ['mode_key' => 'standard']);
         $this->farengar = $this->npc('Farengar', self::FARENGAR_RID);
         $this->other = $this->npc('Aela', self::OTHER_RID);
         $this->now = new DateTimeImmutable(self::START, new DateTimeZone('UTC'));
@@ -195,13 +195,13 @@ final class NpcGreetingDialogueTest extends TestCase
         $this->enable();
         $this->assertSkip($this->greet(self::GAP, self::OTHER_SESSION), NpcGreetingDialogue::STALE);
         $this->assertSkip($this->greet(self::GAP, character: $this->farengar, rid: self::OTHER_RID), NpcGreetingDialogue::STALE);
-        // Aela's profile greets but names no model, and the default profile names none either.
+        // Aela's profile greets, but the Standard chat mode names no model.
         $this->schema?->connection->insert('core_profiles', ['id' => 3, 'label' => 'Hunter']);
         $this->schema?->connection->executeStatement(
             "UPDATE core_profiles SET metadata = jsonb_build_object('settings', jsonb_build_object(CAST(? AS text), true)) WHERE id = 3",
             [ConfigManager::AUTO_GREETING_ENABLED]
         );
-        $this->schema?->connection->executeStatement('UPDATE core_profiles SET llm_primary_id = NULL WHERE id = 1');
+        $this->schema?->connection->executeStatement("UPDATE core_chat_mode SET connector_id = NULL WHERE mode_key = 'standard'");
         $this->schema?->connection->executeStatement('UPDATE core_npc SET profile_id = 3 WHERE character_id = ?', [$this->other]);
         Database::getEntityManager()->clear();
         $this->assertSkip($this->greet(self::GAP, character: $this->other, rid: self::OTHER_RID), NpcGreetingDialogue::UNSUPPORTED);

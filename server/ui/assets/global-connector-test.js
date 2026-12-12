@@ -41,7 +41,7 @@ window.ChimGlobalConnectorTest = (() => {
 
     const text = (value, fallback = '') => (typeof value === 'string' && value.trim() !== '' ? value : fallback);
     const title = (word) => word.charAt(0).toUpperCase() + word.slice(1);
-    // A mode route ("dialogue.fast") asks for its own mode; the active route asks for whichever mode is on.
+    // A chat mode route ("dialogue.<mode_key>", e.g. "dialogue.powerful") asks for its own mode; the active route asks for whichever mode is on.
     const requestedMode = (route) => text(route.requested_mode)
         || (route.id.startsWith('dialogue.') && route.id !== 'dialogue.active' ? route.id.slice('dialogue.'.length) : '');
     const modeFallback = (route) => {

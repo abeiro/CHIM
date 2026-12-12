@@ -53,8 +53,6 @@
  * Describe Scene, the one Soulgaze action CHIM 4 offers, and is sent at most once per opening. The plugin
  * closes the chat and starts the capture once the game runs again, for that NPC only; when it refuses, the
  * chat stays open and the status line says why.
- * Clear Text empties only the message being typed. It sends nothing: a line already sent stays waited on,
- * and its later outcome never clears text typed after the clear.
  * Group conversation (page version 15): window.chim4ChatSetGroup(json) {"page", "opening", "token", "limit",
  * "choices": [{"rid", "name", "selected"}], "connection", "cell", "target"} lists the NPCs nearby who can join,
  * members first, and who would answer now. A list for another page, opening or token is ignored. Each NPC is a
@@ -64,6 +62,16 @@
  * presses; with no list after a few seconds the roster takes presses again. A refusal the plugin shows on
  * the status line during the wait is cleared by a later choice that succeeds, if still shown. Only members answer and follow up; the plugin ends the
  * group when the player changes cell, the game is loaded or the server connection is replaced.
+ * Standing scene note (page version 39): the Scene Note popout holds the playthrough's one standing note, which every
+ * NPC reads until it is cleared. Web -> native: {"action": "standingNoteSave", "text", "token", "opening"} and
+ * {"action": "standingNoteClear", "token", "opening"}. Native -> web: window.chim4ChatSetStandingNote(json) {"page",
+ * "opening", "status": "ready" | "error", "text" (string or null), "director" (whether Director Mode is on)}, sent
+ * when the window opens and after each save or clear. The short-lived notes below are now only Inject & Chat's.
+ * Continue Speaking sits in the title bar beside who answers and closes the chat once the plugin queued it.
+ * Who answers tabs (page version 38): the Scene drawer's NPCs tab holds the group conversation and its Narrator tab
+ * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
+ * the plugin addresses it, selecting it first when another is selected, and the chat stays open. The full narrator
+ * editor sits under Manage narrators in that tab.
  * Local web editor (page version 16): window.chim4ChatSetNarratorWeb(json) {"page", "opening", "token", "state":
  * "unpaired" | "pairing" | "paired", "reason", "refused", "pending"} shows this game's pairing with the web editor on
  * this computer. The plugin sends it when the window opens, when the narrator popover opens and after each web action,
@@ -119,10 +127,9 @@
  * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
  * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
  * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
- * Shortcuts (page version 26): chim4ChatSetTarget also carries "director" (true when CHIM Actions' Director Mode
- * opened the chat: Direct is armed for that opening, so Enter sends a Director instruction), "waitListener" (the
- * NPC Wait Here would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
- * {"action": "wait" | "halt", "token", "opening"} for Wait Here and Halt AI Actions, and {"action": "rechatMode",
+ * Shortcuts (page version 26): chim4ChatSetTarget also carries "waitListener" (the NPC Wait Here and Follow Me
+ * would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
+ * {"action": "wait" | "follow" | "halt", "token", "opening"} for Wait Here, Follow Me and Halt AI Actions, and {"action": "rechatMode",
  * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
  * "opening", "mode"} with the mode in use, which is only then shown.
  * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
@@ -136,8 +143,9 @@
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
  * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
  * shown. Speech mode, Mood and Rechat Mode are the original chatbox's dropdowns, and so is LLM Model: the plugin
- * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "problem"} when the window opens and after
- * {"action": "llmMode", "mode", "opening"}; mode is one of MODEL_MODES or "" while the server has not said, and
+ * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
+ * {"action": "llmMode", "mode", "opening"}; modes is the server's chat modes [{"key", "name", "icon", "color"}], whose
+ * tiles go before the fixed Rotate tile, mode is one of their keys, "rotate", or "" while the server has not said, and
  * problem says why a choice did not apply. A line typed as "!!text" or "%text" to the NPCs is sent with "speech"
  * ("shout" or "whisper") in its send command, for that line alone. The Position buttons move the window to the
  * top, centre or bottom; the choice is kept in this page's storage, never sent. The plugin also sends it unasked when a line used a whisper or shout, since Speech then returns to Normal;
@@ -173,8 +181,8 @@
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
  * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
  * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
- * from the edge tabs, the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
- * never sent. More holds Direct, Scene Note, Cancel reply and Clear Text. A chip set away from its default is lit.
+ * from the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
+ * never sent. More holds Direct, Scene Note and Cancel reply. A chip set away from its default is lit.
  * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
  * close-range talk the nearby group hears, and a line typed as "%%text" sends "speech": "close". "playerMood" and
  * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
@@ -188,8 +196,9 @@
  * shows its icon before its name; Continue Speaking, Soulgaze and More are icon buttons with accessible names.
  * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
  * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
- * carries "compliance": "obey": the NPC does whatever the line asks, with an offered action or, where the server
- * offers it, a console command the game runs (no protocol change for that: the plugin adds it). "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
+ * carries "compliance": "obey": the line is a direction the NPC acts out ("Alva feels hot"), with an offered action or,
+ * where the server offers it, a console command the game runs (no protocol change for that: the plugin adds it). The
+ * server never voices, shows or records it as the player's words. "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
  * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
  * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
  * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
@@ -205,12 +214,14 @@
  * keeps the chat open: the status line says the edit is applying, then gives the outcome.
  * In-game assistant (page version 36): chim4ChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
  * one the server configured, or "" when it sent none. Only with "offered" true does the page show the Assistant mode
- * tile and the "Talk to <name>" toggle, and read "?text" as a line for the assistant. The toggle and the tile send
- * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and closes the
- * chat, as Talk to narrator does. While "active" is true the draft target is "assistant" and a send carries "target":
+ * tile, and read "?text" as a line for the assistant. The tile sends
+ * {"action": "assistantTarget", "target": "assistant" | "npc", "token", "opening"}; the plugin switches and the chat
+ * stays open. While "active" is true the draft target is "assistant" and a send carries "target":
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
+ * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
+ * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
  */
 (function () {
     'use strict';
@@ -223,7 +234,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 36;
+    window.chim4ChatVersion = 41;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -231,15 +242,16 @@
     var logEmpty = document.getElementById('focus-chatbox-story-empty');
     var logNewButton = document.getElementById('focus-chatbox-story-new');
     var sendButton = document.getElementById('chat-send');
-    var directButton = document.getElementById('chat-direct');
+    // Director instructions (> or Director Mode) need an NPC target and someone listening.
+    var directBlocked = true;
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
     var targetRail = document.getElementById('chat-target-rail');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
     var statusFromNarrator = false;
-    var cancelButton = document.getElementById('chat-cancel');
     var waitButton = document.getElementById('chat-wait');
+    var followButton = document.getElementById('chat-follow');
     var haltButton = document.getElementById('chat-halt');
     // The original chatbox's dropdowns: a trigger showing the choice in use as a badge, and a list of tiles.
     // attribute is the data attribute that names each tile's value.
@@ -280,8 +292,6 @@
     // The in-game assistant (page version 36): whether the server offers it, whether it is the target, and the name the
     // server configured ('' when none). The toggle and the mode tile stay hidden unless it is offered.
     var assistantState = {offered: false, active: false, name: ''};
-    var assistantBlock = document.getElementById('assistant-block');
-    var assistantTarget = document.getElementById('assistant-target');
     // Hypnosis: whether the plugin offers it for this opening's NPC ({offered, reason, listener, undo, busy}), whether it
     // is chosen, and the text a first Enter armed; a second Enter on that same text sends it, then Standard is back.
     var hypnosisState = {offered: false, reason: '', listener: '', undo: false, busy: false};
@@ -332,9 +342,23 @@
     var directArmed = false;
     // The mode the plugin last said is in use; '' before it said.
     var rechatMode = '';
-    // The LLM modes the server accepts; '' until the plugin reports the one in use.
-    var MODEL_MODES = ['standard', 'fast', 'powerful', 'experimental', 'rotate'];
+    // The chat modes the server lists, [{key, name, icon, color}], in its order; Rotate is the fixed tile after them.
+    var modelModes = [];
+    // The mode in use; '' until the plugin reports it.
     var modelMode = '';
+    // Tile icons by the icon names the server accepts for a chat mode; another name shows the chat icon.
+    var MODEL_ICONS = {
+        chat: '<path d="M4 5h16v10H9.5L4 19.2z"/>',
+        bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+        shield: '<path d="M12 3 4 7v5c0 4.6 3.4 8.2 8 9 4.6-.8 8-4.4 8-9V7z"/><path d="M8.5 12.5 11 15l4.5-5"/>',
+        flask: '<path d="M9 3h6M10 3v6L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9V3"/><path d="M7.5 15h9"/>',
+        star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+        feather: '<path d="M20 4C13 4 8 9 8 16l-3 4"/><path d="M8 16h6M11 12h6"/>',
+        crown: '<path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
+        scroll: '<path d="M7 4h11v13a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-1h11v1a3 3 0 0 0 3 3"/><path d="M7 4a3 3 0 0 0-3 3v1h3"/>'
+    };
+    // Badge colours of the modes the page styles; any other mode uses its own colour, if it has one.
+    var MODEL_BADGES = {standard: 'standard', fast: 'fast', powerful: 'powerful', experimental: 'experimental', rotate: 'rotate'};
     // True from an LLM Model choice until the plugin answers, so only that answer writes the status line.
     var modelAsked = false;
     // The speech modes and moods the plugin accepts, with their labels. The server compares them exactly.
@@ -367,23 +391,20 @@
     // The focused window; hidden while the game has the keyboard.
     var chat = document.getElementById('focus-chatbox-modal');
     var chatShell = document.getElementById('focus-chatbox-shell');
-    // Page version 31: where the conversation shows while the window is open, the two drawers with their
-    // openers, and the More menu of the action row.
+    // The open chat owns the conversation and both drawer toggles.
     var chatLogSlot = document.getElementById('chat-log-slot');
     var DRAWERS = {
         scene: {
             panel: document.getElementById('chat-scene-drawer'),
-            openers: [document.getElementById('chat-scene-toggle'), document.getElementById('chat-scene-edge')],
+            opener: document.getElementById('chat-scene-toggle'),
             storageKey: 'chim4_chat_drawer_scene'
         },
         advanced: {
             panel: document.getElementById('chat-advanced-drawer'),
-            openers: [document.getElementById('chat-advanced-toggle'), document.getElementById('chat-advanced-edge')],
+            opener: document.getElementById('chat-advanced-toggle'),
             storageKey: 'chim4_chat_drawer_advanced'
         }
     };
-    var moreToggle = document.getElementById('chat-more-toggle');
-    var moreMenu = document.getElementById('chat-more-menu');
     // The Recent Context panel and the idle viewer it lives in while the chat is closed.
     var context = document.getElementById('chim-chatbox');
     var contextViewer = document.getElementById('chim-chatbox-viewer');
@@ -402,24 +423,35 @@
     var nextRequest = 1;
     // Counts every edit of the box: a line is cleared only if the player has not typed since sending it.
     var editRevision = 0;
+    // True from an Enter that sent the line until the next key: the line break that key types is not an edit.
+    var enterSent = false;
     // The one line sent and not yet answered, or null. While set, no other line is sent.
     var pending = null;
 
     // Director scene note: its own box, requests and outcome, so a message or narrator draft never goes with it.
-    var sceneNoteButton = document.getElementById('chat-scene-note');
-    var sceneNotePanel = document.getElementById('scene-note');
+    var sceneNotePanel = document.getElementById('chat-tabpanel-description');
     var sceneNoteInput = document.getElementById('scene-note-input');
-    var sceneNotePost = document.getElementById('scene-note-post');
-    var sceneNoteClose = document.getElementById('scene-note-close');
+    var sceneNoteSave = document.getElementById('scene-note-save');
+    var sceneNoteClear = document.getElementById('scene-note-clear');
     var sceneNoteStatus = document.getElementById('scene-note-status');
+    // Inject & Chat posts each line as a short-lived note of its own; these number and track that one.
     var nextNoteRequest = 1;
-    var noteRevision = 0;
-    // The one note sent and not yet settled by the server, or null. While set, no other note is posted.
+    // The one Inject & Chat note sent and not yet settled by the server, or null. While set, no other is posted.
     var notePending = null;
+    // The standing scene note (page version 39): true while a save or clear waits for the plugin's answer.
+    var standingBusy = false;
 
     var narratorPanel = document.getElementById('narrator-panel');
     var narratorToggle = document.getElementById('narrator-toggle');
     var narratorToggleName = document.getElementById('narrator-toggle-name');
+    // The NPCs and Narrator tabs of Who answers (page version 38), and the Narrator tab's list of narrators to talk to.
+    var targetTabs = [document.getElementById('chat-tab-npcs'), document.getElementById('chat-tab-narrator'), document.getElementById('chat-tab-description')];
+    var targetPanels = {'chat-tab-npcs': document.getElementById('chat-tabpanel-npcs'), 'chat-tab-narrator': document.getElementById('chat-tabpanel-narrator'),
+        'chat-tab-description': document.getElementById('chat-tabpanel-description')};
+    var narratorList = document.getElementById('chat-narrator-list');
+    var narratorNote = document.getElementById('chat-narrator-note');
+    // Whether the narrator answered when the list was last drawn, so the tab follows only a change.
+    var narratorWasActive = null;
     var narratorToggleMode = document.getElementById('narrator-toggle-mode');
     var narratorSlot = document.getElementById('narrator-panel-slot');
     var narratorForm = document.getElementById('narrator-form');
@@ -576,6 +608,16 @@
     var groupList = document.getElementById('chat-group-list');
     var groupMore = document.getElementById('chat-group-more');
     var groupNote = document.getElementById('chat-group-note');
+    var groupStart = document.getElementById('chat-group-start');
+    var groupAdd = document.getElementById('chat-group-add');
+    var groupEnd = document.getElementById('chat-group-end');
+    // The page's own group steps: whether the nearby NPCs are offered to add (after Start or Add people),
+    // and whether End is removing the members, one per list the plugin sends back.
+    var groupPicking = false;
+    var groupEnding = false;
+    // The last list the plugin sent, so Start, Add people and End can redraw it.
+    var groupChoices = [];
+    var groupLimit = 0;
     var GROUP_EMPTY = 'Nobody nearby can join a group conversation.';
     var GROUP_NO_ANSWER = 'The game did not answer the group choice. Press it again to retry.';
     var GROUP_SEND_FAILED = 'The group conversation could not be changed. Reopen the chat to try again.';
@@ -627,7 +669,7 @@
             // A whisper, close talk or shout for the next line says so where you type it.
             input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
         } else if (cheatMode && draftTarget === 'npc') {
-            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything. Enter sends.';
+            input.placeholder = 'Cheat Mode: say what ' + (targetLabel || 'the NPC') + ' feels, says or does. Enter sends.';
         } else if (draftTarget === 'assistant') {
             input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
@@ -635,13 +677,13 @@
         }
     }
 
-    // Send and Direct need someone to answer. A line still waited on keeps Send, which then asks about it.
+    // Send and Director instructions need someone to answer. A line still waited on keeps Send, which then asks about it.
     function updateTalkControls() {
         var silent = nobodyListening && !pending;
         sendButton.disabled = silent;
-        directButton.disabled = draftTarget !== 'npc' || silent;
+        directBlocked = draftTarget !== 'npc' || silent;
         continueButton.disabled = draftTarget !== 'npc' || nobodyListening;
-        if (directButton.disabled && directArmed) {
+        if (directBlocked && directArmed) {
             setDirectArmed(false);
         }
     }
@@ -694,11 +736,7 @@
             showMode();
         }
         if (mode === 'event_inject') {
-            if (sceneNoteButton.disabled) {
-                showStatus('Choose Talk to NPCs to post a scene note.');
-            } else {
-                setSceneNoteOpen(true, false);
-            }
+            setSceneNoteOpen(true, false);
             return;
         }
         if (mode === 'narrator') {
@@ -734,7 +772,7 @@
         autoChat = mode === 'auto_chat';
         setHypnosisArmed(mode === 'hypnosis');
         if (mode === 'director') {
-            if (directButton.disabled) {
+            if (directBlocked) {
                 showStatus('Choose Talk to NPCs to use Director Mode.');
             } else {
                 setDirectArmed(true);
@@ -747,7 +785,7 @@
         }
         if (cheatMode) {
             showStatus(playerCompliance
-                ? 'Cheat Mode: the NPC does whatever you ask, by any means.'
+                ? 'Cheat Mode: the NPC acts out what you type. Your text is not spoken or remembered.'
                 : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
         }
         updatePlaceholder();
@@ -888,7 +926,7 @@
     // Inject & Chat: the line goes into the scene note box and is posted from there, so it keeps the note's own
     // checks and receipt. The NPC is asked to go on only once the server confirmed the note.
     function injectAndChat(text) {
-        if (sceneNoteButton.disabled) {
+        if (draftTarget !== 'npc') {
             showStatus('Choose Talk to NPCs to post a scene note.');
             return;
         }
@@ -896,17 +934,15 @@
             showStatus('Still waiting for the server to confirm your last scene note.');
             return;
         }
-        sceneNoteInput.value = text;
-        noteRevision++;
         input.value = '';
         editRevision++;
-        submitSceneNote();
+        postInjectNote(text);
         injectNoteRequest = notePending ? notePending.request : '';
         if (notePending) {
             showStatus('Posting your scene note; the NPC reacts once the server confirms it.');
-        } else {
-            // Not sent: the text stays in the scene note box, shown so it is not lost.
-            setSceneNoteOpen(true, false);
+        } else if (input.value === '') {
+            // Not sent: the line goes back into the message box, so it is not lost.
+            input.value = text;
         }
     }
 
@@ -935,6 +971,10 @@
     // presses again as it was drawn; the plugin's reason stays on the status line, or one is shown.
     function groupWaitExpired() {
         var reason = groupWaitStatus;
+        // A removal that got no answer stops End; the members left stay listed.
+        groupEnding = false;
+        groupEnd.disabled = false;
+        groupAdd.disabled = false;
         setGroupWaiting(false);
         if (chat.hidden) {
             return;
@@ -987,7 +1027,16 @@
     // other buttons are disabled. The badge repeats the pressed state for sight only. Focus that was in
     // the list, or left on the page by a press, stays in the list.
     function showGroup(choices, limit) {
+        groupChoices = choices;
+        groupLimit = limit;
         var members = choices.filter(function (choice) { return choice.selected; }).length;
+        // End removes the next member as soon as the previous removal came back.
+        if (groupEnding && members === 0) {
+            groupEnding = false;
+            groupPicking = false;
+        }
+        // Until the player starts a group or asks to add people, only the members are listed.
+        var shown = choices.filter(function (choice) { return choice.selected || groupPicking; });
         var active = document.activeElement;
         var inList = groupList.contains(active);
         var focusRid = inList && active.dataset.rid ? active.dataset.rid : groupFocusRid;
@@ -995,7 +1044,7 @@
         var keepFocus = inList || (groupFocusRid !== '' && (!active || active === document.body));
         groupList.textContent = '';
         setGroupWaiting(false);
-        choices.forEach(function (choice, index) {
+        shown.forEach(function (choice, index) {
             var item = document.createElement('li');
             var button = document.createElement('button');
             var name = document.createElement('span');
@@ -1024,16 +1073,62 @@
         if (keepFocus) {
             groupFocusTarget(focusRid, focusIndex).focus();
         }
+        var active = members > 0;
+        groupLabel.parentElement.hidden = !active && !groupPicking;
+        groupNote.hidden = !active && !groupPicking;
+        groupStart.title = choices.length ? 'Choose nearby NPCs' : GROUP_EMPTY;
+        groupStart.hidden = active || groupPicking;
+        groupStart.disabled = choices.length === 0;
+        groupAdd.hidden = !active;
+        groupAdd.textContent = groupPicking ? 'Done adding' : 'Add people';
+        groupAdd.setAttribute('aria-expanded', groupPicking ? 'true' : 'false');
+        groupAdd.disabled = groupEnding;
+        groupEnd.hidden = !active && !groupPicking;
+        groupEnd.textContent = active ? 'End group' : 'Cancel';
+        groupEnd.disabled = groupEnding;
+        groupCount.textContent = active ? members + ' of ' + limit : '';
         if (choices.length === 0) {
-            groupCount.textContent = '';
             groupNote.textContent = GROUP_EMPTY;
+        } else if (groupEnding) {
+            groupNote.textContent = 'Ending the group conversation...';
+        } else if (!active && !groupPicking) {
+            groupNote.textContent = '';
+        } else if (!active) {
+            groupNote.textContent = 'Add up to ' + limit + ' NPCs. Only they answer and follow up; everyone nearby still hears.';
         } else {
-            groupCount.textContent = members + ' of ' + limit;
-            groupNote.textContent = (members === 0 ? 'Choose up to ' + limit + ' NPCs.' : members + ' of ' + limit + ' chosen.') +
-                ' Only they answer and follow up; everyone nearby still hears.';
+            groupNote.textContent = 'Only the group answers and follows up; everyone nearby still hears.';
         }
         updateGroupMore();
+        if (groupEnding) {
+            var next = groupList.querySelector('.chatbox-group-member[aria-pressed="true"]');
+            if (next) {
+                chooseGroupMember(next, next.dataset.rid, 0, false);
+            }
+        }
     }
+
+    // Start offers the nearby NPCs; Add people shows them again beside the members, or hides them.
+    groupStart.addEventListener('click', function () {
+        groupPicking = true;
+        showGroup(groupChoices, groupLimit);
+        groupFocusTarget('', 0).focus();
+    });
+    groupAdd.addEventListener('click', function () {
+        groupPicking = !groupPicking;
+        showGroup(groupChoices, groupLimit);
+    });
+    // End removes every member, one choice at a time; with nobody added yet it only cancels the start.
+    groupEnd.addEventListener('click', function () {
+        if (groupBusy) {
+            return;
+        }
+        groupPicking = false;
+        groupEnding = groupChoices.some(function (choice) { return choice.selected; });
+        showGroup(groupChoices, groupLimit);
+        if (!groupEnding) {
+            groupStart.focus();
+        }
+    });
 
     // Asks the plugin to add or remove one NPC. The list stays as it is, marked as waiting, until the plugin
     // answers with a new one.
@@ -1065,7 +1160,7 @@
     }
 
     // Asks the plugin to address the in-game assistant ('assistant') or the NPCs again ('npc'). The plugin checks that
-    // the server still offers the assistant and closes the chat once it switched.
+    // the server still offers the assistant; the chat stays open on the new target.
     function assistantCommand(choice) {
         if (draftToken === '') {
             showStatus('Load a game before asking the assistant.');
@@ -1089,8 +1184,6 @@
             active: value.offered === true && value.active === true,
             name: typeof value.name === 'string' ? value.name : ''
         };
-        assistantBlock.hidden = !assistantState.offered;
-        assistantTarget.textContent = assistantState.active ? 'Talk to NPCs' : 'Talk to ' + (assistantState.name || 'the assistant');
     }
 
     // A definition bound to one object in the world; it can be addressed but never selected.
@@ -1153,6 +1246,71 @@
         narratorRetireQuestion.textContent = '';
     }
 
+    // Shows one tab of Who answers; the tab is only where the player looks, who answers changes on a pick.
+    function showTargetTab(tab, focus) {
+        targetTabs.forEach(function (each) {
+            var on = each === tab;
+            each.setAttribute('aria-selected', on ? 'true' : 'false');
+            each.tabIndex = on ? 0 : -1;
+            targetPanels[each.id].hidden = !on;
+        });
+        if (focus) {
+            tab.focus();
+        }
+    }
+
+    // The Narrator tab: one button per narrator (bound objects stay under Manage narrators). Pressing one talks
+    // to it; pressing the one answering goes back to the NPCs. The chat stays open.
+    function showNarratorList() {
+        narratorList.textContent = '';
+        var active = !!(narratorState && narratorState.active && !narratorState.object);
+        var ids = narratorState ? Object.keys(narratorState.definitions).filter(function (id) {
+            var entry = narratorState.definitions[id];
+            return entry && entry.settings && typeof entry.settings.name === 'string' && !isObjectEntry(entry);
+        }) : [];
+        ids.forEach(function (id) {
+            var entry = narratorState.definitions[id];
+            var talking = active && narratorState.selected === id;
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            var name = document.createElement('span');
+            var badge = document.createElement('span');
+            button.type = 'button';
+            button.className = 'chatbox-target-item chatbox-group-member';
+            button.setAttribute('aria-pressed', talking ? 'true' : 'false');
+            button.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.settings.name;
+            name.className = 'chatbox-target-name';
+            name.textContent = entry.settings.name;
+            badge.className = 'chatbox-target-distance';
+            badge.setAttribute('aria-hidden', 'true');
+            badge.textContent = talking ? '✓ Talking' : 'Talk';
+            button.appendChild(name);
+            button.appendChild(badge);
+            button.addEventListener('click', function () {
+                if (talking) {
+                    narratorCommand('narratorTarget', {target: 'npc'});
+                } else {
+                    narratorCommand('narratorPick', {narrator: id});
+                }
+            });
+            item.appendChild(button);
+            narratorList.appendChild(item);
+        });
+        if (!narratorState) {
+            narratorNote.textContent = 'Load a game to talk to a narrator.';
+        } else if (ids.length === 0) {
+            narratorNote.textContent = 'No narrator yet. Create one under Manage narrators.';
+        } else {
+            narratorNote.textContent = active ? 'The narrator answers privately; only you hear it.' : 'Choose who to talk to privately.';
+        }
+        // A switch to or from the narrator brings its tab along; otherwise the tab the player chose stays.
+        var anyActive = !!(narratorState && narratorState.active);
+        if (narratorWasActive !== anyActive) {
+            showTargetTab(anyActive ? targetTabs[1] : targetTabs[0], false);
+        }
+        narratorWasActive = anyActive;
+    }
+
     function showNarrator(data) {
         narratorState = data && typeof data.definitions === 'object' && data.definitions ? data : null;
         narratorDefinition.textContent = '';
@@ -1189,7 +1347,19 @@
         narratorAutomatic.textContent = automatic;
         narratorAutomatic.hidden = automatic === '';
         populateNarratorDefinition();
+        showNarratorList();
     }
+
+    targetTabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { showTargetTab(tab, false); });
+        tab.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                event.preventDefault();
+                var step = event.key === 'ArrowRight' ? 1 : targetTabs.length - 1;
+                showTargetTab(targetTabs[(index + step) % targetTabs.length], true);
+            }
+        });
+    });
 
     // Marks the web editor as waiting for the plugin. The controls that wait are aria-busy; the status line
     // is not, so what it says while waiting is still announced.
@@ -1599,6 +1769,10 @@
             'The server has not said whether ' + place + ' has a stored visual description.';
         soulgazeDot.className = 'soulgaze-status-dot is-' + visualContextState;
         soulgazeStatusText.textContent = status;
+        var contextLabel = document.getElementById('visual-context');
+        var descriptions = {stored: 'Stored', missing: 'None'};
+        contextLabel.textContent = 'Visual context · ' + (descriptions[visualContextState] || 'Unknown');
+        contextLabel.title = status;
         soulgazeCaptureTile.textContent = visualContextState === 'stored' ? 'Refresh Visual Description' : 'Capture Visual Description';
         var text = soulgazeUnavailable || 'Soulgaze. ' + status;
         soulgazeButton.title = text;
@@ -1653,14 +1827,6 @@
 
     // Empties the message being typed and puts the cursor back in it. Counts as an edit, so a line
     // still waited on keeps being waited on but its outcome no longer clears the box.
-    function clearDraft() {
-        if (input.value !== '') {
-            input.value = '';
-            editRevision++;
-        }
-        input.focus();
-    }
-
     // Puts the Recent Context in the focused window or back in the idle viewer. The viewer always shows
     // it whole; the minimised state applies only while focused, as in the original chatbox.
     function setContextPlacement(focused) {
@@ -1793,9 +1959,6 @@
     narratorTarget.addEventListener('click', function () {
         narratorCommand('narratorTarget', {target: narratorState.active ? 'npc' : 'narrator'});
     });
-    assistantTarget.addEventListener('click', function () {
-        assistantCommand(draftTarget === 'assistant' ? 'npc' : 'assistant');
-    });
     narratorComment.addEventListener('click', function () {
         var selected = narratorState && narratorState.definitions[narratorState.selected];
         if (selected) {
@@ -1877,11 +2040,9 @@
         }
     }
 
-    // Arms or disarms Director Mode for this opening: Enter then sends with Direct, which shows as pressed.
+    // Arms or disarms Director Mode for this opening: Enter then gives a Director instruction, as the chip shows.
     function setDirectArmed(armed) {
         directArmed = armed;
-        directButton.classList.toggle('is-armed', armed);
-        directButton.setAttribute('aria-pressed', armed ? 'true' : 'false');
         directorChip.hidden = !armed;
         input.classList.toggle('is-director', armed);
         updatePlaceholder();
@@ -1945,15 +2106,9 @@
         var drawer = DRAWERS[name];
         var active = document.activeElement;
         drawer.panel.hidden = !open;
-        drawer.openers.forEach(function (opener) {
-            opener.setAttribute('aria-expanded', open ? 'true' : 'false');
-        });
-        // The edge tab hides while its drawer is open, and a closed drawer holds no focus: focus that would be lost
-        // moves to the drawer's close arrow, or back to the title bar button.
-        if (open && active === drawer.openers[1]) {
-            drawer.panel.querySelector('.chat-drawer-close').focus();
-        } else if (!open && active && drawer.panel.contains(active)) {
-            drawer.openers[0].focus();
+        drawer.opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open && active && drawer.panel.contains(active)) {
+            drawer.opener.focus();
         }
         try {
             window.localStorage.setItem(drawer.storageKey, open ? '1' : '0');
@@ -1968,15 +2123,6 @@
             return window.localStorage.getItem(DRAWERS[name].storageKey) === '1';
         } catch (error) {
             return false;
-        }
-    }
-
-    // Opens or closes the More menu of the action row; closing by keyboard gives focus back to its button.
-    function setMoreOpen(open, returnFocus) {
-        moreMenu.hidden = !open;
-        moreToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (!open && returnFocus) {
-            moreToggle.focus();
         }
     }
 
@@ -2051,6 +2197,7 @@
     // Wires one dropdown: the trigger opens it, the arrow keys move between tiles, Esc or Tab closes it, and a
     // tile press closes it and hands the value to onChoose.
     function bindTileSelector(selector, onChoose) {
+        selector.onChoose = onChoose;
         selector.toggle.addEventListener('click', function () {
             toggleTileMenu(selector);
         });
@@ -2062,12 +2209,19 @@
                 }
             }
         });
-        selector.tiles.forEach(function (tile, index) {
+        selector.tiles.forEach(function (tile) {
+            bindTile(selector, tile);
+        });
+    }
+
+    // Binds one tile's choice and arrow keys. Tiles added later (the LLM Model's chat modes) are bound the same way.
+    function bindTile(selector, tile) {
             tile.addEventListener('click', function () {
                 closeTileMenu(selector, true);
-                onChoose(tile.dataset[selector.attribute]);
+                selector.onChoose(tile.dataset[selector.attribute]);
             });
             tile.addEventListener('keydown', function (event) {
+                var index = selector.tiles.indexOf(tile);
                 var step = 0;
                 if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.keyCode === 40 || event.keyCode === 39) {
                     step = 1;
@@ -2083,15 +2237,54 @@
                     selector.tiles[(index + step + count) % count].focus();
                 }
             });
+    }
+
+    // Rebuilds the LLM Model's chat mode tiles, before the fixed Rotate tile, when the server's list changed.
+    function setModelModes(modes) {
+        var list = (Array.isArray(modes) ? modes : []).filter(function (mode) {
+            return mode && typeof mode.key === 'string' && mode.key !== '' && mode.key !== 'rotate' && typeof mode.name === 'string';
+        }).slice(0, 8);
+        if (JSON.stringify(list) === JSON.stringify(modelModes)) {
+            return;
+        }
+        modelModes = list;
+        var rotateTile = modelSelector.list.querySelector('[data-model="rotate"]');
+        modelSelector.tiles.forEach(function (tile) {
+            if (tile !== rotateTile) {
+                tile.remove();
+            }
         });
+        var tiles = list.map(function (mode) {
+            var tile = document.createElement('button');
+            tile.className = 'chatbox-option-tile';
+            tile.type = 'button';
+            tile.setAttribute('role', 'option');
+            tile.setAttribute('aria-selected', 'false');
+            tile.dataset.model = mode.key;
+            tile.disabled = true;
+            tile.innerHTML = '<svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" '
+                + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+                + (Object.prototype.hasOwnProperty.call(MODEL_ICONS, mode.icon) ? MODEL_ICONS[mode.icon] : MODEL_ICONS.chat) + '</svg>';
+            if (/^#[0-9a-fA-F]{6}$/.test(mode.color || '')) {
+                tile.querySelector('svg').style.color = mode.color;
+            }
+            tile.appendChild(document.createTextNode(mode.name.trim() || mode.key));
+            modelSelector.list.insertBefore(tile, rotateTile);
+            bindTile(modelSelector, tile);
+            return tile;
+        });
+        modelSelector.tiles = rotateTile ? tiles.concat([rotateTile]) : tiles;
     }
 
     // Shows the LLM mode the plugin reported. "" means the server has not said, so the control is disabled
     // rather than showing a guess.
     function showModelMode(mode) {
-        if (MODEL_MODES.indexOf(mode) >= 0) {
+        var offered = mode === 'rotate' || modelModes.some(function (item) {
+            return item.key === mode;
+        });
+        if (offered) {
             modelMode = mode;
-            showTileChoice(modelSelector, mode, mode);
+            showTileChoice(modelSelector, mode, Object.prototype.hasOwnProperty.call(MODEL_BADGES, mode) ? MODEL_BADGES[mode] : 'custom');
             return;
         }
         modelMode = '';
@@ -2545,10 +2738,8 @@
         // A scene note belongs to one game: another game's note is cleared and no longer waited on. Within the
         // same game it survives a target change, since it is not addressed to anyone.
         if (token !== draftToken) {
-            sceneNoteInput.value = '';
-            noteRevision++;
             notePending = null;
-            setNoteBusy(false);
+            setStandingBusy(false);
             showNoteStatus('', '');
         }
         if (token !== draftToken || currentTarget !== draftTarget) {
@@ -2570,10 +2761,12 @@
             ? {offered: data.smartWait.offered === true, reason: typeof data.smartWait.reason === 'string' ? data.smartWait.reason : ''}
             : {offered: false, reason: 'This CHIM version does not offer Smart Wait.'};
         // Director Mode lasts for this opening only and needs the NPCs as the target.
-        setDirectArmed(data.director === true && !directButton.disabled);
+        setDirectArmed(false);
         var waitName = typeof data.waitListener === 'string' ? data.waitListener : '';
         waitButton.disabled = waitName === '';
         waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
+        followButton.disabled = waitName === '';
+        followButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to follow you';
         showRechatMode(data.rechatMode);
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
@@ -2588,10 +2781,6 @@
         }
         showMode();
         // Scene notes are for the NPC scene; while a private narrator is the target the panel stays closed.
-        sceneNoteButton.disabled = draftTarget !== 'npc';
-        if (sceneNoteButton.disabled) {
-            setSceneNoteOpen(false, false);
-        }
         if (notePending) {
             queryNote();
         }
@@ -2619,6 +2808,8 @@
         groupStatus = '';
         groupFocusRid = '';
         groupFocusIndex = -1;
+        groupPicking = false;
+        groupEnding = false;
         showGroup([], 0);
         if (pending) {
             queryPending();
@@ -2642,6 +2833,39 @@
     // Shows the group conversation list of this opening and game. Anything malformed, or meant for another
     // page, opening or game token, is ignored, so a late list never replaces a newer one. The NPC target
     // shown is updated too, since members decide who answers; a narrator target is left as it is.
+    // Lists the NPCs the player can choose to talk to: Auto first, then each NPC in reach with their distance in metres.
+    var targetList = document.getElementById('chat-target-list');
+    var UNITS_PER_METRE = 70;
+    function showTargets(targets) {
+        targetList.textContent = '';
+        var anyChosen = targets.some(function (target) { return target.chosen; });
+        document.getElementById('chat-target-rail-row').hidden = anyChosen;
+        var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
+            return {rid: target.rid, name: target.name, note: Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
+        }));
+        entries.forEach(function (entry) {
+            var item = document.createElement('li');
+            var button = document.createElement('button');
+            var name = document.createElement('span');
+            var note = document.createElement('span');
+            button.type = 'button';
+            button.className = 'chatbox-target-item' + (entry.chosen ? ' active' : '');
+            button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
+            button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
+            name.className = 'chatbox-target-name';
+            name.textContent = entry.name;
+            note.className = 'chatbox-target-distance';
+            note.textContent = entry.note;
+            button.appendChild(name);
+            button.appendChild(note);
+            button.addEventListener('click', function () {
+                sendCommand({action: 'chooseTarget', rid: entry.rid, token: draftToken, opening: opening});
+            });
+            item.appendChild(button);
+            targetList.appendChild(item);
+        });
+    }
+
     window.chim4ChatSetGroup = function (json) {
         var data = parse(json);
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
@@ -2661,6 +2885,11 @@
         if (draftTarget === 'npc' && typeof data.target === 'string') {
             showTargetName(data.target);
         }
+        var targets = Array.isArray(data.targets) && data.targets.length <= 10 ? data.targets.filter(function (target) {
+            return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'
+                && typeof target.distance === 'number' && typeof target.chosen === 'boolean';
+        }) : [];
+        showTargets(targets);
         groupConnection = data.connection;
         groupCell = data.cell;
         settleGroupStatus();
@@ -2691,7 +2920,7 @@
     // Settles the line waited on. Only an outcome for this page, this opening and the waited request
     // counts; anything else, malformed or late, is ignored and the line stays waited on. The box is
     // cleared only on acceptance, and only if the player has not edited it since sending. A refusal says
-    // the line was kept only while the box still holds it unedited; after a Clear Text or other edit it
+    // the line was kept only while the box still holds it unedited; after an edit it
     // says only that the line was not sent.
     window.chim4ChatSendResult = function (json) {
         var data = parse(json);
@@ -2702,7 +2931,7 @@
         var sent = pending;
         pending = null;
         updateTalkControls();
-        var unedited = editRevision === sent.revision && input.value === sent.value && draftToken === sent.token;
+        var unedited = editRevision === sent.revision && withoutLineBreaks(input.value) === withoutLineBreaks(sent.value) && draftToken === sent.token;
         if (data.outcome === 'accepted') {
             if (unedited) {
                 input.value = '';
@@ -2781,16 +3010,11 @@
     // returns false and is sent with Direct. Nothing here posts or sends without a second press.
     function routeShortcut(shortcut) {
         if (shortcut.kind === 'sceneNote') {
-            if (sceneNoteButton.disabled) {
-                showStatus('Choose Talk to NPCs to post a scene note.');
-                return true;
-            }
             sceneNoteInput.value = shortcut.text;
-            noteRevision++;
             input.value = '';
             editRevision++;
             setSceneNoteOpen(true, false);
-            showNoteStatus('Check the scene note, then press Post (Ctrl+Enter).', '');
+            showNoteStatus('Check the description, then press Save (Ctrl+Enter).', '');
             return true;
         }
         if (shortcut.kind === 'injectChat') {
@@ -2812,7 +3036,7 @@
             showStatus('Talking to your narrator now. Press Enter to send the line.');
             return true;
         }
-        if (shortcut.kind === 'direct' && directButton.disabled) {
+        if (shortcut.kind === 'direct' && directBlocked) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
             return true;
         }
@@ -2881,7 +3105,7 @@
             }
         } else if (nobodyListening && lineTarget !== 'assistant') {
             showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
-        } else if (kind === 'direct' && directButton.disabled) {
+        } else if (kind === 'direct' && directBlocked) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
@@ -2912,8 +3136,16 @@
         input.focus();
     }
 
-    // Every edit counts, even one that brings back the same text.
+    // The text without its line breaks, wherever the cursor was when Enter typed one.
+    function withoutLineBreaks(text) {
+        return text.replace(/[\r\n]+/g, '');
+    }
+
+    // Every edit counts, even one that brings back the same text, except the line break of the Enter that sent it.
     input.addEventListener('input', function () {
+        if (enterSent && pending && withoutLineBreaks(input.value) === withoutLineBreaks(pending.value)) {
+            return;
+        }
         editRevision++;
     });
 
@@ -2942,64 +3174,37 @@
     // Shows the scene note status; tone is 'posted', 'problem' or '' for a neutral notice.
     function showNoteStatus(text, tone) {
         sceneNoteStatus.textContent = text;
-        if (sceneNotePanel.hidden && tone !== '') {
-            showStatus(text);
-        }
         sceneNoteStatus.classList.toggle('is-posted', tone === 'posted');
         sceneNoteStatus.classList.toggle('is-problem', tone === 'problem');
     }
 
-    // While a note waits for the server the Post button takes no presses, and the panel says it is busy.
-    function setNoteBusy(busy) {
-        sceneNotePost.disabled = busy;
-        sceneNotePost.textContent = busy ? 'Posting...' : 'Post scene note';
+    // While a save or clear waits for the plugin, the buttons take no presses and the panel says it is busy.
+    function setStandingBusy(busy) {
+        standingBusy = busy;
+        sceneNoteSave.disabled = busy;
+        sceneNoteClear.disabled = busy;
         sceneNotePanel.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
 
-    // Opens or closes the scene note panel. Opening focuses its box; closing can return focus to its button.
-    function setSceneNoteOpen(open, restoreFocus) {
-        if (open && sceneNoteButton.disabled) {
+    // Shows the scene description: the Scene drawer opens on its Description tab and the box takes the keyboard.
+    function setSceneNoteOpen(open) {
+        if (!open) {
             return;
         }
-        sceneNotePanel.hidden = !open;
-        sceneNoteButton.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (open) {
-            sceneNoteInput.focus();
-        } else if (restoreFocus) {
-            sceneNoteButton.focus();
-        }
+        setDrawerOpen('scene', true);
+        showTargetTab(targetTabs[2], false);
+        sceneNoteInput.focus();
     }
 
-    // Asks the plugin again for the outcome of the note still waited on; never posts it again.
-    function queryNote() {
-        var asked = notePending;
-        var result = sendCommand({action: 'sceneNoteQuery', page: pageId, request: asked.request, opening: opening});
-        if (notePending === asked && result !== 'sent') {
-            // Post is enabled again, but only to ask once more; the note itself is never sent twice.
-            asked.needsCheck = true;
-            setNoteBusy(false);
-            showNoteStatus('The scene note may or may not have been posted. Reopen the chat or press Post to check.', 'problem');
-        }
-    }
-
-    // Posts the scene note box only, never the message box. The text stays until the server confirms it;
-    // a press while a note is waited on only asks for its outcome again.
-    function submitSceneNote() {
-        if (notePending) {
-            if (notePending.needsCheck) {
-                queryNote();
-            } else {
-                showNoteStatus('Still waiting for the server to confirm your last scene note.', '');
-            }
-            return;
-        }
-        if (sceneNoteButton.disabled) {
-            showNoteStatus('Choose Talk to NPCs to post a scene note.', 'problem');
+    // Saves the box as the standing scene note: one line every NPC of this game reads until it is cleared. The box
+    // keeps the text; the plugin's answer shows what the server holds.
+    function saveStandingNote() {
+        if (standingBusy) {
             return;
         }
         var text = sceneNoteInput.value.replace(/[\r\n]+/g, ' ').trim();
         if (text === '') {
-            showNoteStatus('Write the scene note first.', 'problem');
+            showNoteStatus('Write the scene note first, or press Clear to remove it.', 'problem');
             sceneNoteInput.focus();
             return;
         }
@@ -3008,24 +3213,86 @@
             sceneNoteInput.focus();
             return;
         }
-        var sent = {request: String(nextNoteRequest++), value: sceneNoteInput.value, token: draftToken, revision: noteRevision, needsCheck: false};
-        notePending = sent;
-        setNoteBusy(true);
-        showNoteStatus('Sending the scene note...', '');
-        var result = sendCommand({action: 'sceneNote', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
-        if (notePending === sent && result === 'missing') {
-            notePending = null;
-            setNoteBusy(false);
-            showNoteStatus('The chat is not connected to the game. Your scene note was kept.', 'problem');
-        } else if (notePending === sent && result === 'failed') {
-            sent.needsCheck = true;
-            setNoteBusy(false);
-            showNoteStatus('The scene note may or may not have been sent. Press Post to check before writing it again.', 'problem');
+        if (sendCommand({action: 'standingNoteSave', text: text, token: draftToken, opening: opening}) !== 'sent') {
+            showNoteStatus('The scene note did not reach the game. Your text was kept.', 'problem');
+            return;
+        }
+        setStandingBusy(true);
+        showNoteStatus('Saving...', '');
+    }
+
+    // Clears the standing scene note; NPCs stop reading it at once.
+    function clearStandingNote() {
+        if (standingBusy) {
+            return;
+        }
+        if (sendCommand({action: 'standingNoteClear', token: draftToken, opening: opening}) !== 'sent') {
+            showNoteStatus('The scene note did not reach the game.', 'problem');
+            return;
+        }
+        setStandingBusy(true);
+        showNoteStatus('Clearing...', '');
+    }
+
+    // The Description tab shows whether a scene description is set.
+    function updateSceneNoteBadge(text) {
+        targetTabs[2].classList.toggle('has-note', !!text);
+    }
+
+    // The plugin's answer: {"page", "opening", "status": "ready" | "error", "text", "director"}. It comes when the
+    // window opens and after each save or clear; the box then shows what the server holds.
+    window.chim4ChatSetStandingNote = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening || (data.status !== 'ready' && data.status !== 'error')) {
+            return;
+        }
+        var wasBusy = standingBusy;
+        setStandingBusy(false);
+        if (data.status === 'error' || !(data.text === null || typeof data.text === 'string') || typeof data.director !== 'boolean') {
+            showNoteStatus(wasBusy ? 'The scene note could not be saved. Your text was kept.' : 'The scene note could not be read.', 'problem');
+            return;
+        }
+        sceneNoteInput.value = data.text || '';
+        var off = data.director ? '' : ' Director Mode is off in Global Settings, so NPCs do not read it yet.';
+        if (data.text) {
+            showNoteStatus((wasBusy ? 'Saved. ' : '') + 'Every NPC in this game reads this note until you clear it.' + off, wasBusy ? 'posted' : '');
+        } else {
+            showNoteStatus(wasBusy ? 'Scene note cleared.' : 'No scene note. Write one and press Save.', wasBusy ? 'posted' : '');
+        }
+        updateSceneNoteBadge(data.text);
+    };
+
+    // Asks the plugin again for the outcome of the Inject & Chat note still waited on; never posts it again.
+    function queryNote() {
+        var asked = notePending;
+        var result = sendCommand({action: 'sceneNoteQuery', page: pageId, request: asked.request, opening: opening});
+        if (notePending === asked && result !== 'sent') {
+            asked.needsCheck = true;
+            showStatus('The scene note may or may not have been posted. Reopen the chat to check.');
         }
     }
 
-    // Settles the note waited on. Only an outcome for this page, opening and request counts. "posting" keeps
-    // it waited on; the box is cleared only on "posted" and only if the player has not edited it since.
+    // Inject & Chat: posts one line as a short-lived public note, never the message box or the standing note.
+    function postInjectNote(text) {
+        text = text.replace(/[\r\n]+/g, ' ').trim();
+        if (text === '' || utf8Length(text) > 500) {
+            showStatus('Keep your scene note to 500 bytes or fewer.');
+            return;
+        }
+        var sent = {request: String(nextNoteRequest++), value: text, token: draftToken, needsCheck: false};
+        notePending = sent;
+        var result = sendCommand({action: 'sceneNote', text: text, token: sent.token, page: pageId, request: sent.request, opening: opening});
+        if (notePending === sent && result === 'missing') {
+            notePending = null;
+            showStatus('The chat is not connected to the game.');
+        } else if (notePending === sent && result === 'failed') {
+            sent.needsCheck = true;
+            showStatus('The scene note may or may not have been sent.');
+        }
+    }
+
+    // Settles the Inject & Chat note waited on. Only an outcome for this page, opening and request counts. Once it is
+    // posted the NPC is asked to react; otherwise the line goes back into an empty message box.
     window.chim4ChatSceneNoteResult = function (json) {
         var data = parse(json);
         if (!data || !notePending || data.page !== pageId || data.request !== notePending.request || data.opening !== opening
@@ -3036,76 +3303,60 @@
         var message = typeof data.message === 'string' ? data.message : '';
         if (data.outcome === 'posting') {
             sent.needsCheck = false;
-            setNoteBusy(true);
-            showNoteStatus('Posting... waiting for the server to confirm.', '');
             return;
         }
         notePending = null;
-        setNoteBusy(false);
-        var unedited = noteRevision === sent.revision && sceneNoteInput.value === sent.value && draftToken === sent.token;
-        var kept = unedited ? ' Your note was kept.' : '';
         var injected = sent.request === injectNoteRequest;
         injectNoteRequest = '';
-        if (data.outcome === 'posted' && injected) {
-            if (unedited) {
-                sceneNoteInput.value = '';
+        if (data.outcome === 'posted') {
+            showStatus('Scene note posted. Asking the NPC to react...');
+            if (injected) {
+                requestContinue(sent.request);
             }
-            showNoteStatus('Scene note posted. Asking the NPC to react...', 'posted');
-            requestContinue(sent.request);
             return;
         }
-        if (data.outcome === 'posted') {
-            if (unedited) {
-                sceneNoteInput.value = '';
-            }
-            showNoteStatus('Scene note posted. Eligible NPCs in this loaded game can see it for five minutes.', 'posted');
-        } else if (data.outcome === 'unconfirmed') {
-            showNoteStatus('The server did not confirm the scene note. It may or may not have been posted.' + kept, 'problem');
-        } else if (data.outcome === 'unavailable') {
-            showNoteStatus('This server does not accept scene notes. Update the server.' + kept, 'problem');
-        } else if (data.outcome === 'refused') {
-            showNoteStatus('The server refused the scene note' + (message ? ': ' + message : '.') + kept, 'problem');
-        } else if (data.outcome === 'not_ready') {
-            showNoteStatus('The game is not ready yet, so the scene note was not sent.' + kept, 'problem');
-        } else if (data.outcome === 'other_game') {
-            showNoteStatus('The game changed, so the scene note was not posted.', 'problem');
-        } else if (data.outcome === 'not_received') {
-            showNoteStatus('The scene note never reached the game and was not posted.' + kept, 'problem');
-        } else {
-            showNoteStatus((message ? message + ' ' : '') + 'The scene note was not sent.' + kept, 'problem');
+        if (input.value === '' && draftToken === sent.token) {
+            input.value = sent.value;
         }
-        // Inject & Chat's text waits in the scene note box. It is shown after the status line said why, so it can be
-        // posted again; the NPC is not asked to go on.
-        if (injected && data.outcome !== 'posted') {
-            setSceneNoteOpen(true, false);
+        if (data.outcome === 'refused') {
+            showStatus('The server refused the scene note' + (message ? ': ' + message : '.'));
+        } else if (data.outcome === 'unavailable') {
+            showStatus('This server does not accept scene notes. Update the server.');
+        } else if (data.outcome === 'other_game') {
+            showStatus('The game changed, so the scene note was not posted.');
+        } else {
+            showStatus((message ? message + ' ' : '') + 'The scene note was not posted.');
         }
     };
 
-    sceneNoteInput.addEventListener('input', function () {
-        noteRevision++;
-    });
-    sceneNoteButton.addEventListener('click', function () { setSceneNoteOpen(sceneNotePanel.hidden, true); });
-    sceneNoteClose.addEventListener('click', function () { setSceneNoteOpen(false, true); });
-    sceneNotePost.addEventListener('click', submitSceneNote);
-    // Ctrl+Enter posts; plain Enter is left alone so a note is never posted by the key that sends a message.
+    sceneNoteSave.addEventListener('click', saveStandingNote);
+    sceneNoteClear.addEventListener('click', clearStandingNote);
+    // Ctrl+Enter saves; plain Enter is left alone so a note is never saved by the key that sends a message.
     sceneNoteInput.addEventListener('keydown', function (event) {
         if ((event.key === 'Enter' || event.keyCode === 13) && event.ctrlKey && !event.isComposing) {
             event.preventDefault();
-            submitSceneNote();
+            saveStandingNote();
         }
     });
 
     // The Send button sends the typed line.
     sendButton.addEventListener('click', function () { submitLine('send'); });
-    directButton.addEventListener('click', function () { submitLine('direct'); });
 
     // Enter sends and Shift+Enter starts a new line, as in the original chatbox; in an opening that
     // Director Mode made, Enter gives the Director instruction instead. The key code is checked as well
     // because the in-game browser does not always report the key name.
     input.addEventListener('keydown', function (event) {
-        if ((event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing) {
+        enterSent = (event.key === 'Enter' || event.keyCode === 13) && !event.shiftKey && !event.isComposing;
+        if (enterSent) {
             event.preventDefault();
-            submitLine(directArmed && !directButton.disabled ? 'direct' : 'send');
+            submitLine(directArmed && !directBlocked ? 'direct' : 'send');
+        }
+    });
+    // The in-game browser gets a key's character apart from its keydown, so preventing the keydown does not stop
+    // Enter from typing a line break. Left in, it would count as an edit and the sent line would stay in the box.
+    input.addEventListener('keypress', function (event) {
+        if (enterSent) {
+            event.preventDefault();
         }
     });
 
@@ -3122,20 +3373,12 @@
                 closeTileMenu(openSelector, true);
                 return;
             }
-            if (!moreMenu.hidden) {
-                setMoreOpen(false, true);
-                return;
-            }
             if (!moodCustomForm.classList.contains('hidden')) {
                 setMoodCustomOpen(false, true);
                 return;
             }
             if (!narratorPanel.hidden) {
                 setNarratorPanelOpen(false, true);
-                return;
-            }
-            if (!sceneNotePanel.hidden) {
-                setSceneNoteOpen(false, true);
                 return;
             }
             sendCommand({action: 'close', opening: opening});
@@ -3189,9 +3432,6 @@
             !narratorToggle.contains(event.target)) {
             setNarratorPanelOpen(false, false);
         }
-        if (!moreMenu.hidden && !moreMenu.parentNode.contains(event.target)) {
-            setMoreOpen(false, false);
-        }
         TILE_SELECTORS.forEach(function (selector) {
             if (!selector.list.classList.contains('hidden') && !selector.list.parentNode.contains(event.target)) {
                 closeTileMenu(selector, false);
@@ -3202,10 +3442,9 @@
         }
     });
 
-    // The Soulgaze menu sends its actions; Vanilla Dialogue asks for the other value; Clear Text empties the typed message.
+    // The Soulgaze menu sends its actions; Vanilla Dialogue asks for the other value.
     bindTileSelector(soulgazeSelector, sendSoulgaze);
     vanillaButton.addEventListener('click', toggleVanillaDialogue);
-    document.getElementById('chat-clear').addEventListener('click', clearDraft);
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close', opening: opening});
@@ -3216,13 +3455,10 @@
         sendCommand({action: 'menu', opening: opening});
     });
 
-    // Stops the pending reply: the plugin cancels it on the server and stops any line being spoken.
-    cancelButton.addEventListener('click', function () {
-        sendCommand({action: 'cancel', token: draftToken, opening: opening});
-        input.focus();
-    });
-
     // Wait Here closes the chat once the plugin took it; Halt keeps it open and says what happens.
+    followButton.addEventListener('click', function () {
+        sendCommand({action: 'follow', token: draftToken, opening: opening});
+    });
     waitButton.addEventListener('click', function () {
         sendCommand({action: 'wait', token: draftToken, opening: opening});
     });
@@ -3355,6 +3591,7 @@
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
         }
+        setModelModes(data.modes);
         showModelMode(data.mode);
         if (typeof data.problem === 'string' && data.problem !== '') {
             modelAsked = false;
@@ -3415,20 +3652,17 @@
         showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
     };
 
-    // Page version 31: the drawers open from their edge tabs, title bar buttons, close arrows, Ctrl+[ and Ctrl+],
-    // and start as they were last left. More opens its menu; a choice in it closes the menu.
+    // The title bar and keyboard shortcuts share the remembered drawer state.
     Object.keys(DRAWERS).forEach(function (name) {
-        DRAWERS[name].openers.forEach(function (opener) {
-            opener.addEventListener('click', function () {
-                setDrawerOpen(name, DRAWERS[name].panel.hidden);
-            });
+        DRAWERS[name].opener.addEventListener('click', function () {
+            setDrawerOpen(name, DRAWERS[name].panel.hidden);
         });
         setDrawerOpen(name, drawerWasOpen(name));
     });
     Array.prototype.slice.call(document.querySelectorAll('.chat-drawer-close')).forEach(function (button) {
         button.addEventListener('click', function () {
             setDrawerOpen(button.dataset.drawer, false);
-            DRAWERS[button.dataset.drawer].openers[0].focus();
+            DRAWERS[button.dataset.drawer].opener.focus();
         });
     });
     document.addEventListener('keydown', function (event) {
@@ -3439,17 +3673,6 @@
         if (name !== '') {
             event.preventDefault();
             setDrawerOpen(name, DRAWERS[name].panel.hidden);
-        }
-    });
-    moreToggle.addEventListener('click', function () {
-        setMoreOpen(moreMenu.hidden, false);
-        if (!moreMenu.hidden) {
-            moreMenu.querySelector('button:not(:disabled)').focus();
-        }
-    });
-    moreMenu.addEventListener('click', function (event) {
-        if (event.target.closest('button')) {
-            setMoreOpen(false, false);
         }
     });
     refreshFoldSummaries();

@@ -83,6 +83,20 @@ body {
     object-fit: contain;
 }
 
+/* CHIM 4: the server connection, a small line under the CHIM menu's title. */
+.master-menu-server {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: center;
+    margin: 2px 0 0;
+    font-size: 0.8em;
+    color: #8fd18f;
+}
+
+.master-menu-server.is-offline {
+    color: #e07a6a;
+}
+
 .close-btn {
     grid-column: 3;
     grid-row: 1;
@@ -240,7 +254,7 @@ body {
 
 .tools-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -648,3 +662,90 @@ body {
 .tool-note.is-ready {
     color: #9fd39f;
 }
+
+/* CHIM 4: Make this an NPC in the CHIM menu - the item, its name and short bio, and the two buttons. */
+.object-npc-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.object-npc-panel[hidden] {
+    display: none;
+}
+
+.object-npc-item {
+    margin: 0;
+    font-size: 1.05em;
+}
+
+.object-npc-item-label {
+    margin-right: 6px;
+    color: #a9a7a0;
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.object-npc-item strong.is-missing {
+    color: #e07a6a;
+    font-weight: 400;
+}
+
+.object-npc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: #c9c5ba;
+    font-size: 0.9em;
+}
+
+.object-npc-field input,
+.object-npc-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid rgba(172, 176, 182, 0.55);
+    border-radius: 3px;
+    background: rgba(212, 215, 219, 0.1);
+    color: #e9e5dc;
+    font: inherit;
+    font-size: 1em;
+}
+
+.object-npc-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* The CHIM menu's Custom Location opens this window on the Custom location card alone; Utilities shows the rest. */
+body.utilities-place .layout-card:not(#place-card),
+body:not(.utilities-place) #place-card {
+    display: none;
+}
+
+/* One action column keeps Start and Stop at the same position as progress changes. */
+#utilities-modal { width: min(clamp(690px, var(--chim-tools-width, 870px), 1100px), 94vw); }
+body:not(.utilities-place) #tools-list .layout-card:not(#place-card) {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
+    align-items: center;
+    gap: 14px;
+}
+body:not(.utilities-place) #tools-list .setting-btn { grid-area: 1 / 3; }
+body:not(.utilities-place) #tools-list .tool-readback { display: contents; }
+body:not(.utilities-place) #tools-list .tool-status { grid-area: 1 / 2; min-height: 0; margin: 0; }
+body:not(.utilities-place) #tools-list .tool-readback-head, body:not(.utilities-place) #tools-list .tool-progress,
+body:not(.utilities-place) #tools-list .running .setting-btn, body:not(.utilities-place) #tools-list .layout-label { display: none; }
+#tools-list .tool-counts { grid-column: 1 / -1; }
+#tools-list .tool-counts:empty { display: none; }
+body:not(.utilities-place) #tools-list .running .tool-progress { display: block; grid-area: 2 / 1 / 3 / 4; }
+body:not(.utilities-place) #tools-list .running .tool-readback-head { display: flex; grid-area: 1 / 3; }
+body:not(.utilities-place) #tools-list .layout-reset-btn { width: 100%; }
+body:not(.utilities-place) #tools-list .quest-stop-row { margin-top: 12px; }
+@media (max-width: 630px) {
+    body:not(.utilities-place) #tools-list .layout-card:not(#place-card) { grid-template-columns: 1fr auto; gap: 6px; }
+    body:not(.utilities-place) #tools-list .tool-status { grid-area: 2 / 1 / 3 / 4; }
+    body:not(.utilities-place) #tools-list .running .tool-progress { grid-area: 3 / 1 / 4 / 4; }
+}
+body.utilities-place #place-card-title { display: none; }

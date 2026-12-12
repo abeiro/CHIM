@@ -2,7 +2,8 @@
 <!--
     CHIM Settings, laid out like the original CHIM Settings hub (CHIM fc56996, config_manager.html):
     the header, the four top tabs, the status line, Global Settings, Profiles, CHIM NPCs with the
-    NPC editor and its eight tabs. The plugin reads everything shown from the CHIM server; the page
+    NPC editor and its eight tabs, and the CHIM MCM tab with the options of CHIM's Mod Configuration
+    Menu page, which the plugin reads and saves to chim.ini. The plugin reads everything else from the CHIM server; the page
     never contacts the server. The Relationships tab is read only: it shows how the NPC and one
     other NPC see each other, without the private notes. Parts of the original that CHIM 4 does not
     offer stay visible, cannot be used and say why. Behaviour is in config_manager.js; the element
@@ -14,13 +15,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CHIM Settings</title>
     <link rel="stylesheet" href="config_manager.css">
+    <link rel="stylesheet" href="help_tip.css">
+    <link rel="stylesheet" href="theme/layout.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
 </head>
 <body>
     <main id="settings-shell" class="settings-shell" aria-label="CHIM settings">
         <header class="panel-header">
-            <div><h1>Settings</h1><p>Manage CHIM without leaving the game.</p></div>
+            <div><h1>Settings</h1></div>
             <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
         </header>
         <nav class="top-tabs" role="tablist" aria-label="Settings pages">
@@ -31,7 +34,7 @@
         </nav>
         <div class="status-line">
             <span id="status-line" role="status" aria-live="polite">Loading settings...</span>
-            <button id="reload-button" class="button secondary compact" type="button">Reload</button>
+            <button id="reload-button" class="button secondary compact" type="button">↻ Refresh</button>
         </div>
 
         <!--
@@ -161,7 +164,7 @@
                     <span>Profile</span>
                     <select id="profile-filter"><option value="">All profiles</option></select>
                 </label>
-                <button id="refresh-button" class="button secondary" type="button">Refresh</button>
+                <button id="refresh-button" class="button secondary" type="button">↻ Refresh</button>
             </section>
             <div class="status-line npc-status-line">
                 <span id="status-text" role="status" aria-live="polite">Loading NPCs...</span>
@@ -176,11 +179,9 @@
         </section>
 
         <section id="mcm-page" class="page" hidden role="tabpanel" aria-labelledby="tab-mcm">
-            <div class="unavailable-panel">
-                <h3>CHIM MCM is not available in CHIM 4</h3>
-                <p>The original page edited the mod's MCM values: hotkeys, auto activation, hearing, behavior, sound, AI agents and tools.
-                    CHIM 4 keeps its keys in chim.ini and offers its exports under Tools, Utilities in the CHIM menu.</p>
-            </div>
+            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
+            <div id="mcm-confirm" class="profile-action-box" role="alertdialog" aria-live="assertive" hidden></div>
+            <div id="mcm-sections" class="settings-grid"></div>
         </section>
     </main>
 
@@ -198,20 +199,19 @@
             </header>
 
             <nav class="editor-tabs" role="tablist" aria-label="NPC editor sections">
-                <button type="button" class="editor-tab active" role="tab" data-tab="general" aria-selected="true">General</button>
-                <button type="button" class="editor-tab" role="tab" data-tab="roleplay" aria-selected="false" tabindex="-1">Roleplay</button>
+                <button type="button" class="editor-tab active" role="tab" data-tab="roleplay" aria-selected="true">Roleplay</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="relationships" aria-selected="false" tabindex="-1">Relationships</button>
-                <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Info</button>
+                <button type="button" class="editor-tab" role="tab" data-tab="info" aria-selected="false" tabindex="-1">Details</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="actions" aria-selected="false" tabindex="-1">Actions</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="schedules" aria-selected="false" tabindex="-1">Schedules</button>
-                <button type="button" class="editor-tab" role="tab" data-tab="background-life" aria-selected="false" tabindex="-1">Background Life</button>
                 <button type="button" class="editor-tab" role="tab" data-tab="history" aria-selected="false" tabindex="-1">History</button>
             </nav>
 
             <form id="npc-form" autocomplete="off" novalidate>
                 <div class="editor-content">
                     <p id="editor-loading" class="loading-row" role="status">Loading NPC...</p>
-                    <section class="tab-panel active" data-panel="general">
+                    <!-- The General fields are no longer shown; they stay in the form so a save sends them back unchanged. -->
+                    <section class="tab-panel" data-panel="general" hidden>
                         <div class="form-grid two-columns">
                             <label class="form-field"><span>Name</span><input id="npc-name" readonly aria-describedby="npc-name-note"></label>
                             <label class="form-field" id="npc-profile-field"><span>Profile</span><select id="npc-profile"></select></label>
@@ -227,7 +227,7 @@
                         <div data-text="prompt_head" data-label="Prompt Head Override" data-rows="7"></div>
                     </section>
 
-                    <section class="tab-panel" data-panel="roleplay" hidden>
+                    <section class="tab-panel active" data-panel="roleplay">
                         <div data-text="core" data-label="Core Identity" data-rows="4"></div>
                         <div data-text="npc_static_bio" data-label="Static Biography" data-rows="5"></div>
                         <div data-text="appearance" data-label="Appearance" data-rows="4"></div>
@@ -258,7 +258,7 @@
                         <div class="relation-direction">
                             <strong id="relation-direction-label" role="status" aria-live="polite"></strong>
                             <button id="relation-switch" class="button secondary compact" type="button" disabled>Switch direction</button>
-                            <button id="relation-reload" class="button secondary compact" type="button" disabled>Read again</button>
+                            <button id="relation-reload" class="button secondary compact" type="button" disabled>↻ Refresh</button>
                         </div>
                         <div id="relation-view" class="relation-view"></div>
                     </section>
@@ -301,13 +301,10 @@
                             when, in game time. Adding, changing and switching off schedules is offered in the CHIM web settings only.</p>
                         <div class="relation-direction">
                             <strong id="schedules-count" role="status" aria-live="polite"></strong>
-                            <button id="schedules-refresh" class="button secondary compact" type="button">Refresh</button>
+                            <button id="schedules-refresh" class="button secondary compact" type="button">↻ Refresh</button>
                         </div>
                         <div id="schedules-list" class="history-list" role="list"></div>
-                    </section>
-
-                    <section class="tab-panel" data-panel="background-life" hidden>
-                        <div class="unavailable-panel"><h3>Background Life</h3><p>Background Life is not edited here. Use Background Life in the CHIM menu or CHIM Actions to see the roster and enrol the NPC under the crosshair.</p></div>
+                        <p class="field-note"><strong>Background Life</strong> · Open Background Life in the CHIM menu to view the roster or enrol the NPC under your crosshair.</p>
                     </section>
 
                     <section class="tab-panel history-panel" data-panel="history" hidden>
@@ -328,7 +325,7 @@
                                     <option value="editor.event">Editor note</option>
                                     <option value="other">Other</option>
                                 </select></label>
-                            <button id="history-refresh" class="button secondary" type="button">Refresh</button>
+                            <button id="history-refresh" class="button secondary" type="button">↻ Refresh</button>
                         </div>
                         <div id="history-list" class="history-list" role="list" aria-live="polite"></div>
                         <div class="relation-paging">
@@ -341,7 +338,7 @@
 
                 <footer class="editor-actions">
                     <span id="save-status" role="status" aria-live="polite"></span>
-                    <button id="editor-reload" class="button secondary" type="button">Reload</button>
+                    <button id="editor-reload" class="button secondary" type="button">↻ Refresh</button>
                     <button id="cancel-button" class="button secondary" type="button">Close</button>
                     <button id="save-button" class="button primary" type="submit" disabled>Save NPC</button>
                 </footer>
@@ -349,6 +346,7 @@
         </section>
     </div>
 
+    <script src="help_tip.js"></script>
     <script src="config_manager.js"></script>
 </body>
 </html>

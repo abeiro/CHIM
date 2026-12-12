@@ -314,7 +314,7 @@ final class MemoryEditor
         }
         if (array_key_exists('text', $changes) || array_key_exists('tags', $changes)) {
             // The stored vector described the old words; the memory-embedding worker makes a new one.
-            $sets[] = 'embedding_384 = NULL, embedding_768 = NULL, embedding_model = NULL, embedded_at = NULL';
+            $sets[] = 'embedding_384 = NULL, embedding_model = NULL, embedded_at = NULL';
         }
         $sets[] = 'revision = revision + 1';
         $updated = $connection->fetchAssociative(

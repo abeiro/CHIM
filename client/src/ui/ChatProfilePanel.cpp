@@ -1,5 +1,5 @@
 // The chat window's Profile menu and Add BGL button. See ChatProfilePanel.h. Reads go through the generic
-// edit API (/api/v1/edit), the profile assignment is the same PATCH CHIM Actions sends, and Background Life
+// edit API (/api/v1/edit), the profile assignment PATCHes only the NPC's profile, and Background Life
 // uses the same rules write as the Background Life page. Nothing here talks to PrismaUI directly.
 
 #include "ui/ChatProfilePanel.h"
@@ -19,10 +19,10 @@ namespace chim {
         using Json = nlohmann::json;
 
         constexpr std::int64_t MAX_RECORD_ID = 2147483647;
-        // The connectors the menu lists, in this order: the key in the NPC settings answer and the label shown.
-        constexpr std::array<std::pair<const char*, const char*>, 6> CONNECTOR_ROLES{{{"llm_primary_id", "Standard"},
-            {"llm_secondary_id", "Fast"}, {"llm_tertiary_id", "Powerful"}, {"llm_quaternary_id", "Experimental"},
-            {"diary_connector_id", "Diary"}, {"NPC voice", "Voice"}}};
+        // The connectors the menu lists after the chat modes: the key in the NPC settings answer and the label shown.
+        constexpr std::array<std::pair<const char*, const char*>, 2> CONNECTOR_ROLES{{{"diary_connector_id", "Diary"}, {"NPC voice", "Voice"}}};
+        // The server keeps at most this many chat modes; more entries in an answer are not shown.
+        constexpr std::size_t MAX_CHAT_MODES = 8;
 
         // The member argKey of an object, or null when it is missing or argObject is not an object.
         const Json& member(const Json& argObject, const char* argKey) {
@@ -64,7 +64,6 @@ namespace chim {
         }
 
         // The server ID of an actor, only for a registration this game's session was given; 0 otherwise.
-        // The same test CHIM Actions uses before it offers a profile change.
         std::int64_t registeredId(RE::FormID argActor, const LoadSession& argSession) {
             auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActor);
             const auto agent = actor ? AgentRegistry::get().find(ReferenceResolver::toRid(argActor)) : std::nullopt;
@@ -199,12 +198,25 @@ namespace chim {
                         const auto& middle = settingOf(argSettings, MIDDLE_TERM_KEY);
                         const auto& connectors = member(argSettings, "connectors");
                         Json listed = Json::array();
-                        for (const auto& role : CONNECTOR_ROLES) {
-                            const auto& connector = member(connectors, role.first);
-                            const auto label = textOf(connector, "label");
-                            if (!label.empty() && member(connector, "missing") != true) {
-                                listed.push_back({{"role", role.second}, {"label", Text::limit(label, MAX_LABEL_LENGTH)}});
+                        const auto list = [&listed](const Json& argConnector, const std::string& argRole) {
+                            const auto label = textOf(argConnector, "label");
+                            if (!label.empty() && !argRole.empty() && member(argConnector, "missing") != true) {
+                                listed.push_back({{"role", Text::limit(argRole, MAX_LABEL_LENGTH)}, {"label", Text::limit(label, MAX_LABEL_LENGTH)}});
                             }
+                        };
+                        // Each chat mode's connector, named by its mode (only those entries carry mode_name).
+                        std::size_t modes = 0;
+                        if (connectors.is_object()) {
+                            for (const auto& entry : connectors.items()) {
+                                const auto name = textOf(entry.value(), "mode_name");
+                                if (!name.empty() && modes < MAX_CHAT_MODES) {
+                                    list(entry.value(), name);
+                                    ++modes;
+                                }
+                            }
+                        }
+                        for (const auto& role : CONNECTOR_ROLES) {
+                            list(member(connectors, role.first), role.second);
                         }
                         const auto randomEffective = member(random, "effective");
                         const auto middleEffective = member(middle, "effective");
@@ -335,7 +347,7 @@ namespace chim {
     }
 
     void ChatProfilePanel::assign(std::int64_t argProfile) {
-        // Only the profile column is sent, as CHIM Actions sends it; the NPC's other values are not touched.
+        // Only the profile column is sent; the NPC's other values are not touched.
         const auto originOpening = opening;
         const auto originPage = page;
         const auto character = characterId;

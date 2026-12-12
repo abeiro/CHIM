@@ -519,7 +519,7 @@ final class CombatBarkDialogue
     }
 
     /**
-     * Voices the line with the NPC's own voice and filter; null, and a text-only line, when no voice is configured or it fails.
+     * Voices the bark with the NPC's voice. A missing or failed voice leaves a text-only line.
      *
      * @param array<string, mixed> $input
      * @return array<string, mixed>|null
@@ -530,8 +530,12 @@ final class CombatBarkDialogue
         $voiceId = Npc::findVoiceId($npcId);
         $voice = ['voice_id' => is_string($voiceId) ? $voiceId : '', 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($npcId);
-        $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
+        // Barks carry no live form. Keep distinctive saved voices, but let combat take priority over sneaking.
+        if ($filterId === VoiceFilterCatalog::NONE || $filterId === 'sneaking') {
+            $filterId = 'combat';
+        }
         try {
+            $filter = new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
             return NpcDialogueAudio::synthesize(
                 $input, [], $text, $voice, $ttsId === false ? NpcVoice::connectorId($npcId) : $ttsId,
                 $filter, $filterId, $request->requestId,

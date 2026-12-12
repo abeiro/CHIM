@@ -2,7 +2,7 @@
 // to, or wait to answer the player. An NPC is turned once, when its first line of an exchange begins,
 // and keeps looking while later lines name the same target, so its neck does not move between the
 // sentences of one reply. Its look-at is released [Audio] HeadTrackingReleaseSeconds after its last
-// line, unless a line naming it is still waiting to be spoken. The player is never turned.
+// line, with a bounded grace period for queued speech. The player is never turned.
 
 #pragma once
 
@@ -29,6 +29,9 @@ namespace chim {
         // Game thread. Releases argActorId's look-at now, if CHIM turned it.
         static void release(RE::FormID argActorId);
 
+        // Game thread. Resume a clear deferred while the NPC was unloaded.
+        static void onActorLoaded(RE::FormID argActorId);
+
         // Game thread. Forgets every tracked NPC without touching it: before a load or a new game, whose
         // actors are replaced, so a run-time FormID may already name another actor.
         static void forgetAll(const char* argReason);
@@ -45,7 +48,15 @@ namespace chim {
             RE::FormID                       targetId = 0;
             std::int32_t                     token = 0;
             std::optional<Clock::time_point> releaseAt;
+            Clock::time_point                forceAt{};
+            unsigned                         retries = 0;
         };
+
+        // A missing line end must eventually release both actors. A queued line gets a shorter
+        // grace period after normal idle expiry. Only a real turn renews the playback deadline.
+        static constexpr auto MAX_TURN = std::chrono::minutes(3);
+        static constexpr auto QUEUE_GRACE = std::chrono::seconds(30);
+        static constexpr unsigned MAX_RETRIES = 10;
 
         // Longest wait before the timer checks again on a release task that has not run yet, or on an NPC
         // whose release waited for a queued line.
@@ -53,11 +64,7 @@ namespace chim {
         // Most NPCs tracked at once; a new one past it is not turned, so the map stays bounded.
         static constexpr std::size_t MAX_TRACKED = 64;
 
-        // Game thread: releases the NPCs whose release time has passed and that were not turned again.
-        static void releaseDue();
-
-        // Release timer thread: postpones NPCs that still have a line waiting and queues releaseDue on
-        // the game thread for the others. It never touches game objects.
+        // The timer only queues game-thread work when a deadline expires.
         static void runTimer();
 
         // NPCs are kept by FormID, never by pointer: actors are freed on load.
@@ -66,7 +73,7 @@ namespace chim {
         static inline std::int32_t                             nextToken = 0;
         static inline std::condition_variable                  timerWake;
         static inline bool                                     releaseQueued = false;
-        // Started on the first scheduled release. Heap allocated and never deleted, like VanillaVoiceMute's
+        // Started before the first turn. Heap allocated and never deleted, like VanillaVoiceMute's
         // timer, so no destructor joins it at process exit.
         static inline std::thread* timer = nullptr;
     };

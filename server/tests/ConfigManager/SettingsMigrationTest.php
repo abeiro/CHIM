@@ -28,7 +28,7 @@ final class SettingsMigrationTest extends TestCase
     private const WORDS = ConfigManager::DIALOGUE_REPLY_WORD_TARGET;
     private const GUIDANCE = ConfigManager::DIALOGUE_ROLEPLAY_GUIDANCE;
     // What the apply adds to Global from the default profile row of the fixture.
-    private const SEEDS = ['dialogue.connector.fast' => 3, 'dialogue.connector.standard' => 2, 'tts.npc_connector_id' => 7, 'vision.connector_id' => 9];
+    private const SEEDS = ['tts.npc_connector_id' => 7, 'vision.connector_id' => 9];
 
     private ?WorkerDatabase $db = null;
     /** @var array<string, int> */
@@ -96,9 +96,9 @@ final class SettingsMigrationTest extends TestCase
 
         $applied = $migration->apply($preview['preview_digest']);
         self::assertSame(SettingsMigration::APPLIED, $applied['outcome']);
-        self::assertSame(['npcs' => 2, 'snapshots' => 2, 'globals' => 4], array_intersect_key($applied, ['npcs' => 1, 'snapshots' => 1, 'globals' => 1]));
+        self::assertSame(['npcs' => 2, 'snapshots' => 2, 'globals' => 2], array_intersect_key($applied, ['npcs' => 1, 'snapshots' => 1, 'globals' => 1]));
         self::assertSame($this->migrated($runtime), $this->runtime());
-        self::assertSame([true, 4], [$migration->status()['applied'], $migration->status()['globals']]);
+        self::assertSame([true, 2], [$migration->status()['applied'], $migration->status()['globals']]);
         // Profiles, the default profile row and stored Global values are untouched; the connector settings are added.
         $after = $this->rows();
         self::assertSame($rows['profiles'], $after['profiles']);
@@ -118,7 +118,7 @@ final class SettingsMigrationTest extends TestCase
         $this->db->connection->executeStatement('DELETE FROM core_npc WHERE character_id = ?', [$aela]);
 
         self::assertSame(['outcome' => SettingsMigration::UNCHANGED, 'reason' => 'already_applied'], $migration->apply($preview['preview_digest']));
-        self::assertSame(['outcome' => SettingsMigration::ROLLED_BACK, 'globals' => 4], array_intersect_key($migration->rollback(), ['outcome' => 1, 'globals' => 1]));
+        self::assertSame(['outcome' => SettingsMigration::ROLLED_BACK, 'globals' => 2], array_intersect_key($migration->rollback(), ['outcome' => 1, 'globals' => 1]));
         self::assertSame($rows, $this->rows());
         self::assertSame($runtime, $this->runtime());
         self::assertSame(['outcome' => SettingsMigration::UNCHANGED, 'reason' => 'not_applied'], $migration->rollback());
@@ -132,7 +132,7 @@ final class SettingsMigrationTest extends TestCase
     /**
      * Without a default Standard connector or voice, both the current readers and the apply leave that route empty.
      *
-     * Explicit fast and vision columns are still copied. Rollback restores the rows. Connector 4 on another profile stays.
+     * The explicit vision column is still copied. Rollback restores the rows. Connector 4 on another profile stays.
      */
     public function testEmptyNpcRoutesStayUnsetThroughMigration(): void
     {
@@ -141,7 +141,7 @@ final class SettingsMigrationTest extends TestCase
         $runtime = $this->runtime();
         self::assertSame([[null, 'standard', false, 'unset'], [null, 'unset']], [$runtime[$this->npcs['hulda']]['dialogue']['standard'], $runtime[$this->npcs['hulda']]['voice']]);
         $preview = SettingsProjection::preview($this->db->connection, new ConfigManager(), 1);
-        self::assertSame(['dialogue.connector.fast' => 3, 'vision.connector_id' => 9], $preview['proposed']['global_connectors']);
+        self::assertSame(['vision.connector_id' => 9], $preview['proposed']['global_connectors']);
         self::assertSame([], $preview['parity']['mismatches']);
 
         self::assertSame(SettingsMigration::APPLIED, $this->migration()->apply($preview['preview_digest'])['outcome']);
@@ -177,7 +177,7 @@ final class SettingsMigrationTest extends TestCase
         $rows = $this->rows();
         $preview = SettingsProjection::preview($this->db->connection, new ConfigManager(), 1);
         self::assertArrayNotHasKey(ConfigManager::NPC_TTS_CONNECTOR_ID, $preview['proposed']['global_connectors']);
-        self::assertSame(['outcome' => SettingsMigration::APPLIED, 'globals' => 3],
+        self::assertSame(['outcome' => SettingsMigration::APPLIED, 'globals' => 1],
             array_intersect_key($this->migration()->apply($preview['preview_digest']), ['outcome' => 1, 'globals' => 1]));
         self::assertSame(SettingsMigration::ROLLED_BACK, $this->migration()->rollback()['outcome']);
         self::assertSame($rows, $this->rows());
@@ -422,7 +422,7 @@ final class SettingsMigrationTest extends TestCase
             foreach ($layered as $definition) {
                 $values[$characterId]['settings'][$definition['key']] = $manager->explain($definition['key'], $characterId)['value'];
             }
-            foreach (array_keys(NpcDialogueModel::SLOTS) as $mode) {
+            foreach (array_keys(NpcDialogueModel::modes()) as $mode) {
                 $choice = NpcDialogueModel::connectorFor($characterId, $mode);
                 $values[$characterId]['dialogue'][$mode] = [$choice['connector_id'], $choice['effective_mode'], $choice['source'] === NpcVoice::SOURCE_FALLBACK, $choice['source']];
             }
@@ -433,7 +433,7 @@ final class SettingsMigrationTest extends TestCase
             $values[$characterId]['vision'] = [$vision['connector_id'], $vision['source']];
             $values[$characterId]['observation'] = [$manager->nearbyItemsEnabled($characterId), $manager->listenerFactionsEnabled($characterId)];
         }
-        $connectorKeys = [...array_values(ConfigManager::DIALOGUE_CONNECTORS), ConfigManager::NPC_TTS_CONNECTOR_ID, ConfigManager::VISION_CONNECTOR_ID];
+        $connectorKeys = [ConfigManager::NPC_TTS_CONNECTOR_ID, ConfigManager::VISION_CONNECTOR_ID];
         foreach ($manager->definitions() as $definition) {
             if (!in_array($definition['key'], $connectorKeys, true)) {
                 $values['scene'][$definition['key']] = $manager->explain($definition['key'])['value'];

@@ -1,7 +1,7 @@
 // The chat window, a PrismaUI web view (Data/PrismaUI/views/CHIM4/chat.html). A key opens it;
 // the player types a line and presses Enter; the line goes to the submit handler. Lines said by
 // the player and NPCs are shown in its log. Its Soulgaze button closes the window and hands the NPC
-// noted when it opened to the CHIM Actions Soulgaze handoff. Everything PrismaUI-specific stays in src/ui.
+// noted when it opened to SoulgazeHandoff. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -33,15 +33,21 @@ namespace chim {
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
         static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
+        // The standing scene note of the playthrough: {"page", "opening", "status", "text", "director"}.
+        static constexpr auto SET_STANDING_NOTE_FUNCTION = "chim4ChatSetStandingNote";
         static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
         static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
         static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
         static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
-        // The server setting behind the LLM Model control, the same one the CHIM Actions settings menu edits.
+        // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
-        static constexpr std::array<std::string_view, 5> MODEL_MODES{"standard", "fast", "powerful", "experimental", "rotate"};
+        // The server's chat modes come with the setting (its "modes" list); rotate is always offered beside them.
+        static constexpr std::string_view ROTATE_MODE = "rotate";
+        static constexpr std::size_t MAX_MODEL_MODES = 8;
+        static constexpr std::size_t MAX_MODE_KEY_LENGTH = 32;
+        static constexpr std::size_t MAX_MODE_NAME_BYTES = 80;
         // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
         static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
         static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
@@ -88,7 +94,10 @@ namespace chim {
         // Version 36 adds the in-game assistant: the target's "assistant" {"offered", "active", "name"}, the Assistant
         // mode tile, the "Talk to <name>" toggle, the ? shortcut, {"action": "assistantTarget", "target": "assistant" |
         // "npc"}, a send with "target": "assistant", and chat log lines of kind "assistant". A version 35 page offers none.
-        static constexpr auto PAGE_VERSION = "36";
+        // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
+        // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
+        // CHIM menu and the scene note to the Description tab. An older page lacks them.
+        static constexpr auto PAGE_VERSION = "41";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -113,17 +122,6 @@ namespace chim {
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();
-
-        // Who the chat talks to when another window opens it: KEEP leaves the current choice, NPC and
-        // DIRECTOR address the NPCs (DIRECTOR also arms the Direct button for that opening), NARRATOR
-        // the selected private narrator.
-        enum class OpenMode { KEEP, NPC, NARRATOR, DIRECTOR };
-
-        // Opens the chat for a CHIM window that had the keyboard and has given it up, such as the
-        // CHIM Actions menu once the game runs again. The same checks as the chat key apply; returns
-        // true only when the chat is open afterwards. argMode is applied first, so the chat opens on it;
-        // a narrator that is not ready leaves the NPCs addressed and the chat says why.
-        static bool openFromWindow(OpenMode argMode = OpenMode::KEEP);
 
         // Game thread: what Cancel reply does, for the game of argEpoch: ends a private narrator turn and
         // runs the cancel handler given to init(). Refused, with nothing done, for any other game.
@@ -152,6 +150,9 @@ namespace chim {
         // Appends a line to the window's log. argKind is "player", "npc", "system" or "assistant" (an answer of the
         // in-game assistant, shown only, never part of the public history).
         static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
+        // Game thread, once a load is ready: reads the save's latest public lines from the server and shows them in
+        // the Recent Context, oldest first, so the conversation picks up where it was saved.
+        static void showRecentLines(const LoadSession& argSession);
 
         // Shows argText as the status line under the conversation; an empty text hides it.
         static void setStatus(const std::string& argText);
@@ -189,6 +190,9 @@ namespace chim {
         // Shows and focuses the window, or hides it when it is open.
         static void toggle();
         static void open();
+        // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
+        // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
+        static void prepareOpening();
         static void close();
 
         // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.
@@ -196,9 +200,6 @@ namespace chim {
         // while a game menu blocks play, and while the page is missing or not yet checked.
         static void toggleContextFromKey();
 
-        // Why the selected private narrator cannot be addressed in argSession, or nullptr when it can. A
-        // missing checkpoint asks the server for it again, so a later try may succeed.
-        static const char* narratorUnready(const LoadSession& argSession);
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
         // addressed, and neither while the NPCs are.
         enum class TalkTarget { NPC, NARRATOR, ASSISTANT };
@@ -227,6 +228,7 @@ namespace chim {
         static void readModelMode();
         static void onModelCommand(const std::string& argMode);
         static void showModelMode(const std::string& argProblem);
+        static bool modelModeOffered(const std::string& argMode);
         // Delete Events ("deleteEvents") and a Recent Context line's delete ("deleteLine"): both need the game
         // the opening was made in, and the result is shown in the Recent Context and sent to the page.
         static void onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
@@ -234,6 +236,9 @@ namespace chim {
         // a stored visual description for this opening; showVisualContext tells the page "stored", "missing"
         // or "unknown" with the place's name.
         static void readVisualContext();
+        // The standing scene note (game thread): argType "scene.note.read", "scene.note.save" (with argText) or
+        // "scene.note.clear" goes to the server for the opening's game, and the answer is shown to this opening.
+        static void sendStandingNote(const char* argType, const std::string& argText = {});
         static void showVisualContext(const char* argState, const std::string& argLocation);
         // The Vanilla Dialogue switch (game thread): uses argEnabled when it is a boolean and a game is
         // being played, then tells the page the value in use (null without a game).
@@ -269,8 +274,7 @@ namespace chim {
         // Handles a Soulgaze action of a current opening: argKind "" or "describe" (Describe Scene), "capture"
         // (Capture Visual Description) or "portrait" (Update Targeted NPC Portrait). When this opening offered
         // it, the token and argOriginEpoch are the game still played and the chat holds the keyboard, closes
-        // the chat and hands the NPC noted at opening (none needed for a capture) to the CHIM Actions Soulgaze
-        // handoff. Otherwise the chat stays open and its status line says why.
+        // the chat and hands the NPC noted at opening (none needed for a capture) to SoulgazeHandoff. Otherwise the chat stays open and its status line says why.
         static void onSoulgaze(const std::string& argKind, std::uint64_t argToken, std::uint64_t argOriginEpoch);
 
         // Handles a send whose opening is current: refuses a repeated or older request, otherwise
@@ -363,8 +367,6 @@ namespace chim {
         // arrived while the chat was closed, shown at the next opening. Game thread only; a load clears both.
         static inline std::string         applyingWebOperation;
         static inline std::string         webOutcome;
-        // Set by openFromWindow(DIRECTOR) and taken by the next open(): that opening arms Direct.
-        static inline bool                directPending = false;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;
         static inline CancelHandler       onCancel;

@@ -51,13 +51,13 @@
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DialogueTargetEquipment.h"
 #include "features/relationships/RelationshipCheckpoint.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PlayerAttention.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -243,6 +243,24 @@ namespace chim {
             return canListen(argActor) && SpeakerEligibility::conscious(*argActor);
         }
 
+        // The NPC chosen in the Scene drawer and the load it was chosen in; game thread only. The handle is trusted
+        // only while it resolves to the same FormID in the same load.
+        RE::ActorHandle chosenTarget;
+        RE::FormID      chosenTargetId = 0;
+        std::uint64_t   chosenTargetEpoch = 0;
+
+        // The chosen NPC while they can answer within argRange, or null. Game thread only.
+        RE::Actor* chosenActor(float argRange) {
+            if (chosenTargetId == 0 || chosenTargetEpoch != LoadEpoch::current()) {
+                return nullptr;
+            }
+            const auto actor = chosenTarget.get();
+            if (!actor || actor->GetFormID() != chosenTargetId || !canAnswer(actor.get()) || !(distanceToPlayer(actor.get()) <= argRange)) {
+                return nullptr;
+            }
+            return actor.get();
+        }
+
         // Recheck the exact registered actor on the game thread and retain the original cell.
         bool journalFollowerCurrent(const JournalTurn& turn, RE::PlayerCharacter& player, float maxDistance) {
             const auto actor = turn.follower.get();
@@ -289,12 +307,17 @@ namespace chim {
                 Text::limit(Text::from(argActor->GetDisplayFullName()), 128)};
         }
 
-        // Every NPC nearby that could join the group now, nearest first. Game thread only.
+        // Every NPC nearby that could join the group now, nearest first: only those the player's Speech mode reaches,
+        // so a whisper lists fewer. Members already chosen keep groupRange(). Game thread only.
         std::vector<GroupMember> groupCandidates(const LoadSession& argSession) {
             std::vector<std::pair<float, GroupMember>> found;
+            const float reach = DialogueRequests::hearingRange();
             if (auto* processLists = RE::ProcessLists::GetSingleton()) {
                 for (auto& handle : processLists->highActorHandles) {
                     const auto actor = handle.get();
+                    if (!actor || !(distanceToPlayer(actor.get()) <= reach)) {
+                        continue;
+                    }
                     if (auto member = groupCandidate(actor.get(), argSession)) {
                         found.emplace_back(distanceToPlayer(actor.get()), std::move(*member));
                     }
@@ -363,6 +386,25 @@ namespace chim {
             auto clean = InventoryDetail::cleanName(argName, DialogueRequests::INVENTORY_NAME_BYTES);
             return clean.empty() ? std::string("Unnamed item") : clean;
         }
+
+        // Game thread. The nearest managed object NPC within hearing, or held, for a line no actor can answer. Objects
+        // are never group members, so a group conversation never falls back to one.
+        std::optional<ObjectNpcPresence> nearestObject(const LoadSession& argSession) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || !LoadEpoch::matches(argSession) || !currentGroup(argSession, *player).empty()) {
+                return std::nullopt;
+            }
+            std::optional<ObjectNpcPresence> nearest;
+            for (auto& object : ObjectNpcs::around(DialogueRequests::MAX_LISTENER_DISTANCE)) {
+                const auto agent = AgentRegistry::get().find(object.rid);
+                if (agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId > 0 &&
+                    agent->sessionId == argSession.sessionId && !agent->requestId.empty() &&
+                    (!nearest || object.distance < nearest->distance)) {
+                    nearest = std::move(object);
+                }
+            }
+            return nearest;
+        }
     }
 
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
@@ -375,13 +417,82 @@ namespace chim {
             tellPlayer(NOT_READY_NOTICE);
             return false;
         }
+        // An object NPC the player aims at, holds or opened the chat on answers before any actor.
+        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
+            return sendToObject(*object, argText, "crosshair", "standard", *argSession);
+        }
         const char* reason = "nearest";
         auto*       listener = chooseListener(reason, true);
         if (!listener) {
+            // Only when no actor can answer does the nearest object NPC within hearing take the line.
+            if (const auto object = nearestObject(*argSession)) {
+                return sendToObject(*object, argText, "nearest", "standard", *argSession);
+            }
             tellPlayer("Nobody is close enough to hear you.");
             return false;
         }
         return sendTo(listener, reason, argText, "standard", *argSession);
+    }
+
+    bool DialogueRequests::sendToObject(const ObjectNpcPresence& argObject, const std::string& argText, const char* argReason,
+        const char* argInputMode, const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
+        // Like a player line to an NPC, but nothing is read from an actor: the object hears the scene around it and
+        // is offered no action or observation of its own. Its reply may open Rechat, so the NPCs and object NPCs who
+        // heard it can answer. Older player replies give way as usual.
+        invalidateObservation();
+        invalidateCompanionComment();
+        VanillaQuestDialogue::get().invalidate("new_request");
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        const auto playerName = Text::from(player->GetDisplayFullName());
+        const auto chainId = Uuid::random();
+        nlohmann::json body = {{"type", "dialogue.request"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
+            {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"chain_id", chainId}, {"location", location()},
+            {"actors", actorsAround(nullptr, argObject.reference, true)},
+            {"dialogue", {{"speaker_rid", ReferenceResolver::toRid(player->GetFormID())}, {"speaker_name", playerName}, {"text", argText},
+                             {"input_mode", argInputMode}}},
+            {"routing", {{"target_mode", "direct"}, {"listener_rid", argObject.rid}, {"listener_name", argObject.name},
+                            {"audience_radius_units", MAX_LISTENER_DISTANCE}, {"source", ROUTING_SOURCE}, {"reason", argReason}}}};
+        // A group conversation keeps its members as the only ones who may answer; the object is never one of them,
+        // so its line then opens no Rechat (beginRechat refuses a responder outside the group).
+        std::map<std::string, std::uint64_t> groupRids;
+        for (const auto& member : currentGroup(argSession, *player)) {
+            groupRids.emplace(member.rid, member.joined);
+        }
+        DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
+        const auto repliesTicket = DialogueResults::olderRepliesTicket();
+        const auto onAnswer = [listenerName = argObject.name, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
+            // 202 of the session still played releases older replies, as for an NPC; a refusal is told, never resent.
+            if (argResponse.withdrawn) {
+                return;
+            }
+            if (argResponse.status == 202) {
+                if (LoadEpoch::matches(session)) {
+                    DialogueResults::releaseOlderReplies(repliesTicket);
+                    spdlog::info("object_npc_request_accepted listener={} chain_id={}", listenerName, Log::shown(chainId));
+                }
+                return;
+            }
+            onRefused(argResponse, listenerName, session);
+        };
+        bool queued = false;
+        if (argVoiceTakeId != 0) {
+            queued = PushToTalk::get().postVoice(argVoiceTakeId, std::move(body), onAnswer, argSession, chainId).value_or(false);
+        } else {
+            SpeakerManager::get().setReadingChain(chainId);
+            queued = ApiClient::get().post(REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch);
+        }
+        if (!queued) {
+            tellPlayer("The server queue is full; try again.");
+            return false;
+        }
+        ObjectNpcs::watchReply(argObject, argSession);
+        spdlog::info("object_npc_request_queued reference={:08X} held={} chain_id={}", argObject.reference, argObject.held, Log::shown(chainId));
+        ChatView::addLine(playerName, argText, "player");
+        ChatView::setStatus("Waiting for " + argObject.name + "...");
+        return true;
     }
 
     bool DialogueRequests::sendContinue(const std::optional<LoadSession>& argSession, const std::string& argSceneNote) {
@@ -626,7 +737,7 @@ namespace chim {
         return true;
     }
 
-    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup) {
+    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup, bool argObjects) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session) {
@@ -634,7 +745,27 @@ namespace chim {
             return std::nullopt;
         }
         DialogueTarget target;
+        // A spoken line goes to an object NPC under the crosshair or held, outside the chat, before any actor.
+        if (const auto object = argObjects ? ObjectNpcs::addressed(nullptr) : std::nullopt) {
+            target.listenerId = object->reference;
+            target.listenerName = object->name;
+            target.objectRid = object->rid;
+            target.reason = "crosshair";
+            target.session = *session;
+            return target;
+        }
         auto*          listener = chooseListener(target.reason, argGroup);
+        // Only when no actor can answer does the nearest object NPC within hearing take the spoken line.
+        if (!listener && argObjects) {
+            if (const auto object = nearestObject(*session)) {
+                target.listenerId = object->reference;
+                target.listenerName = object->name;
+                target.objectRid = object->rid;
+                target.reason = "nearest";
+                target.session = *session;
+                return target;
+            }
+        }
         if (!listener) {
             argProblem = "Nobody is close enough to hear you.";
             return std::nullopt;
@@ -664,6 +795,23 @@ namespace chim {
         // stored session is compared with the ready one (epoch and session_id), never replaced by it.
         if (!LoadEpoch::matches(argTarget.session)) {
             spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.session.localEpoch);
+            return false;
+        }
+        // An object NPC must still be the same reference within hearing or held; looking away does not matter. An object
+        // picked only as the nearest fallback never answers inside a group conversation started since the take began.
+        if (!argTarget.objectRid.empty()) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || (std::string_view(argTarget.reason) == "nearest" && !currentGroup(argTarget.session, *player).empty())) {
+                spdlog::info("dialogue_request_dropped reason=group_started listener={:08X}", argTarget.listenerId);
+                return false;
+            }
+            for (const auto& object : ObjectNpcs::around(MAX_LISTENER_DISTANCE)) {
+                if (object.rid == argTarget.objectRid && object.reference == argTarget.listenerId) {
+                    sendToObject(object, argText, argTarget.reason, "voice", argTarget.session, argTakeId);
+                    return true;
+                }
+            }
+            spdlog::info("dialogue_request_dropped reason=object_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
         const auto listener = argTarget.listenerHandle.get();
@@ -750,6 +898,19 @@ namespace chim {
                     return {};
                 }
             }
+            // Object NPCs within hearing, or held, take the places the actors left, so the player can name one. They
+            // are never group members, so a group conversation offers none.
+            for (const auto& object : ObjectNpcs::around(MAX_LISTENER_DISTANCE)) {
+                if (candidates.size() >= MAX_CANDIDATES) {
+                    break;
+                }
+                const auto agent = AgentRegistry::get().find(object.rid);
+                if (agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId > 0 &&
+                    agent->sessionId == argOrigin.session.sessionId && !agent->requestId.empty()) {
+                    candidates.push_back({object.reference, {}, 0, agent->requestId, agent->characterId, Text::limit(object.name, 96),
+                        object.distance, true});
+                }
+            }
         }
         return candidates;
     }
@@ -767,7 +928,38 @@ namespace chim {
 
         std::optional<DialogueTarget> nearest;
         auto nearestDistance = MAX_LISTENER_DISTANCE;
+        // An object NPC answers when it is the one named, or, the nearest one, when no actor is left to fall back to.
+        std::optional<DialogueTarget> objectFallback;
+        auto objectFallbackDistance = MAX_LISTENER_DISTANCE;
+        std::vector<ObjectNpcPresence> objects;
+        if (std::ranges::any_of(argCandidates, &SpeechCandidate::object)) {
+            objects = ObjectNpcs::around(MAX_LISTENER_DISTANCE);
+        }
         for (const auto& candidate : argCandidates) {
+            if (candidate.object) {
+                const auto rid = ReferenceResolver::toRid(candidate.formId);
+                const auto object = std::ranges::find(objects, rid, &ObjectNpcPresence::rid);
+                const auto agent = AgentRegistry::get().find(rid);
+                if (object == objects.end() || object->reference != candidate.formId || !agent || !agent->active ||
+                    agent->state != Agent::State::MANAGED || agent->requestId != candidate.registration ||
+                    agent->characterId != candidate.characterId) {
+                    continue;
+                }
+                auto target = argOrigin;
+                target.listenerId = candidate.formId;
+                target.listenerHandle = {};
+                target.listenerName = object->name;
+                target.objectRid = rid;
+                target.groupJoined = 0;
+                if (rid == argSelected) {
+                    return target;
+                }
+                if (!objectFallback || object->distance < objectFallbackDistance) {
+                    objectFallbackDistance = object->distance;
+                    objectFallback = std::move(target);
+                }
+                continue;
+            }
             const auto actor = candidate.handle.get();
             if (!actor || actor->GetFormID() != candidate.formId ||
                 RE::TESForm::LookupByID<RE::Actor>(candidate.formId) != actor.get() ||
@@ -780,6 +972,8 @@ namespace chim {
                 continue;
             }
             auto target = argOrigin;
+            // The origin may have been an object NPC fallback; an actor target never carries its rid.
+            target.objectRid.clear();
             target.listenerId = candidate.formId;
             target.listenerHandle = candidate.handle;
             target.listenerName = candidate.name;
@@ -802,6 +996,7 @@ namespace chim {
             auto* actor = nearestListener();
             if (actor && !actor->IsDeleted() && !actor->IsDisabled()) {
                 auto target = argOrigin;
+                target.objectRid.clear();
                 target.listenerId = actor->GetFormID();
                 target.listenerHandle = RE::ActorHandle(actor);
                 target.listenerName = Text::from(actor->GetDisplayFullName());
@@ -810,7 +1005,7 @@ namespace chim {
                 }
             }
         }
-        return nearest;
+        return nearest ? nearest : objectFallback;
     }
 
     bool DialogueRequests::sendScene(const DialogueTarget& argTarget, const std::string& argDescription) {
@@ -1330,7 +1525,6 @@ namespace chim {
         // and only for a loaded managed listener who is not seated. The same generation is
         // required again immediately before the POST is written.
         const auto toastGeneration = directPlayerLine ? ServerHandshake::get().toastGeneration() : std::nullopt;
-        const auto cheatConsoleGeneration = directPlayerLine ? ServerHandshake::get().cheatConsoleGeneration() : std::nullopt;
         // The held item is offered only on the original direct line, while the player grabs it right now.
         const auto takeHeldItemGeneration = directPlayerLine ? ServerHandshake::get().takeHeldItemGeneration() : std::nullopt;
         // Loose objects near the answering NPC are listed only on the original direct line.
@@ -1456,11 +1650,6 @@ namespace chim {
         }
         if (toastGeneration && Toast::get().offer(*argListener, argSession, chainId, *toastGeneration)) {
             body[Toast::CAPABILITY] = 1;
-        }
-        // Cheat Mode's console command goes only with a line attachCompliance marked as a Cheat Mode line.
-        if (cheatConsoleGeneration && body["dialogue"].value(PlayerLineDelivery::COMPLIANCE_FIELD, std::string()) == PlayerLineDelivery::COMPLIANCE_OBEY &&
-            CheatConsole::get().offer(*argListener, argSession, chainId, *cheatConsoleGeneration)) {
-            body[CheatConsole::CAPABILITY] = 1;
         }
         // A direct typed or spoken line is the only request that may receive one named gesture.
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
@@ -1591,7 +1780,6 @@ namespace chim {
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
-            CheatConsole::get().noteDirectLine(chainId, body.contains(CheatConsole::CAPABILITY) ? cheatConsoleGeneration : std::nullopt);
             // An NPC line ends any narrator action still waiting for the player.
             NarratorActions::get().noteDirectLine("new_line");
             if (useSoulGazeGeneration && !body.contains(UseSoulGaze::CAPABILITY) &&
@@ -1830,7 +2018,7 @@ namespace chim {
         const bool sendsNarration = narrationPartsGeneration.has_value();
         if (sendsPower || sendsEquipment || sendsFactions || sendsNarration || actionReceiptsGeneration || inspectSurroundingsGeneration ||
             checkInventoryGeneration || endConversationGeneration || sheatheWeaponGeneration || comeCloserGeneration || equipGearGeneration ||
-            moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || cheatConsoleGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
+            moveToGeneration || setPaceGeneration || travelToGeneration || consumeGeneration || takeHeldItemGeneration || pickUpItemGeneration ||
             toastGeneration || forgiveCrimeGeneration || addBountyGeneration || payBountyGeneration || arrestPlayerGeneration || giveGoldGeneration || giveItemGeneration || npcTasksGeneration || followActorGeneration || castSpellGeneration || goldRequestGeneration || rentRoomGeneration || hireCarriageGeneration || hireFerryGeneration || makeFollowerGeneration || inventoryDetailGeneration || openInventoryGeneration ||
             acceptGiftGeneration || trainingGeneration || useSoulGazeGeneration || returnBackHomeGeneration) {
             preparePower = [powerGeneration = sendsPower ? powerGeneration : std::nullopt,
@@ -1841,7 +2029,7 @@ namespace chim {
                                narrationReceiptsGeneration = narrationV2 ? narrationReceiptsGeneration : std::nullopt,
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
-                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, cheatConsoleGeneration, takeHeldItemGeneration, pickUpItemGeneration,
+                               travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration,
                                forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
@@ -1947,12 +2135,6 @@ namespace chim {
                 if (toastGeneration && ServerHandshake::get().toastGeneration() != toastGeneration) {
                     if (argBody.erase(Toast::CAPABILITY) > 0) {
                         spdlog::info("toast_dropped reason=server_capability_changed");
-                    }
-                }
-                if (cheatConsoleGeneration && ServerHandshake::get().cheatConsoleGeneration() != cheatConsoleGeneration) {
-                    if (argBody.erase(CheatConsole::CAPABILITY) > 0) {
-                        CheatConsole::get().withdrawOffer(chainId);
-                        spdlog::info("cheat_console_dropped reason=server_capability_changed");
                     }
                 }
                 if (forgiveCrimeGeneration && ServerHandshake::get().forgiveCrimeGeneration() != forgiveCrimeGeneration) {
@@ -2125,7 +2307,6 @@ namespace chim {
                 EquipGear::get().withdrawOffer(chainId);
                 ConsumeItem::get().withdrawOffer(chainId);
                 Toast::get().withdrawOffer(chainId);
-                CheatConsole::get().withdrawOffer(chainId);
                 ForgiveCrime::get().withdrawOffer(chainId);
                 AddBounty::get().withdrawOffer(chainId);
                 PayBounty::get().withdrawOffer(chainId);
@@ -2180,7 +2361,6 @@ namespace chim {
             EquipGear::get().withdrawOffer(chainId);
             ConsumeItem::get().withdrawOffer(chainId);
             Toast::get().withdrawOffer(chainId);
-            CheatConsole::get().withdrawOffer(chainId);
             ForgiveCrime::get().withdrawOffer(chainId);
             AddBounty::get().withdrawOffer(chainId);
             PayBounty::get().withdrawOffer(chainId);
@@ -2525,7 +2705,6 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
-        CheatConsole::get().noteDirectLine({}, std::nullopt, "player_cancel");
         NarratorActions::get().noteDirectLine("player_cancel");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
@@ -2560,6 +2739,17 @@ namespace chim {
         postCancel("player_cancel", ticket, originEpoch);
     }
 
+    void DialogueRequests::cancelObjectReply() {
+        // Hold replies before asking the server, so an in-flight fetch cannot bring the lost object's reply back.
+        const auto originEpoch = LoadEpoch::ready();
+        if (originEpoch == 0) {
+            return;
+        }
+        const auto ticket = DialogueResults::holdOlderReplies();
+        ChatView::setStatus({});
+        postCancel("object_changed", ticket, originEpoch);
+    }
+
     void DialogueRequests::cancelRepliesForMicrophone() {
         ConversationManners::releaseAttention("push_to_talk");
         EndConversation::get().trackTurn({}, std::nullopt);
@@ -2574,7 +2764,6 @@ namespace chim {
         EquipGear::get().noteDirectLine({}, std::nullopt);
         ConsumeItem::get().noteDirectLine({}, std::nullopt);
         Toast::get().noteDirectLine({}, std::nullopt);
-        CheatConsole::get().noteDirectLine({}, std::nullopt, "push_to_talk");
         NarratorActions::get().noteDirectLine("push_to_talk");
         ForgiveCrime::get().noteDirectLine({}, std::nullopt);
         AddBounty::get().noteDirectLine({}, std::nullopt);
@@ -2657,10 +2846,18 @@ namespace chim {
 
     std::string DialogueRequests::describeTarget() {
         // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
-        // No target with Send and Direct disabled.
+        // No target with Send and Direct disabled. An object NPC aimed at or held answers first, as a typed line does.
+        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
+            return object->name;
+        }
         const char* reason = nullptr;
         auto*       listener = chooseListener(reason, true);
-        return listener ? Text::from(listener->GetDisplayFullName()) : std::string();
+        if (listener) {
+            return Text::from(listener->GetDisplayFullName());
+        }
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto object = session ? nearestObject(*session) : std::nullopt;
+        return object ? object->name : std::string();
     }
 
     RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup) {
@@ -2689,10 +2886,15 @@ namespace chim {
                 return nearest;
             }
         }
+        // The NPC chosen in the Scene drawer answers while they can hear the player.
+        if (auto* chosen = chosenActor(hearingRange())) {
+            argReason = "chosen";
+            return chosen;
+        }
         if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
             const auto target = Crosshair::target(pick);
             auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-            if (canAnswer(actor) && distanceToPlayer(actor) <= MAX_LISTENER_DISTANCE) {
+            if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange()) {
                 argReason = "crosshair";
                 return actor;
             }
@@ -2701,14 +2903,79 @@ namespace chim {
         return nearestListener();
     }
 
+    nlohmann::json DialogueRequests::targetChoices() {
+        auto        choices = nlohmann::json::array();
+        auto*       processLists = RE::ProcessLists::GetSingleton();
+        const float reach = hearingRange();
+        if (!processLists) {
+            return choices;
+        }
+        const auto* chosen = chosenActor(reach);
+        std::vector<std::pair<float, RE::Actor*>> found;
+        for (auto& handle : processLists->highActorHandles) {
+            const auto actor = handle.get();
+            if (!canAnswer(actor.get())) {
+                continue;
+            }
+            if (const auto distance = distanceToPlayer(actor.get()); distance <= reach) {
+                found.emplace_back(distance, actor.get());
+            }
+        }
+        std::sort(found.begin(), found.end(), [](const auto& argLeft, const auto& argRight) { return argLeft.first < argRight.first; });
+        for (const auto& [distance, actor] : found) {
+            if (choices.size() >= MAX_TARGET_CHOICES) {
+                break;
+            }
+            choices.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
+                {"distance", static_cast<std::int64_t>(distance)}, {"chosen", actor == chosen}});
+        }
+        return choices;
+    }
+
+    bool DialogueRequests::chooseTarget(const std::string& argRid, std::string& argProblem) {
+        if (argRid.empty()) {
+            chosenTarget = {};
+            chosenTargetId = 0;
+            chosenTargetEpoch = 0;
+            return true;
+        }
+        const auto formId = ReferenceResolver::parseRid(argRid);
+        auto*      actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;
+        if (!canAnswer(actor) || !(distanceToPlayer(actor) <= hearingRange())) {
+            argProblem = "That NPC can no longer hear you.";
+            return false;
+        }
+        chosenTarget = actor->GetHandle();
+        chosenTargetId = actor->GetFormID();
+        chosenTargetEpoch = LoadEpoch::current();
+        return true;
+    }
+
+    float DialogueRequests::hearingRange() {
+        const auto mode = PlayerLineDelivery::speechMode();
+        float      scale = 1.0f;
+        if (mode == "whisper") {
+            scale = 0.35f;
+        } else if (mode == "close") {
+            scale = 0.2f;
+        } else if (mode == "shout") {
+            scale = 2.0f;
+        }
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        if (player && player->IsSneaking()) {
+            scale *= 0.5f;
+        }
+        return (std::min)(MAX_LISTENER_DISTANCE * scale, (std::max)(MAX_LISTENER_DISTANCE, Config::get().listenDistance));
+    }
+
     RE::Actor* DialogueRequests::nearestListener() {
         // highActorHandles holds the actors fully processed near the player. Sleepers answer only when
         // looked at. An NPC in a scene is taken only when no awake NPC outside one is in reach.
         auto*      processLists = RE::ProcessLists::GetSingleton();
         RE::Actor* nearest = nullptr;
         RE::Actor* nearestBusy = nullptr;
-        float      nearestDistance = MAX_LISTENER_DISTANCE;
-        float      busyDistance = MAX_LISTENER_DISTANCE;
+        float      nearestDistance = hearingRange();
+        float      busyDistance = nearestDistance;
         if (!processLists) {
             return nullptr;
         }
@@ -2797,8 +3064,12 @@ namespace chim {
             const auto rid = ReferenceResolver::toRid(ref);
             const auto agent = AgentRegistry::get().find(rid);
             auto actorName = Text::from(actor->GetDisplayFullName());
-            // An actor whose name is blank cannot be told apart in the prompt, so its gear is not read.
+            // An actor whose name is blank, such as a house mannequin, cannot be told apart in the prompt, so it is
+            // not listed. A managed one stays, as the server checks the addressed NPC here, but its gear is not read.
             const bool namedActor = actorName.find_first_not_of(" \t\r\n") != std::string::npos;
+            if (!namedActor && !(agent && agent->state == Agent::State::MANAGED)) {
+                continue;
+            }
             const bool isCreature = !actor->HasKeywordString("ActorTypeNPC");
             nlohmann::json row = {{"rid", rid}, {"name", std::move(actorName)}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", isCreature}, {"managed", agent && agent->state == Agent::State::MANAGED}};
@@ -2902,6 +3173,12 @@ namespace chim {
                 }
             }
             *argFactionTargets = std::move(kept);
+        }
+        // Object NPCs within listening range, or held, are present too, so NPCs know they are there and they hear the line.
+        for (const auto& object : ObjectNpcs::around(radius)) {
+            const auto agent = AgentRegistry::get().find(object.rid);
+            present.push_back({{"rid", object.rid}, {"name", object.name}, {"distance", std::round(object.distance * 100.0f) / 100.0f},
+                {"is_creature", false}, {"managed", agent && agent->state == Agent::State::MANAGED}});
         }
         return {{"present", std::move(present)}, {"companions", std::move(companions)}, {"nearby", std::move(nearby)}};
     }

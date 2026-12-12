@@ -1,7 +1,7 @@
 // Push-to-talk. See PushToTalk.h. A take moves through: key down (listener chosen, pending server
 // replies cancelled) -> speech held quiet -> recording -> key up -> upload. NPC text goes to the
 // guarded gameplay poll. Narrator text uses the worker and its frozen admission.
-// Any step drops a take that was replaced or cancelled meanwhile, or whose game window lost focus.
+// Desktop focus protects open mic and keyboard input unless the user allows background VR hotkeys.
 
 #include "features/dialogue/PushToTalk.h"
 
@@ -29,6 +29,8 @@
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 
+#include "skyrim/VrInput.h"
+
 #include <Windows.h>
 
 #include <format>
@@ -39,6 +41,14 @@ namespace chim {
         const auto window = GetForegroundWindow();
         DWORD      processId = 0;
         return window && GetWindowThreadProcessId(window, &processId) != 0 && processId == GetCurrentProcessId();
+    }
+
+    namespace {
+        // Headset input is independent of the desktop window. Keep open mic and ordinary keyboard takes protected.
+        bool allowsBackgroundTalk() {
+            const auto& config = Config::get();
+            return config.vr && (Config::key(Hotkey::PushToTalk) >= Config::FIRST_VR_KEY || config.vrBackgroundKeyboard);
+        }
     }
 
     PushToTalk& PushToTalk::get() {
@@ -141,7 +151,7 @@ namespace chim {
     void PushToTalk::queueKeyDown() {
         const auto generation = currentTake.load();
         const auto epoch = LoadEpoch::ready();
-        if (!running || epoch == 0 || !gameInForeground()) {
+        if (!running || epoch == 0 || (!allowsBackgroundTalk() && !gameInForeground())) {
             return;
         }
         std::lock_guard lock(mutex);
@@ -172,12 +182,12 @@ namespace chim {
             spdlog::info("push_to_talk_press_refused reason=ui_blocked");
             return;
         }
-        if (argPress && (!LoadEpoch::isReady(argPress->epoch) || !gameInForeground() ||
+        if (argPress && (!LoadEpoch::isReady(argPress->epoch) || (!allowsBackgroundTalk() && !gameInForeground()) ||
                          std::chrono::steady_clock::now() >= argPress->expires)) {
             return;
         }
         const auto* main = RE::Main::GetSingleton();
-        if (argPress && main && !main->gameActive) {
+        if (argPress && !allowsBackgroundTalk() && main && !main->gameActive) {
             return;
         }
         const auto previousTake = cancelTake("new_take", 0, false, argPress);
@@ -201,7 +211,7 @@ namespace chim {
         if (!toAssistant) {
             std::string problem;
             // Pinned, and limited to the group conversation's members like a typed line.
-            target = DialogueRequests::prepareTarget(problem, true, true);
+            target = DialogueRequests::prepareTarget(problem, true, true, true);
             if (!target) {
                 RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
                 return;
@@ -252,7 +262,7 @@ namespace chim {
         }
         std::string problem;
         // Pinned, and limited to the group conversation's members like a typed line.
-        const auto target = DialogueRequests::prepareTarget(problem, true, true);
+        const auto target = DialogueRequests::prepareTarget(problem, true, true, true);
         if (!target) {
             spdlog::info("open_mic_take_refused utterance={} reason=no_listener", argUtterance);
             return false;
@@ -522,6 +532,14 @@ namespace chim {
             }
         };
         bool           focusLost = false;
+        // The headers come from the take's frozen target and nothing later. Both are sent or neither:
+        // the server needs both, and without them it transcribes exactly as for an older client.
+        ApiClient::Headers uploadHeaders;
+        if (Uuid::isValid(argTake.target.session.playthroughId)) {
+            uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
+                             {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
+        }
+        ApiClient::SpeechStream stream;
         MicrophoneTake recording;
         if (openMic) {
             auto utterance = OpenMic::get().awaitUtterance(argTake.openMic, [this, &argTake, &focusLost]() {
@@ -555,13 +573,21 @@ namespace chim {
                     if (!takeCurrent(argTake)) {
                         return Microphone::Control::DISCARD;
                     }
-                    if (!gameInForeground()) {
+                    if (!allowsBackgroundTalk() && !gameInForeground()) {
                         focusLost = true;
                         return Microphone::Control::DISCARD;
                     }
-                    return releasedTake.load() == argTake.id ? Microphone::Control::FINISH : Microphone::Control::KEEP_RECORDING;
+                    if (releasedTake.load() == argTake.id) {
+                        return Microphone::Control::FINISH;
+                    }
+                    // If VR stops sending entire batches there is no game-thread release poll to stop capture.
+                    return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
-                argTake.maxLength);
+                argTake.maxLength, [&](std::string_view argSamples) {
+                    if (!argTake.narrator && !argTake.assistant && Config::get().voice.streamPushToTalk) {
+                        stream.append(argSamples, uploadHeaders);
+                    }
+                });
         }
         if (focusLost) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
@@ -609,13 +635,6 @@ namespace chim {
         // answer. It touches only this upload's own stop source and flag, so it cannot change a newer
         // take, and it is stopped and joined when the block ends (also if postWav throws).
         std::atomic<bool> uploadFocusLost = false;
-        // The headers come from the take's frozen target and nothing later. Both are sent or neither:
-        // the server needs both, and without them it transcribes exactly as for an older client.
-        ApiClient::Headers uploadHeaders;
-        if (Uuid::isValid(argTake.target.session.playthroughId)) {
-            uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
-                             {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
-        }
         // Open mic shows Transcribing while the upload runs; the guard clears it even if the upload throws.
         struct TranscribingScope {
             std::uint64_t utterance;
@@ -640,7 +659,7 @@ namespace chim {
         {
             std::jthread observer([this, &argTake, &uploadFocusLost, stop](std::stop_token argStop) mutable {
                 while (!argStop.stop_requested()) {
-                    if (!gameInForeground()) {
+                    if ((argTake.openMic != 0 || !allowsBackgroundTalk()) && !gameInForeground()) {
                         uploadFocusLost = true;
                         stop.request_stop();
                         return;
@@ -658,7 +677,11 @@ namespace chim {
             } else if (argTake.assistant) {
                 path = AssistantDialogue::TRANSCRIBE_PATH;
             }
-            response = ApiClient::get().postWav(path, recording.wav, stop.get_token(), uploadHeaders);
+            response = stream.finish(stop.get_token());
+            // A completed empty transcript is authoritative. Never retry a refusal or a cancelled take.
+            if (response.status == 0 && !stop.stop_requested() && takeCurrent(argTake)) {
+                response = ApiClient::get().postWav(path, recording.wav, stop.get_token(), uploadHeaders);
+            }
         }
         {
             std::lock_guard lock(mutex);
@@ -669,9 +692,9 @@ namespace chim {
             spdlog::info("push_to_talk_discarded take={} reason=stale_transcript", argTake.id);
             return std::nullopt;
         }
-        if (uploadFocusLost || !gameInForeground()) {
+        if (uploadFocusLost || ((openMic || !allowsBackgroundTalk()) && !gameInForeground())) {
             spdlog::info("push_to_talk_discarded take={} reason=focus_lost", argTake.id);
-            tell("The game lost focus; your words were not sent.", false);
+            tell("The game lost focus; that line was discarded.", false);
             return std::nullopt;
         }
         const auto& body = response.body;
@@ -720,12 +743,14 @@ namespace chim {
         std::string              message;
         std::uint64_t            takeId;
         bool                     active;
+        bool                     openMic;
         {
             std::lock_guard lock(mutex);
             if (narratorTakeAdmission != 0) {
                 return;
             }
             takeId = currentTake.load();
+            openMic = openMicTake != 0;
             active = pending.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == takeId);
             completed.swap(transcript);
             message.swap(notice);
@@ -743,7 +768,7 @@ namespace chim {
         }
 
         const auto* main = RE::Main::GetSingleton();
-        const bool  focusLost = !gameInForeground() || (main && !main->gameActive);
+        const bool  focusLost = (openMic || !allowsBackgroundTalk()) && (!gameInForeground() || (main && !main->gameActive));
         if (focusLost || inputBlocked()) {
             cancel(focusLost ? "focus_lost" : "menu");
             return;
@@ -870,10 +895,10 @@ namespace chim {
 
     std::optional<bool> PushToTalk::postVoice(std::uint64_t argTakeId, nlohmann::json argBody,
         ApiClient::Callback argCallback, const LoadSession& argSession, const std::string& argChainId, ApiClient::PrepareBody argPrepareBody) {
-        if (!gameInForeground()) {
+        std::lock_guard lock(mutex);
+        if ((openMicTake != 0 || !allowsBackgroundTalk()) && !gameInForeground()) {
             return std::nullopt;
         }
-        std::lock_guard lock(mutex);
         if (!isCurrent(argTakeId) || !LoadEpoch::matches(argSession)) {
             return std::nullopt;
         }

@@ -33,11 +33,11 @@ confirmation dialog. Native focus and gameplay remain to be verified on the rig.
 
 The local facts are read on the game thread from state the plugin already holds. The LLM mode and
 the target's profile come from the server, read by `StatusHudView::readServer()` through
-`ApiClient` (never by the pages) on the same `edit/` routes CHIM Actions reads:
+`ApiClient` (never by the pages) on the `edit/` routes:
 `GET /api/v1/edit/config/llm.conversation_mode`, then for a registered target
 `GET /api/v1/edit/npc/<character>` and `GET /api/v1/edit/profile/<profile_id>`. A read starts only
 when a display is shown, when it comes back from behind a game menu or a CHIM window (so a mode
-changed in CHIM Actions shows on return), or when the registered target changes; never from the
+changed in the chat's LLM Model shows on return), or when the registered target changes; never from the
 500 ms poll alone, at most one at a time and one per 2 s. An answer of an earlier read, another
 load or a closed display is dropped. Until an answer is known the pages show a dash.
 
@@ -45,17 +45,16 @@ load or a closed display is dropped. Until an answer is known the pages show a d
 | --- | --- | --- |
 | `target.name` | `RE::CrosshairPickData` target, when it is an actor other than the player; `GetDisplayFullName()`, cut to 128 bytes | The name the game already shows the player |
 | `target.registration` | `AgentRegistry::find()` by the actor's rid, accepted only when the record's `sessionId` is the current `LoadSession` (and, for a runtime FormID, the name still matches) | `active` (managed and AI-driven), `inactive` (managed, not AI-driven), `pending` (`npc.add` sent, no answer yet), `none` |
-| `connected` | `ServerSocket::clientId()` is not empty | The server welcomed this connection. Only the fact is sent, never the id. |
 | `speaking` | `AudioManager::playingId() != 0` | A voice line is playing |
-| `mode` | `llm.conversation_mode`, accepted only as `standard`, `fast`, `powerful`, `experimental` or `rotate` | The LLM mode CHIM Actions shows (`rotate` shows as Rotate); `null` while unknown |
+| `mode` | `llm.conversation_mode`, named from the setting's `modes` list (the server's chat modes) or Rotate | The name of the chat mode the chat's LLM Model shows; `null` while unknown or not listed |
 | `profile` | The registered target's `profile_id`, then that profile's `label` cut to 64 bytes; `Default` for no profile of its own | The profile the NPC answers with; `null` without a registered target or while unknown |
 
-CHIM Actions offers the same five words as LLM Profiles buttons, Rotate LLM last. Under `rotate`, an ordinary player exchange with an opted-in NPC uses one of its configured roles.
+The chat's LLM Model offers the same five words, Rotate last. Under `rotate`, an ordinary player exchange with an opted-in NPC uses one of its configured roles.
 The switch defaults to Off in web Settings. Other dialogue uses Standard, and Rechat keeps the role chosen
 for the exchange. The config read
 does not list the accepted words, so an older server that does not know `rotate` refuses its save with 400 and
 the menu says so; the four fixed modes save as before. A stored word outside the five still shows nothing on the
-displays and an error in CHIM Actions.
+displays.
 
 A state is `{"opening", "status": "shown" | "hidden", "facts"}`. Its only free text is the target
 name, cut to 128 bytes, and the profile label, cut to 64 bytes, before JSON escaping; a page refuses
@@ -140,12 +139,9 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback" | "console" | "action", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  "rollback" | "action" | "narrator" | "plugin", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
   without a known kind. Page version `7` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
-- A Cheat Mode console question (`kind: "console"`, `ConfirmationView::openConsole`) shows the NPC and the exact
-  command in a fixed-width face with Cancel and Run; the page answers `"run"` or `"cancel"`. Run is ignored for
-  the first 400 ms like the other effectful buttons. See `CheatConsole` in [dialogue-actions.md](dialogue-actions.md).
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.

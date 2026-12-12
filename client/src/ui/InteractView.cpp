@@ -457,7 +457,7 @@ namespace chim {
         }
         view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
-            ViewSupport::onGameThread([generation]() { onDomReady(generation); });
+            UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });
         if (!view || !api(prisma)->IsValid(view)) {
             spdlog::error("interact_view_disabled reason=view_create_failed path={}", VIEW_PATH);
@@ -474,7 +474,7 @@ namespace chim {
                 spdlog::warn("interact_command_ignored reason=too_long");
                 return;
             }
-            ViewSupport::onGameThread([json = std::move(json), originEpoch, generation]() { onCommand(json, originEpoch, generation); });
+            UiHost::postFromPageCallback([json = std::move(json), originEpoch, generation]() { onCommand(json, originEpoch, generation); });
         });
         spdlog::info("interact_view_created path={}", VIEW_PATH);
     }
@@ -492,7 +492,7 @@ namespace chim {
         domGeneration = argGeneration;
         const auto script = "String(window.chim4InteractVersion) + '/" + std::to_string(domGeneration) + "'";
         api(prisma)->Invoke(view, script.c_str(), [](const char* argResult) {
-            ViewSupport::onGameThread([result = Text::from(argResult)]() {
+            UiHost::postFromPageCallback([result = Text::from(argResult)]() {
                 std::string_view answer = result;
                 if (answer.size() >= 2 && answer.front() == '"' && answer.back() == '"') {
                     answer = answer.substr(1, answer.size() - 2);
@@ -537,7 +537,8 @@ namespace chim {
             refusal = "busy";
         } else if (LoadEpoch::ready() == 0 || !LoadEpoch::isReady(LoadEpoch::ready())) {
             refusal = "no_game";
-        } else if (!input || input->IsGamepadEnabled()) {
+        // On VR IsGamepadEnabled() reads a device pointer that is not a device there and crashes.
+        } else if (!input || (!REL::Module::IsVR() && input->IsGamepadEnabled())) {
             refusal = "gamepad";
         } else if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() || api(prisma)->HasAnyActiveFocus()) {
             refusal = "screen_in_use";
@@ -559,10 +560,15 @@ namespace chim {
         }
 
         // The Describe box needs interact_plan, interact.enabled and interact.freetext on this connection.
-        // Without it the chooser keeps the crosshair-only rule.
         const auto planConfig = InteractPower::get().config();
         const bool describe = planConfig && planConfig->enabled && planConfig->freetext && ServerHandshake::get().interactPlanGeneration().has_value();
-        const int range = describe ? planConfig->maxRange : 0;
+        // The chooser is the Describe box alone, so without it there is nothing to open.
+        if (!describe) {
+            spdlog::info("interact_not_opened reason=freetext_off");
+            RE::DebugNotification("Interact needs free-text Interact turned on in the CHIM server's settings.", nullptr, false);
+            return false;
+        }
+        const int range = planConfig->maxRange;
 
         // The handle is copied now. Later frames may aim elsewhere; this opening keeps this one.
         // Crosshair first, then scenery within the range, then the player.
@@ -778,7 +784,7 @@ namespace chim {
             if (refused.empty()) {
                 return;
             }
-            ViewSupport::onGameThread([refused = std::move(refused)]() {
+            UiHost::postFromPageCallback([refused = std::move(refused)]() {
                 const auto current = std::to_string(domGeneration) + "/" + std::to_string(openEpoch) + "/" + viewRequestId;
                 if (isOpen && domGeneration == latestDomGeneration.load() && refused == current) {
                     retire("model_rejected", false);

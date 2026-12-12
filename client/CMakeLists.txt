@@ -133,6 +133,8 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
+		src/skyrim/CodePatch.h
+		src/skyrim/BookMenuPatch.cpp src/skyrim/BookMenuPatch.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
 		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
@@ -188,6 +190,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglLetterNotes.cpp src/features/bgl/BglLetterNotes.h
 		src/features/npcs/NpcRegistration.cpp src/features/npcs/NpcRegistration.h
 		src/features/npcs/NpcTravel.cpp src/features/npcs/NpcTravel.h
+		src/features/npcs/ObjectNpcs.cpp src/features/npcs/ObjectNpcs.h
 		src/features/orders/CompanionOrders.cpp src/features/orders/CompanionOrders.h
 		src/features/orders/MakeFollower.cpp src/features/orders/MakeFollower.h
 		src/features/orders/FollowActor.cpp src/features/orders/FollowActor.h
@@ -246,7 +249,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
-		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
@@ -303,13 +305,13 @@ add_commonlibsse_plugin(
 		src/ui/MasterMenuView.cpp src/ui/MasterMenuView.h
 		src/ui/ChatEventDelete.cpp src/ui/ChatEventDelete.h
 		src/ui/ChatHypnosis.cpp src/ui/ChatHypnosis.h
-		src/ui/HistoryView.cpp src/ui/HistoryView.h
+		src/ui/DiariesView.cpp src/ui/DiariesView.h
 		src/ui/BackgroundLifeView.cpp src/ui/BackgroundLifeView.h
 		src/ui/BrowserView.cpp src/ui/BrowserView.h
 		src/ui/StatusHudView.cpp src/ui/StatusHudView.h
 		src/ui/ConfirmationView.cpp src/ui/ConfirmationView.h
 		src/ui/InteractView.cpp src/ui/InteractView.h
-		src/ui/SettingsView.cpp src/ui/SettingsView.h
+		src/features/vision/SoulgazeHandoff.cpp src/features/vision/SoulgazeHandoff.h
 		src/ui/ConfigManagerView.cpp src/ui/ConfigManagerView.h
 		src/ui/ViewSupport.h
 		src/ui/UiHost.cpp src/ui/UiHost.h
@@ -325,7 +327,8 @@ target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobjec
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
-target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
+target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h
+	src/features/assistant/ConsoleCommand.cpp src/features/assistant/ConsoleCommand.h)
 target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plugins/PluginScan.h
 	src/features/plugins/PluginSync.cpp src/features/plugins/PluginSync.h
 	src/features/plugins/PluginApi.cpp src/features/plugins/PluginApi.h
@@ -527,13 +530,20 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
-	# output (docs/design/interact-records.md); only its result is packaged.
+	# output (docs/design/interact-records.md), plugin/build_object_npc_records.py the Make this an NPC
+	# power and plugin/build_speaker_records.py the narration speaker; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
+	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --base "${ordersPlugin}"
-		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${consolidatedPlugin}" --base "${objectNpcPlugin}"
+		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
+			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
+			"${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
 		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM
 	)
@@ -567,3 +577,23 @@ add_custom_target(
 	VERBATIM
 )
 add_dependencies(deploy chim papyrus companion_orders_plugin)
+
+# Stage a clean copy separately so an installer never reads a player's deployed settings.
+if(consolidatedPlugin AND EXISTS "${CHIM_PAPYRUS_COMPILER}")
+	set(installerCore "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/Core")
+	add_custom_target(installer
+		COMMAND "${CMAKE_COMMAND}"
+			"-DCHIM_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+			"-DCHIM_BINARY_DIR=${CMAKE_BINARY_DIR}"
+			"-DCHIM_DEPLOY_DIR=${installerCore}"
+			"-DCHIM_PLUGIN_FILE=$<TARGET_FILE:chim>"
+			"-DCHIM_PAPYRUS_OUTPUT_DIR=${CHIM_PAPYRUS_OUTPUT_DIR}"
+			"-DCHIM_CONSOLIDATED_PLUGIN=${consolidatedPlugin}"
+			-P "${PROJECT_SOURCE_DIR}/cmake/Deploy.cmake"
+		COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/installer/package.py"
+			"${installerCore}" "${CMAKE_BINARY_DIR}/installer/$<CONFIG>/CHIM.zip" "${PROJECT_VERSION}"
+		COMMENT "Packaging CHIM with selectable interface themes"
+		VERBATIM
+	)
+	add_dependencies(installer chim papyrus companion_orders_plugin)
+endif()
