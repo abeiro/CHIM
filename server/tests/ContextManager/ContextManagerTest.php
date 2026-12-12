@@ -853,7 +853,7 @@ final class ContextManagerTest extends TestCase
         $this->assertStringContainsString("<target>Camilla (#{$ids['Camilla']})</target>\n    <type>friend</type>\n    <affinity>40</affinity>", $system);
         $this->assertStringContainsString('<relationship shortened="yes">', $system);
         $this->assertStringContainsString('<custom_info>&lt;b&gt;Sven&lt;/b&gt; &amp; &quot;😀&quot;</custom_info>', $system);
-        $this->assertLessThan(strpos($system, '<relationships>'), strpos($system, '</character>'));
+        $this->assertLessThan(strpos($system, '<character>'), strpos($system, '</relationships>'));
         foreach ([$secret, 'The reverse view.', 'Another playthrough.', 'Left out.', 'Gerdur', 'Faendal'] as $leak) {
             $this->assertStringNotContainsString($leak, $system);
         }
