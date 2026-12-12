@@ -5884,7 +5884,8 @@ function processDialogue(
             ]);
         $loadBoundPrompt = $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
         // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
-        // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
+        // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line. The
+        // stream is then read in steps of at most 10 ms, so the line goes out soon after its voice is ready.
         $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
             $pendingPlayerSpeech === null && $deferredPlayerSpeech === null
                 ? ($cancelled === null ? $llm : withCancelCheck($llm, $cancelled))
@@ -5892,7 +5893,7 @@ function processDialogue(
                     $publishPlayerSpeech(false);
 
                     return $cancelled !== null && $cancelled($now);
-                });
+                }, min($llm->processWaitSeconds, 0.01));
         DialogueStageTiming::mark('llm_sent');
         if ($backupConnectorId === null) {
             // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
@@ -9589,9 +9590,10 @@ function supersededCheck(MessageHandler $messages, MessageRequest $request): Clo
 }
 
 /**
- * Returns a copy of a request that stops once the given check is true; the request's other values stay as they are.
+ * Returns a copy of a request that stops once the given check is true; the request's other values stay as they are,
+ * except the wait of each read step when $processWaitSeconds is given.
  */
-function withCancelCheck(LLMRequest $request, Closure $cancelWhen): LLMRequest
+function withCancelCheck(LLMRequest $request, Closure $cancelWhen, ?float $processWaitSeconds = null): LLMRequest
 {
     return new LLMRequest(
         messages: $request->messages,
@@ -9603,7 +9605,7 @@ function withCancelCheck(LLMRequest $request, Closure $cancelWhen): LLMRequest
         readTimeout: $request->readTimeout,
         totalTimeout: $request->totalTimeout,
         maxResponseBytes: $request->maxResponseBytes,
-        processWaitSeconds: $request->processWaitSeconds,
+        processWaitSeconds: $processWaitSeconds ?? $request->processWaitSeconds,
         cancelWhen: $cancelWhen,
         options: $request->options,
         meta: $request->meta,
