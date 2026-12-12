@@ -10,6 +10,7 @@ use Chim\Managers\DecisionManager\ChoiceResult;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Closure;
 
@@ -17,12 +18,14 @@ final class GroupOrders {
     private const LIMIT = 5;
 
     /** Require one present actor per runtime ID. Match the client's UTF-8 group label limit. */
-    private static function presentName(array $input, mixed $rid): ?string {
+    private static function presentName(array $input, ?string $rid): ?string {
         $present = $input['actors']['present'] ?? null;
-        if (!is_string($rid) || $rid === '' || !is_array($present)) {
+        if ($rid === null || !is_array($present)) {
             return null;
         }
-        $matches = array_filter($present, static fn (mixed $actor): bool => is_array($actor) && ($actor['rid'] ?? null) === $rid);
+        $matches = array_filter($present, static fn (mixed $actor): bool =>
+            is_array($actor) && RuntimeId::tryParse($actor['rid'] ?? null)?->value === $rid
+        );
         $name = count($matches) === 1 ? (reset($matches)['name'] ?? null) : null;
         $label = is_string($name) ? mb_strcut($name, 0, 128, 'UTF-8') : '';
         return trim($label) === '' ? null : $label;
@@ -36,12 +39,12 @@ final class GroupOrders {
         }
         $names = [];
         foreach ($members as $member) {
-            // Classify the player's words against current names, never stale or swapped roster labels.
-            $name = self::presentName($input, $member['rid'] ?? null);
-            if ($name === null) {
-                return 'clarify';
+            // Missing or ambiguous actors only need clarification if the player actually gives a group order.
+            $rid = RuntimeId::tryParse($member['rid'] ?? null)?->value;
+            $name = self::presentName($input, $rid);
+            if ($name !== null) {
+                $names[] = trim($name);
             }
-            $names[] = $name;
         }
         $result = $resolver->chooseClosed(new ChoiceQuestion(
             purpose: 'dialogue.group_orders',
@@ -69,7 +72,8 @@ final class GroupOrders {
         if ($scope === 'normal') {
             return null;
         }
-        if (($offer['overflow'] ?? false) !== false || ($scope === 'pair' && count($names) !== 2)
+        if (count($names) !== count($members) || ($offer['overflow'] ?? false) !== false
+            || ($scope === 'pair' && count($names) !== 2)
             || count(array_unique(array_map('mb_strtolower', $names))) !== count($names)) {
             return 'clarify';
         }
@@ -84,7 +88,7 @@ final class GroupOrders {
         $sleep = CompanionOrders::readSleepPolicy();
         ActionEligibility::forget();
         foreach ($offer['members'] as $index => $row) {
-            $rid = $row['rid'] ?? null;
+            $rid = RuntimeId::tryParse($row['rid'] ?? null)?->value;
             $name = self::presentName($input, $rid);
             if ($name === null || $name !== ($row['name'] ?? null)
                 || in_array($rid, array_column($roster, 'rid'), true)) {

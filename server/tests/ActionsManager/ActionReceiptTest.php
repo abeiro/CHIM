@@ -100,6 +100,14 @@ final class ActionReceiptTest extends TestCase
         $offer = ['members' => array_values($roster)];
         self::assertNull(GroupOrders::route($offer, $input, new ActionResolver(), $live));
         self::assertSame('clarify', GroupOrders::route($offer + ['overflow' => true], $input, $resolver, $live));
+        // An ambiguous roster must neither interrupt conversation nor authorize a group order.
+        $ambiguous = $input;
+        $ambiguous['actors']['present'][] = ['rid' => '0xff000d63', 'name' => 'Aela'];
+        self::assertNull(GroupOrders::route($offer, $ambiguous, new ActionResolver(), $live));
+        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
+        $ambiguous = $input;
+        $ambiguous['actors']['present'][1]['name'] = ' LYDIA ';
+        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
         self::assertSame([], GroupOrders::select($roster, 'clarify', 'n1=take_seat,n2=end_order'));
         self::assertCount(1, GroupOrders::select($roster, 'pair', 'n1=refuse,n2=end_order'));
         self::assertSame(self::OWNER, GroupOrders::select($roster, 'named', 'n2=follow_actor:n1')[0]['target']);

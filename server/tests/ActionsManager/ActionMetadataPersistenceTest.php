@@ -70,6 +70,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         [$swapped[0]['name'], $swapped[1]['name']] = [$members[1]['name'], $members[0]['name']];
         self::assertSame([], $resolve($swapped, $members));
         self::assertSame([], $resolve($members, [...$members, $members[0]]));
+        self::assertSame([], $resolve($members, [...$members, ['rid' => '0xff000001', 'name' => 'Lydia']]));
         $roster = $resolve($members, array_reverse($members));
         self::assertNotContains('wait_here', $roster['n1']['actions']);
         self::assertContains('wait_here', $roster['n2']['actions']);
