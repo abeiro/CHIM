@@ -2,6 +2,7 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/BardPerformance.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -1914,6 +1915,7 @@ namespace chim {
         bool toastOffered = false;
         std::optional<std::uint64_t> actionGeneration;
         if (ActorCondition::onMainThread() && responderActor) {
+            offerBardPerformance(body, *responderActor);
             actionGeneration = ServerHandshake::get().actionReceiptsGeneration();
             if (actionGeneration) {
                 const auto sleepNow = ServerHandshake::get().sleepOrdersGeneration();
@@ -2721,6 +2723,7 @@ namespace chim {
         }
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
+        line.bardSong = result->value("bard_song", nlohmann::json(false)) == true;
         // Legacy wire name identifies book passages; it no longer makes audio mandatory.
         line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
         line.expression = expressionFor(text(speech, "mood"));

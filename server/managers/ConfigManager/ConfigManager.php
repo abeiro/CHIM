@@ -120,6 +120,7 @@ final class ConfigManager
     public const NPC_SILENT_VOICE_SCOPE = 'npc.silent_voice_scope';
     public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
     public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
+    public const MUSIC_CONNECTOR_ID = 'music.connector_id';
     /*
      * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
      * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
@@ -1007,6 +1008,42 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Speaks game dialogue lines that have no voice file, mostly from mods, with the NPC's own CHIM voice. Lines that have a voice file are never voiced again.",
         ],
+        'bard.singing_voice' => [
+            'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
+        ],
+        'bard.performer' => [
+            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Use game role', 'Allow', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
+            'description' => 'Override bard eligibility for this NPC or profile. Select a music connector in Global Settings first.',
+        ],
+        'bard.restrict' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Use the bard class or bard factions unless an NPC or profile overrides the role.',
+        ],
+        'bard.autonomous' => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allow bards to choose a song during NPC conversations without a player request. May use paid credits.',
+        ],
+        'bard.memories' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let the verse use public details from the spoken introduction, including memories the bard chose to share.',
+        ],
+        'bard.cache' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Replay the same request for this performer and music provider without another generation.',
+        ],
+        'bard.cooldown' => [
+            'type' => 'int', 'range' => [0, 86400], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Minimum time between new songs by the same performer in this playthrough.',
+        ],
+        'bard.daily_limit' => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum new song attempts across the server per UTC day. Zero allows cached playback only. Failed attempts count.',
+        ],
+        self::MUSIC_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'One saved music connector for bard performances. Off disables songs.',
+        ],
         self::NPC_SILENT_VOICE_SCOPE => [
             'type' => 'choice', 'choices' => ['menu', 'menu_and_scenes'],
             'choice_labels' => ['Dialogue menu replies', 'Dialogue menu replies and scenes'],
@@ -1125,7 +1162,7 @@ final class ConfigManager
         // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
         self::RECHAT_ALLOW_ACTIONS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => 'Let NPCs using this profile go to sleep or raise a toast in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
         ],
         self::RELATIONSHIP_UPDATE_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
@@ -3032,6 +3069,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
+            self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
@@ -4157,6 +4195,9 @@ final class ConfigManager
                     ? 'The selected connector does not exist.'
                     : 'Choose a Jev decision connector.');
             }
+        }
+        if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
+            throw new InvalidArgumentException('Enter auto, an ElevenLabs voice ID or leave the singing voice blank.');
         }
         if ($type === 'multiline_text') {
             if (!is_string($value)) {

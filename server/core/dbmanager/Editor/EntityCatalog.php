@@ -37,6 +37,7 @@ use Chim\Core\Entities\Base\AbstractQueuedMessage;
 use Chim\Core\Entities\Base\AbstractReplyRating;
 use Chim\Core\Entities\Base\AbstractSavePoint;
 use Chim\Core\Entities\Base\AbstractServer;
+use Chim\Core\Entities\Base\AbstractMusicConnector;
 use Chim\Core\Entities\Base\AbstractSttConnector;
 use Chim\Core\Entities\Base\AbstractTtsConnector;
 use Chim\Core\Entities\Base\AbstractWorldspace;
@@ -172,6 +173,12 @@ final class EntityCatalog
             'description' => 'Image-to-text services that describe what the player sees.',
             'writable' => true,
             'references' => ['api_badge_id' => 'api-badge'],
+        ],
+        'music-connector' => [
+            'class' => AbstractMusicConnector::class,
+            'label' => 'Music connectors',
+            'description' => 'Saved music arrangements. Select one in Global Settings. Credentials come from Global API Keys.',
+            'writable' => true,
         ],
         'stt-connector' => [
             'class' => AbstractSttConnector::class,

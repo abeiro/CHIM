@@ -732,6 +732,66 @@
                 return 'from '+String(effective.source);
             };
             const generalPanel = panels.get('general');
+            // Both bard fields share the existing Metadata draft and its conflict-checked Save.
+            for (const [key,name] of [['bard.performer','Bard capability'],['bard.singing_voice','ElevenLabs singing voice']]) {
+                const singer = key === 'bard.singing_voice';
+                const cell = document.createElement('div');
+                cell.className = 'npc-field-cell';
+                const label = document.createElement('label');
+                const field = document.createElement(singer ? 'input' : 'select');
+                if (singer) {
+                    field.placeholder = 'Original singer';
+                    field.maxLength = 128;
+                    field.pattern = '[a-zA-Z0-9_\\x2d]*';
+                    field.autocomplete = 'off';
+                } else {
+                    for (const [value,text] of [['','Inherit'],['auto','Use game role'],['allow','Allow'],['deny','Never']]) {
+                        field.add(new Option(text,value));
+                    }
+                }
+                const hint = document.createElement('p');
+                hint.className = 'muted npc-field-note';
+                label.append(name,field);
+                cell.append(label,hint);
+                generalPanel.append(cell);
+                const read = raw => {
+                    const parsed = parseMetadata(raw);
+                    const settings = parsed.value?.settings;
+                    if (parsed.error || (settings !== undefined && !plain(settings) && !emptyList(settings))) return null;
+                    const keys = spellingsOf(settings ?? {},key);
+                    const value = keys.length ? settings[Object.hasOwn(settings,key) ? key : keys[0]] : '';
+                    return {metadata:parsed.value,value,keys};
+                };
+                const entry = {key,name,reported:false,shown:() => !cell.hidden,
+                    changed:() => read(metadataControl.value)?.value !== read(saved.metadata)?.value,
+                    take:response => {
+                        const setting = response?.settings?.find(item => item.key === key);
+                        entry.reported = !!setting;
+                        hint.textContent = setting?.description ?? '';
+                    },
+                    sync:() => {
+                        const draft = read(metadataControl.value);
+                        cell.hidden = !entry.reported;
+                        field.disabled = locked() || !draft;
+                        const value = typeof draft?.value === 'string' ? draft.value : '';
+                        if (field.value !== value) field.value = value;
+                    }};
+                field.addEventListener('input',() => {
+                    const draft = read(metadataControl.value);
+                    if (!draft || locked() || field.disabled) return;
+                    const settings = {...draft.metadata.settings};
+                    for (const spelling of draft.keys) delete settings[spelling];
+                    if (field.value) settings[key] = field.value;
+                    if (Object.keys(settings).length) draft.metadata.settings = settings;
+                    else delete draft.metadata.settings;
+                    const loaded = parseMetadata(metadataControl.defaultValue);
+                    metadataControl.value = !loaded.error && stable(loaded.value) === stable(draft.metadata)
+                        ? metadataControl.defaultValue : JSON.stringify(draft.metadata,null,2);
+                    metadataControl.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                settingToggles.push(entry);
+                entry.sync();
+            }
             // Shared roleplay guidance for this NPC (the donor's Prompt Head Override with Copy Current): this NPC's own
             // dialogue.npc_roleplay_guidance text in metadata.settings, up to 4,000 characters. No key inherits the shared
             // dialogue.roleplay_guidance of its profile or Global; an explicit blank suppresses it. Copy Current reads what this

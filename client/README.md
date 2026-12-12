@@ -1,5 +1,7 @@
 # CHIM 4 (SKSE plugin)
 
+Ask a [bard](../server/managers/Bard/README.md) for a song in normal typed or voice dialogue.
+
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. The project is being
 rebuilt from scratch. Source layout:
 

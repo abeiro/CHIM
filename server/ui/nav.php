@@ -34,6 +34,7 @@ $navigation = [
             ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'entity' => 'tts-connector', 'href' => '/configuration?tab=ttscfg'],
             ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'entity' => 'stt-connector', 'href' => '/configuration?tab=sttcfg'],
             ['key' => 'ittcfg', 'icon' => '🖼️', 'label' => 'ITT', 'entity' => 'itt-connector', 'href' => '/configuration?tab=ittcfg'],
+            ['key' => 'musiccfg', 'icon' => '🎵', 'label' => 'Music', 'entity' => 'music-connector', 'href' => '/configuration?tab=musiccfg'],
             ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'entity' => 'api-badge', 'href' => '/configuration?tab=keys'],
         ]],
         ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
@@ -92,6 +93,7 @@ $navigation = [
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
             ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory'],
             ['key' => 'diaries', 'icon' => '📔', 'label' => 'CHIM Diaries', 'href' => '/?section=roleplay&tab=diaries'],
+            ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Bard Songs', 'href' => '/?section=roleplay&tab=bardsongs'],
             ['key' => 'soulgaze', 'icon' => '🖼️', 'label' => 'Soulgaze', 'href' => '/?section=roleplay&tab=soulgaze'],
         ]],
         ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
@@ -160,9 +162,9 @@ $navigation['chim'] = [
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
-            ['eventlog', 'responselog', 'memory', 'diaries', 'questgen', 'backgroundlife', 'soulgaze'],
+            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'questgen', 'backgroundlife', 'soulgaze'],
             ['eventlog' => ['label' => 'Event Log'] + $scoped, 'responselog' => $scoped, 'memory' => $scoped,
-                'diaries' => ['label' => 'Diaries'] + $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
+                'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
@@ -175,7 +177,7 @@ $navigation['chim'] = [
         $pick(['hub'], ['prompts', 'serverplugins'])
     )],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
-        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
+        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));

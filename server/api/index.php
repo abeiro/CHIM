@@ -226,6 +226,14 @@ if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/acto
 }
 
 // The connector test owns its validation and runs before plugin request/response filters.
+if ($route === 'music/songs') {
+    require __DIR__ . '/v1/music/songs.php';
+    return;
+}
+if ($route === 'music/connector-test') {
+    require __DIR__ . '/v1/music/connector-test.php';
+    return;
+}
 if ($route === 'tts/connector-test') {
     require __DIR__ . '/v1/tts/connector-test.php';
     return;
@@ -718,6 +726,7 @@ $castSpellExecutorFlag = null;
 $questBinding = null;
 // True once an Auto Chat line was written for this request (PlayerGhostwrite); request.php then skips respeech.
 $autoChatWritten = false;
+$bardRole = null;
 $diaryWitness = null;
 $privateRechat = false;
 $privateCompanionComment = false;
@@ -750,6 +759,11 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $decoded = json_decode($body, false, 32, JSON_THROW_ON_ERROR);
         if (!$decoded instanceof stdClass) {
             throw new InvalidArgumentException('The request body must be a JSON object.');
+        }
+        // Keep the live role private and bind it to the original dialogue action offer below.
+        if (($decoded->type ?? null) === 'dialogue.request' && !isset($decoded->plugin_turn)) {
+            $bardRole = is_string($decoded->bard_performer ?? null) ? $decoded->bard_performer : null;
+            unset($decoded->bard_performer);
         }
         // The listener's point-of-view scan is stored for that NPC (NpcPerception) and taken out of the body before
         // anything below, a plugin or the request log sees it. A scan that does not fit is only dropped.

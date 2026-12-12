@@ -375,6 +375,14 @@ final class ActionDefinitions
                 receiptField: EquipGearAction::RESULT_FIELD,
             ),
             new ActionDefinition(
+                family: PerformSongAction::ACTION,
+                label: 'Perform song',
+                owner: PerformSongAction::class,
+                rows: static fn (): array => PerformSongAction::actions(),
+                scopes: ['npc'],
+                resolution: PerformSongAction::ACTION,
+            ),
+            new ActionDefinition(
                 family: 'toast',
                 label: 'Toast',
                 owner: ToastAction::class,
