@@ -1450,7 +1450,7 @@ namespace chim {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
             }
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
-                // This event does not always name the reference of a dropped letter, so it is looked for.
+                // Letters already on the ground near the player are fixed too, so they are looked for.
                 BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
