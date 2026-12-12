@@ -3082,8 +3082,12 @@ namespace chim {
             const auto rid = ReferenceResolver::toRid(ref);
             const auto agent = AgentRegistry::get().find(rid);
             auto actorName = Text::from(actor->GetDisplayFullName());
-            // An actor whose name is blank cannot be told apart in the prompt, so its gear is not read.
+            // An actor whose name is blank, such as a house mannequin, cannot be told apart in the prompt, so it is
+            // not listed. A managed one stays, as the server checks the addressed NPC here, but its gear is not read.
             const bool namedActor = actorName.find_first_not_of(" \t\r\n") != std::string::npos;
+            if (!namedActor && !(agent && agent->state == Agent::State::MANAGED)) {
+                continue;
+            }
             const bool isCreature = !actor->HasKeywordString("ActorTypeNPC");
             nlohmann::json row = {{"rid", rid}, {"name", std::move(actorName)}, {"distance", std::round(distance * 100.0f) / 100.0f},
                 {"is_creature", isCreature}, {"managed", agent && agent->state == Agent::State::MANAGED}};
