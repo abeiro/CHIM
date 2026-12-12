@@ -240,10 +240,14 @@ Validation rules:
   included, is `400`, and so is a request that also carries
   `dialogue.player_mood`. `dialogue.compliance` (optional) is the chat's
   Cheat Mode: `obey` only, and only on a line with `input_mode` `standard` or
-  `voice`; any other value or input mode is `400`. The ordinary turn then
-  tells the NPC to do exactly what the line asks, with no refusal, bargaining
-  or price, using an offered action when one does it; the line is not called
-  story data. The game sends it only after health reports
+  `voice`; any other value or input mode is `400`. The text is then the
+  player's direction for the NPC ("Alva feels hot"), not something the player
+  says: no `player_line` result is queued, so it gets no subtitle and no
+  voice, and no history event is recorded, so no later prompt or memory has
+  it. It stays only in the stored request. This turn's prompt gives it as a
+  direction the NPC acts out as their own idea, with no refusal, bargaining
+  or price, using an offered action when one does it
+  (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
   actions, whatever the action trigger decided. With the console command
   below it is resolved in one step; otherwise, with

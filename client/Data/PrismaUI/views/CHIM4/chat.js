@@ -196,8 +196,9 @@
  * shows its icon before its name; Continue Speaking, Soulgaze and More are icon buttons with accessible names.
  * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
  * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
- * carries "compliance": "obey": the NPC does whatever the line asks, with an offered action or, where the server
- * offers it, a console command the game runs (no protocol change for that: the plugin adds it). "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
+ * carries "compliance": "obey": the line is a direction the NPC acts out ("Alva feels hot"), with an offered action or,
+ * where the server offers it, a console command the game runs (no protocol change for that: the plugin adds it). The
+ * server never voices, shows or records it as the player's words. "playerCompliance" is only a hint, since the server may answer after the window opened: the page still sends
  * the line, and the plugin, which knows the current connection, refuses it with a status line and the text kept.
  * Auto Chat (page version 32): chim4ChatSetTarget also carries "autoChat", true while the server writes Auto Chat lines.
  * A send to the NPCs may then carry "autoChat": "1" (the Auto Chat mode, or a line typed as "**text"): the server
@@ -668,7 +669,7 @@
             // A whisper, close talk or shout for the next line says so where you type it.
             input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
         } else if (cheatMode && draftTarget === 'npc') {
-            input.placeholder = 'Cheat Mode: ask ' + (targetLabel || 'the NPC') + ' for anything. Enter sends.';
+            input.placeholder = 'Cheat Mode: say what ' + (targetLabel || 'the NPC') + ' feels, says or does. Enter sends.';
         } else if (draftTarget === 'assistant') {
             input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
@@ -784,7 +785,7 @@
         }
         if (cheatMode) {
             showStatus(playerCompliance
-                ? 'Cheat Mode: the NPC does whatever you ask, by any means.'
+                ? 'Cheat Mode: the NPC acts out what you type. Your text is not spoken or remembered.'
                 : 'Cheat Mode: the server has not confirmed it yet. If it cannot take these lines, the game says so and keeps your line.');
         }
         updatePlaceholder();
