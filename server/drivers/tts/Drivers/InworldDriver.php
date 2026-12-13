@@ -521,9 +521,19 @@ final class InworldDriver extends AbstractHttpTtsDriver
     private function spokenLine(TTSRequest $request): string {
         $delivery = '';
         $text = preg_replace_callback(
-            '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\*([^*\r\n]{1,48})\*/u',
+            '/^\h*\(\h*to \p{Lu}[\p{L} \'-]{0,40}\h*\)|'
+            . '\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\{([^{}\r\n]{1,48})\}|\*([^*\r\n]{1,48})\*/u',
             static function (array $match) use (&$delivery): string {
+                // Only the leading recipient note has no capture. Keep destinations inside dialogue.
+                if (count($match) === 1) {
+                    return ' ';
+                }
+
+                // Ignore paired emphasis for matching only. Unknown asides retain their original text.
                 $cue = strtolower(trim(end($match)));
+                if (str_starts_with($cue, '*') && str_ends_with($cue, '*')) {
+                    $cue = trim(substr($cue, 1, -1));
+                }
                 // Accept common modifiers on delivery cues without stripping a whole aside
                 // just because it contains a word such as "quiet" or "laugh".
                 $action = preg_replace('/^(?:quiet|soft|hushed|barely audible|softly|quietly) | (?:softly|quietly|gently|nervously|lightly|deeply)$/D', '', $cue);
