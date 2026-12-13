@@ -46,6 +46,11 @@ the hand, the player sees `Let go of <item> for <NPC>.`; the player update check
 take runs as usual once the hand lets go. After 8 seconds still holding it, the take ends as
 `still_held`. A new line, the NPC leaving, combat or a load ends the wait, as they end a take.
 
+Hold one distinct object to offer it. Two hands on the same object count as one.
+With different objects in each hand, both remain visible to dialogue but neither is
+offered for transfer. For voice, the same object must be the only one held at the
+start of the take and when the request is prepared. Switching hands is fine.
+
 ### The aimed-at reference on VR
 
 `CrosshairPickData` on VR keeps one target per device in the place of the flat game's three handles:
@@ -100,7 +105,8 @@ Left hand or Conversation focus. Restart after changing these settings. An eligi
 on another device can still answer when the preferred device points at scenery.
 Focus falls back to the last accepted voice partner before searching for the nearest NPC.
 A new load, connection or cell ends focus. A selected group limits who can answer.
-The optional notice shows the initial listener and additional group count. A spoken name
+During recording and transcription, the wrist shows the same initial listener and
+additional group count as the optional notice. It resumes live targeting afterward. A spoken name
 can still change the recipient. Object conversations and non-voice controls keep their own rules.
 
 ## Controller feedback

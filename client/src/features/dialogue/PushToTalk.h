@@ -95,6 +95,8 @@ namespace chim {
         bool keyTakeActive();
         // Distinguish a held recording from a submitted take.
         bool recordingHeld();
+        // Empty outside a current take. Reading the label never performs another target search.
+        std::string recordingListener();
 
         // Any thread: true while an open mic take is in progress, from its start until its line is sent or dropped.
         bool openMicTakeActive();
@@ -198,6 +200,7 @@ namespace chim {
         std::uint64_t           heldTake = 0;
         std::uint64_t           gestureTake = 0;
         std::uint64_t           activeTake = 0;
+        std::string             listenerLabel;
         // The open mic utterance of the current take, or 0 when the current take is key-held or there is none.
         std::uint64_t           openMicTake = 0;
         std::uint64_t           narratorPress = 0;

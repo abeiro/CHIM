@@ -750,6 +750,9 @@ namespace chim {
             return std::nullopt;
         }
         DialogueTarget target;
+        if (argPinListener && argObjects && Config::get().vr) {
+            target.heldAtStart = TakeHeldItem::captureHeldItem();
+        }
         // A spoken line goes to an object NPC under the crosshair or held, outside the chat, before any actor.
         if (const auto object = argObjects ? ObjectNpcs::addressed(nullptr) : std::nullopt) {
             target.listenerId = object->reference;
@@ -845,7 +848,7 @@ namespace chim {
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
-        if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId) &&
+        if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart) &&
             Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined) {
             // Only an accepted line establishes focus. The conversation owns load, connection and cell expiry.
             if (auto* conversation = liveConversation(argTarget.session, *player)) {
@@ -1135,7 +1138,7 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain,
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, std::nullopt, argActionMessageId, argActionChain,
             argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration, argFreshGuardOffer, argKeepSpeechOrder);
     }
 
@@ -1201,7 +1204,8 @@ namespace chim {
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::optional<RE::ObjectRefHandle> argHeldAtStart,
+        std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
         bool argKeepSpeechOrder, const PluginTurnLine* argPluginTurn) {
         // A comment whose chain has moved on must not cancel another observation, retire a companion
@@ -1654,7 +1658,7 @@ namespace chim {
         }
         if (takeHeldItemGeneration) {
             nlohmann::json held;
-            if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
+            if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, argHeldAtStart, held)) {
                 body[TakeHeldItem::CAPABILITY] = 1;
                 body[TakeHeldItem::FIELD] = std::move(held);
             }
