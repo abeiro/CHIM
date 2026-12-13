@@ -22,9 +22,7 @@ use Chim\Managers\ActionsManager\AddBountyAction;
 use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\CompanionOrders;
-use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\GroupOrders;
-use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
@@ -63,17 +61,13 @@ final class ActionReceiptTest extends TestCase
 
     /** Weak evidence for a group must not turn a normal question into a request for names. */
     public function testUncertainGroupRouting(): void {
-        $offer = ['members' => [['rid' => self::OWNER, 'name' => 'Lydia'], ['rid' => 'FF000D63', 'name' => 'Aela']]];
-        $input = ['dialogue' => ['text' => 'Can we wait here?'], 'actors' => ['present' => $offer['members']]];
         foreach ([
             [0.4, 0.3, null],
             [0.35, 0.35, null],
-            [0.3, 0.4, 'clarify'],
+            [0.3, 0.4, []],
         ] as [$normal, $group, $expected]) {
-            $service = new TypedChoice(decide: static fn (): array => [
-                'o1' => $normal, 'o2' => $group, 'o3' => 0.1, 'o4' => 0.1, 'o5' => 0.1,
-            ]);
-            self::assertSame($expected, GroupOrders::route($offer, $input, new ActionResolver($service), static fn (): bool => false));
+            $weights = ['scope' => ['normal' => $normal, 'all' => $group, 'pair' => 0.1, 'named' => 0.1, 'clarify' => 0.1]];
+            self::assertSame($expected, GroupOrders::select([], $weights, 0.5));
         }
     }
 
@@ -87,37 +81,33 @@ final class ActionReceiptTest extends TestCase
             'playthrough_id' => self::PLAYTHROUGH, 'chain_id' => self::CHAIN, 'session_id' => self::SESSION,
             'gamets' => 10, 'gametm' => 20, 'dialogue' => ['text' => 'Lydia, sit. Aela, go back to what you were doing.'],
         ];
-        $service = new TypedChoice(decide: static function (string $state, string $instruction, array $criteria): array {
-            self::assertStringNotContainsString(self::OWNER, $state);
-            return isset($criteria['none']) ? ['o1' => 1.0, 'none' => 0.0]
-                : ['o1' => 0.0, 'o2' => 0.0, 'o3' => 0.0, 'o4' => 1.0, 'o5' => 0.0];
-        });
-        $resolver = new ActionResolver($service);
-        $live = static fn (): bool => false;
-        $input['actors']['present'] = array_values($roster);
-        $scope = GroupOrders::route(['members' => array_values($roster)], $input, $resolver, $live);
-        self::assertSame('named', $scope);
-        $offer = ['members' => array_values($roster)];
-        self::assertNull(GroupOrders::route($offer, $input, new ActionResolver(), $live));
-        self::assertSame('clarify', GroupOrders::route($offer + ['overflow' => true], $input, $resolver, $live));
-        // An ambiguous roster must neither interrupt conversation nor authorize a group order.
-        $ambiguous = $input;
-        $ambiguous['actors']['present'][] = ['rid' => '0xff000d63', 'name' => 'Aela'];
-        self::assertNull(GroupOrders::route($offer, $ambiguous, new ActionResolver(), $live));
-        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
-        $ambiguous = $input;
-        $ambiguous['actors']['present'][1]['name'] = ' LYDIA ';
-        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
-        self::assertSame([], GroupOrders::select($roster, 'clarify', 'n1=take_seat,n2=end_order'));
-        self::assertSame([], GroupOrders::select($roster, 'pair', 'n1=refuse,n2=end_order'));
-        self::assertSame(self::OWNER, GroupOrders::select($roster, 'named', 'n2=follow_actor:n1')[0]['target']);
-        $orders = GroupOrders::select($roster, $scope, 'n1=take_seat,n2=end_order');
-        self::assertTrue(GroupOrders::authorized($orders, $roster, $input['dialogue']['text'], $resolver, $live));
-        self::assertFalse(GroupOrders::authorized($orders, $roster, $input['dialogue']['text'], $resolver, static fn (): bool => true));
-        self::assertSame([], GroupOrders::select($roster, 'all', 'n1=take_seat'));
-        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=take_seat,n1=take_seat'));
-        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=end_order,n2=end_order'));
-        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=follow_actor:n2,n2=follow_actor:n1'));
+        $plan = static fn (string $scope, string $first, string $second): array => [
+            'scope' => [$scope => 100, 'normal' => 0],
+            'n2' => [$second => 100, 'unclear' => 0],
+            'n1' => [$first => 100, 'unclear' => 0],
+        ];
+        $weights = $plan('named', 'take_seat', 'end_order');
+        $orders = GroupOrders::select($roster, $weights, 0.5);
+        self::assertSame(['take_seat', 'end_order'], array_column($orders, 'action'));
+        self::assertSame(self::OWNER, GroupOrders::select($roster, $plan('named', 'skip', 'follow_n1'), 0.5)[0]['target']);
+        self::assertSame([], GroupOrders::select([], $weights, 0.5));
+        self::assertNull(GroupOrders::select($roster, array_diff_key($weights, ['scope' => true]), 0.5));
+        self::assertNull(GroupOrders::select($roster, ['scope' => ['normal' => 0, 'all' => 0]] + $weights, 0.5));
+        foreach ([
+            $plan('clarify', 'take_seat', 'end_order'),
+            $plan('pair', 'skip', 'end_order'),
+            $plan('all', 'take_seat', 'skip'),
+            $plan('named', 'end_order', 'end_order'),
+            $plan('named', 'follow_n2', 'follow_n1'),
+            $plan('named', 'follow_n1', 'end_order'),
+            $plan('named', 'follow_n3', 'end_order'),
+            $plan('named', 'follow_actor', 'end_order'),
+            array_diff_key($weights, ['n2' => true]),
+            ['n2' => ['end_order' => 50, 'skip' => 50]] + $weights,
+            ['n2' => ['end_order' => 40, 'skip' => 35, 'unclear' => 25]] + $weights,
+        ] as $invalid) {
+            self::assertSame([], GroupOrders::select($roster, $invalid, 0.5));
+        }
 
         $handler = new MessageHandler(new FakeMessageNotifier(), 60, 1024, fn (): DateTimeImmutable => $this->now);
         $request = $handler->createRequest('player', $input, $this->now);

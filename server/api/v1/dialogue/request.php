@@ -4641,28 +4641,24 @@ function processDialogue(
         $groupOrdersBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
             || $journalOrigin !== null || isSceneTurn($input);
         // Decide once for the whole turn. Ordinary replies keep the existing action resolver and streaming.
-        $groupScope = null;
+        $groupProposals = null;
         $groupOrders = [];
         $groupAnswers = [];
         $groupRefusals = null;
         if ($groupOffer !== null && $readsActions && $actionReceipts && !$groupOrdersBlocked
             && !$offersCheatConsole && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
-            $groupResolver = ActionResolver::forDecisions();
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
             $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
-            $groupScope = GroupOrders::route($groupOffer, $input, $groupResolver, $groupCancelled);
-            if ($groupScope !== null && $groupScope !== 'clarify' && diaryLoadStillActive($input, $playthroughId)) {
-                $groupRoster = GroupOrders::roster($groupOffer, $input, $playthroughId, $request->requestId);
-                $groupText = $dialogueActionsOrigin['text'];
-                $proposals = GroupOrders::plan($groupRoster, $groupScope, $groupText, $llmConnectorId, $groupCancelled);
-                if (GroupOrders::authorized($proposals, $groupRoster, $groupText, $groupResolver, $groupCancelled)) {
-                    [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
-                        $proposals, $groupRoster, $input, $intent, $relationship, $groupCancelled,
-                        static fn (): bool => diaryLoadStillActive($input, $playthroughId)
-                    );
-                }
+            $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
+            [$groupProposals, $groupRoster] = GroupOrders::plan(
+                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
+            );
+            if ($groupProposals) {
+                [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
+                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
+                );
             }
-            if ($groupScope !== null && !$groupAnswers) {
+            if ($groupProposals !== null && !$groupAnswers) {
                 $groupRefusals = [];
                 $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
             } elseif ($groupAnswers) {
@@ -5819,7 +5815,7 @@ function processDialogue(
             && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
-        $canStreamLines = $canStreamLines && $groupScope === null;
+        $canStreamLines = $canStreamLines && $groupProposals === null;
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($prepareOnly) {
             // A late language could otherwise require synthesizing the same words twice.
@@ -6087,7 +6083,7 @@ function processDialogue(
                 'request_id' => $request->requestId,
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
-        $loadBoundPrompt = $groupScope !== null || $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
+        $loadBoundPrompt = $groupProposals !== null || $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
         // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
         // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
         $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
@@ -6200,7 +6196,7 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
-        if ($groupScope !== null) {
+        if ($groupProposals !== null) {
             // A group reply never doubles as a separate order for the speaking NPC.
             $modelData['action'] = '';
         }
@@ -6350,7 +6346,7 @@ function processDialogue(
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
             // ($rechat, an NPC's follow-up turn) is not. See DialogueActions::resolverRuns().
-            if ($groupScope === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
+            if ($groupProposals === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
                 $readsGuardActions, $journalGrounded)) {
                 $resolverIntent = $actionIntent;
                 $resolved = actionResolver($npcId, $recorder)->resolve(
@@ -6658,7 +6654,7 @@ function processDialogue(
             );
             $replyData = AddBountyAction::suppressReply($replyData, $modelData, $offersAddBounty);
         }
-        if ($groupScope !== null) {
+        if ($groupProposals !== null) {
             $replyData['action'] = '';
         }
         $action = $replyData['action'] ?? '';
