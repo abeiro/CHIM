@@ -37,7 +37,6 @@
 namespace chim {
     struct SpeechLine;
 
-    // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
     // Identity and capabilities captured on the game thread for one direct line.
     struct GroupOrderMember {
         RE::ObjectRefHandle actor;
@@ -52,6 +51,7 @@ namespace chim {
         bool follow;
     };
 
+    // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
     struct CompanionOrderCommand {
         enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE, SIT, FOLLOW_ACTOR, SLEEP };
 
