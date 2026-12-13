@@ -1,4 +1,4 @@
-"""Build the CHIM installer from a fresh mod folder, keeping theme choices out of the core files."""
+"""Build the CHIM installer with separate settings and theme choices."""
 
 import sys
 import xml.etree.ElementTree as ET
@@ -35,6 +35,26 @@ def package(core: Path, archive: Path, version: str) -> None:
     files = ET.SubElement(config, "requiredInstallFiles")
     ET.SubElement(files, "folder", source="Core", destination="")
     steps = ET.SubElement(config, "installSteps", order="Explicit")
+    # A merge preserves the player's file only when no selected folder supplies it.
+    step = ET.SubElement(steps, "installStep", name="CHIM settings")
+    groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
+    group = ET.SubElement(groups, "group", name="Connection and controls", type="SelectExactlyOne")
+    choices = ET.SubElement(group, "plugins", order="Explicit")
+    keep = ET.SubElement(choices, "plugin", name="Keep existing settings")
+    ET.SubElement(keep, "description").text = (
+        "For updates, back up chim.ini and choose Merge when prompted. Replace can delete your settings. "
+        "This option skips chim.ini. CHIM uses built-in defaults if the file is missing."
+    )
+    ET.SubElement(keep, "files")
+    ET.SubElement(ET.SubElement(keep, "typeDescriptor"), "type", name="Recommended")
+    reset = ET.SubElement(choices, "plugin", name="Install default settings")
+    ET.SubElement(reset, "description").text = (
+        "Choose this for a first installation or an intentional reset. This overwrites chim.ini, "
+        "including custom server addresses and controls."
+    )
+    ET.SubElement(ET.SubElement(reset, "files"), "folder", source="Defaults", destination="")
+    ET.SubElement(ET.SubElement(reset, "typeDescriptor"), "type", name="Optional")
+
     step = ET.SubElement(steps, "installStep", name="CHIM appearance")
     groups = ET.SubElement(step, "optionalFileGroups", order="Explicit")
     group = ET.SubElement(groups, "group", name="Choose one interface theme", type="SelectExactlyOne")
@@ -48,7 +68,8 @@ def package(core: Path, archive: Path, version: str) -> None:
             for path in sorted(core.rglob("*")):
                 relative = path.relative_to(core).as_posix()
                 if path.is_file() and relative != OVERRIDE:
-                    output.write(path, f"Core/{relative}")
+                    folder = "Defaults" if path.name.casefold() == "chim.ini" else "Core"
+                    output.write(path, f"{folder}/{relative}")
 
             for name, (label, description) in THEMES.items():
                 preview = f"fomod/previews/{name}.jpg"
