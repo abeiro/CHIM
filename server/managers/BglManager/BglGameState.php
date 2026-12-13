@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Tells Background Life whether the game is running, so its runs wait while the game is paused.
+ * Checks whether the game is running and whether a scheduled NPC is away from the player.
  *
  * A run reads the NPC's inventory and merchants from the game and may ask it to move goods; while the
  * game is paused those calls time out, so the run would spend an LLM call on half its inputs. The
@@ -26,6 +26,8 @@ use Closure;
 final class BglGameState
 {
     public const METHOD = 'game.state';
+    // Same bound as BglPositionRpc::MAX_ACTORS in the game. Never check just part of an NPC.
+    private const MAX_ACTORS = 20;
     // Long enough for a running game to answer between frames, short enough not to hold the worker.
     private const TIMEOUT_MS = 2000;
     private const CONFIG_FILE = __DIR__ . '/../../config/config.inc.php';
@@ -37,6 +39,38 @@ final class BglGameState
      */
     public function __construct(private readonly ?Closure $callGame = null)
     {
+    }
+
+    /**
+     * A scheduled thought needs a live answer for every reference belonging to the NPC.
+     * A partial reply, an absent actor or a lost connection leaves the slot open.
+     *
+     * @param list<array{plugin: string, refid: string}> $actors
+     */
+    public function isAway(array $actors): bool {
+        if ($actors === [] || count($actors) > self::MAX_ACTORS) {
+            return false;
+        }
+        $references = array_map(static fn (array $actor): array => $actor['plugin'] === ''
+            ? ['rid' => $actor['refid']] : $actor, $actors);
+        $params = ['actors' => $references, 'roster' => true];
+        try {
+            $answer = $this->callGame !== null
+                ? ($this->callGame)('bgl.position.get', $params, self::TIMEOUT_MS)
+                : GameRpcClient::fromConfig(require self::CONFIG_FILE)->call('bgl.position.get', $params, self::TIMEOUT_MS);
+        } catch (GameRpcException) {
+            return false;
+        }
+        $samples = $answer['samples'] ?? null;
+        if (($answer['missing'] ?? null) !== [] || !is_array($samples) || !array_is_list($samples) || count($samples) !== count($actors)) {
+            return false;
+        }
+        foreach ($samples as $sample) {
+            if (($sample['loaded'] ?? null) !== false) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

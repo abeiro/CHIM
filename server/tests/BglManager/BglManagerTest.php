@@ -315,7 +315,7 @@ final class BglManagerTest extends TestCase
         self::assertSame([['bgl.position.get', ['actors' => [
             ['plugin' => 'skyrim.esm', 'refid' => self::LYDIA],
             ['plugin' => 'skyrim.esm', 'refid' => self::FARENGAR],
-        ]]], ['bgl.drive.list', []]], $calls);
+        ], 'roster' => true]], ['bgl.drive.list', []]], $calls);
     }
 
     /**
@@ -400,7 +400,7 @@ final class BglManagerTest extends TestCase
         self::assertSame([['bgl.position.get', ['actors' => [
             ['plugin' => 'skyrim.esm', 'refid' => self::LYDIA],
             ['plugin' => 'skyrim.esm', 'refid' => self::FARENGAR],
-        ]]]], $calls, 'no bgl.drive.list: drive mode is not settled');
+        ], 'roster' => true]]], $calls, 'no bgl.drive.list: drive mode is not settled');
         self::assertSame(21000.0, $this->manager->overview(self::PLAYTHROUGH)[0]['map']['x']);
     }
 

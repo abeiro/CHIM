@@ -315,13 +315,21 @@ An NPC is due when it has no sample or its newest one is older than its max
 age, measured against the playthrough's newest game time. It asks the game
 with `bgl.position.get`, 20 NPCs per call.
 
+After a successful auto-enrollment batch, `bgl-enroll` asks the game once
+to synchronize the roster (`bgl.roster.sync`). A roster position read also
+requests a sync if a resolved actor is absent from the plugin roster.
+
 ## Inner life
 
 `bgl-life` (see `workers/README.md`) gives each roster NPC one run per slot:
 the slot is `floor(newest gamets / period)`, 8 game hours
 (`bgl.standard.period_hours`) for `standard` NPCs and one game day for
 `daily` ones. Game time must move for a new slot, so a paused game costs
-nothing, and an NPC whose newest position is `loaded` (near the player) waits.
+nothing. A loaded sighting defers scheduled work for up to one game hour.
+Before generating, the worker asks `bgl.position.get` for the NPC's actors.
+Every reference must resolve and report `loaded: false`. A timeout, missing
+actor or nearby actor leaves the slot open. This presence check does not
+change the map tracking interval. Manual runs and letter requests bypass it.
 
 Runs also wait, Run now and inception included, while the game cannot answer:
 before a pass with due NPCs the worker asks `game.state` (`BglGameState`, 2 s).
