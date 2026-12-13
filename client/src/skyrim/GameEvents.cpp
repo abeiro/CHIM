@@ -1141,8 +1141,17 @@ namespace chim {
 
         // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
         // a key while the game runs; each sink reads its key on every batch of input events.
-        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         auto* input = RE::BSInputDeviceManager::GetSingleton();
+        // Leave other plugins' update hooks intact. Empty input batches also service pending windows.
+        if (!playerUpdateHooked() && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
+                UiHost::onInputBatch();
+            }));
+        }
+        if (playerUpdateHooked() || input) {
+            UiHost::enableOpeningPump();
+        }
+        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }

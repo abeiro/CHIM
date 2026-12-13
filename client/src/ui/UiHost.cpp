@@ -5,7 +5,6 @@
 #include "ui/ViewSupport.h"
 #include "core/LoadEpoch.h"
 #include "skyrim/GameTask.h"
-#include "skyrim/GameEvents.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -32,6 +31,20 @@ namespace chim {
 
         // Oldest Magelight that has every call the bridge uses (page roots and content hit testing).
         constexpr std::uint32_t MIN_MAGELIGHT_VERSION = 10902;
+        // Set once during data load, before the first view is created.
+        bool openingPumpAvailable = false;
+
+        // Some hosts have no backbuffer at registration time. Use the same scale on first show.
+        float displayScale(std::int32_t argWidth, std::int32_t argHeight) {
+            if (argHeight >= 2160 && argWidth >= 2240) {
+                return 1.75F;
+            }
+            if (argHeight >= 1440 && argWidth >= 1600) {
+                return 1.25F;
+            }
+            return 1.0F;
+        }
+
         constexpr auto MOD_ID = "CHIM4";
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
         constexpr std::string_view MAGELIGHT_FOCUS_MENU = "MagelightFocus";
@@ -186,8 +199,8 @@ namespace chim {
                     idleMs = 180000;
                 }
 
-                // Without the update hook no pending opening can complete or time out.
-                if (!GameEvents::playerUpdateHooked()) {
+                // Only defer when a game task can complete or expire the opening.
+                if (!openingPumpAvailable) {
                     idleMs = 0;
                 }
                 desc.fullscreen = true;
@@ -197,17 +210,14 @@ namespace chim {
                     desc.layer = ML::Layer::Hud;
                     desc.clickThrough = true;
                 }
+                bool needsSize = false;
                 if (!vr) {
                     // Use the initial device scale so no loaded document has to be rebuilt.
                     std::int32_t width = 0;
                     std::int32_t height = 0;
                     api->GetDisplaySize(&width, &height);
-                    desc.uiScale = 1.0F;
-                    if (height >= 2160 && width >= 2240) {
-                        desc.uiScale = 1.75F;
-                    } else if (height >= 1440 && width >= 1600) {
-                        desc.uiScale = 1.25F;
-                    }
+                    needsSize = width <= 0 || height <= 0;
+                    desc.uiScale = displayScale(width, height);
                     if (hud && width > 0 && height > 0) {
                         // The card is at most 280 CSS pixels wide. Keep the full height for long status lines.
                         desc.fullscreen = false;
@@ -226,6 +236,8 @@ namespace chim {
                     std::lock_guard lock(mutex);
                     views[view].onDomReady = argOnDomReady;
                     views[view].hidden = !desc.startVisible;
+                    views[view].needsSize = needsSize;
+                    views[view].hud = hud;
                 }
                 if (idleMs != 0) {
                     // A host that has already loaded the page still supports the same wake-up path.
@@ -330,7 +342,32 @@ namespace chim {
             }
 
             void Show(PrismaView argView) noexcept override {
-                // Visibility is tracked here because Magelight has no query for it.
+                // A zero-sized display at startup must not leave every window at the fallback scale.
+                bool needsSize = false;
+                bool hud = false;
+                {
+                    std::lock_guard lock(mutex);
+                    if (const auto it = views.find(argView); it != views.end()) {
+                        needsSize = it->second.needsSize;
+                        hud = it->second.hud;
+                    }
+                }
+                if (needsSize) {
+                    std::int32_t width = 0;
+                    std::int32_t height = 0;
+                    api->GetDisplaySize(&width, &height);
+                    const float scale = displayScale(width, height);
+                    if (width > 0 && height > 0 && api->SetViewScale(argView, scale) == ML::Result::Ok) {
+                        if (hud) {
+                            const int strip = (std::min)(width, static_cast<int>(320 * scale));
+                            api->SetViewBounds(argView, width - strip, 0, strip, height);
+                        }
+                        std::lock_guard lock(mutex);
+                        if (const auto it = views.find(argView); it != views.end()) {
+                            it->second.needsSize = false;
+                        }
+                    }
+                }
                 api->ShowView(argView, true);
                 setHidden(argView, false);
             }
@@ -445,6 +482,7 @@ namespace chim {
                     const bool repeated = pending.view == argView;
                     Hide(pending.view);
                     pending = {};
+                    openingActive = false;
                     if (repeated) {
                         return;
                     }
@@ -455,6 +493,7 @@ namespace chim {
                 }
                 pending = {argView, epoch, ++nextTicket, std::chrono::steady_clock::now() + std::chrono::seconds(5),
                     argReady, std::move(argOpen)};
+                openingActive = true;
                 cancelRequested.store(false);
                 waitingTicket.store(pending.ticket);
                 Show(argView);
@@ -470,11 +509,27 @@ namespace chim {
                 if (api->EvalJS(argView, "1", answered, reinterpret_cast<void*>(pending.ticket)) != ML::Result::Ok) {
                     Hide(argView);
                     pending = {};
+                    openingActive = false;
                     RE::DebugNotification("CHIM could not load the window.", nullptr, false);
                 }
             }
 
-            // Run from the existing player update. Never block a UI callback or hold focus while waiting.
+            // On runtimes without the player hook, input batches only schedule a single game task.
+            void onInputBatch() {
+                if (!openingActive.load() || pollQueued.exchange(true)) {
+                    return;
+                }
+                const auto poll = [](void* argUser) {
+                    auto* bridge = static_cast<MagelightBridge*>(argUser);
+                    bridge->pollQueued = false;
+                    GameTask::run([]() { UiHost::pollOpening(); });
+                };
+                if (api->PostGameTask(poll, this) != ML::Result::Ok) {
+                    pollQueued = false;
+                }
+            }
+
+            // Run from the player update or the fallback game task. Never block a UI callback or hold focus while waiting.
             void pollOpening() {
                 if (!pending.view) {
                     return;
@@ -487,6 +542,7 @@ namespace chim {
                 if (!expired && !cancelled && (waitingTicket.load() != 0 || !pending.ready())) {
                     return;
                 }
+                openingActive = false;
                 auto opening = std::exchange(pending, PendingOpen{});
                 Hide(opening.view);
                 if (!cancelled && !expired) {
@@ -510,6 +566,8 @@ namespace chim {
                 PRISMA_UI_API::OnDomReadyCallback onDomReady = nullptr;
                 void (*onFocusLost)() = nullptr;
                 bool hidden = false;
+                bool needsSize = false;
+                bool hud = false;
                 int scrollStep = DEFAULT_SCROLL_STEP;
             };
 
@@ -613,6 +671,8 @@ namespace chim {
             PendingOpen pending;
             std::uintptr_t nextTicket = 0;
             std::atomic<std::uintptr_t> waitingTicket{0};
+            std::atomic<bool> openingActive{false};
+            std::atomic<bool> pollQueued{false};
 
             const ML::MagelightApi4*        api = nullptr;
             ML::ModId                       mod = 0;
@@ -652,9 +712,21 @@ namespace chim {
         return MagelightBridge::current.load() ? MAGELIGHT_FOCUS_MENU : PRISMA_FOCUS_MENU;
     }
 
+    void UiHost::enableOpeningPump() {
+        // GameEvents has installed either the player update or the input fallback.
+        openingPumpAvailable = true;
+    }
+
+    void UiHost::onInputBatch() {
+        // No task is posted while idle.
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->onInputBatch();
+        }
+    }
+
     void UiHost::openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen) {
         // The existing opener still checks focus, session and compatibility for both hosts.
-        if (auto* bridge = MagelightBridge::current.load(); bridge && argView && GameEvents::playerUpdateHooked()) {
+        if (auto* bridge = MagelightBridge::current.load(); bridge && argView && openingPumpAvailable) {
             bridge->prepare(argView, argReady, std::move(argOpen));
         } else {
             argOpen();

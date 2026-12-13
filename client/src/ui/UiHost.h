@@ -28,6 +28,8 @@ namespace chim {
         static bool supportsGamepad(std::uint64_t argView);
         static void openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen);
         static void cancelOpening();
+        static void enableOpeningPump();
+        static void onInputBatch();
         static void pollOpening();
 
         // Hands the work to Magelight inside its page callbacks or defers the post on VR.

@@ -143,7 +143,7 @@ Existing hotkeys and the title buttons still work when the launcher is disabled.
   The Info HUD follows your head. Recent Context shares the interactive chat view.
 - On flat displays the initial scale is 125% at 1440p and 175% at 2160p when the width permits.
   The passive Info HUD occupies a narrow strip at the top right.
-- When player updates are available, Diaries, Background Life and the server browser can sleep after one minute hidden,
+- With player updates or input dispatch available, Diaries, Background Life and the server browser can sleep after one minute hidden,
   Utilities after two and Settings after three. Opening a sleeping page waits up to five seconds
   for a compatible document. Escape cancels the pending opening. Exports continue while hidden.
 
