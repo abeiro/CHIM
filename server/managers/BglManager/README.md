@@ -17,7 +17,7 @@ default at 200 shared events. Existing saved switches are respected. The NPC
 must have spoken to the player in this playthrough. Turning it off stops new
 enrollments. An NPC explicitly switched off stays out.
 
-Auto Drive is experimental and off by default. At 1,000 shared events it can
+Auto Drive is experimental and off by default. At 300 shared events it can
 move an automatically enrolled NPC. Both thresholds must be met. A personal
 Observe or Drive choice wins over automation. Disabling Auto Drive returns
 automatic NPCs to Observe and the next connected tracking pass releases their

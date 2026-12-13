@@ -162,7 +162,7 @@ final class BglDriveTest extends TestCase
         $config = new ConfigManager();
         $this->database->connection->executeStatement(
             "UPDATE core_npc SET metadata = (metadata #- '{settings,bgl.control}') || CAST(? AS jsonb) WHERE character_id = ?",
-            [json_encode(['bgl_auto_enroll' => ['playthrough_id' => self::PLAYTHROUGH, 'drive_events' => 1000]], JSON_THROW_ON_ERROR), $lydia]
+            [json_encode(['bgl_auto_enroll' => ['playthrough_id' => self::PLAYTHROUGH, 'drive_events' => 300]], JSON_THROW_ON_ERROR), $lydia]
         );
         \Chim\Core\DbManager\Database::getEntityManager()->clear();
         $drive = $this->drive();

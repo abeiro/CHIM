@@ -1640,7 +1640,7 @@ final class ConfigManager
             'description' => 'Warning! CHIM can move automatically enrolled NPCs and interrupt AI packages, quests and other mods. Turning this off returns these NPCs to Observe. Individual control settings take priority.',
         ],
         self::BGL_AUTO_DRIVE_MIN_EVENTS => [
-            'type' => 'int', 'range' => [1, 5000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'int', 'range' => [1, 5000], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Shared events before an automatically observed NPC can enter Drive. Both thresholds must be met.',
         ],
         self::BGL_SCHEDULE => [
